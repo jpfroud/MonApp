@@ -1,8 +1,10 @@
 import { isCalendarDate } from '../server/table-field-data.mjs';
-import { serializeTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
+import { serializeTableText, type TableRows } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject, Point } from './model';
 import { readOfficeArchive } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
+import { t } from './i18n/text.ts';
 
 const excelNamespaces = [
   { xml: 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', relations: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' },
@@ -25,7 +27,7 @@ export interface ExcelWorkbook {
   readSheet(id: string): ExcelWorksheet;
 }
 
-function invalid(message = 'La structure du classeur Excel est invalide.'): never {
+function invalid(message = t('La structure du classeur Excel est invalide.')): never {
   throw new Error(message);
 }
 
@@ -58,7 +60,7 @@ function relationship(archive: Archive, source: string, kind: string) {
 }
 
 function readPart(archive: Archive, path: string, type: string, rootName: string, namespace?: string) {
-  if (archive.contentType(path) !== mimePrefix + type + '+xml') invalid('Un type de partie Excel est inattendu.');
+  if (archive.contentType(path) !== mimePrefix + type + '+xml') invalid(t('Un type de partie Excel est inattendu.'));
   const root = archive.read(path);
   if (root.localName !== rootName || (namespace && root.namespaceURI !== namespace)) invalid();
   return root;
@@ -69,7 +71,7 @@ function decodeExcelString(value: string) {
 }
 
 function validExcelString(value: string) {
-  if (/[\ud800-\udfff]/u.test(value)) invalid('Une cellule contient du texte Excel illisible.');
+  if (/[\ud800-\udfff]/u.test(value)) invalid(t('Une cellule contient du texte Excel illisible.'));
   return value;
 }
 
@@ -89,7 +91,7 @@ function dateFormat(id: number, custom: string | undefined): DateFormat | undefi
   if (custom !== undefined) {
     const format = custom.replace(/"(?:[^"]|"")*"|\\.|[_*]./gu, '').split(';', 1)[0].toLowerCase();
     if (/\[(?:h+|m+|s+)\]/u.test(format)) return 'elapsed';
-    const tokens = format.replace(/\[[^\]]*\]/gu, '');
+    const tokens = format.replace(/\[[^[\]]*\]/gu, '');
     const hasTime = /[hs]|am\/pm|a\/p/u.test(tokens);
     const hasDate = /[yd]/u.test(tokens) || (!hasTime && /m/u.test(tokens));
     if (hasTime) return hasDate ? 'datetime' : 'time';
@@ -113,9 +115,11 @@ function readStyles(archive: Archive, path: string | undefined, namespace: strin
     customFormats.set(id, code);
   }
   const formats = child(root, 'cellXfs');
+  const known = new Map<number, DateFormat | undefined>();
   return formats ? children(formats, 'xf').map(format => {
     const id = integer(format.getAttribute('numFmtId') ?? '0', 0xffffffff);
-    return dateFormat(id, customFormats.get(id));
+    if (!known.has(id)) known.set(id, dateFormat(id, customFormats.get(id)));
+    return known.get(id);
   }) : [];
 }
 
@@ -141,9 +145,9 @@ function dateSerial(value: string, format: DateFormat, date1904: boolean) {
 
 function cellValue(cell: Element, shared: (index: number) => string, formats: Array<DateFormat | undefined>, date1904: boolean) {
   const type = cell.getAttribute('t') ?? 'n';
-  if (!cellTypes.has(type)) invalid('Un type de cellule Excel est inconnu.');
+  if (!cellTypes.has(type)) invalid(t('Un type de cellule Excel est inconnu.'));
   const style = integer(cell.getAttribute('s') ?? '0', 0xffffffff);
-  if (style >= formats.length && (style !== 0 || formats.length)) invalid('Un style de cellule Excel est introuvable.');
+  if (style >= formats.length && (style !== 0 || formats.length)) invalid(t('Un style de cellule Excel est introuvable.'));
   const formula = child(cell, 'f');
   const value = child(cell, 'v');
   const inline = child(cell, 'is');
@@ -159,20 +163,20 @@ function cellValue(cell: Element, shared: (index: number) => string, formats: Ar
   const text = raw.trim();
   if (type === 's') return { text: shared(integer(text, 0xffffffff)), uncached: false };
   if (type === 'b') {
-    if (text !== '0' && text !== '1') invalid('Une valeur booléenne Excel est invalide.');
+    if (text !== '0' && text !== '1') invalid(t('Une valeur booléenne Excel est invalide.'));
     return { text: text === '1' ? 'TRUE' : 'FALSE', uncached: false };
   }
   if (type === 'e') {
-    if (!/^#[A-Z][A-Z\d_/.?!]{0,40}$/u.test(text)) invalid('Une valeur d’erreur Excel est invalide.');
+    if (!/^#[A-Z][A-Z\d_/.?!]{0,40}$/u.test(text)) invalid(t('Une valeur d’erreur Excel est invalide.'));
     return { text, uncached: false };
   }
   if (type === 'd') {
     const match = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)?)?$/u.exec(text);
-    if (!match || !isCalendarDate(match[1])) invalid('Une date Excel est invalide.');
+    if (!match || !isCalendarDate(match[1])) invalid(t('Une date Excel est invalide.'));
     return { text, uncached: false };
   }
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(text) || !Number.isFinite(Number(text))) {
-    invalid('Une valeur numérique Excel est invalide.');
+    invalid(t('Une valeur numérique Excel est invalide.'));
   }
   const format = formats[style];
   return { text: format ? dateSerial(text, format, date1904) : text, uncached: false };
@@ -180,7 +184,7 @@ function cellValue(cell: Element, shared: (index: number) => string, formats: Ar
 
 function coordinates(ref: string) {
   const match = /^([A-Z]{1,3})([1-9]\d{0,6})$/u.exec(ref);
-  if (!match) invalid('Une adresse de cellule Excel est invalide.');
+  if (!match) invalid(t('Une adresse de cellule Excel est invalide.'));
   let column = 0;
   for (const letter of match[1]) column = column * 26 + letter.charCodeAt(0) - 64;
   if (column > excelColumnLimit) invalid();
@@ -197,7 +201,7 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
     const rowRef = entry.getAttribute('r');
     const firstRef = cells[0]?.getAttribute('r');
     const row = rowRef !== null ? integer(rowRef, excelRowLimit, 1) : firstRef ? coordinates(firstRef).row : previousRow + 1;
-    if (row > excelRowLimit || row <= previousRow) invalid('Les lignes de la feuille Excel sont répétées ou désordonnées.');
+    if (row > excelRowLimit || row <= previousRow) invalid(t('Les lignes de la feuille Excel sont répétées ou désordonnées.'));
     previousRow = row;
     let previousColumn = 0;
     for (const cell of cells) {
@@ -205,7 +209,7 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
       const address = ref === null ? { row, column: previousColumn + 1 } : coordinates(ref);
       const { column } = address;
       if (address.row !== row || column > excelColumnLimit || column <= previousColumn) {
-        invalid('Les adresses des cellules Excel sont répétées, incohérentes ou désordonnées.');
+        invalid(t('Les adresses des cellules Excel sont répétées, incohérentes ou désordonnées.'));
       }
       previousColumn = column;
       const { text, uncached } = valueOf(cell);
@@ -213,13 +217,13 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
       if (uncached) uncachedFormulas++;
       firstRow = Math.min(row, firstRow); lastRow = row;
       firstColumn = Math.min(column, firstColumn); lastColumn = Math.max(column, lastColumn);
-      if (lastRow - firstRow >= tableRowLimit || lastColumn - firstColumn >= tableColumnLimit) {
-        invalid('Une grille accepte au maximum ' + tableRowLimit + ' lignes et ' + tableColumnLimit + ' colonnes de la feuille.');
+      if (lastRow - firstRow >= tableCapacity.rows || lastColumn - firstColumn >= tableCapacity.columns) {
+        invalid(t('Une grille accepte au maximum {rows} lignes et {columns} colonnes de la feuille.', { rows: tableCapacity.rows, columns: tableCapacity.columns }));
       }
       values.push({ row, column, text });
     }
   }
-  if (!values.length) invalid('La feuille Excel est vide.');
+  if (!values.length) invalid(t('La feuille Excel est vide.'));
   const rows = Array.from({ length: lastRow - firstRow + 1 }, () => Array<string>(lastColumn - firstColumn + 1).fill(''));
   for (const { row, column, text } of values) rows[row - firstRow][column - firstColumn] = text;
   return { rows, text: serializeTableText(rows), uncachedFormulas };
@@ -230,7 +234,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
   const pkg = await openOfficePackage(bytes, 'Excel');
   signal.throwIfAborted();
   const archive = readOfficeArchive(pkg, {
-    label: 'classeur Excel', relationNamespaces: excelNamespaces.map(item => item.relations),
+    label: t('classeur Excel'), relationNamespaces: excelNamespaces.map(item => item.relations),
     activeElements: ['oleObject', 'oleObjects', 'control', 'controls', 'vbaProject', 'webExtension'],
     ignoreExternalRelationships: true,
   });
@@ -246,7 +250,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
   const index = child(workbook, 'sheets');
   if (!index) invalid();
   const entries = children(index, 'sheet');
-  if (entries.length > excelSheetLimit) invalid('Un classeur accepte jusqu’à ' + excelSheetLimit + ' feuilles.');
+  if (entries.length > excelSheetLimit) invalid(t('Un classeur accepte jusqu’à {count} feuilles.', { count: excelSheetLimit }));
   const names = new Set<string>();
   const ids = new Set<string>();
   const paths = new Set<string>();
@@ -257,7 +261,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
     const name = validExcelString(decodeExcelString(entry.getAttribute('name') ?? ''));
     const folded = name.toLowerCase();
     if (!name.trim() || name.length > 31 || /[\[\]\\/?*:\u0000-\u001f]|^'|'$/u.test(name) || names.has(folded) || ids.has(id)) {
-      invalid('Un nom ou un identifiant de feuille Excel est invalide ou dupliqué.');
+      invalid(t('Un nom ou un identifiant de feuille Excel est invalide ou dupliqué.'));
     }
     const relId = entry.getAttributeNS(namespace.relations, 'id');
     const relation = relId ? links.get(relId) : undefined;
@@ -271,18 +275,18 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
       sheets.push({ id, name, path: relation.target });
     }
   }
-  if (!sheets.length) invalid('Ce classeur Excel ne contient aucune feuille de calcul visible.');
+  if (!sheets.length) invalid(t('Ce classeur Excel ne contient aucune feuille de calcul visible.'));
 
   let sharedStrings: string[] | undefined;
   let formats: Array<DateFormat | undefined> | undefined;
   function shared(index: number) {
     if (!sharedStrings) {
       const path = relationship(archive, workbookPath, 'sharedStrings');
-      if (!path) invalid('Les chaînes partagées du classeur Excel sont manquantes.');
+      if (!path) invalid(t('Les chaînes partagées du classeur Excel sont manquantes.'));
       const root = readPart(archive, path, 'sharedStrings', 'sst', namespace!.xml);
       sharedStrings = children(root, 'si').map(richString);
     }
-    if (index >= sharedStrings.length) invalid('Une chaîne partagée de la feuille Excel est introuvable.');
+    if (index >= sharedStrings.length) invalid(t('Une chaîne partagée de la feuille Excel est introuvable.'));
     return sharedStrings[index];
   }
   return {
@@ -290,7 +294,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
     readSheet(id) {
       signal.throwIfAborted();
       const sheet = sheets.find(item => item.id === id);
-      if (!sheet) invalid('Cette feuille de calcul Excel est indisponible.');
+      if (!sheet) invalid(t('Cette feuille de calcul Excel est indisponible.'));
       const root = readPart(archive, sheet.path, 'worksheet', 'worksheet', namespace.xml);
       const data = child(root, 'sheetData');
       if (!data) invalid();

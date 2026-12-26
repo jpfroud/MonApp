@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { sealedName } from '../../server/former-name.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -18,7 +19,7 @@ async function json(response, status = 200) {
 async function viewRows(page) {
   return page.evaluate(async () => {
     const database = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-table-views', 1);
+      const open = indexedDB.open('canevif-table-views', 1);
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
       open.onupgradeneeded = () => open.transaction.abort();
@@ -43,7 +44,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   const { board } = await json(await page.request.post('/api/boards', { data: { name: 'Recette grille locale', spaceId: space.id } }), 201);
   const table = { id: randomUUID(), type: 'table', x: 30, y: 30, w: 500, h: 300,
     text: serializeTableText([['Equipe', 'Priorité'], ['Azur', '1'], ['Ocre', '2']]) };
-  const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
   let generation;
   try {
@@ -67,7 +68,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   await context.route(url => url.pathname === endpoint, async route => {
     const request = route.request();
     if (request.postDataJSON()?.purpose !== 'table-views') return route.fallback();
-    requests.push({ method: request.method(), body: request.postDataJSON(), pin: await request.headerValue('x-monapp-account') });
+    requests.push({ method: request.method(), body: request.postDataJSON(), pin: await request.headerValue('x-canevif-account') });
     if (mode === 'ordinary') return route.fallback();
     if (mode === 'denied') return route.fulfill({ status: 403, json: { code: 'organization_sso_required' } });
     return route.fulfill({ json: { mode: 'sso', userId: user.id, boardId: board.id, organizationId: organization.id,
@@ -78,6 +79,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
     if (tab.url() === new URL(address, baseURL).href) await tab.reload();
     else await tab.goto(address);
     await expect(tab.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(tab);
     const view = tab.getByRole('region', { name: 'Données du tableau', exact: true });
     await view.getByText('Vues sur cet appareil', { exact: true }).click();
     return view;
@@ -102,19 +104,19 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   await expect(selectView(denied).getByRole('option', { name, exact: true })).toHaveCount(0);
   expect(await viewRows(page)).toEqual(legacyRows);
 
-  await page.evaluate(() => {
+  await page.evaluate(sealed => {
     const gate = Promise.withResolvers();
     const encrypt = SubtleCrypto.prototype.encrypt;
     window.__viewMigration = { reached: false, release: gate.resolve };
     SubtleCrypto.prototype.encrypt = async function(algorithm, key, data) {
       const ciphertext = await encrypt.call(this, algorithm, key, data);
-      if (algorithm.additionalData && new TextDecoder().decode(algorithm.additionalData).startsWith('["monapp-table-view",2,')) {
+      if (algorithm.additionalData && new TextDecoder().decode(algorithm.additionalData).startsWith(`["${sealed}-table-view",2,`)) {
         window.__viewMigration.reached = true;
         await gate.promise;
       }
       return ciphertext;
     };
-  });
+  }, sealedName);
 
   mode = 'protected';
   await button(denied, 'Réessayer').click();
@@ -134,12 +136,12 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
   expect(migrated.scope).toEqual(protectedScope);
   expect(migrated.id).toBe(legacyRows[0].id);
   expect(migrated.ciphertext).not.toEqual(legacyRows[0].ciphertext);
-  const authentication = await page.evaluate(async ({ key, migrated, name }) => {
+  const authentication = await page.evaluate(async ({ key, migrated, name, sealed }) => {
     const raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/') + '='), value => value.charCodeAt(0));
     const cryptoKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
     const unseal = scope => crypto.subtle.decrypt({
       name: 'AES-GCM', iv: Uint8Array.from(migrated.iv),
-      additionalData: new TextEncoder().encode(JSON.stringify(['monapp-table-view', 2, scope, migrated.id])),
+      additionalData: new TextEncoder().encode(JSON.stringify([`${sealed}-table-view`, 2, scope, migrated.id])),
     }, cryptoKey, Uint8Array.from(migrated.ciphertext));
     const plaintext = JSON.parse(new TextDecoder().decode(await unseal(migrated.scope)));
     const moved = [...migrated.scope];
@@ -150,7 +152,7 @@ test('migrates a saved Kanban view to protected storage and removes its projecti
         && plaintext.settings.presentation.group === 0 && plaintext.settings.presentation.title === 1,
       rejectedElsewhere: await unseal(moved).then(() => false, () => true),
     };
-  }, { key, migrated, name });
+  }, { key, migrated, name, sealed: sealedName });
   expect(authentication).toEqual({ expected: true, rejectedElsewhere: true });
 
   await selectView(fresh).selectOption({ label: name });
@@ -224,6 +226,7 @@ test('personal saved grid views load and apply offline with the existing account
 
   await page.goto('/?board=' + board.id + '#object=' + table.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   const summary = view.getByText('Vues sur cet appareil', { exact: true });
   const name = 'Filtre personnel de recette';

@@ -1,0 +1,424 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Registre des risques",
+ "description": "Repérer ce qui pourrait gêner le projet, le classer, puis décider d’une parade.",
+ "category": "planning",
+ "also": [
+  "project",
+  "prioritizing"
+ ],
+ "keywords": "risques probabilité gravité parade criticité maîtrise",
+ "scene": {
+  "objects": [
+   {
+    "id": "f6d65eeb-06ca-57b3-ab1f-3bb23642d036",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 2000,
+    "h": 80,
+    "text": "Registre des risques",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "193f872e-2b52-5f9f-a330-b131b9fd1ac4",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 2000,
+    "h": 37,
+    "text": "Un post-it par risque, posé selon sa probabilité et sa gravité. Reportez à droite ceux des cases orange et rouges.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 780,
+    "h": 800,
+    "text": "Où se situe chaque risque ?",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "ad5c1f0c-db1d-5789-a2ed-63a162201c26",
+    "type": "table",
+    "x": 24,
+    "y": 72,
+    "w": 732,
+    "h": 656,
+    "text": "canevif/table\n[[\"Gravité\",\"Peu probable\",\"Possible\",\"Probable\"],[\"Forte\",\"\",\"\",\"\"],[\"Moyenne\",\"\",\"\",\"\"],[\"Faible\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 132
+     },
+     {
+      "x": 2304257,
+      "y": 200
+     },
+     {
+      "x": 2304513,
+      "y": 200
+     },
+     {
+      "x": 2304769,
+      "y": 200
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 200
+     },
+     {
+      "x": 2330113,
+      "y": 200
+     },
+     {
+      "x": 2330369,
+      "y": 200
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 26111,
+      "y": 16773304
+     },
+     {
+      "x": 26367,
+      "y": 16765864
+     },
+     {
+      "x": 26623,
+      "y": 16367814
+     },
+     {
+      "x": 51711,
+      "y": 14151899
+     },
+     {
+      "x": 51967,
+      "y": 16773304
+     },
+     {
+      "x": 52223,
+      "y": 16765864
+     },
+     {
+      "x": 77311,
+      "y": 14151899
+     },
+     {
+      "x": 77567,
+      "y": 14151899
+     },
+     {
+      "x": 77823,
+      "y": 16773304
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1032
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5146369,
+      "y": 8
+     },
+     {
+      "x": 5171201,
+      "y": 1024
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5171969,
+      "y": 8
+     },
+     {
+      "x": 5196801,
+      "y": 1024
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5197569,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
+   },
+   {
+    "id": "9b7982e1-38ea-5ab7-ad79-0a92fc64ca81",
+    "type": "sticky",
+    "x": 390,
+    "y": 162,
+    "w": 132,
+    "h": 132,
+    "text": "Un risque : si…, alors…",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
+    "layer": 1
+   },
+   {
+    "id": "a62f4af4-37b1-5dbe-a1de-4dc9dea1f29a",
+    "type": "sticky",
+    "x": 190,
+    "y": 362,
+    "w": 132,
+    "h": 132,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
+    "layer": 1
+   },
+   {
+    "id": "a3819e4d-bdf7-554b-a957-a0e4dff786f5",
+    "type": "sticky",
+    "x": 590,
+    "y": 362,
+    "w": 132,
+    "h": 132,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
+    "layer": 1
+   },
+   {
+    "id": "5bde835e-ecf0-557b-a642-5f644a8ae1e5",
+    "type": "text",
+    "x": 24,
+    "y": 740,
+    "w": 732,
+    "h": 29,
+    "text": "Relisez cette carte à chaque comité.",
+    "fontSize": 18,
+    "textColor": "#1f3547",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
+    "layer": 1
+   },
+   {
+    "id": "b848a8d5-30c0-5974-ad52-d92f3aa590dc",
+    "type": "table",
+    "x": 820,
+    "y": 0,
+    "w": 1180,
+    "h": 800,
+    "text": "canevif/table\n[[\"Risque\",\"Gravité\",\"Notre parade\",\"Suivi par\",\"État\"],[\"Retard d’un fournisseur\",\"Forte\",\"Fixer un point toutes les deux semaines\",\"\",\"Ouvert\"],[\"Absence d’une personne clé\",\"Moyenne\",\"Former un second\",\"\",\"Ouvert\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"],[\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 360
+     },
+     {
+      "x": 2304257,
+      "y": 150
+     },
+     {
+      "x": 2304513,
+      "y": 390
+     },
+     {
+      "x": 2304769,
+      "y": 160
+     },
+     {
+      "x": 2305025,
+      "y": 120
+     },
+     {
+      "x": 2329601,
+      "y": 60
+     },
+     {
+      "x": 2329857,
+      "y": 93
+     },
+     {
+      "x": 2330113,
+      "y": 93
+     },
+     {
+      "x": 2330369,
+      "y": 93
+     },
+     {
+      "x": 2330625,
+      "y": 93
+     },
+     {
+      "x": 2330881,
+      "y": 93
+     },
+     {
+      "x": 2331137,
+      "y": 93
+     },
+     {
+      "x": 2331393,
+      "y": 93
+     },
+     {
+      "x": 2331649,
+      "y": 93
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 1023,
+      "y": 5992579
+     },
+     {
+      "x": 1279,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     },
+     {
+      "x": 2561023,
+      "y": 16777215
+     },
+     {
+      "x": 5120769,
+      "y": 1024
+     },
+     {
+      "x": 2561279,
+      "y": 16777215
+     },
+     {
+      "x": 5121025,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   }
+  ]
+ }
+}

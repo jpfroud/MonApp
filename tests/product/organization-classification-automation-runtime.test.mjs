@@ -44,12 +44,12 @@ test('automation publishes through impact review, preserves replication restrict
 
   function send(actor, path, { method = 'GET', pin = actor.id, headers, body } = {}) {
     return fetch(app.url + path, { method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: actor.cookie, ...(pin && { 'X-MonApp-Account': pin }), ...(method !== 'GET' && { Origin: app.url }),
+      headers: { Cookie: actor.cookie, ...(pin && { 'X-Canevif-Account': pin }), ...(method !== 'GET' && { Origin: app.url }),
         ...headers }, body });
   }
   async function call(actor, path, { method = 'GET', pin, scope, data, status = 200, code } = {}) {
     const response = await send(actor, path, { method, pin,
-      headers: { ...(scope && { 'X-MonApp-Draft-Scope': scope }), ...(data !== undefined && { 'Content-Type': 'application/json' }) },
+      headers: { ...(scope && { 'X-Canevif-Draft-Scope': scope }), ...(data !== undefined && { 'Content-Type': 'application/json' }) },
       body: data === undefined ? undefined : JSON.stringify(data) });
     const result = await response.json();
     assert.equal(response.status, status, `${method} ${path} ${result.code ?? ''}`);
@@ -128,7 +128,7 @@ test('automation publishes through impact review, preserves replication restrict
   const attachmentPath = `${boardPath}/attachments/${randomUUID()}`;
   const uploaded = await send(owner, attachmentPath, { method: 'PUT', body: bytes, headers: {
     'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
-    'X-MonApp-File-Name': 'recette.txt', 'X-MonApp-Draft-Scope': ownerScope,
+    'X-Canevif-File-Name': 'recette.txt', 'X-Canevif-Draft-Scope': ownerScope,
   } });
   assert.equal(uploaded.status, 201);
   await uploaded.json();

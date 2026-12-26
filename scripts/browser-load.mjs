@@ -11,7 +11,11 @@ import { chromium } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
-import { calibrateProbeClock, loadPhysicalProbeManifest, loadRemoteProbes, monotonicEpoch, probeClockRun } from './browser-probe.mjs';
+import { grantEditors } from './load-members.mjs';
+import { browserStartupPhases } from './browser-load-startup.mjs';
+import { awaitDrainedRevision } from './browser-load-timing.mjs';
+import { calibrateProbeClock, chromiumLaunchOptions, loadPhysicalProbeManifest, loadRemoteProbes,
+  maxRemoteBrowserPages, monotonicEpoch, probeClockRun } from './browser-probe.mjs';
 import { browserBuildFingerprint, openChromiumDiagnostics, readChromiumRenderer } from './browser-trace.mjs';
 
 const { values } = parseArgs({ options: {
@@ -20,11 +24,12 @@ const { values } = parseArgs({ options: {
   'browser-processes': { type: 'string' },
   objects: { type: 'string', default: '5000' },
   seconds: { type: 'string', default: '30' },
-  output: { type: 'string', default: '.local/recette-navigateurs.json' },
+  output: { type: 'string', default: '.local/essai-navigateurs.json' },
   'ui-edits': { type: 'boolean', default: false },
   'chromium-gpu': { type: 'boolean', default: false },
   'remote-probes': { type: 'string' },
   'physical-manifest': { type: 'string' },
+  'plan-only': { type: 'boolean', default: false },
   diagnostics: { type: 'boolean', default: false },
   'stationary-camera': { type: 'boolean', default: false },
   'gesture-mode': { type: 'string' },
@@ -43,12 +48,13 @@ if (values.help) {
 --objects N             Objets persistés au départ, 5 000 par défaut.
 --seconds N             Durée de la charge, 30 secondes par défaut, jusqu’à 1200 avec sondes.
 --dist CHEMIN           Dossier du build de production, dist par défaut.
---output FICHIER        Rapport JSON, .local/recette-navigateurs.json par défaut.
+--output FICHIER        Rapport JSON, .local/essai-navigateurs.json par défaut.
 --ui-edits              Éditions Chromium par le champ de position et la file durable.
 --chromium-gpu          Chromium complet en mode sans interface avec --enable-gpu.
---remote-probes FICHIER Sondes Chromium via redirections SSH de boucle locale.
+--remote-probes FICHIER Sondes Chromium accessibles en boucle locale, directement ou via SSH.
 --physical-manifest FICHIER  Déclaration de placement physique des sondes distantes.
---diagnostics           Mesures du rendu et du protocole par page.
+--plan-only              Vérifie la répartition des clients sans démarrer le banc.
+--diagnostics           Mesures de l’ouverture, du rendu et du protocole par page.
 --stationary-camera     Comparaison à caméra fixe, sans gestes injectés. Requiert --diagnostics.
 --gesture-mode MODE     Panoramique seul (pan) ou zoom seul (zoom), avec direction alternée.
 --trace PRÉFIXE         Deux fenêtres de trace Chromium pour la première instance.`);
@@ -77,10 +83,11 @@ const physicalPlacementManifest = physicalManifestPath === undefined
   ? null : await loadPhysicalProbeManifest(physicalManifestPath, remote.probes);
 const chromiumGpu = values['chromium-gpu'];
 if (remote && chromiumGpu) throw new Error('Le réglage GPU est appliqué au démarrage des sondes distantes.');
-const chromiumLaunch = chromiumGpu ? { headless: true, channel: 'chromium', args: ['--enable-gpu'] } : { headless: true };
+const chromiumLaunch = chromiumLaunchOptions({ chromiumGpu });
 const probeAssignments = remote?.probes.flatMap(({ pages }, index) => Array(pages).fill(index));
 const clients = integer(values.clients, 2, 240, 'clients');
-const browserCount = integer(values.browsers ?? probeAssignments?.length ?? '12', 1, Math.min(24, clients), 'browsers');
+const maxBrowserPages = remote ? maxRemoteBrowserPages : 24;
+const browserCount = integer(values.browsers ?? probeAssignments?.length ?? '12', 1, Math.min(maxBrowserPages, clients), 'browsers');
 const browserProcessCount = integer(values['browser-processes'] ?? remote?.probes.length ?? '1', 1, browserCount, 'browser-processes');
 if (remote && (browserCount !== probeAssignments.length || browserProcessCount !== remote.probes.length)) {
   throw new Error('Le nombre de pages et d’instances doit correspondre au fichier de sondes.');
@@ -115,7 +122,7 @@ function slotCounts(planned, emitted) {
   return { planned, emitted, skipped: planned - emitted };
 }
 
-function observeBrowser(uiEdits) {
+function observeBrowser({ uiEdits, includeStartup, initialPosition }) {
   const NativeSocket = window.WebSocket;
   const nativeRaf = window.requestAnimationFrame.bind(window);
   const canvasPrototype = CanvasRenderingContext2D.prototype;
@@ -127,6 +134,14 @@ function observeBrowser(uiEdits) {
   };
   const pendingInputs = [];
   const pendingRemote = [];
+  const startup = includeStartup ? {
+    timeOrigin: performance.timeOrigin,
+    socket: { attempts: 0, createdAt: null, openedAt: null, snapshotReceivedAt: null, snapshotDecodedAt: null },
+    canvasVisibleAt: null,
+    editablePositionAt: null,
+    firstCanvasAfterSnapshot: null,
+  } : null;
+  let startupSocket;
   const positionSelector = 'input[aria-label="Position horizontale"]';
   const ui = uiEdits ? {
     inputs: [], wire: new Map(), durable: new Map(), recordIds: new Map(), remoteDraws: [],
@@ -134,6 +149,31 @@ function observeBrowser(uiEdits) {
     written: 0, removed: 0, strictWrites: 0, missingAtSend: 0, retries: 0, peakPending: 0, peakStored: 0,
   } : null;
   let socket, plan, previousRaf, previousDraw, frameTime, callbackProbe, diagnostics, gestureSlots;
+  const startupObserver = startup ? new MutationObserver(observeStartupDom) : null;
+  startupObserver?.observe(document, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'disabled', 'value'],
+  });
+
+  function positionReady(x) {
+    const position = document.querySelector(positionSelector);
+    return !!position && position.valueAsNumber === x && !position.matches(':disabled');
+  }
+
+  function observeStartupDom() {
+    if (!startup) return;
+    if (startup.canvasVisibleAt === null) {
+      const canvas = document.querySelector('[data-testid="board-canvas"]');
+      if (canvas && getComputedStyle(canvas).visibility === 'visible') {
+        const { width, height } = canvas.getBoundingClientRect();
+        if (width > 0 && height > 0) startup.canvasVisibleAt = performance.now();
+      }
+    }
+    if (uiEdits && startup.editablePositionAt === null && startup.socket.snapshotDecodedAt !== null && positionReady(initialPosition)) {
+      startup.editablePositionAt = performance.now();
+    }
+    if (startup.canvasVisibleAt !== null && (!uiEdits || startup.editablePositionAt !== null)) startupObserver.disconnect();
+  }
 
   function nowAtController() {
     if (plan?.clockOffsetMs === undefined) return Date.now();
@@ -184,9 +224,16 @@ function observeBrowser(uiEdits) {
   }
 
   function receive(event) {
+    const snapshotReceivedAt = startup?.socket.snapshotDecodedAt === null && event.currentTarget === startupSocket
+      ? performance.now() : null;
     let message;
     try { message = JSON.parse(String(event.data)); } catch { return; }
     if (message.type === 'snapshot') {
+      if (snapshotReceivedAt !== null) {
+        // Time our existing parse instead of decoding the snapshot a second time for diagnostics.
+        startup.socket.snapshotReceivedAt = snapshotReceivedAt;
+        startup.socket.snapshotDecodedAt = performance.now();
+      }
       observed.snapshots++;
       observed.revision = message.revision;
       observed.initialObjects = message.objects.length;
@@ -209,6 +256,15 @@ function observeBrowser(uiEdits) {
       super(url, ...options);
       if (!/\/api\/boards\/[^/]+\/live$/.test(new URL(url, window.location.href).pathname)) return;
       socket = this;
+      if (startup?.socket.snapshotDecodedAt === null && !plan) {
+        startupSocket = this;
+        startup.socket.attempts++;
+        startup.socket.createdAt = performance.now();
+        startup.socket.openedAt = null;
+        this.addEventListener('open', () => {
+          if (startupSocket === this) startup.socket.openedAt = performance.now();
+        }, { once: true });
+      }
       this.addEventListener('message', receive);
       this.addEventListener('close', () => { observed.socketClosures++; });
     }
@@ -226,7 +282,7 @@ function observeBrowser(uiEdits) {
 
     database.transaction = function (...args) {
       const write = Reflect.apply(transaction, this, args);
-      if (!plan || this.name !== 'monapp-drafts' || write.mode !== 'readwrite' || !write.objectStoreNames.contains('operations')) return write;
+      if (!plan || this.name !== 'canevif-drafts' || write.mode !== 'readwrite' || !write.objectStoreNames.contains('operations')) return write;
       const changes = [];
       outboxTransactions.set(write, changes);
       // Register before the application attaches its completion handler, which can send in a microtask.
@@ -324,6 +380,10 @@ function observeBrowser(uiEdits) {
   }
 
   canvasPrototype.clearRect = function (...args) {
+    if (startup && !plan && startup.socket.snapshotDecodedAt !== null && startup.firstCanvasAfterSnapshot === null
+      && this.canvas.dataset?.testid === 'board-canvas') {
+      startup.firstCanvasAfterSnapshot = performance.now();
+    }
     if (this.canvas.dataset?.testid === 'board-canvas' && measuring()) {
       const time = performance.now();
       if (callbackProbe) callbackProbe.scene = true;
@@ -404,6 +464,7 @@ function observeBrowser(uiEdits) {
   }
 
   function start(configuration) {
+    startupObserver?.disconnect();
     plan = configuration;
     const canvas = document.querySelector('[data-testid="board-canvas"]');
     if (!canvas) throw new Error('Canvas non disponible.');
@@ -479,18 +540,40 @@ function observeBrowser(uiEdits) {
     }, 10);
   }
 
-  window.__monappBrowserLoad = {
+  function readStartup() {
+    const [navigation] = performance.getEntriesByType('navigation');
+    const entryScript = document.querySelector('script[type="module"][src]')?.src;
+    const resources = {};
+    for (const resource of performance.getEntriesByType('resource')) {
+      if (startup.socket.snapshotReceivedAt === null || resource.startTime > startup.socket.snapshotReceivedAt) continue;
+      const url = new URL(resource.name);
+      if (url.origin !== window.location.origin) continue;
+      const key = resource.name === entryScript ? 'entry'
+        : url.pathname === '/api/auth/me' ? 'session'
+          : /^\/assets\/Canvas-[\w-]+\.js$/.test(url.pathname) ? 'canvas'
+            : /^\/api\/boards\/[^/]+$/.test(url.pathname) && url.searchParams.get('metadata') === '1' ? 'metadata' : null;
+      if (key && !resources[key] && resource.responseEnd > 0) {
+        resources[key] = { startTime: resource.startTime, responseEnd: resource.responseEnd };
+      }
+    }
+    // Export only phase timestamps and counters. URLs stay in the document.
+    return { ...startup, resources, navigation: {
+      responseStart: navigation?.responseStart || null,
+      responseEnd: navigation?.responseEnd || null,
+      domContentLoaded: navigation?.domContentLoadedEventEnd || null,
+    } };
+  }
+
+  window.__canevifBrowserLoad = {
     ready: () => observed.snapshots > 0 && socket?.readyState === NativeSocket.OPEN,
-    positionReady: (x) => {
-      const position = document.querySelector(positionSelector);
-      return position?.valueAsNumber === x && !position.matches(':disabled');
-    },
+    positionReady,
     start,
     drainState: () => ({
       sent: observed.sent, acknowledged: observed.acknowledged, revision: observed.revision,
       uiEdits: ui && { pending: ui.inputs.length - observed.acknowledged, stored: ui.durable.size },
     }),
     result: () => ({ ...observed, visibility: document.visibilityState, diagnostics,
+      ...(startup ? { startup: readStartup() } : {}),
       gestureSlots: { ...gestureSlots, emitted: observed.gestures, skipped: gestureSlots.planned - observed.gestures,
         skippedAtEnd: gestureSlots.planned - (gestureSlots.lastEmittedSlot ?? -1) - 1 },
       ...(ui ? { uiEdits: {
@@ -547,7 +630,7 @@ async function fixture(url, dbPath) {
   const store = createStore(dbPath);
   try {
     const { draftScope } = store.snapshot(boardId, owner.id, { metadataOnly: true });
-    assert.ok(draftScope, 'Le responsable doit pouvoir initialiser le tableau de recette.');
+    assert.ok(draftScope, 'Le responsable doit pouvoir initialiser le tableau d’essai.');
     for (const object of objects) {
       store.applyOperation(boardId, owner.id, { id: randomUUID(), kind: 'create', object }, draftScope);
     }
@@ -556,14 +639,10 @@ async function fixture(url, dbPath) {
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, offset) => account(url, `Éditeur ${batch + offset + 1}`)));
-    for (const guest of guests) {
-      const shared = await request(url, `${path}/share`, {
-        cookie: owner.cookie, method: 'POST', body: { email: guest.email, role: 'editor' },
-      });
-      assert.equal(shared.status, 200);
-      actors.push(guest);
-    }
+    actors.push(...guests);
   }
+  grantEditors(dbPath, boardId, owner, actors.slice(1));
+  assert.equal(new Set(actors.map(({ id }) => id)).size, clients, 'Les comptes éditeurs d’essai doivent être distincts.');
   const targets = objects.sort((left, right) => Math.abs(left.x) + Math.abs(left.y) - Math.abs(right.x) - Math.abs(right.y))
     .slice(0, clients).map(({ id, x, y }) => ({ id, x, y }));
   return { owner, path, boardId, actors, targets };
@@ -644,31 +723,42 @@ function protocolActor(url, path, actor) {
 }
 
 async function browserActor(browser, url, boardId, actor, target) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const opening = values.diagnostics ? { timeOrigin: performance.timeOrigin, contextStarted: performance.now() } : null;
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'fr-FR' });
+  if (opening) opening.contextCreated = performance.now();
   const [name, value] = actor.cookie.split('=', 2);
   await context.addCookies([{ name, value, url, httpOnly: true, sameSite: 'Strict' }]);
-  await context.addInitScript(observeBrowser, values['ui-edits']);
+  await context.addInitScript(observeBrowser, { uiEdits: values['ui-edits'], includeStartup: values.diagnostics, initialPosition: target.x });
+  if (opening) opening.contextConfigured = performance.now();
   const page = await context.newPage();
+  if (opening) opening.pageCreated = performance.now();
   const pageErrors = [];
   page.on('pageerror', (error) => { if (pageErrors.length < 20) pageErrors.push(error.message); });
   const started = performance.now();
+  if (opening) opening.started = started;
   const objectLink = values['ui-edits'] ? `#object=${encodeURIComponent(target.id)}` : '';
   await page.goto(`${url}/?board=${encodeURIComponent(boardId)}${objectLink}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  if (opening) opening.domContentLoaded = performance.now();
   await page.getByTestId('board-canvas').waitFor({ state: 'visible', timeout: 30_000 });
-  await page.waitForFunction(() => window.__monappBrowserLoad?.ready(), { polling: 100, timeout: 30_000 });
-  const joinMs = performance.now() - started;
+  if (opening) opening.canvasVisible = performance.now();
+  await page.waitForFunction(() => window.__canevifBrowserLoad?.ready(), { polling: 100, timeout: 30_000 });
+  const ready = performance.now();
+  const joinMs = ready - started;
+  if (opening) opening.ready = ready;
   if (values['ui-edits']) {
-    await page.waitForFunction((x) => window.__monappBrowserLoad?.positionReady(x), target.x, { timeout: 30_000 });
+    await page.waitForFunction((x) => window.__canevifBrowserLoad?.positionReady(x), target.x, { timeout: 30_000 });
+    if (opening) opening.positionReady = performance.now();
     await page.getByRole('button', { name: 'Ajuster au contenu (0)', exact: true }).click();
   }
   return {
     page,
     calibrateClock: () => calibrateProbeClock(() => page.evaluate(() => performance.timeOrigin + performance.now())),
-    start: (plan) => page.evaluate((configuration) => window.__monappBrowserLoad.start(configuration), plan),
-    drainState: () => page.evaluate(() => window.__monappBrowserLoad.drainState()),
+    start: (plan) => page.evaluate((configuration) => window.__canevifBrowserLoad.start(configuration), plan),
+    drainState: () => page.evaluate(() => window.__canevifBrowserLoad.drainState()),
     async result() {
-      const observed = await page.evaluate(() => window.__monappBrowserLoad.result());
-      return { ...observed, pageErrors, joinMs };
+      const { startup, ...observed } = await page.evaluate(() => window.__canevifBrowserLoad.result());
+      return { ...observed, pageErrors, joinMs,
+        ...(opening ? { startup: { browser: startup, controller: opening } } : {}) };
     },
     async visibleRevision(expectedX) {
       if (values['ui-edits']) {
@@ -711,6 +801,13 @@ function summarizeDiagnostics(views) {
       meanFraction: mean, p95Fraction: p95 },
     mainCanvasDrawImagesPerScene: quantityStats(diagnostics.flatMap(({ drawImagesPerScene }) => drawImagesPerScene)),
   };
+}
+
+function summarizeStartup(views) {
+  return Object.fromEntries(['browser', 'controller', 'correlation'].map((clock) => [clock,
+    Object.fromEntries(Object.keys(views[0].startup[clock]).map((phase) => [phase,
+      stats(views.map(({ startup }) => startup[clock][phase]).filter(Number.isFinite))])),
+  ]));
 }
 
 function correlateUiRenders(views) {
@@ -760,7 +857,7 @@ function browserTopology(instances) {
     hostCount: null,
     physicalPlacementVerified: false,
     physicalPlacementManifest,
-    description: 'La recette de déploiement doit confirmer le placement physique à partir du manifeste. Les identifiants de processus Chromium identifient les instances sur chaque sonde.',
+    description: 'L’essai de déploiement doit confirmer le placement physique à partir du manifeste. Les identifiants de processus Chromium identifient les instances sur chaque sonde.',
   };
   const browserPids = distribution.flatMap((instance) => instance.browserPids);
   const gpuPids = distribution.flatMap((instance) => instance.gpuPids);
@@ -795,7 +892,7 @@ async function run() {
       }
       const probe = remote.probes[index];
       try { browserInstances.push(await chromium.connect(probe.endpoint, { timeout: 10_000 })); } catch {
-        throw new Error(`Connexion à la sonde ${probe.name} impossible. Vérifiez la redirection SSH et la version de Playwright.`);
+        throw new Error(`Connexion à la sonde ${probe.name} impossible. Vérifiez la liaison en boucle locale et la version de Playwright.`);
       }
     }
     const chromiumVersion = browserInstances[0].version();
@@ -816,7 +913,9 @@ async function run() {
     if (remote) topology.instances.forEach((instance, index) => { instance.chromium = browserInstances[index].version(); });
 
     const clocksBefore = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
-    const armTime = clocksBefore.length ? Math.max(2000, ...clocksBefore.map(({ roundTripMs }) => Math.ceil(roundTripMs * 8 + 500))) : 2000;
+    const longestClockRtt = Math.max(0, ...clocksBefore.map(({ roundTripMs }) => roundTripMs));
+    const armTime = Math.max(2000, Math.ceil(longestClockRtt * 8 + 500));
+    const armingMarginMs = Math.ceil(longestClockRtt / 2 + 1);
     const startAt = controllerNow() + armTime;
     const endAt = startAt + seconds * 1000;
     await Promise.all(rendered.map((peer, index) => {
@@ -824,45 +923,45 @@ async function run() {
         ? targets[(index + browserCount - 1) % browserCount].id : undefined;
       return peer.start(editorPlan(startAt, index, targets[index], remoteUiTargetId, clocksBefore[index]?.offsetMs));
     }));
-    if (remote && controllerNow() >= startAt) throw new Error('Les sondes n’ont pas pu se préparer avant le départ commun.');
+    const armingLeadMs = startAt - controllerNow();
+    if (remote && armingLeadMs <= armingMarginMs) {
+      throw new Error('Les sondes n’ont pas toutes confirmé leur préparation avant le premier départ possible.');
+    }
     protocol.forEach((peer, index) => peer.start(editorPlan(startAt, index + browserCount, targets[index + browserCount])));
-    clock = setInterval(() => {
-      const now = controllerNow();
-      for (const peer of protocol) peer.tick(now);
-    }, 10);
+    if (protocol.length) {
+      clock = setInterval(() => {
+        const now = controllerNow();
+        for (const peer of protocol) peer.tick(now);
+      }, 10);
+    }
     const traceStartAt = remote ? Date.now() + startAt - controllerNow() : startAt;
     const captures = tracing?.captureWindows(traceStartAt, seconds).then(
       (result) => ({ result }), (error) => ({ error: error.message }),
     );
-    await wait(Math.max(0, endAt - controllerNow()));
+    while (controllerNow() < endAt) await wait(endAt - controllerNow());
     clearInterval(clock);
     clock = null;
 
     const drainBudgetMs = 5000;
-    const drainStartedAt = controllerNow();
-    const drainUntil = drainStartedAt + drainBudgetMs;
     // Collecting the full traces can exhaust the deadline while updates arrive in the pages.
-    const readDrainStates = () => Promise.all(rendered.map((peer) => peer.drainState()));
-    let browserStates = await readDrainStates();
     const nodeViews = protocol.map(({ observed }) => observed);
-    function drainedRevision() {
+    async function readDrainedRevision() {
+      const browserStates = await Promise.all(rendered.map((peer) => peer.drainState()));
       const peers = [...browserStates, ...nodeViews];
       const expected = objectCount + sum(peers, 'acknowledged');
       const drained = peers.every((peer) => peer.sent === peer.acknowledged && peer.revision === expected
         && (!peer.uiEdits || (peer.uiEdits.pending === 0 && peer.uiEdits.stored === 0)));
       return drained ? expected : null;
     }
-    let revisionBeforeDeadline = drainedRevision();
-    while (revisionBeforeDeadline === null && controllerNow() < drainUntil) {
-      await wait(150);
-      browserStates = await readDrainStates();
-      revisionBeforeDeadline = drainedRevision();
-    }
-    const drainElapsedMs = controllerNow() - drainStartedAt;
-    if (drainElapsedMs > drainBudgetMs) revisionBeforeDeadline = null;
+    const { revision: revisionBeforeDeadline, elapsedMs: drainElapsedMs } = await awaitDrainedRevision({
+      endAt, budgetMs: drainBudgetMs, now: remote ? monotonicEpoch : controllerNow, readRevision: readDrainedRevision,
+    });
     const browserViews = await Promise.all(rendered.map((peer) => peer.result()));
     const clocksAfter = remote ? await Promise.all(rendered.map((peer) => peer.calibrateClock())) : [];
     const clocks = clocksBefore.map((before, index) => probeClockRun(before, clocksAfter[index]));
+    if (values.diagnostics) browserViews.forEach((peer, index) => {
+      peer.startup = browserStartupPhases(peer.startup.browser, peer.startup.controller, clocks[index]);
+    });
     const largestClockUncertainty = Math.max(0, ...clocks.map(({ uncertaintyMs }) => uncertaintyMs));
     const final = await request(service.url, path, { cookie: owner.cookie });
     assert.equal(final.status, 200);
@@ -904,7 +1003,7 @@ async function run() {
       ...(rendererAfterLoad ? { rendererAfterLoad } : {}),
       ...(remote ? { clockCalibration: {
         method: 'Neuf allers-retours par page, avant et après la charge. Le plus court estime le décalage au milieu de l’aller-retour. Le seuil de latence inclut l’incertitude estimée aux deux extrémités et la variation mesurée.',
-        largestUncertaintyMs: largestClockUncertainty,
+        largestUncertaintyMs: largestClockUncertainty, armingLeadMs, armingMarginMs,
       } } : {}),
       build: { ...build, directory: staticDir, unchanged: buildUnchanged },
       ...(trace ? { trace } : {}),
@@ -914,7 +1013,7 @@ async function run() {
         gestures: stationaryCamera ? { schedule: 'none', periodMs: null, phaseMs: null, phases: [] }
           : { schedule: 'monotonic-deadline-no-catchup', periodMs: gesturePeriod, phaseMs: gesturePhaseMs,
             phases: gesturePhases, ...(gestureMode ? { mode: gestureMode } : {}) },
-        network: remote ? 'Tableau unique servi en boucle locale. Les sondes utilisent les liaisons SSH configurées par l’opérateur, sans latence artificielle.' : 'Boucle locale, sans latence WAN injectée.',
+        network: remote ? 'Tableau et points d’accès aux sondes en boucle locale. L’opérateur configure le transport. Aucune latence artificielle injectée.' : 'Boucle locale, sans latence WAN injectée.',
         rendering: stationaryCamera
           ? 'Diagnostic Canvas2D dans la vue initiale, avec éditions et présence. Les horodatages rAF et les redessins du canevas ne mesurent pas la présentation sur écran.'
           : remote
@@ -954,7 +1053,7 @@ async function run() {
       measurements: { ...aggregates, browserJoinToCanvas: stats(browserViews.map((peer) => peer.joinMs)),
         protocolJoinToSnapshot: stats(nodeViews.map((peer) => peer.joinMs)),
         ...(values['ui-edits'] ? { uiEdits: summarizeUiEdits(browserViews) } : {}),
-        ...(values.diagnostics ? { diagnostics: summarizeDiagnostics(browserViews) } : {}),
+        ...(values.diagnostics ? { diagnostics: summarizeDiagnostics(browserViews), startup: summarizeStartup(browserViews) } : {}),
       },
       browsers: browserViews.map((peer, index) => ({ client: index + 1, browserInstance: instanceForClient(index) + 1, visibility: peer.visibility,
         acknowledged: peer.acknowledged, sent: peer.sent, sentPresence: peer.sentPresence, gestures: peer.gestures, gestureSlots: peer.gestureSlots,
@@ -966,7 +1065,8 @@ async function run() {
         ...Object.fromEntries(browserMeasurement.map((key) => [key, stats(peer[key])])),
         ...(remote ? { clock: { ...clocks[index], remoteToDrawUncertaintyMs: clocks[index].uncertaintyMs + largestClockUncertainty } } : {}),
         ...(peer.uiEdits ? { uiEdits: summarizeUiEdits([peer]) } : {}),
-        ...(values.diagnostics ? { diagnostics: { ...summarizeDiagnostics([peer]), phases: peer.diagnostics.phases, view: peer.diagnostics.view } } : {}),
+        ...(values.diagnostics ? { startup: peer.startup,
+          diagnostics: { ...summarizeDiagnostics([peer]), phases: peer.diagnostics.phases, view: peer.diagnostics.view } } : {}),
       })),
       individualEditors: snapshots.map((peer, index) => ({ client: index + 1, transport: index < browserCount ? 'browser' : 'websocket',
         sent: peer.sent, acknowledged: peer.acknowledged, sentPresence: peer.sentPresence, revision: observedRevisions[index],
@@ -1008,7 +1108,7 @@ async function run() {
     assert.equal(report.integrity.playwrightPageErrors.length, 0);
     assert.ok(buildUnchanged, 'Le build a changé pendant la mesure.');
     assert.ok(!trace?.error, trace?.error);
-    assert.ok(Object.values(report.thresholds).every(Boolean), 'Au moins un seuil de la recette navigateur est dépassé.');
+    assert.ok(Object.values(report.thresholds).every(Boolean), 'Au moins un seuil de l’essai navigateur est dépassé.');
   } finally {
     if (clock) clearInterval(clock);
     for (const peer of protocol) peer.close();
@@ -1019,4 +1119,10 @@ async function run() {
   }
 }
 
-await run();
+if (values['plan-only']) {
+  console.log(JSON.stringify({ clients, browserCount, browserProcessCount, nodeWebSocketClients: clients - browserCount,
+    probes: remote?.probes.map(({ name, pages }) => ({ name, pages })) ?? [],
+    hostCount: remote ? null : 1, physicalPlacementVerified: false, physicalPlacementManifest }));
+} else {
+  await run();
+}

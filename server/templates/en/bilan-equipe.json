@@ -1,0 +1,17 @@
+{
+ "name": "Team retrospective",
+ "description": "Four questions to look back on a stretch of work and choose one thing to try next.",
+ "keywords": "retro continuous improvement",
+ "texts": {
+  "Bilan d’équipe": "Team retrospective",
+  "Cinq minutes seul, dix minutes à lire, puis on choisit ensemble un seul essai pour la suite.": "Five minutes on your own, ten minutes to read, then choose one thing to try together.",
+  "Ce qui nous a portés": "What helped us",
+  "Une aide, une décision, un bon moment": "Some help, a decision, a good moment",
+  "Ce qui nous a freinés": "What slowed us down",
+  "Un obstacle, une attente, un flou": "An obstacle, a delay, something unclear",
+  "Ce que nous avons appris": "What we learned",
+  "Ce que l’on ferait autrement": "What we’d do differently",
+  "Ce que nous essayons ensuite": "What we’ll try next",
+  "Un essai, qui le lance, quand on en reparle": "One thing to try, who starts it, when we check in"
+ }
+}

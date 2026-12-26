@@ -22,7 +22,7 @@ mindmap
     N4("Choix (A) [1]")
 ```
 
-| Silhouette MonApp | Forme du fichier |
+| Silhouette Canevif | Forme du fichier |
 | --- | --- |
 | Rectangle | `N1["Texte"]` |
 | Rectangle arrondi, y compris la forme par défaut | `N1("Texte")` |

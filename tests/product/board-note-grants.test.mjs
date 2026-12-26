@@ -26,20 +26,20 @@ async function fixture(t) {
   async function restart(enabled = true) {
     await Promise.all(sockets.splice(0).map(socket => socket.close()));
     await app?.close();
-    const previous = process.env.MONAPP_BOARD_NOTE_API;
+    const previous = process.env.CANEVIF_BOARD_NOTE_API;
     try {
-      process.env.MONAPP_BOARD_NOTE_API = enabled ? '1' : '';
+      process.env.CANEVIF_BOARD_NOTE_API = enabled ? '1' : '';
       app = await startServer(database.path, { staticDir: null, secureCookies: false, boardNoteGrantNow: () => time });
     } finally {
-      if (previous === undefined) delete process.env.MONAPP_BOARD_NOTE_API;
-      else process.env.MONAPP_BOARD_NOTE_API = previous;
+      if (previous === undefined) delete process.env.CANEVIF_BOARD_NOTE_API;
+      else process.env.CANEVIF_BOARD_NOTE_API = previous;
     }
   }
   await restart();
   const owner = await account(app.url, 'Propriétaire des notes');
   const viewer = await account(app.url, 'Lecteur des notes');
   const memberCall = (actor, path, options = {}) => request(app.url, path, {
-    cookie: actor.cookie, ...options, headers: { 'X-MonApp-Account': actor.id, Origin: app.url, ...options.headers },
+    cookie: actor.cookie, ...options, headers: { 'X-Canevif-Account': actor.id, Origin: app.url, ...options.headers },
   });
   const create = async actor => {
     const result = await memberCall(actor, '/api/boards', { method: 'POST', body: { name: 'Tableau de recette' } });
@@ -55,7 +55,7 @@ async function fixture(t) {
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('set-cookie'), null);
-    if (response.status === 401) assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="MonApp"');
+    if (response.status === 401) assert.equal(response.headers.get('www-authenticate'), 'Bearer realm="Canevif"');
     return { status: response.status, data: await response.json() };
   }
   async function item(id, objectId, token, { method = 'GET', key, expected, body } = {}) {
@@ -91,7 +91,7 @@ test('note token availability follows the local transport on HTTP and WebSocket'
 
   const local = new URL(f.url);
   const host = 'tableau-lan.example.test:' + local.port;
-  const headers = { Host: host, Origin: 'http://' + host, Cookie: f.owner.cookie, 'X-MonApp-Account': f.owner.id };
+  const headers = { Host: host, Origin: 'http://' + host, Cookie: f.owner.cookie, 'X-Canevif-Account': f.owner.id };
   async function getViaLanHost(path) {
     const response = await new Promise((resolve, reject) => {
       const outgoing = httpRequest(new URL(path, local), { headers, signal: AbortSignal.timeout(4_000) }, resolve);
@@ -132,14 +132,14 @@ test('the owner issues a creation-only bearer and a single canonical write reach
   assert.equal((await f.memberCall(f.owner, boardRoute(id))).data.boardNoteGrants, true);
   assert.equal((await f.memberCall(f.viewer, boardRoute(id))).data.boardNoteGrants, undefined);
   assert.equal((await f.issue(id, f.viewer)).status, 403);
-  const badPin = await f.memberCall(f.owner, grantsRoute(id), { method: 'POST', body: grantInput, headers: { 'X-MonApp-Account': f.viewer.id } });
+  const badPin = await f.memberCall(f.owner, grantsRoute(id), { method: 'POST', body: grantInput, headers: { 'X-Canevif-Account': f.viewer.id } });
   assert.equal(badPin.data.code, 'note_grant_account_changed');
   assert.equal((await f.issue(id, f.owner, { ...grantInput, lifetime: '24h' })).status, 400);
 
   const created = await f.issue(id);
   assert.equal(created.status, 201);
   const { grant, token } = created.data;
-  assert.ok(/^monapp_note_[a-zA-Z0-9_-]{43}$/u.test(token));
+  assert.ok(/^canevif_note_[a-zA-Z0-9_-]{43}$/u.test(token));
   assert.equal(Date.parse(grant.expiresAt) - Date.parse(grant.createdAt), hour);
   const listed = await f.memberCall(f.owner, grantsRoute(id));
   assert.deepEqual(listed.data, { grants: [grant] });
@@ -166,7 +166,7 @@ test('the owner issues a creation-only bearer and a single canonical write reach
   const event = await socket.next(event => event.type === 'op' && event.op?.object?.id === first.data.objectId);
   assert.equal(event.revision, 1);
   assert.equal(event.userId, f.owner.id);
-  assert.deepEqual(event.op.object, { ...input, id: first.data.objectId, type: 'sticky', w: 188, h: 160, fill: '#ffe28a' });
+  assert.deepEqual(event.op.object, { ...input, id: first.data.objectId, type: 'sticky', w: 160, h: 160, fill: '#ffe28a' });
   assert.equal((await f.post(id, token, key, { ...input, y: 300 })).data.code, 'note_grant_request_changed');
   const state = await f.memberCall(f.viewer, boardRoute(id));
   assert.equal(state.data.revision, 1);
@@ -219,7 +219,7 @@ test('explicit management applies one guarded update and delete to a note from t
   assert.equal(managed.status, 201);
   assert.equal(managed.data.grant.scope, 'manage-created');
   const { grant, token } = managed.data;
-  assert.match(token, /^monapp_note_manage_[a-zA-Z0-9_-]{43}$/u);
+  assert.match(token, /^canevif_note_manage_[a-zA-Z0-9_-]{43}$/u);
   const ordinary = await f.post(id, creationOnly);
   assert.equal(ordinary.status, 201);
   assert.equal((await f.item(id, ordinary.data.objectId, creationOnly)).data.code, 'note_grant_scope');
@@ -301,4 +301,28 @@ test('note management respects a lock, a private round and a new generation of t
   await send({ kind: 'create', object });
   assert.equal((await f.item(id, objectId, token)).status, 404);
   assert.equal((await f.memberCall(f.owner, boardRoute(id))).data.objects[0].id, objectId);
+});
+
+test('a script removes its note from a grid area, and the grid closes up in the same transaction', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const id = await f.create(f.owner);
+  const { data: { token } } = await f.issue(id, f.owner, { ...grantInput, scope: 'manage-created' });
+  const [first, second] = [(await f.post(id, token)).data.objectId, (await f.post(id, token)).data.objectId];
+  const scene = async () => (await f.memberCall(f.owner, boardRoute(id))).data;
+  const { objects, draftScope, revision } = await scene();
+  const organized = await f.memberCall(f.owner, boardRoute(id) + '/grid-areas', { method: 'POST', body: {
+    id: randomUUID(), draftScope, observedRevision: revision, areas: [{ id: 'grille', expected: null, next: { x: 0, y: 0, w: 400, text: '', noteIds: [first, second] } }],
+    notes: objects.map(({ id: noteId, x, y, w, h }) => ({ id: noteId, expected: { x, y, w, h, parentId: null } })) } });
+  assert.equal(organized.status, 200, JSON.stringify(organized.data));
+  const { socket } = await f.open(id, f.owner);
+  const place = (await scene()).objects.find(object => object.id === first);
+  const { etag } = await f.item(id, first, token);
+  const removed = await f.item(id, first, token, { method: 'DELETE', key: randomUUID(), expected: etag });
+  assert.equal(removed.status, 200, JSON.stringify(removed.data));
+  const after = await scene();
+  assert.deepEqual(after.objects.find(object => object.id === 'grille').gridArea.noteIds, [second]);
+  const { x, y } = after.objects.find(object => object.id === second);
+  assert.deepEqual({ x, y }, { x: place.x, y: place.y });
+  await socket.next(event => event.revision === after.revision);
+  assert.ok(after.revision > removed.data.revision, 'le rangement suit la suppression');
 });

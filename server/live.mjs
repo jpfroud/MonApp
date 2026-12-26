@@ -1,14 +1,57 @@
+import { isFormerLivePage } from './former-name.mjs';
+import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
+import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
+import { createBoardDesks } from './board-desks.mjs';
+import { comesBack, createWorkshopKeeper, returnDelay, tabName, touchInterval } from './live-workshops.mjs';
+import { isLeaseLost } from './database.mjs';
+import { workshopToolsProjection } from './workshop-tools.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
+import { createTypingPreviews, typingInput } from './typing-previews.mjs';
+import { createObjectMotions, motionInput } from './object-motions.mjs';
+import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
+import { createLivePace, quickInterval } from './live-pace.mjs';
+import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
+import { followedView, viewTimes } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
-import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
-import { canComment, canEdit } from './store.mjs';
+import { originCanvasBounds } from './board-canvas-bounds.mjs';
+import { canvasCommitLimit } from './canvas-commit-limit.mjs';
+import { copiesTables, createOpenings, createSessionReads, openingExtras, openingRequest } from './live-opening.mjs';
+import { imageSizeBatchType } from './image-sizing.mjs';
+import { withoutBoardTags } from './board-tags.mjs';
+import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
+import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType,
+  objectRichFontInput, objectRichFontBatchType } from './mind-map-rich-font.mjs';
+import { mindMapLinkOperationInput } from './mind-map-link.mjs';
+import { legacyMindMapBranchProjection } from './mind-map-branch-style.mjs';
+import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
+import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
+import { tableObjectPatch } from './table-content-patch.mjs';
+import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
+import { richCopyBatchInput } from './board-rich-copy.mjs';
+import { noteDragBatchType } from './note-drag.mjs';
+import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
+import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { scenePlacementRuns } from './scene-placement.mjs';
+import { firstReactions, liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
+import { createSharedPresentations, presentsRootFrame, sharedPresentationTypes } from './shared-presentation.mjs';
+import { stickyReactionCountsInput, stickyReactionCountsLimit, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
+import { canComment, canEdit, maximumTableCopies } from './store.mjs';
+import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
+import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
+import { heldEditBatchType, heldEditInput } from './held-edit.mjs';
+import { strokeCutBatchType, strokeCutInput } from './stroke-cut.mjs';
+import { updateBatchLimit } from './turn-batch.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
-  coordinate, diagramMoveOperationInput, documentMergeOperationInput, identifier, invalid, operationInput, RequestError, requireRecord, requiredText } from './validation.mjs';
+  coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
+  identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
+  richCellOperationInput, richTextOperationInput, stickyStyleBatchInput, textBackgroundOperationInput } from './validation.mjs';
+import { colorBatchInput, colorBatchType } from './text-background-batch.mjs';
+import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 
 const presenceInterval = 100;
@@ -16,45 +59,104 @@ const cursorChatBusyInterval = 1000;
 const cursorChatBusyNotice = JSON.stringify({
   type: 'error', code: 'cursor_chat_busy', message: 'Le chat du curseur est ouvert dans un autre onglet.',
 });
-const focusRequestInterval = 5_000;
-const reactionInterval = 800;
-const reactionKinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
+const reactionCountReadsPerSecond = 8;
 const laserInterval = 50;
 const laserLifetime = 900;
 const laserPointLimit = 24;
 const laserMessageLimit = 2048;
 const laserStreamLimit = 16;
+/** Aperçus d’une personne retenus derrière ses propres écritures : une base lente ne les fait pas s’accumuler. */
+const heldPreviewLimit = 64;
+/** Écritures d’un compte qui attendent la base, toutes ses connexions ensemble. */
+const waitingWriteLimit = 128;
+/** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
+const waitingWorkLimit = 1000;
+const supposedWriteTime = 60;
+/** Écritures seules d’une page dans la file, celle qui part comprise : une seule peut durer une demi-seconde, et le tableau les joue de toute façon une à une. */
+const waitingApart = 2;
+/** Messages d’une page gardés derrière ses écritures : bien plus qu’un curseur pendant la plus longue attente de la base. */
+/** Temps laissé aux écritures en cours avant de céder un tableau à un autre pod. */
+const releaseLimit = 5000;
+const inboxLimit = { messages: 6000, bytes: 8 * 1024 * 1024 };
 const laserBurst = 2;
 const operationInterval = 12;
+/** Caractères d’un tableau encodé que le serveur garde pour les prochaines arrivées. */
+const sceneCacheLimit = 6 * 1024 * 1024;
 const operationBatchLimit = 128 * 1024;
 const documentMergeMessageLimit = 64 * 1024;
+const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
+const areaOperationLimit = 2 * areaBatchLimit;
+/** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
+const accountConnectionLimit = 40;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
+const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete'], [noteDragBatchType, 'create']]);
+const richRemovalBatchKinds = new Map([
+  ['op-batch-remove-with-text-formats', 'delete'],
+  ['op-batch-restore-removed-with-text-formats', 'create'],
+]);
+const sketchCutBatchKinds = new Map([
+  ['op-batch-cut-with-sketches', 'delete'],
+  ['op-batch-restore-cut-with-sketches', 'create'],
+]);
+const gridCutBatchType = 'op-batch-cut-grid-areas';
+const gridCopyBatchKinds = new Map([['op-batch-create-grid-areas', 'create'], ['op-batch-delete-grid-areas', 'delete'], [gridCutBatchType, 'delete']]);
 const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
-const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
+/** Une manche privée pleine, avec ses autres notes. */
+const sharedLimit = 48 * 1024 * 1024;
+/** Attente la plus longue entre deux parts d’une révélation, quand une liaison lente n’a pas fini de recevoir. */
+const revealPauseMs = 250;
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
-
-function presenceColor(id) {
-  return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
-}
 
 function rejectUpgrade(socket, status, reason) {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
 export function publicOperation(operation) {
+  if (operation.gridPlace !== undefined) {
+    const { gridPlace, ...applied } = operation;
+    operation = applied;
+  }
+  operation = withoutBoardTags(operation);
+  if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
+    const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
+    operation = applied;
+  }
+  if (operation.stickyStyleBatchHash !== undefined || operation.expectedStickyStyle !== undefined) {
+    const { stickyStyleBatchHash, expectedStickyStyle, ...applied } = operation;
+    return applied;
+  }
+  if (operation.connectorAttachment !== undefined) {
+    const { connectorAttachment, ...applied } = operation;
+    return applied;
+  }
+  if (operation.stickyLockBatchDigest !== undefined || operation.facilitatorLockBatch !== undefined
+    || operation.facilitatorLockRequestHash !== undefined) {
+    const { stickyLockBatchDigest, facilitatorLockBatch, facilitatorLockRequestHash, ...applied } = operation;
+    return applied;
+  }
+  if (operation.expectedMindMapLink !== undefined) {
+    const { expectedMindMapLink, ...applied } = operation;
+    return applied;
+  }
   if (operation.expectedTableFields !== undefined) {
     const { expectedText, expectedTableFields, patch, ...applied } = operation;
-    return { ...applied, patch: { text: patch.text } };
+    return { ...applied, patch: tableObjectPatch(patch) };
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
-    || operation.expectedDocumentRevision !== undefined) {
+    || operation.expectedConnectionStyle !== undefined || operation.expectedConnectionStyleHash !== undefined || operation.connectionStyleBatchHash !== undefined
+    || operation.expectedPrototypeBranch !== undefined || operation.expectedPrototypeRevision !== undefined || operation.prototypeBranchVersion !== undefined
+    || operation.expectedDocumentRevision !== undefined || operation.stickyFillBatchHash !== undefined || operation.stickyClearBatchHash !== undefined
+    || operation.stickyTextSizeBatchHash !== undefined || operation.stickyTypographyBatchHash !== undefined
+    || operation.stickyTagsBatchHash !== undefined || operation.stickyAppearanceBatchHash !== undefined || operation.mindMapStyleBatchHash !== undefined) {
     const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedPrototypeTargetId,
-      expectedDocumentRevision, ...applied } = operation;
+      expectedPrototypeBranch, expectedPrototypeRevision, prototypeBranchVersion, expectedDocumentRevision, expectedConnectionStyle, expectedConnectionStyleHash,
+      connectionStyleBatchHash,
+      stickyFillBatchHash, stickyTextSizeBatchHash, stickyTypographyBatchHash, stickyTagsBatchHash, stickyAppearanceBatchHash, stickyClearBatchHash, mindMapStyleBatchHash, ...applied } = operation;
     return applied;
   }
   if (operation.expectedCreatedRevision !== undefined) {
@@ -68,6 +170,9 @@ export function publicOperation(operation) {
   return operation;
 }
 
+/** Ces lots se jugent aussi sur l’atelier en cours, que seule la salle connaît. */
+const knowsLiveWorkshop = new Set(['applyStickyClearBatch', 'applyMindMapRichFontBatch', 'applyStickyRichFontBatch', 'applyObjectRichFontBatch', 'applyStickyStyleBatch']);
+
 function publicCommit(commit) {
   if (!commit.tableFields?.rowLayout) return commit;
   const { rowLayout, ...tableFields } = commit.tableFields;
@@ -76,17 +181,28 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}, desks = createBoardDesks({ store }), pods, relay = () => undefined, rightsEpoch = () => 0) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
   const connectedUsers = new Map();
+  /** Ouvertures en cours de lecture, par compte. */
+  const opening = new Map();
+  const openBoard = createOpenings(desks);
+  const readSession = createSessionReads(desks);
+  let closing = false;
   const encodeSnapshot = createLiveSnapshotEncoder();
   const organizationSsoActive = store.organizationSsoActive === true;
   const canvasWriteGroupEnabled = groupCanvasWrites === true;
-  let canvasWrites = [];
-  let canvasWriteTimer;
-  if (canvasWriteGroupEnabled) store.setCanvasWriteBarrier(flushCanvasWrites);
+  /** Gestes d’un même envoi : peu quand il occupe ce fil, davantage quand un poste s’en charge. */
+  const groupLimit = () => desks.parallel ? canvasCommitLimit : 32;
+  /** Salles dont des gestes groupés attendent leur envoi. */
+  const waitingRooms = new Set();
+  /** Derniers objets encodés de quelques tableaux : une arrivée ne les demande qu’une fois par révision. */
+  const scenes = new Map();
+  // Une lecture à un instant donné ne change rien pour personne : seules les écritures de ce fil attendent les postes.
+  if (canvasWriteGroupEnabled) store.setCanvasWriteBarrier(mode => { if (mode !== 'DEFERRED' || !desks.parallel) flushCanvasWrites(); });
+  store.onDatabaseWrite?.(() => settleDesks());
   const ssoCloseReason = 'Organization verification required';
 
   function closeExpiredSso(client) {
@@ -118,18 +234,162 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     schedule();
   }
 
-  function sendSnapshot(client, snapshot) {
+  /**
+   * Retard d’un client, sans compter le contenu complet que le serveur vient de lui remettre : un tableau chargé de photos le dépasse à lui seul.
+   * Un seul est excusé à la fois : un client qui ne lit plus est coupé au lieu d’empiler des tableaux entiers.
+   */
+  function lagging(client) {
+    return client.socket.bufferedAmount - (client.snapshotBytes ?? 0) > durableBufferLimit;
+  }
+
+  /** `opening` : ce qu’un poste vient de lire pour cette arrivée, session et accès compris (live-opening.mjs). */
+  function sendSnapshot(client, snapshot, opening) {
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
-    send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorStepActions: true, diagramMoves: true, documentMerges: true,
+    // La page efface ses aperçus à chaque état complet : elle les reçoit de nouveau ensuite.
+    if (client.typingPreviews) client.room.typingPending.add(client);
+    if (client.objectMotions) client.room.motionPending.add(client);
+    const richText = client.richTextSupported;
+    if (!opening && (richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
+      return disconnect(client, 'Board access ended');
+    }
+    const extras = opening?.extras ?? openingExtras(store, client.boardId, client, snapshot);
+    const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
+      ...(client.canvasBounds && { canvasBounds: extras.canvasBounds }),
+      ...(client.canvasCenter && { canvasCenter: true }),
+      ...(client.boardSettings && { boardSettings: extras.boardSettings }),
+      ...(client.colorBatches && { colorBatches: true }),
+      ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
+      stickyTagBatches: true,
+      commentPlaces: true,
+      stickyAppearanceBatches: true,
+      connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
+      contentLibrary: true,
+      templates: true,
+      fileTiles: true,
+      imageCropActions: true,
+      ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true, croppedIcons: true }),
+      ...(client.stickyLockBatches && { stickyLockBatches: true }),
+      ...(client.selectionLockBatches && { selectionLockBatches: true }),
+      ...(client.facilitatorLockBatches && { facilitatorLockBatches: true }),
+      ...(client.facilitatorLockV3Release && store.facilitatorLockV3ReleaseSupported() && { facilitatorLockV3Release: true }),
+      ...(client.facilitatorLockV3Placement && store.facilitatorLockV3PlacementSupported() && { facilitatorLockV3Placement: true }),
+      ...(client.parentAreas && { parentAreas: true }),
+      ...(client.parentAreas && { parentAreaObjects: true }),
+      ...(client.parentAreaOutline && { parentAreaOutline: true }),
+      ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
+      ...(client.imageSizeBatches && { imageSizeBatches: true }),
+      ...(client.textResize && { textResize: true }),
+      ...(client.stickyClearBatches && { stickyClearBatches: true, stickyClearLook: true, stickyContentSwap: true }),
+      ...(client.stickyStyleBatches && { stickyStyleBatches: true }),
+      ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
+      ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
+      ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
+      ...(client.stickyRichFontBatches && { stickyRichFontBatches: true }),
+      ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
+      ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
+      ...(client.layerStepBatches && { layerStepBatches: true }),
+      ...(client.followControls && { followControls: true }),
+      ...(client.typingPreviews && { typingPreviews: true }),
+      ...(client.objectMotions && { objectMotions: true }),
+      ...(client.reactionBursts && { reactionBursts: true }),
+      ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
+      ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
+      prototypeBranchAnd: true, largeText: true,
+      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true, drawingChoices: true, handRoutes: true,
+      ...(client.presentationOutline && { presentationOutline: true }),
+      ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
+      ...(client.outlineCovers && { outlineCovers: extras.outlineCovers }),
+      ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
+      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true, presentationOutlineObjects: true, presentationOutlineSketches: true }),
+      ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
+      ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
+      ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),
+      ...(client.presentationPlan && { presentationPlan: true }),
+      ...(client.presentationOutlineFrameVeil && { presentationOutlineFrameVeil: true }),
+      ...(client.objectShapeConversions && { objectShapeConversions: true }),
+      ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
+      ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
+      ...(client.noteConversionReleases && { noteConversionReleases: true }),
+      ...(client.objectConversionLooks && { objectConversionLooks: true, conversionTextSize: true, conversionNoteFormats: true }),
+      ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
+      ...(client.gridAreaCut && { gridAreaCutBatches: true }),
+      ...(client.workshopTools && { workshopTools: extras.workshopTools }),
+      ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
+      ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
+      ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
+      ...(client.workshopShapePaste && { workshopShapePaste: true }),
+      ...(client.richCopy && { noteDragCopies: true }),
+      ...(client.objectDragCopies && { objectDragCopies: true }),
+      ...(client.stickySketchClipboard && { stickySketchClipboard: true }),
+      ...(client.stickyReactions && { stickyReactions: true }),
+      ...(client.stickyReactions && client.stickyReactionNames && store.stickyReactions.namesAvailable && { stickyReactionNames: true }),
+      ...(client.stickyReactionCountsPrincipal && { stickyReactionCounts: true, stickyReactionCountsLimit, stickyReactionToggle: true }),
+      ...(client.nativeObjectEditors && { nativeObjectEditors: true }),
+      ...(client.nativeObjectInformation && { nativeObjectInformation: true }),
+      ...(client.objectEditors && { objectEditors: true }),
+      ...(client.noteEditors && { noteEditorBadges: extras.noteEditorBadges, stickyInformation: true }),
+      ...(client.objectActivity && { objectActivity: true }),
       boardNoteGrants: client.noteGrantsAvailable ? snapshot.boardNoteGrants : undefined,
+      ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
+        ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
+        ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
+        ...(client.richTextFeatures.highlights && { highlights: true }),
+        ...(client.richTextFeatures.cells && { cells: true }),
+        ...(client.richTextFeatures.cellLists && { cellLists: true }),
+        ...(client.richTextFeatures.cellLinks && { cellLinks: true }),
+        ...(client.richCopy && { createBatch: true, deleteBatch: true }) },
+      textFormats: extras.textFormats }),
+      ...(client.richTextFeatures.cells && { tableTextFormats: extras.tableTextFormats
+        .flatMap(({ objectId, format }) => {
+          const projected = projectTableRichCellFormat(format, client.richTextFeatures);
+          return projected ? [{ objectId, format: projected }] : [];
+        }) }),
+      ...(copiesTables(client) && { tableLayouts: extras.tableLayouts }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
-      organizationProofRemainingMs: remaining }));
+      ...(client.tab && { breakoutIdle: !client.room.breakoutSession }),
+      organizationProofRemainingMs: remaining }, opening?.scene);
+    sendWhole(client, content);
+  }
+
+  /** Un contenu lourd mais unique, que le serveur vient de remettre : il n’est pas un retard de ce client. */
+  function sendWhole(client, content) {
+    if (client.snapshotQueued) return send(client, content);
+    client.snapshotQueued = Boolean(sendExcused(client, content, () => { client.snapshotQueued = false; }));
+  }
+
+  /** Un contenu lourd dont tous reçoivent les mêmes octets : chaque part s’ajoute à ce que ce client n’a pas à rattraper, jusqu’à `sharedLimit`. */
+  function sendShared(client, content) {
+    if ((client.snapshotBytes ?? 0) > sharedLimit) return send(client, content);
+    sendExcused(client, content);
+  }
+
+  /** Parti du serveur, ce contenu n’excuse plus que lui-même : un autre peut encore attendre derrière. */
+  function sendExcused(client, content, gone) {
+    const queued = client.socket.bufferedAmount;
+    let excused = 0;
+    if (!send(client, content, false, () => { client.snapshotBytes -= excused; gone?.(); })) return;
+    excused = client.socket.bufferedAmount - queued;
+    client.snapshotBytes = (client.snapshotBytes ?? 0) + excused;
+    return true;
+  }
+
+  /** Une révélation, images comprises : encodée une fois pour tous, comme un collage d’images. */
+  function broadcastRevealed(room, operations) {
+    broadcastOperationBatch(room, operations, (_room, message) => {
+      const payload = Buffer.from(JSON.stringify(message));
+      for (const client of room.clients) if (canReceiveContribution(client)) sendShared(client, payload);
+    });
   }
 
   function deliveryOpen(client) {
-    return !client.closed && !client.accessRevoked && client.socket.readyState === WebSocket.OPEN;
+    if (client.closed || client.accessRevoked || client.adrift || client.socket.readyState !== WebSocket.OPEN) return false;
+    if (!pods || pods.alive()) return true;
+    // Un pod isolé de la base ne sait plus qui a encore le droit de lire. La page aura manqué ceci : elle recommence, même si le bail revient.
+    client.adrift = true;
+    queueMicrotask(() => disconnect(client, 'Board moved', 1012, false));
+    return false;
   }
 
   function canDeliver(client) {
@@ -145,16 +405,99 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return store.liveAccess(client.boardId, client.ssoPrincipal)?.board ?? null;
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp workshop scope:', error.code ?? error.name);
+      else console.error('Canevif workshop scope:', error.code ?? error.name);
       return null;
     }
   }
 
+  /** Le temps laissé à une page coupée pour revenir ; un essai le raccourcit. */
+  const { graceMs = returnDelay } = sharedPresentationOptions ?? {};
+  /** L’atelier en cours s’enregistre à mesure : le pod suivant, ou celui-ci après un redémarrage, le reprend (live-workshops.mjs). */
+  const workshops = createWorkshopKeeper({
+    alive: boardId => rooms.has(boardId),
+    save(boardId, kind, kept, done) {
+      const run = () => desks.run(boardId, 'workshop', [kind, kept], done, 'write');
+      try { if (pods) pods.guard(boardId, run); else run(); } catch (error) { done(error); }
+    },
+    onError(boardId, error) {
+      if (isLeaseLost(error)) {
+        pods?.doubt();
+        closeBoard(boardId);
+        return true;
+      }
+      console.error('Canevif live workshop:', error.code ?? error.name);
+      return closing;
+    },
+  });
+  const workshopTimer = setInterval(() => {
+    for (const boardId of [...rooms.keys()]) workshops.refresh(boardId);
+  }, touchInterval).unref();
+  const keeps = kind => ({
+    keep: (room, kept, then) => workshops.keep(room.boardId, kind, kept, then),
+    whenKept: (room, then) => workshops.settled(room.boardId, kind, then),
+  });
+  /** La salle se ferme sans que l’atelier soit fini : ses délais s’arrêtent, et la base garde de quoi le reprendre. */
+  function abandonWorkshops(room) {
+    presentations.abandon(room);
+    breakouts.abandon(room);
+  }
+  /** Une salle neuve retrouve l’atelier enregistré avant que la première page reçoive le tableau : un voile est déjà posé, un curseur déjà masqué. */
+  function resumeWorkshops(room, read) {
+    const { boardId } = room;
+    const found = read ?? store.liveWorkshops.read(boardId);
+    for (const [kind, activity] of [['follow', followControl], ['presentation', presentations], ['breakout', breakouts]]) {
+      // Ce qui n’est pas encore en base est plus récent que ce qu’on y a lu : une fin, ou un voile.
+      const pending = workshops.pending(boardId, kind);
+      const saved = pending ? pending.kept && { ...pending.kept, hostName: store.liveWorkshops.hostName(pending.kept.hostId) } : found[kind];
+      if (saved) {
+        const { hostName, ...kept } = saved;
+        if (!pending) workshops.adopt(boardId, kind, kept);
+        try { activity.resume(room, saved, Date.now()); continue; } catch (error) {
+          // La base ne répond pas : l’appelant n’ouvre pas la salle. Une ligne mal formée, elle, le resterait à chaque essai.
+          if (!(error instanceof TypeError)) throw error;
+          console.error('Canevif live workshop:', error.name);
+        }
+      } else if (pending || saved === undefined) continue;
+      // Illisible : une page sous voile y reste d’elle-même, et les curseurs restent masqués.
+      activity.abandon?.(room);
+      const hidden = kind === 'follow' ? { hostId: null, held: false, hideCursors: true } : null;
+      if (hidden) followControl.resume(room, hidden, Date.now());
+      workshops.keep(boardId, kind, hidden);
+    }
+    // Repris tard, l’atelier serait bientôt pris pour abandonné : il s’enregistre de nouveau avant de se montrer.
+    workshops.refresh(boardId);
+  }
+
   const presentations = createSharedPresentations({
+    ...keeps('presentation'),
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
-    readDeck: store.presentationSequences.sharedDeck,
+    readDeck: store.presentationSequences.sharedDeck, readPlan: store.sharedPresentationPlan,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    requireFreeView: client => followControl.requireFreeView(client),
+    announce({ boardId }) {
+      visitorPresence?.presentationChanged(boardId);
+      visitorAudience?.presentationChanged(boardId);
+    },
+    canReceiveOutlineTarget(client) {
+      return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
+        && hasPresentationSession(client) && Boolean(workshopRights(client));
+    },
+    resolveOutlineTarget(client, id, generation, kind) {
+      if (client.room.privateRoundActive || client.room.breakoutSession || !hasPresentationSession(client)) return null;
+      const { user, hash } = client.session;
+      const principal = client.ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
+      try { return store.resolvePresentationOutlineFocus(client.boardId, user.id, client.draftScope, id, generation, principal, kind); }
+      catch (error) {
+        if (error instanceof RequestError) return null;
+        throw error;
+      }
+    },
     editorScope(client) {
+      // L’animateur absent n’a plus de session à relire : seul son accès au tableau compte, et rien sous une connexion d’entreprise.
+      if (client.away) {
+        const rights = organizationSsoActive ? null : store.access(client.boardId, client.session.user.id);
+        return rights && canEdit(rights.role) ? rights.draft_scope : null;
+      }
       if (!hasPresentationSession(client)) return null;
       const rights = workshopRights(client);
       return rights && canEdit(rights.role) && rights.draft_scope === client.draftScope ? rights.draft_scope : null;
@@ -176,6 +519,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
   }, sharedPresentationOptions);
   const breakouts = createBreakoutFrames({
+    ...keeps('breakout'),
     send: sendGroupEvent,
     flushOperations,
     readDeck: store.presentationSequences.sharedDeck,
@@ -194,7 +538,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const rights = store.access(boardId, userId);
       return rights && canEdit(rights.role) ? rights.draft_scope : null;
     },
-  });
+    canFacilitate: store.canFacilitate,
+  }, { graceMs });
   function callDeadline(client) {
     if (!canDeliver(client)) return null;
     const session = store.sessionInfo(client.session.hash);
@@ -207,7 +552,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp call session scope:', error.code ?? error.name);
+      else console.error('Canevif call session scope:', error.code ?? error.name);
       return null;
     }
   }
@@ -255,7 +600,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     onGroupAdmissionActive(admission, roomName) {
       watchGroupAdmission(admission, roomName);
       void sendGroupMediaTicket(admission, roomName).catch(() => {
-        console.error('MonApp group media ticket issuance failed');
+        console.error('Canevif group media ticket issuance failed');
       });
     },
     onGroupAdmissionClosed(admission) {
@@ -274,8 +619,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     send(client, message) {
       if (!canDeliver(client) || client.session.expiresAt <= Date.now()) return false;
-      const ceiling = message.type === 'call-status' ? durableBufferLimit : ephemeralBufferLimit;
-      if (client.socket.bufferedAmount > ceiling) {
+      if (message.type === 'call-status' ? lagging(client) : client.socket.bufferedAmount > ephemeralBufferLimit) {
         if (message.type === 'call-ended' || message.type === 'call-status') client.socket.terminate();
         return false;
       }
@@ -289,43 +633,78 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }) : null;
   const callTimer = calls ? setInterval(() => calls.tick(), 5000).unref() : undefined;
   const automaticVersions = startAutomaticVersions(store.versions, {
-    ...versionOptions,
-    onChange(boardId) {
-      for (const client of rooms.get(boardId)?.clients ?? []) {
-        if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
-      }
-    },
+    ...versionOptions, onChange: publishVersionsChanged,
   });
 
-  function detach(client, editingDeparture = true) {
+  function publishVersionsChanged(boardId) {
+    for (const client of rooms.get(boardId)?.clients ?? []) {
+      if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
+    }
+  }
+
+  /** Un second onglet garde la couleur du premier ; deux personnes présentes n’ont pas la même tant qu’il en reste. */
+  function arrivalColor(room, userId) {
+    for (const { presence } of room.clientsByUser.get(userId) ?? []) return presence.color;
+    return freePresenceColor(userId, new Set([...[...room.clients].map(({ presence }) => presence.color), ...visitorPresence?.colors(room.boardId) ?? []]));
+  }
+
+  /** `returns` : la page n’a pas voulu partir et se reconnecte ; sa place dans l’atelier l’attend. */
+  function detach(client, editingDeparture = true, returns = false) {
+    // Une page ancienne ne dit pas son nom d’onglet : rien ne la reconnaîtrait à son retour.
+    if (!client.tab) returns = false;
     if (client.closed) return;
     client.closed = true;
+    visitorComments?.forget(client);
     if (client.ssoTimer) clearTimeout(client.ssoTimer);
     const { room, session } = client;
     const userId = session.user.id;
     room.clients.delete(client);
     room.presencePending.delete(client);
     calls?.detach(client);
-    if (room.sharedPresentation) presentations.detach(client);
+    if (room.sharedPresentation) presentations.detach(client, returns);
+    if (returns) followControl.dropped(client, Date.now());
+    room.awaiting.delete(client);
     room.presenceDirty = true;
     if (canEdit(client.role) && --room.editors === 0 && editingDeparture) automaticVersions.editorDeparted(client.boardId);
     unfollow(client);
     clearLaser(client);
     room.cursorChat?.clear(client);
+    room.typing?.clear(client);
+    room.typingPending.delete(client);
+    room.motions?.clear(userId, client);
+    room.motionPending.delete(client);
     const tabs = room.clientsByUser.get(userId);
     tabs.delete(client);
     if (!tabs.size) {
       room.clientsByUser.delete(userId);
       room.dirtyViews.delete(userId);
       room.reactions.delete(userId);
-      endFollowing(room, userId);
-    } else if (client.view && room.followers.has(userId)) {
-      room.dirtyViews.add(userId);
+      if (returns) awaitGuide(room, userId); else endFollowing(room, userId);
+    } else if (client.view) {
+      if (room.followers.has(userId)) room.dirtyViews.add(userId);
+      visitorPresence?.viewChanged(client.boardId, userId);
     }
-    if (room.breakoutSession) breakouts.detach(client);
+    if (room.breakoutSession) breakouts.detach(client, returns);
     if (!room.clients.size) {
+      // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
+      const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
+        || room.follow.hideCursors && !client.animator;
+      if (returns || awaited) abandonWorkshops(room);
+      else {
+        // La dernière personne s’en va d’elle-même : l’atelier est fini.
+        if (room.sharedPresentation) presentations.stop(room);
+        if (room.breakoutSession) breakouts.stop(room);
+        if (workshops.holds(room.boardId) || workshops.busy(room.boardId, 'follow')) workshops.keep(room.boardId, 'follow', null);
+      }
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
+      workshops.forget(client.boardId);
+      room.lease?.();
+      cursorPaths.forget(client.boardId);
+      livePace.forget(client.boardId);
+      visitorPresence?.members(client.boardId, []);
+      visitorPresence?.typed(client.boardId, []);
+      visitorPresence?.motions(client.boardId, []);
     }
     const connections = sessions.get(client.session.hash);
     connections?.delete(client);
@@ -335,19 +714,47 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!userConnections?.size) connectedUsers.delete(userId);
   }
 
-  function disconnect(client, reason, code = 1008, editingDeparture = true) {
-    detach(client, editingDeparture);
-    if (client.socket.readyState === WebSocket.OPEN) client.socket.close(code, reason);
+  /** Fermées avec des données encore en file : sorties de leur salle, plus rien ne les revoit. Un retrait ou un bail perdu les coupe (pod-rights.mjs). */
+  const unsent = new Set();
+  function cutUnsent() { for (const { socket } of unsent) if (socket.bufferedAmount) socket.terminate(); }
+  /** `returns` : la page revient d’elle-même, bien que le serveur la ferme. */
+  function disconnect(client, reason, code = 1008, editingDeparture = true, returns = false) {
+    if (client.adrift) [reason, code] = ['Board moved', 1012];
+    detach(client, editingDeparture, returns || comesBack(code));
+    // Une page qui a elle-même demandé la fin lit encore sa file pendant 30 s.
+    if (client.socket.readyState !== WebSocket.OPEN && !client.socket.bufferedAmount) return;
+    if (client.socket.readyState !== WebSocket.OPEN && pods) return client.socket.terminate();
+    // À plusieurs pods, la réponse d’un retrait n’attend pas ce qui reste en file : rien n’en part, et la page apprend pourquoi en revenant.
+    if (pods && client.socket.bufferedAmount) {
+      if (code === 1008 || client.adrift || !pods.alive()) return client.socket.terminate();
+      unsent.add(client);
+      client.socket.once('close', () => unsent.delete(client));
+    }
+    // À un seul pod, le motif a une seconde pour partir. Une page trop lente pour le recevoir demande au serveur ce qu’elle peut encore ouvrir.
+    if (!pods && client.socket.bufferedAmount) {
+      const deadline = setTimeout(() => client.socket.terminate(), 1000).unref();
+      client.socket.once('close', () => clearTimeout(deadline));
+    }
+    client.socket.close(code, reason);
   }
 
-  function send(client, message, ephemeral = false) {
+  let lastLegacyBranchPayload, lastSearched, lastStyled;
+  /** Le même contenu part à toute la salle : on n’y cherche qu’une fois, une révélation pouvant peser trente mégaoctets. */
+  function carriesBranchStyle(message) {
+    if (lastSearched?.deref() !== message) {
+      lastSearched = new WeakRef(message);
+      lastStyled = message.includes('"mindMapBranchStyle"');
+    }
+    return lastStyled;
+  }
+  function send(client, message, ephemeral = false, sent = undefined) {
     if (!canDeliver(client)) return;
     if (client.session.expiresAt <= Date.now()) {
       disconnect(client, 'Session expired');
       return;
     }
     const queued = client.socket.bufferedAmount;
-    if (queued > durableBufferLimit) {
+    if (lagging(client)) {
       disconnect(client, 'Reconnect to resync', 1013);
       return;
     }
@@ -355,7 +762,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (queued > ephemeralBufferLimit) return ephemeralBackpressure;
       if (typeof message === 'function') message = message();
     }
-    client.socket.send(message);
+    if (!client.mindMapBranchStyles && !ephemeral && (typeof message === 'string' ? message.includes('"mindMapBranchStyle"') : Buffer.isBuffer(message) && carriesBranchStyle(message))) {
+      if (lastLegacyBranchPayload?.source !== message) {
+        lastLegacyBranchPayload = { source: message, payload: JSON.stringify(legacyMindMapBranchProjection(JSON.parse(message.toString()))) };
+      }
+      message = lastLegacyBranchPayload.payload;
+    }
+    client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : {}, sent);
+    return true;
   }
 
   function distribute(room, payload, ephemeral = false) {
@@ -375,7 +789,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Boolean(current && (!permits || permits(current.board.role)));
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('MonApp contribution scope:', error.code ?? error.name);
+      else console.error('Canevif contribution scope:', error.code ?? error.name);
       return false;
     }
   }
@@ -385,6 +799,28 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!organizationSsoActive) return broadcast(room, message);
     const payload = JSON.stringify(message);
     for (const client of room.clients) if (canReceiveContribution(client)) send(client, payload);
+  }
+
+  function broadcastNoteStyleReset(room, message, capability = 'noteStyleResets') {
+    const payload = JSON.stringify(message);
+    for (const client of room.clients) {
+      if (!canReceiveContribution(client)) continue;
+      if (capability && client[capability]) {
+        send(client, payload);
+        continue;
+      }
+      try {
+        const snapshot = store.snapshot(client.boardId, client.session.user.id, { includeWorkshopTimer: true }, client.ssoPrincipal);
+        sendSnapshot(client, snapshot);
+      } catch (error) {
+        if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
+        else if (error instanceof RequestError && (error.status === 403 || error.status === 404)) disconnect(client, 'Access revoked', 1008, false);
+        else {
+          console.error('Canevif note style refresh:', error.code ?? error.name);
+          disconnect(client, 'Reconnect to resync', 1013);
+        }
+      }
+    }
   }
 
   function sendGroupEvent(client, payload) {
@@ -411,7 +847,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           if (!store.mayReceiveBoardHint(boardId, client.ssoPrincipal)) continue;
         } catch (error) {
           // The triggering write may already be committed. Drop the hint if its scope cannot be established.
-          console.error('MonApp notification scope:', error.code ?? error.name);
+          console.error('Canevif notification scope:', error.code ?? error.name);
           continue;
         }
       }
@@ -425,25 +861,67 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function unfollow(client) {
-    if (!client.following) return;
-    const followers = client.room.followers.get(client.following);
+    const { room, following: userId } = client;
+    if (!userId) return;
+    const followers = room.followers.get(userId);
     followers?.delete(client);
-    if (!followers?.size) client.room.followers.delete(client.following);
+    if (!followers?.size) room.followers.delete(userId);
     client.following = null;
+    followControl.followersChanged(client, userId);
   }
 
-  function endFollowing(room, userId) {
+  function sendFollowEnded(client, userId, reason) {
+    send(client, JSON.stringify({ type: 'follow-ended', userId, ...(client.followControls && { reason }) }));
+  }
+
+  function endFollowing(room, userId, reason = 'left') {
+    visitorPresence?.release(room.boardId, userId, reason);
+    forgetAwaited(room, reason, awaiting => awaiting.userId === userId);
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
-    const message = JSON.stringify({ type: 'follow-ended', userId });
+    followControl.followingEnded(room, userId);
     for (const follower of followers) {
       follower.following = null;
-      send(follower, message);
+      sendFollowEnded(follower, userId, reason);
     }
   }
 
+  /** Celui que l’on suit revient peut-être : ses abonnés gardent leur vue et le retrouvent à son retour. Les visiteurs suivent leur propre règle. */
+  function awaitGuide(room, userId) {
+    visitorPresence?.release(room.boardId, userId, 'left');
+    const followers = room.followers.get(userId);
+    room.followers.delete(userId);
+    for (const follower of followers ?? []) {
+      follower.following = null;
+      awaitReturn(follower, userId);
+    }
+  }
+  function awaitReturn(client, userId) {
+    client.awaiting = { userId, until: Date.now() + graceMs };
+    client.room.awaiting.add(client);
+  }
+  function forgetAwaited(room, reason, concerns) {
+    for (const client of [...room.awaiting]) {
+      const { awaiting } = client;
+      if (!concerns(awaiting)) continue;
+      room.awaiting.delete(client);
+      client.awaiting = undefined;
+      sendFollowEnded(client, awaiting.userId, reason);
+    }
+  }
+
+  // Un mode privé ou un vote rend à chacun sa navigation. La liste des abonnés ne dit donc plus qui bouge, ni quand.
+  function pauseFollowing(room) {
+    room.dirtyViews.clear();
+    forgetAwaited(room, 'paused', () => true);
+    for (const userId of [...room.followers.keys()]) endFollowing(room, userId, 'paused');
+  }
+
   function latestView(room, userId) {
+    if (visitorPresence?.has(room.boardId, userId)) return visitorPresence.view(room.boardId, userId);
+    const guide = followControl.holdingTab(room, userId);
+    if (guide?.view) return guide.view;
     let latest;
     for (const tab of room.clientsByUser.get(userId) ?? []) {
       if (tab.view && (!latest || tab.viewSequence > latest.viewSequence)) latest = tab;
@@ -451,31 +929,24 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return latest?.view;
   }
 
-  function startsCycle(room, source, target) {
-    const visited = new Set();
-    const queue = [target];
-    while (queue.length) {
-      const userId = queue.pop();
-      if (userId === source) return true;
-      if (visited.has(userId)) continue;
-      visited.add(userId);
-      for (const tab of room.clientsByUser.get(userId) ?? []) {
-        if (tab.following) queue.push(tab.following);
-      }
-    }
-    return false;
-  }
+  /** L’heure du geste suit une vue qui vient de changer, quand la page l’a donnée. Celle d’une vue déjà ancienne ferait croire à un réseau lent. */
+  const followMessage = (userId, view) => JSON.stringify({ type: 'follow-view', userId, view, ...(viewTimes.has(view) && { at: viewTimes.get(view) }) });
 
-  function follow(client, target) {
+  const followedBy = room => userId => [...[...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? []),
+    ...visitorPresence?.following(room.boardId, userId) ?? []];
+
+  /** `resume` : la page suivait déjà cette personne avant une coupure ; si elle n’est pas encore revenue, on l’attend. */
+  function follow(client, target, resume = false) {
     const userId = target === null ? null : identifier(target);
     const { room, session } = client;
+    room.awaiting.delete(client);
+    client.awaiting = undefined;
     if (client.following === userId) return;
     unfollow(client);
     if (userId === null) return;
-    if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) {
-      send(client, JSON.stringify({ type: 'follow-ended', userId }));
-      return;
-    }
+    if (followControl.paused(client)) return sendFollowEnded(client, userId, 'paused');
+    if (!room.clientsByUser.has(userId) && !visitorPresence?.has(room.boardId, userId)) return resume ? awaitReturn(client, userId) : sendFollowEnded(client, userId, 'left');
+    if (startsCycle(session.user.id, userId, followedBy(room))) return sendFollowEnded(client, userId, 'cycle');
     let followers = room.followers.get(userId);
     if (!followers) {
       followers = new Set();
@@ -483,56 +954,49 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     followers.add(client);
     client.following = userId;
+    followControl.followersChanged(client, userId);
     const view = latestView(room, userId);
     if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
   }
 
-  function updateView(client, input) {
-    const { x, y, zoom } = requireRecord(input);
-    const scale = coordinate(zoom, 4);
-    if (scale < 0.0001) throw invalid('Zoom de suivi invalide.');
-    client.view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+  function updateView(client, input, at) {
+    const view = followedView(requireRecord(input));
+    // La vue d’une personne montrerait où elle écrit ; rien n’en est gardé pour la suite.
+    if (client.room.privateRoundActive) return;
+    if (at !== undefined) viewTimes.set(view, at);
+    client.view = view;
     client.viewSequence = ++client.room.viewSequence;
     const userId = client.session.user.id;
-    if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
+    if (client.room.followers.has(userId)) {
+      client.room.dirtyViews.add(userId);
+      livePace.soon(client.boardId, 'views');
+    }
+    if (visitorPresence?.viewChanged(client.boardId, userId)) livePace.soon(client.boardId, 'views');
   }
 
-  function requestFocus(client, target, time) {
-    requireEditor(client);
-    const { room, session: { user } } = client;
-    const userId = target === undefined ? undefined : identifier(target);
-    if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
-      throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
-    }
-    const previous = room.focusRequests.get(user.id);
-    if (previous !== undefined && time - previous < focusRequestInterval) {
-      throw new RequestError(429, 'focus_rate_limited', 'Attendez avant d’envoyer une autre invitation à suivre votre vue.');
-    }
-    room.focusRequests.set(user.id, time);
-    const message = JSON.stringify({ type: 'focus-request', userId: user.id, name: user.name });
-    if (userId !== undefined) {
-      for (const tab of room.clientsByUser.get(userId)) send(tab, message, true);
-    } else {
-      for (const tab of room.clients) if (tab.session.user.id !== user.id) send(tab, message, true);
-    }
-  }
-
-  function receiveReaction(client, kind, time) {
+  function receiveReaction(client, input, time) {
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
-    if (!reactionKinds.has(kind)) throw invalid('Réaction inconnue.');
+    const reaction = liveReactionInput(input);
     const { room, session: { user } } = client;
-    const previous = room.reactionTimes.get(user.id);
-    if (previous !== undefined && time - previous < reactionInterval) {
+    const pace = paceReaction(room.reactionTimes.get(user.id), reaction.kind, time);
+    if (!pace) {
       throw new RequestError(429, 'reaction_rate_limited', 'Patientez avant de réagir de nouveau.');
     }
-    if (room.reactions.size >= 300) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
-    room.reactionTimes.set(user.id, time);
-    room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, kind });
+    if (room.reactions.size >= liveReactionLimits.waiting) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
+    room.reactionTimes.set(user.id, pace);
+    room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, ...reaction });
+  }
+
+  function notifyStickyReactions(client) {
+    if (client.stickyReactionObject && hasPresentationSession(client) && store.canReceiveStickyReactions(workshopRights(client))) {
+      send(client, JSON.stringify({ type: 'sticky-reactions-changed', objectId: client.stickyReactionObject }));
+    }
   }
 
   function scheduleLaserFlush(room) {
     const laser = room.laser;
-    laser.timer ??= setTimeout(() => flushLaser(room), laserInterval).unref();
+    // Le premier tracé part tout de suite ; les suivants gardent leur intervalle.
+    laser.timer ??= setTimeout(() => flushLaser(room), Math.max(0, Math.ceil(laserInterval - (performance.now() - (laser.sentAt ?? -Infinity))))).unref();
   }
 
   function clearLaser(client, time = Date.now()) {
@@ -557,8 +1021,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function receiveLaser(client, input, byteLength, time) {
-    requireEditor(client);
+  function receiveLaser(client, input, byteLength, time, at) {
+    requireFacilitator(client, 'Seules les personnes qui animent le tableau utilisent le pointeur laser.');
     const { points } = input;
     if (byteLength > laserMessageLimit || !Array.isArray(points) || points.length < 1 || points.length > laserPointLimit) {
       throw invalid('Traînée du pointeur invalide.');
@@ -568,6 +1032,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return { x: coordinate(x), y: coordinate(y) };
     });
     const { room, session: { user } } = client;
+    if (room.privateRoundActive) return;
     const laser = room.laser ??= { streams: new Map(), cleared: new Set(), timer: null };
     pruneLaserStreams(laser, time);
     let stream = laser.streams.get(user.id);
@@ -586,7 +1051,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (end.x !== path[0].x || end.y !== path[0].y) return;
         latest.points = [...latest.points, ...path.slice(1)].slice(-laserPointLimit);
         latest.time = time;
-      } else stream.pending.push({ points: path, time });
+        latest.at = at;
+      } else stream.pending.push({ points: path, time, at });
       scheduleLaserFlush(room);
       return;
     }
@@ -595,7 +1061,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     stream.client = client;
     stream.id ??= randomUUID();
     if (stream.pending.length === laserBurst) stream.pending.shift();
-    stream.pending.push({ points: path, time });
+    stream.pending.push({ points: path, time, at });
     scheduleLaserFlush(room);
   }
 
@@ -607,6 +1073,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const ids = Array.from(laser.cleared);
       laser.cleared.clear();
       broadcast(room, { type: 'laser-clear', ids }, true);
+      visitorPresence?.laserCleared(room.boardId, ids);
     }
     const time = Date.now();
     pruneLaserStreams(laser, time);
@@ -622,10 +1089,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const frame of pending) {
         if (time - frame.time >= laserLifetime) continue;
         stream.visibleUntil = time + laserLifetime;
-        trails.push({ id, userId, color: client.presence.color, points: frame.points });
+        trails.push({ id, userId, color: client.presence.color, points: frame.points, ...(frame.at !== undefined && { at: frame.at }) });
       }
     }
-    if (trails.length) broadcast(room, { type: 'laser', trails }, true);
+    if (!trails.length) return;
+    laser.sentAt = performance.now();
+    broadcast(room, { type: 'laser', trails }, true);
+    visitorPresence?.laser(room.boardId, trails);
   }
 
   function flushViews(room) {
@@ -637,7 +1107,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (!followers?.size) continue;
       const view = latestView(room, userId);
       if (!view) continue;
-      const message = JSON.stringify({ type: 'follow-view', userId, view });
+      const message = followMessage(userId, view);
       for (const follower of followers) send(follower, message, true);
     }
   }
@@ -650,14 +1120,24 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const payload = operations.length === 1
       ? `{\"type\":\"op\",${operations[0].slice(1)}`
       : `{\"type\":\"ops\",\"operations\":[${operations.join(',')}]}`;
-    distribute(room, payload);
+    // Share encoded bytes across recipients, retaining the text framing in send().
+    distribute(room, Buffer.from(payload, 'utf8'));
   }
 
   function refreshSharedPresentation(room, commits) {
     if (!room.sharedPresentation) return;
     try { presentations.sceneChanged(room, commits); }
     catch (error) {
-      console.error('MonApp shared presentation:', error.code ?? error.name);
+      console.error('Canevif shared presentation:', error.code ?? error.name);
+      presentations.stop(room);
+    }
+  }
+
+  /** La modification est déjà enregistrée : une relecture qui échoue arrête la présentation, sans la faire passer pour refusée. */
+  function refreshSharedOutline(room) {
+    try { presentations.outlineChanged(room); }
+    catch (error) {
+      console.error('Canevif shared presentation:', error.code ?? error.name);
       presentations.stop(room);
     }
   }
@@ -665,14 +1145,84 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refreshBreakouts(room, commits) {
     try { breakouts.sceneChanged(room, commits); }
     catch (error) {
-      console.error('MonApp breakout groups:', error.code ?? error.name);
+      console.error('Canevif breakout groups:', error.code ?? error.name);
       breakouts.stop(room);
     }
   }
 
-  function commitOperation(room, commit) {
+  function publishPresentationOutline(boardId, metadata) {
+    const room = rooms.get(boardId);
+    const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
+    for (const client of room?.clients ?? []) {
+      if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+    }
+    if (room && !metadata) refreshSharedOutline(room);
+  }
+
+  function publishOutlineCovers(boardId, covers) {
+    visitorAudience?.presentationChanged(boardId);
+    const message = JSON.stringify({ type: 'presentation-outline-covers-changed', covers });
+    for (const client of rooms.get(boardId)?.clients ?? []) {
+      if (client.outlineCovers && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+    }
+  }
+
+  // Avant l’objet : une étape masquée rétablie ne doit pas se montrer, même un instant.
+  function announceRestoredCovers(room, operations) {
+    const [client] = room.clients;
+    if (!client || !operations.some(({ op }) => op.kind === 'create')) return;
+    const covers = store.presentationOutline.takeRestoredCovers(client.boardId);
+    if (!covers) return;
+    presentations.stepRestored(room);
+    // Une suppression encore en file ôterait le rideau que l’on annonce : elle part d’abord.
+    flushOperations(room);
+    publishOutlineCovers(client.boardId, covers);
+  }
+
+  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
+    announceRestoredCovers(room, [commit]);
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
+    if (textFormat !== undefined || richCell) {
+      flushOperations(room);
+      const applied = { type: 'op', ...publicCommit(commit) };
+      const raw = JSON.stringify(applied);
+      const byCapability = new Map();
+      const cellsByCapability = new Map();
+      for (const client of room.clients) {
+        if (client.richTextSupported) {
+          if (!hasPresentationSession(client) || !workshopRights(client)) continue;
+          const features = client.richTextFeatures;
+          if (richCell) {
+            if (!features.cells) send(client, raw);
+            else {
+              const isAuthor = client === richCell.author;
+              const key = Number(features.cellLists) + 2 * Number(features.cellLinks) + 4 * Number(isAuthor);
+              if (!cellsByCapability.has(key)) cellsByCapability.set(key, JSON.stringify({ ...applied,
+                tableTextFormat: projectTableRichCellFormat(richCell.format, features),
+                ...(isAuthor && { richCellPreviousRevision: richCell.previousRevision }),
+              }));
+              send(client, cellsByCapability.get(key));
+            }
+            continue;
+          }
+          if (shapeLabel && !features.shapeLabels) {
+            send(client, raw);
+            continue;
+          }
+          const key = Number(features.lists) + 2 * Number(features.links) + 4 * Number(features.highlights);
+          let projected = byCapability.get(key);
+          if (!projected) {
+            projected = JSON.stringify({ ...applied, textFormat: projectEditableLabelFormat(textFormat, features) });
+            byCapability.set(key, projected);
+          }
+          send(client, projected);
+        } else if (canReceiveContribution(client)) send(client, raw);
+      }
+      if (affectsPresentation) refreshSharedPresentation(room, [commit]);
+      if (affectsBreakout) refreshBreakouts(room, [commit]);
+      return;
+    }
     if (room.clients.size < 24 || affectsPresentation || affectsBreakout) {
       flushOperations(room);
       broadcast(room, { type: 'op', ...publicCommit(commit) });
@@ -694,21 +1244,319 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function broadcastOperationBatch(room, operations, publish = broadcast) {
     if (!room || !operations.length) return;
     flushOperations(room);
+    announceRestoredCovers(room, operations);
     publish(room, { type: 'ops', operations: operations.map(publicCommit) });
     if (room.sharedPresentation) refreshSharedPresentation(room, operations);
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
+  /** Le fond d’un texte ne part qu’aux pages qui savent le peindre, sous les mêmes droits qu’une commande seule. */
+  function broadcastColors(room, message, backgrounds) {
+    const plain = JSON.stringify(message);
+    const painted = JSON.stringify({ ...message, operations: message.operations.map(entry => {
+      const background = backgrounds.get(entry.op.id);
+      return background ? { ...entry, textBackground: background.color } : entry;
+    }) });
+    for (const client of room.clients) {
+      if (client.textBackgrounds) {
+        if (hasPresentationSession(client) && workshopRights(client)) send(client, painted);
+      } else if (canReceiveContribution(client)) send(client, plain);
+    }
+  }
+
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
+    const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
+    const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
+    broadcastOperationBatch(room, operations, (currentRoom, frame) => {
+      const byCapability = new Map();
+      const plain = JSON.stringify(frame);
+      for (const client of currentRoom.clients) {
+        if (!hasPresentationSession(client) || !workshopRights(client)) continue;
+        if (!client.richTextSupported) {
+          send(client, plain);
+          continue;
+        }
+        const features = client.richTextFeatures;
+        const grouped = Boolean(client.richCopy || (client.stickyClearBatches && operations[0].op.kind === 'update')
+          || shapeUpdates && client.mindMapRichFontBatches || stickyFontUpdates && client.stickyRichFontBatches
+          || objectFontShapes && client.objectRichFontBatches);
+        const key = Number(features.lists) + 2 * Number(features.links)
+          + 4 * Number(grouped) + 8 * Number(features.shapeLabels) + 128 * Number(features.highlights)
+          + (cellsById.size && 16 * Number(features.cells) + 32 * Number(features.cellLists) + 64 * Number(features.cellLinks));
+        let payloads = byCapability.get(key);
+        if (!payloads) {
+          const entries = frame.operations.map(entry => {
+            const cells = features.cells && cellsById.get(entry.op.object?.id);
+            if (cells) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
+            if (!features.shapeLabels && (shapeUpdates || objectFontShapes?.has(entry.op.objectId) || richTextShapeLabelTypes.includes(entry.op.object?.type))) return entry;
+            const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
+            return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
+          });
+          // Encodé une fois pour tous : un contenu de plusieurs images ne se recopie pas pour chaque participant.
+          payloads = (grouped ? [{ type: 'ops', operations: entries }] : entries.map(entry => ({ type: 'op', ...entry })))
+            .map(message => Buffer.from(JSON.stringify(message)));
+          byCapability.set(key, payloads);
+        }
+        for (const payload of payloads) send(client, payload);
+      }
+    });
+  }
+
+  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat, guests: visitorPresence,
+    facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id),
+    keep: keeps('follow').keep, isKept: room => !workshops.busy(room.boardId, 'follow') }, { graceMs });
+
+  const cursorPaths = createCursorPaths();
+  /** Heure du geste, dite par la page et ramenée à celle du serveur. */
+  const sentAt = (client, { at }) => at === undefined ? undefined : (client.stamp ??= createSenderClock())(at);
+  const livePace = createLivePace({
+    size: boardId => (rooms.get(boardId)?.clients.size ?? 0) + (visitorPresence?.size(boardId) ?? 0),
+    flush(boardId, kinds) {
+      if (kinds.has('cursors')) flushCursors(boardId);
+      const room = rooms.get(boardId);
+      if (kinds.has('views')) {
+        if (room) flushViews(room);
+        visitorPresence?.showViews(boardId);
+      }
+      if (room && kinds.has('motions')) flushMotions(room);
+    },
+  });
+
+  const forGuests = (boardId, change) => { const room = rooms.get(boardId); return room && change(room); };
+  visitorAudience?.connect(boardId => forGuests(boardId, presentations.audience));
+  visitorPresence?.connect({
+    view: (boardId, userId) => forGuests(boardId, room => latestView(room, userId)),
+    following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
+    holding: boardId => forGuests(boardId, followControl.guide),
+    cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.hideCursors || rooms.get(boardId)?.follow.cursorsHidden),
+    refresh: boardId => forGuests(boardId, presencePayload),
+    changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
+    pointed: (boardId, id, cursor, before, at) => {
+      forGuests(boardId, room => { room.placesDirty = true; });
+      pointCursor(boardId, id, cursor, before, at);
+    },
+    followed: (boardId, userId) => forGuests(boardId, ({ follow }) => { follow.changed.add(userId); }),
+    moved: (boardId, id, watched) => {
+      const followed = forGuests(boardId, room => room.followers.has(id) && room.dirtyViews.add(id));
+      if (followed || watched) livePace.soon(boardId, 'views');
+    },
+    followersOf: (boardId, id) => forGuests(boardId, room => [...new Set([...room.followers.get(id) ?? []].map(({ session }) => session.user.id))]) ?? [],
+    left: (boardId, id, reason) => forGuests(boardId, room => endFollowing(room, id, reason)),
+    reacted: (boardId, reaction) => forGuests(boardId, ({ reactions }) => { if (reactions.size < liveReactionLimits.waiting) reactions.set(reaction.userId, reaction); }),
+    presentation: boardId => forGuests(boardId, presentations.audience),
+    moving: (boardId, owner, source, input, at) => forGuests(boardId, room => moveObjects(room, owner, source, input, 0, at, true)),
+    stilled: (boardId, owner, source) => forGuests(boardId, ({ motions }) => motions?.clear(owner, source)),
+    typing: (boardId, writer, input) => forGuests(boardId, room => receiveVisitorTyping(room, writer, input)),
+    typed: (boardId, writer) => forGuests(boardId, ({ typing }) => typing?.clear(writer)),
+  });
+
+  const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
+
   function sendCursorChatPolicy(client, publish = send) {
-    const epoch = canEdit(client.role) && !client.room.privateRoundActive ? randomUUID() : null;
+    const epoch = cursorChatAllowed(client) ? randomUUID() : null;
     client.cursorChatEpoch = epoch;
     publish(client, JSON.stringify({ type: 'cursor-chat-policy', epoch }));
+  }
+
+  function refreshCursorChat(client) {
+    if (cursorChatAllowed(client) === Boolean(client.cursorChatEpoch)) return;
+    if (client.cursorChatEpoch) {
+      client.room.cursorChat?.clear(client);
+      client.room.typing?.clear(client);
+    }
+    sendCursorChatPolicy(client);
+  }
+
+  /**
+   * Aperçus et gestes gardent leur place derrière ce que la même personne enregistre : sinon la fin d’un déplacement arriverait avant la
+   * place enregistrée, et l’objet reculerait un instant chez les autres.
+   */
+  function onceSaved(client, show) {
+    if (!client.saving) show();
+    else {
+      // La fin d’un geste arrive en dernier : ce sont les plus anciens qui se perdent.
+      if (client.afterSave.length >= heldPreviewLimit) client.afterSave.shift();
+      client.afterSave.push(show);
+    }
+  }
+  /** Une base lente ralentit qui écrit beaucoup : ses messages suivants attendent hors de la file, que le reste du serveur doit vider avant d’écrire. */
+  function writesAllowed(client) {
+    const tabs = connectedUsers.get(client.session.user.id)?.size || 1;
+    return Math.max(1, Math.min(waitingWriteLimit / tabs, waitingWorkLimit / client.writeTime));
+  }
+  function intake(client, raw, binary) {
+    const time = Date.now();
+    if (time - client.messageWindow >= 1000) {
+      client.messageWindow = time;
+      client.messages = 0;
+    }
+    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    // Le tableau part vers un autre pod : sans accusé, la page renverra ce geste là-bas.
+    if (client.room.moving) return;
+    if (!client.inbox) return receive(client, raw, binary);
+    client.inboxBytes += raw.length;
+    if (client.inbox.length >= inboxLimit.messages || client.inboxBytes > inboxLimit.bytes) return disconnect(client, 'Message limit exceeded');
+    client.inbox.push([raw, binary]);
+  }
+  function saving(client) {
+    if (++client.saving < writesAllowed(client) && client.apart < waitingApart || client.inbox) return;
+    client.inbox = [];
+    client.inboxBytes = 0;
+  }
+  /** Hors de l’écriture en cours : un message peut demander la sienne au fil principal. */
+  function readInbox(client) {
+    const waiting = client.inbox;
+    client.inbox = undefined;
+    while (waiting.length && !client.closed) {
+      const [raw, binary] = waiting.shift();
+      client.inboxBytes -= raw.length;
+      receive(client, raw, binary);
+      if (client.inbox) { client.inbox = waiting; client.inboxBytes = waiting.reduce((total, [{ length }]) => total + length, 0); return; }
+    }
+    if (client.departing && !client.saving) detach(client, true, client.returns);
+  }
+  /** Une page fermée juste après ses dernières écritures : celles que le serveur a déjà reçues s’enregistrent d’abord, à leur rythme. */
+  function leave(client, returns) {
+    client.returns = returns;
+    if ((client.inbox || client.saving) && !client.closed && !client.accessRevoked) client.departing = true;
+    else detach(client, true, returns);
+  }
+  function saved(client, writeTime) {
+    client.saving--;
+    if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
+    if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client, true, client.returns); });
+    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart) {
+      client.reading = true;
+      setImmediate(() => { client.reading = false; readInbox(client); });
+    }
+    if (client.saving || !client.afterSave.length) return;
+    const waiting = client.afterSave;
+    client.afterSave = [];
+    if (!client.closed) for (const show of waiting) show();
+  }
+
+  /** Un aperçu refusé s’ignore sans réponse : la frappe continue, et son enregistrement dira ce qui ne va pas. */
+  function receiveTyping(client, input, byteLength) {
+    if (!cursorChatAllowed(client) || !client.cursorChatEpoch || input.epoch !== client.cursorChatEpoch) return;
+    const update = typingInput(input, byteLength);
+    if (!update) return;
+    client.room.typing ??= createTypingPreviews();
+    client.room.typing.update(client, update, performance.now());
+  }
+
+  const visitorsMayShowTyping = room => !room.privateRoundActive && !room.follow.cursorsHidden;
+
+  /** La frappe d’un visiteur, au débit que sa salle a déjà contrôlé : les mêmes gardes que celle d’un membre. */
+  function receiveVisitorTyping(room, writer, input) {
+    if (!visitorsMayShowTyping(room)) return;
+    room.typing ??= createTypingPreviews();
+    room.typing.update(writer, input, performance.now());
+  }
+
+  /**
+   * Demande à la base ce qui peut se montrer, puis appelle `show` avec un verdict par aperçu ou geste ; undefined pour un nouveau venu.
+   * Sans étape masquée, seules les écritures du fil principal peuvent cacher un objet : la réponse se lit à côté des gestes en cours
+   * d’enregistrement. Avec une, elle prend son tour derrière eux.
+   */
+  function askPreviews(room, name, previews, asked, sent, show) {
+    if (room.asking[name]) return;
+    pushWrites(room, true);
+    if (!asked.length) return show(() => undefined);
+    room.asking[name] = true;
+    const beside = room.uncovered;
+    desks.run(room.boardId, name, [asked.map(sent)], (error, verdicts, stale) => {
+      room.asking[name] = false;
+      if (error) {
+        // Sans contrôle possible, rien ne se montre.
+        console.error(name === 'typing' ? 'Canevif typing previews:' : 'Canevif object motions:', error.code ?? error.name);
+        previews.clearAll();
+        return show(() => false);
+      }
+      // Une écriture seule, pendant une lecture à côté de la file, a pu remettre une étape masquée.
+      if (stale || beside && !room.uncovered) return;
+      room.uncovered = !verdicts.covered;
+      const known = new Map(asked.map((stream, index) => [stream, verdicts.shown[index]]));
+      show(stream => known.get(stream));
+    }, beside ? 'loose' : 'read');
+  }
+
+  function flushTyping(room) {
+    const { typing, typingPending } = room;
+    if (!typing) return typingPending.clear();
+    // Une écriture en attente peut cacher l’objet : elle part avant le contrôle.
+    askPreviews(room, 'typing', typing, typing.asked(), ({ objectId, cell, client }) => ({ objectId, cell, visitor: client.visitor }), shows => {
+      if (room.typing === typing) showTyping(room, shows);
+    });
+  }
+
+  function showTyping(room, shows) {
+    const { typing, typingPending } = room;
+    const time = Date.now();
+    const frame = typing.flush(performance.now(), stream => (stream.client.visitor ? stream.client.writes() && visitorsMayShowTyping(room)
+      : !stream.client.closed && stream.client.session.expiresAt > time && cursorChatAllowed(stream.client)) && shows(stream));
+    // Le texte enregistré part avant que son aperçu s’efface : il prend sa place sans que l’ancien revienne un instant.
+    if (frame?.removed.length) flushOperations(room);
+    const payload = frame && JSON.stringify(frame);
+    let full;
+    for (const client of room.clients) {
+      const late = typingPending.has(client);
+      if (!client.typingPreviews || !late && !payload || !canReceiveContribution(client)) continue;
+      // Qui reçoit lentement saute des envois, effacements compris : tout l’état du moment les remplace dès que sa liaison se vide.
+      const message = late ? () => full ??= JSON.stringify(typing.current()) : payload;
+      if (send(client, message, true) === ephemeralBackpressure) typingPending.add(client);
+      else typingPending.delete(client);
+    }
+    const reachedGuests = visitorPresence?.typed(room.boardId, typing.shown()) ?? true;
+    if (typing.idle && !typingPending.size && reachedGuests) room.typing = undefined;
+  }
+
+  function moveObjects(room, owner, source, input, byteLength, at, visitor) {
+    const update = !room.privateRoundActive && motionInput(input, byteLength);
+    if (!update) return;
+    room.motions ??= createObjectMotions();
+    room.motions.update(owner, source, { ...update, ...(visitor && { visitor }) }, performance.now(), at);
+    livePace.soon(room.boardId, 'motions');
+  }
+
+  /** Un geste refusé s’ignore sans réponse, comme un aperçu : son enregistrement dira ce qui ne va pas. */
+  function receiveMotion(client, input, byteLength, at) {
+    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength, at);
+  }
+
+  function flushMotions(room) {
+    const { motions, motionPending } = room;
+    if (!motions) return motionPending.clear();
+    room.motionsAskedAt = performance.now();
+    askPreviews(room, 'motions', motions, motions.asked(performance.now()), ({ ids, visitor }) => ({ ids, visitor }), shows => {
+      if (room.motions === motions) showMotions(room, shows);
+    });
+  }
+
+  function showMotions(room, shows) {
+    const { motions, motionPending } = room;
+    const time = Date.now();
+    const frame = motions.flush(performance.now(), stream => (stream.visitor ? stream.source.moves()
+      : !stream.source.closed && stream.source.session.expiresAt > time && canEdit(stream.source.role)) && shows(stream));
+    // La place enregistrée part avant que le geste s’efface, et avant le geste suivant sur le même objet.
+    if (frame?.ended.length || frame?.started.length) flushOperations(room);
+    const payload = frame && JSON.stringify(frame);
+    let full;
+    for (const client of room.clients) {
+      const late = motionPending.has(client);
+      if (!client.objectMotions || !late && !payload || !canReceiveContribution(client)) continue;
+      const message = late ? () => full ??= JSON.stringify(motions.current()) : payload;
+      if (send(client, message, true) === ephemeralBackpressure) motionPending.add(client);
+      else motionPending.delete(client);
+    }
+    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown()) ?? true;
+    if (motions.idle && !motionPending.size && reachedGuests) room.motions = undefined;
   }
 
   function receiveCursorChat(client, input, byteLength) {
     requireEditor(client);
     const { room } = client;
     if (room.privateRoundActive) throw new RequestError(403, 'cursor_chat_paused', 'Le chat de curseur est suspendu pendant l’atelier privé.');
+    if (!cursorChatAllowed(client)) throw new RequestError(403, 'cursor_chat_paused', 'Les curseurs des participants sont masqués.');
     if (input.epoch !== client.cursorChatEpoch) throw new RequestError(409, 'cursor_chat_policy_changed', 'Le chat de curseur a changé. Rouvrez le champ.');
     const update = cursorChatInput(input, byteLength);
     if (!update) return room.cursorChat?.clear(client);
@@ -731,22 +1579,66 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           || (organizationSsoActive && client.ssoLease && client.ssoLease.validUntil <= proofNow)) continue;
       const previous = peers.get(client.session.user.id);
       if (!previous || previous.changedAt < client.presence.changedAt) {
-        peers.set(client.session.user.id, client.presence);
+        peers.set(client.session.user.id, followControl.cursorHidden(client)
+          ? { ...client.presence, x: 0, y: 0, active: false } : client.presence);
       }
     }
     const presence = Array.from(peers.values(), ({ changedAt, ...peer }) => ({
       ...peer, active: peer.active && now - changedAt < 30_000,
     }));
-    return JSON.stringify({ type: 'presence', peers: presence });
+    visitorPresence?.members(room.boardId, presence);
+    return JSON.stringify({ type: 'presence', peers: [...presence, ...visitorPresence?.guests(room.boardId) ?? []] });
+  }
+
+  /** Ce curseur vient de bouger, ou de quitter le tableau. */
+  function pointCursor(boardId, id, { x, y, active }, before, at) {
+    if (active) cursorPaths.point(boardId, id, x, y, at);
+    else if (before) cursorPaths.gone(boardId, id);
+    else return;
+    livePace.soon(boardId, 'cursors');
+  }
+
+  /** Une personne peut avoir plusieurs onglets : le dernier qui a bougé dit où elle est, comme dans la liste des personnes. */
+  function cursorShown(room, userId, now, proofNow) {
+    let latest;
+    for (const client of room?.clientsByUser.get(userId) ?? []) {
+      if (!deliveryOpen(client) || client.session.expiresAt <= now
+        || organizationSsoActive && client.ssoLease && client.ssoLease.validUntil <= proofNow) continue;
+      if (!latest || latest.presence.changedAt < client.presence.changedAt) latest = client;
+    }
+    return Boolean(latest?.presence.active) && !room.privateRoundActive && !followControl.cursorHidden(latest);
+  }
+
+  function flushCursors(boardId) {
+    const room = rooms.get(boardId);
+    const now = Date.now();
+    const proofNow = organizationSsoActive ? organizationSsoNow() : undefined;
+    let guests;
+    const packet = cursorPaths.take(boardId, id => cursorShown(room, id, now, proofNow) || (guests ??= visitorPresence?.pointing(boardId) ?? new Set()).has(id));
+    if (!packet) return;
+    visitorPresence?.pointed(boardId, packet);
+    // Seule sur son tableau, une page n’a personne à montrer.
+    if (!room || room.clients.size === 1 && packet.moves.every(([id]) => room.clientsByUser.has(id))) return;
+    const payload = JSON.stringify({ type: 'cursors', ...packet });
+    for (const client of room.clients) {
+      // Qui reçoit lentement manque ce bout de chemin : la liste complète le remettra d’accord.
+      if (client.cursorPaths && send(client, payload, true) === ephemeralBackpressure) room.presencePending.add(client);
+    }
   }
 
   function flushPresence() {
+    for (const boardId of cursorPaths.waiting()) if (!livePace.awaits(boardId, 'cursors')) flushCursors(boardId);
     for (const room of rooms.values()) {
+      if (room.awaiting.size) { const time = Date.now(); forgetAwaited(room, 'left', ({ until }) => until <= time); }
+      followControl.flush(room, Date.now());
       flushViews(room);
+      flushTyping(room);
+      // Une petite salle vient peut-être de les envoyer : une seconde lecture de la base n’apprendrait rien.
+      if (!livePace.awaits(room.boardId, 'motions') && performance.now() - (room.motionsAskedAt ?? -Infinity) >= quickInterval) flushMotions(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
-          !room.privateRoundActive && !client.closed && client.session.expiresAt > time && canEdit(client.role)
+          !client.closed && client.session.expiresAt > time && cursorChatAllowed(client)
         ));
         if (room.cursorChat.idle) room.cursorChat = undefined;
         if (frame) broadcast(room, frame, true);
@@ -754,16 +1646,31 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room.reactions.size) {
         const reactions = Array.from(room.reactions.values());
         room.reactions.clear();
-        broadcast(room, { type: 'reactions', reactions }, true);
+        const current = JSON.stringify({ type: 'reactions', reactions });
+        const first = firstReactions(reactions);
+        const earlier = first.length && JSON.stringify({ type: 'reactions', reactions: first });
+        for (const client of room.clients) {
+          const payload = client.reactionBursts ? current : earlier;
+          if (payload) send(client, payload, true);
+        }
+        visitorPresence?.reacted(room.boardId, reactions);
       }
       const dirty = room.presenceDirty;
-      if (!dirty && !room.presencePending.size) continue;
+      // Une page plus ancienne ne connaît que la liste complète : elle la reçoit encore à chaque mouvement.
+      const former = !dirty && room.placesDirty ? [...room.clients].filter(client => !client.cursorPaths) : [];
+      room.placesDirty = false;
+      if (!dirty && !former.length && !room.presencePending.size) continue;
       room.presenceDirty = false;
+      // Le chemin d’abord : la liste dit ensuite où il s’est arrêté.
+      if (dirty) flushCursors(room.boardId);
       let payload = dirty ? presencePayload(room) : undefined;
       // Quiet retries build one fresh projection only after the send guards accept a recipient.
       const message = payload ?? (() => payload ??= presencePayload(room));
-      for (const client of dirty ? room.clients : room.presencePending) {
-        if (send(client, message, true) === ephemeralBackpressure) room.presencePending.add(client);
+      // L’heure de la liste ne va qu’aux pages qui savent s’en servir.
+      let dated;
+      const datedMessage = () => dated ??= '{"at":' + Math.round(performance.now()) + ',' + (payload ??= presencePayload(room)).slice(1);
+      for (const client of dirty ? room.clients : new Set([...room.presencePending, ...former])) {
+        if (send(client, client.cursorPaths ? datedMessage : message, true) === ephemeralBackpressure) room.presencePending.add(client);
         else room.presencePending.delete(client);
       }
     }
@@ -771,6 +1678,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function requireEditor(client) {
     if (!canEdit(client.role)) throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+  }
+
+  /** Relu à chaque commande : le rôle d’animateur se donne et se retire en direct, parfois depuis une autre instance. */
+  function requireFacilitator(client, message) {
+    requireEditor(client);
+    if (!store.canFacilitate(client.boardId, client.session.user.id)) throw new RequestError(403, 'forbidden', message);
   }
 
   function writeScope(client, supplied) {
@@ -781,43 +1694,315 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return scope;
   }
 
-  function receiveOperationBatch(client, input, byteLength, id, lifecycleKind) {
-    flushCanvasWrites();
-    const scope = writeScope(client, lifecycleKind ? identifier(input.draftScope) : input.draftScope);
+  function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
+    const frameDrop = input.type === frameDropBatchType;
+    const area = input.type === areaBatchType;
+    const pasteChange = input.type === pasteChangeBatchType;
+    const strokeCut = input.type === strokeCutBatchType;
+    const heldEdit = input.type === heldEditBatchType;
+    const imageSize = input.type === imageSizeBatchType;
+    const layerStep = input.type === layerStepBatchType;
+    const stickyClear = input.type === stickyClearBatchType;
+    const mindMapRichFont = input.type === mindMapRichFontBatchType;
+    const stickyRichFont = input.type === stickyRichFontBatchType;
+    const objectRichFont = input.type === objectRichFontBatchType;
+    const stickyStyle = input.type === 'op-batch-sticky-style';
+    const connectionStyleCommand = input.type === 'op-batch-connection-style';
+    const colors = input.type === colorBatchType;
+    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
+      || connectionStyleCommand || stickyStyle || colors;
+    const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
-    const byteLimit = lifecycleKind ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
+    const largeTagBatch = input.type === 'op-batch' && Array.isArray(input.operations)
+      && input.operations[0]?.expectedFrameLayout?.stickyTags !== undefined;
+    const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
+      && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
+    const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
+    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+      || stickyRichFont && client.stickyRichFontBatches
+      || objectRichFont && client.objectRichFontBatches
+      || stickyStyle && client.stickyStyleBatches || colors && client.colorBatches
+      ? atomicLifecycleMessageLimit : input.type === 'op-batch' ? updateBatchLimit(input.operations) : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
-    const operations = lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations);
-    if (client.atomicOperations + operations.length > atomicOperationLimit) {
-      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    if (colors && !client.colorBatches) throw invalid('Cette connexion ne prend pas en charge les couleurs groupées des textes.');
+    if (colors && (client.room.breakoutSession || client.room.sharedPresentation)) {
+      throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces fonds.');
     }
-    client.atomicOperations += operations.length;
+    if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
+      throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');
+    }
+    if (mindMapRichFont !== Object.hasOwn(input, 'mindMapRichFont') || mindMapRichFont && !client.mindMapRichFontBatches) {
+      throw invalid('Cette connexion ne prend pas en charge la police groupée des nœuds.');
+    }
+    if (stickyRichFont !== Object.hasOwn(input, 'stickyRichFont') || stickyRichFont && !client.stickyRichFontBatches) {
+      throw invalid('Cette connexion ne prend pas en charge la police groupée des post-it.');
+    }
+    if (objectRichFont !== Object.hasOwn(input, 'objectRichFont') || objectRichFont && !client.objectRichFontBatches) {
+      throw invalid('Cette connexion ne prend pas en charge la police groupée des textes et formes.');
+    }
+    if (stickyStyle && (!client.stickyStyleBatches || Object.keys(input).length !== 4)) {
+      throw invalid('Cette connexion ne prend pas en charge la copie du style des post-it.');
+    }
+    if (layerStep !== Object.hasOwn(input, 'layerStep') || (layerStep && !client.layerStepBatches)) {
+      throw invalid('Cette connexion ne prend pas en charge les changements de niveau.');
+    }
+    if (layerStep && (client.room.breakoutSession || client.room.sharedPresentation)) {
+      throw new RequestError(409, 'layer_step_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer de niveau.');
+    }
+    const gridCopy = gridCopyBatchKinds.has(input.type);
+    const gridCut = input.type === gridCutBatchType;
+    const sketchCut = sketchCutBatchKinds.has(input.type);
+    if (gridCut && !client.gridAreaCut) throw invalid('Cette connexion ne prend pas en charge la coupe de zones en grille.');
+    if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
+    if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
+    if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
+    // Relire les textes, les colonnes et les cellules d’un lot enrichi coûte autant que l’écrire, même s’il est refusé ensuite.
+    if (richCopyKind) {
+      client.checkedOperations += Array.isArray(input.operations) ? input.operations.length : 1;
+      if (client.checkedOperations > 2 * atomicOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+    }
+    if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
+      throw invalid('Cette connexion ne prend pas en charge la taille groupée des images.');
+    }
+    if (imageSize && (client.room.breakoutSession || client.room.sharedPresentation)) {
+      throw new RequestError(409, 'image_size_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant d’ajuster les images.');
+    }
+    const richCopy = richCopyKind && richCopyBatchInput(input, id, richCopyKind,
+      gridCut ? 'cut' : gridCopy ? 'copy' : undefined,
+      { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
+        sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
+    if (area && Object.keys(input).length !== 4) throw invalid('Action de zone invalide.');
+    const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
+    const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
+    const strokeCutBatch = strokeCut ? strokeCutInput(input) : undefined;
+    const heldEditOperations = heldEdit ? heldEditInput(input) : undefined;
+    const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
+    const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
+    const mindMapRichFontBatch = mindMapRichFont ? mindMapRichFontInput(input) : undefined;
+    const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
+    const objectRichFontBatch = objectRichFont ? objectRichFontInput(input) : undefined;
+    const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
+    const colorBatch = colors ? colorBatchInput(input) : undefined;
+    const operations = colorBatch?.operations ?? richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+      ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
+      ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
+      ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
+      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map(operation => knownView(client, operation)));
+    const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
+    const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
+    const stickyTypographyBatch = operations[0].expectedFrameLayout?.stickyTypography !== undefined;
+    const stickyTagBatch = operations[0].expectedFrameLayout?.stickyTags !== undefined;
+    const stickyAppearanceBatch = operations[0].expectedFrameLayout?.stickyAppearance !== undefined;
+    const mindMapStyle = operations[0].expectedFrameLayout?.mindMapStyle;
+    const connectionStyle = operations[0].expectedConnectionStyle !== undefined;
+    if (connectionStyle !== connectionStyleCommand) throw invalid('Utilisez la commande groupée de style de connexion.');
+    const stickyFormatting = stickyFillBatch || stickyTextSizeBatch || stickyTypographyBatch || stickyTagBatch || stickyAppearanceBatch;
+    if (stickyFormatting) {
+      if (input.draftScope === undefined || Object.keys(input).length !== 4) {
+        throw invalid('Indiquez la portée d’édition pour mettre en forme les post-it.');
+      }
+      if (client.room.breakoutSession || client.room.sharedPresentation) {
+        if (stickyAppearanceBatch) throw new RequestError(409, 'sticky_appearance_unavailable',
+          'Quittez l’atelier en sous-groupes ou la présentation avant de modifier l’apparence de la sélection.');
+        if (stickyTagBatch) throw new RequestError(409, 'sticky_tags_unavailable',
+          'Quittez l’atelier en sous-groupes ou la présentation avant de modifier les étiquettes.');
+        if (stickyTypographyBatch) throw new RequestError(409, 'sticky_typography_unavailable',
+          'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces styles de texte.');
+        throw stickyFillBatch
+          ? new RequestError(409, 'sticky_fill_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces fonds.')
+          : new RequestError(409, 'sticky_text_size_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ces tailles de texte.');
+      }
+    }
+    if (mindMapStyle) {
+      if (!client.mindMapStyleBatches || input.type !== 'op-batch' || input.draftScope === undefined || Object.keys(input).length !== 4) {
+        throw invalid('Cette connexion ne prend pas en charge la mise en forme groupée des nœuds.');
+      }
+      if (client.room.breakoutSession || client.room.sharedPresentation) throw new RequestError(409, 'mind_map_style_unavailable',
+        'Quittez l’atelier en sous-groupes ou la présentation avant de mettre en forme les nœuds.');
+    }
+    if (connectionStyle) {
+      if (!client.connectionStyleBatches || !connectionStyleCommand || input.draftScope === undefined || Object.keys(input).length !== 4) {
+        throw invalid('Cette connexion ne prend pas en charge le style groupé des connexions.');
+      }
+      if (client.room.breakoutSession || client.room.sharedPresentation) throw new RequestError(409, 'connection_style_unavailable',
+        'Quittez l’atelier en sous-groupes ou la présentation avant d’appliquer le style des connexions.');
+    }
     const userId = client.session.user.id;
-    const result = input.type === connectedShapeBatchType
-      ? store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape))
-      : store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
-    const { duplicate, revisions, tableFields, notificationRecipients } = result;
-    if (duplicate) {
-      flushOperations(client.room);
-      operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
+    const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
+    const { hash } = client.session;
+    const { ssoPrincipal: principal } = client;
+    let method;
+    let content = operations;
+    let more = [scope, hash, principal];
+    if (richCopy) [method, content] = ['applyRichCopyBatch', richCopy];
+    else if (colorBatch) [method, content] = ['applyColorBatch', colorBatch];
+    else if (frameDropBatch) [method, content] = ['applyFrameDropBatch', frameDropBatch];
+    else if (area) method = 'applyAreaBatch';
+    else if (pasteChangeBatch) [method, content] = ['applyPasteChange', pasteChangeBatch];
+    else if (strokeCutBatch) [method, content] = ['applyStrokeCut', strokeCutBatch];
+    else if (heldEdit) method = 'applyHeldEdit';
+    else if (stickyClearBatch) [method, content] = ['applyStickyClearBatch', stickyClearBatch];
+    else if (mindMapRichFontBatch) [method, content] = ['applyMindMapRichFontBatch', mindMapRichFontBatch];
+    else if (stickyRichFontBatch) [method, content] = ['applyStickyRichFontBatch', stickyRichFontBatch];
+    else if (objectRichFontBatch) [method, content] = ['applyObjectRichFontBatch', objectRichFontBatch];
+    else if (stickyStyle) method = 'applyStickyStyleBatch';
+    else if (layerStepBatch) [method, content] = ['applyLayerStepBatch', layerStepBatch];
+    else if (imageSizeBatch) [method, content] = ['applyImageSizeBatch', imageSizeBatch];
+    else if (stickyFormatting) method = 'applyStickyFormattingBatch';
+    else if (mindMapStyle) method = 'applyMindMapStyleBatch';
+    else if (connectionStyle) method = 'applyConnectionStyleBatch';
+    else if (input.type === connectedShapeBatchType) {
+      method = 'applyConnectedShapeBatch';
+      more = [scope, principal, connectedShapeGuardInput(input.connectedShape), hash];
     } else {
-      broadcastOperationBatch(client.room, operations.map((op, index) => ({
-        op: publicOperation(op), revision: revisions[index], userId,
-        ...(tableFields?.[index] && { tableFields: tableFields[index] }),
-      })));
-      publishNotifications(notificationRecipients, client.boardId);
+      method = 'applyOperationBatch';
+      more = [scope, principal, hash];
+    }
+    if (knowsLiveWorkshop.has(method)) more.push(liveWorkshop);
+    writeApart(client, method, () => {
+      // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
+      renewCredit(client, Date.now());
+      if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+      client.atomicOperations += operations.length;
+      return [userId, content, id, ...more];
+    }, publish, { batchId: id });
+
+    function publish(result) {
+      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
+      client.atomicOperations += settled.length;
+      if (duplicate) {
+        flushOperations(client.room);
+        operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
+      } else {
+        broadcastBoardTags(client.room, result);
+        const commits = operations.map((op, index) => ({
+          op: publicOperation(op), revision: revisions[index], userId,
+          ...(tableFields?.[index] && { tableFields: tableFields[index] }),
+        }));
+        // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
+        commits.push(...settled);
+        // Ce qui est écrit fait foi : un surlignage que l’auteur ne voyait pas reste au texte.
+        const written = formats => {
+          const kept = new Map(keptFormats.map(({ objectId, format }) => [objectId, format]));
+          return kept.size ? formats.filter(({ objectId }) => !kept.has(objectId)).concat(keptFormats) : formats;
+        };
+        if (colorBatch) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
+        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
+          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
+        } else if (stickyClearBatch) {
+          broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
+        } else if (mindMapRichFontBatch) {
+          broadcastRichBatch(client.room, commits, written(mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), true);
+        } else if (stickyRichFontBatch) {
+          broadcastRichBatch(client.room, commits, written(stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, true);
+        } else if (objectRichFontBatch) {
+          const shapeIds = new Set(objectRichFontBatch.items.filter(item => richTextShapeLabelTypes.includes(item.labelType)).map(item => item.objectId));
+          broadcastRichBatch(client.room, commits, written(objectRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, false, shapeIds);
+        } else if (stickyStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'stickyStyleBatches'));
+        } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
+        } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
+        } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
+        else if (store.resetsShapeTextSize(client.boardId, operations)) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
+        } else broadcastOperationBatch(client.room, commits);
+        publishNotifications(notificationRecipients, client.boardId);
+      }
     }
   }
 
+  // Les étiquettes du tableau précèdent les post-it qui les portent, pour que leur couleur soit déjà connue.
+  function broadcastBoardTags(room, { boardTags }) {
+    if (boardTags) broadcast(room, { type: 'board-tags', ...boardTags });
+  }
+
   function publishSingleOperation(client, operation, result) {
+    client.atomicOperations += result.settled?.length ?? 0;
+    broadcastBoardTags(client.room, result);
     if (result.duplicate) {
       flushOperations(client.room);
-      send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision }));
+      send(client, JSON.stringify({ type: 'ack', opId: operation.id, revision: result.revision,
+        ...(result.textBackgroundTargetCurrent !== undefined && { textBackgroundTargetCurrent: result.textBackgroundTargetCurrent }),
+        ...(result.richTextTargetCurrent !== undefined && { richTextTargetCurrent: result.richTextTargetCurrent }),
+        ...(result.richCellTargetCurrent !== undefined && { richCellTargetCurrent: result.richCellTargetCurrent,
+          richCellPreviousRevision: result.richCellPreviousRevision }) }));
+    } else if (operation.expectedFrameLayout?.textResize && operation.patch.fontSize === null) {
+      // Older clients ignore a font reset on plain text. Resynchronize them from the snapshot.
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id };
+      broadcastOperationBatch(client.room, [commit], (room, message) => broadcastNoteStyleReset(room, message, 'textResize'));
+      if (result.settled) broadcastOperationBatch(client.room, result.settled);
+      publishNotifications(result.notificationRecipients, client.boardId);
+    } else if (store.resetsShapeTextSize(client.boardId, [operation])) {
+      // Une page ancienne ne sait pas rendre à une forme sa taille automatique : elle relit le tableau.
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id };
+      broadcastOperationBatch(client.room, [commit, ...result.settled ?? []], (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
+      publishNotifications(result.notificationRecipients, client.boardId);
+    } else if (result.textBackground !== undefined) {
+      flushOperations(client.room);
+      const applied = { type: 'op', op: operation, revision: result.revision, userId: client.session.user.id };
+      const current = JSON.stringify({ ...applied, textBackground: result.textBackground });
+      const legacy = JSON.stringify(applied);
+      for (const listener of client.room.clients) {
+        if (listener.textBackgrounds) {
+          if (hasPresentationSession(listener) && workshopRights(listener)) send(listener, current);
+        } else if (canReceiveContribution(listener)) send(listener, legacy);
+      }
     } else {
-      commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
-        ...(result.tableFields && { tableFields: result.tableFields }) });
+      const richCell = result.tableTextFormat === undefined ? undefined : {
+        author: client, format: result.tableTextFormat, previousRevision: result.richCellPreviousRevision,
+      };
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
+        ...(result.tableFields && { tableFields: result.tableFields }) };
+      if (result.settled && operation.kind === 'update' && result.textFormat !== undefined) {
+        // Un texte mis en forme a changé de hauteur sous une grille : elle s’ajuste juste après lui.
+        commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
+        broadcastOperationBatch(client.room, result.settled);
+      } else if (result.settled && result.textFormat) {
+        broadcastRichBatch(client.room, [commit, ...result.settled], [{ objectId: operation.object.id, format: result.textFormat }]);
+      } else if (result.settled) broadcastOperationBatch(client.room, [commit, ...result.settled]);
+      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
+  }
+
+  function receiveIndependentTableCopy(client, input, byteLength) {
+    const principal = client.tableIndependentCopyPrincipal;
+    const group = input.type === 'table-independent-copy-group';
+    if (!principal || group && !client.tableIndependentCopyBatches || byteLength > (group ? 64 * 1024 : 2048)
+      || Object.keys(input).length !== 2) throw invalid('Copie de grille incompatible avec cette connexion.');
+    if (client.room.privateRoundActive || client.room.breakoutSession || client.room.sharedPresentation) {
+      throw new RequestError(409, 'table_copy_workshop_unavailable', 'Quittez l’atelier ou la présentation avant de dupliquer cette grille.');
+    }
+    requireEditor(client);
+    const command = requireRecord(input.command);
+    const { id } = command;
+    if (group) {
+      // The exact history cohort is only known from its durable receipts. Charge
+      // the maximum group size against the existing atomic-write budget.
+      if (client.atomicOperations + maximumTableCopies > atomicOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+      client.atomicOperations += maximumTableCopies;
+    }
+    writeScope(client, identifier(command.draftScope));
+    writeApart(client, group ? 'changeIndependentTableCopyGroup' : 'changeIndependentTableCopy', () => [client.session.user.id, command, principal],
+      result => publishTableCopies(client, group, result), { opId: id });
+  }
+  function publishTableCopies(client, group, result) {
+    const commits = group ? result.commits : result.commit ? [{ commit: result.commit, tableTextFormat: result.tableTextFormat }] : [];
+    for (const { commit, tableTextFormat } of commits) {
+      const richCell = tableTextFormat && { format: tableTextFormat };
+      commitOperation(client.room, commit, undefined, false, richCell);
+    }
+    flushOperations(client.room);
+    send(client, JSON.stringify({ type: group ? 'table-independent-copy-group-ack' : 'table-independent-copy-ack', receipt: result.receipt }));
   }
 
   function sendOperationError(client, error, opId, batchId) {
@@ -826,53 +2011,152 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       closeExpiredSso(client);
       return;
     }
-    if (!expected) console.error('MonApp live operation:', error.code ?? error.name);
+    // Le tableau est passé à un autre pod et rien n’a été écrit : la page se reconnecte, puis renvoie ce geste. Le refuser le ferait perdre.
+    if (isLeaseLost(error)) {
+      pods?.doubt();
+      return closeBoard(client.boardId);
+    }
+    if (!expected) console.error('Canevif live operation:', error.code ?? error.name);
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
-      message: expected ? error.message : 'L’opération n’a pas pu être enregistrée.',
+      ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
 
+  /** Le tableau n’est plus à ce pod : ses pages repartent, sans que rien ne s’enregistre ici. */
+  function closeBoard(boardId) {
+    scenes.delete(boardId);
+    const room = rooms.get(boardId);
+    if (room) abandonWorkshops(room);
+    for (const client of [...room?.clients ?? []]) disconnect(client, 'Board moved', 1012, false);
+  }
+  /** Avant de céder un tableau (pod-relay.mjs) : ce qui est reçu s’enregistre et part avec ses accusés, puis chaque page se reconnecte. */
+  async function releaseBoard(boardId, until = Infinity) {
+    const room = rooms.get(boardId);
+    if (!room) return;
+    room.moving = true;
+    pushWrites(room, true);
+    const busy = () => room.writes.length || room.writing || room.alone || workshops.busy(boardId) || [...room.clients].some(({ saving: count, inbox }) => count || inbox);
+    // Au-delà, une écriture sans accusé n’est pas perdue : la page la renvoie, et son reçu évite de la refaire.
+    for (const limit = Math.min(until, performance.now() + releaseLimit); busy() && performance.now() < limit;) await new Promise(resolve => setTimeout(resolve, 5));
+    flushOperations(room);
+    closeBoard(boardId);
+  }
+  pods?.onLost(boards => boards.forEach(closeBoard));
+  // Un autre pod a pu y écrire entre-temps : rien de ce que ce processus gardait de lui ne vaut plus, postes compris.
+  pods?.onTaken(boardId => { scenes.delete(boardId); workshops.abandon(boardId); store.forgetObjects(boardId); desks.tell([['objects', boardId]]); });
+
+  /** Toute écriture du fil principal peut montrer ou cacher un objet : les aperçus reprennent leur tour derrière elle. */
+  function settleDesks() {
+    if (!desks.parallel) return;
+    for (const room of rooms.values()) room.uncovered = false;
+    desks.settle();
+  }
+  /** Tout ce qui attendait est enregistré et publié au retour. */
   function flushCanvasWrites() {
-    if (!canvasWrites.length) return;
-    clearTimeout(canvasWriteTimer);
-    canvasWriteTimer = undefined;
-    const pending = canvasWrites;
-    const room = pending[0].client.room;
-    canvasWrites = [];
-    const time = Date.now();
-    const current = pending.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time
-      && rooms.get(client.boardId) === room);
-    if (!current.length) return;
-    let results;
-    try { results = store.commitCanvasOperations(current.map(({ request }) => request)); }
-    catch (error) {
-      flushOperations(room);
-      for (const { client, request: { operation } } of current) sendOperationError(client, error, operation.id);
-      return;
+    for (const room of [...waitingRooms]) pushWrites(room, true);
+    settleDesks();
+  }
+  /** Ce qui attend encore dans la salle part maintenant : l’écriture que l’appelant demande à un poste passera derrière. */
+  function leadWrites(boardId) {
+    const room = rooms.get(boardId);
+    if (!room) return;
+    pushWrites(room, true);
+    room.group = undefined;
+  }
+  function settleRoom(room) {
+    pushWrites(room, true);
+    if (desks.parallel) desks.settleBoard(room.boardId);
+  }
+
+  /**
+   * Envoie les gestes qui attendent. Pendant qu’un envoi s’enregistre, les suivants se groupent, sauf si l’appelant est pressé. Un envoi qui
+   * attend encore son tour prend tout ce qui arrive avant son départ.
+   */
+  function pushWrites(room, now = false) {
+    if (!room.writes.length || room.writing && !now) return;
+    clearTimeout(room.writeTimer);
+    room.writeTimer = undefined;
+    waitingRooms.delete(room);
+    const pending = room.writes;
+    const limit = groupLimit();
+    room.writes = [];
+    if (room.group) room.group.push(...pending.splice(0, Math.max(0, limit - room.group.length)));
+    for (let from = 0; from < pending.length; from += limit) {
+      const group = pending.slice(from, from + limit);
+      room.group = group.length < limit ? group : undefined;
+      commitCanvasWrites(room, group);
     }
-    for (const [index, { client, request: { operation } }] of current.entries()) {
-      const outcome = results[index];
-      const error = outcome.ok ? outcome.value.rejection : outcome.error;
-      if (error) {
+  }
+
+  /** Enregistre ces gestes d’un coup. L’objet de l’un d’eux peut ne pas accepter un envoi groupé : il passe seul, à sa place. */
+  function commitCanvasWrites(room, group, front = false) {
+    if (!group.length) return;
+    let current;
+    let departed;
+    const depart = () => {
+      departed = performance.now();
+      if (room.group === group) room.group = undefined;
+      const time = Date.now();
+      current = group.filter(({ client }) => !client.accessRevoked && (!organizationSsoActive || leaseCurrent(client)) && client.session.expiresAt > time && rooms.get(client.boardId) === room);
+      return [current.map(({ request }) => request)];
+    };
+    room.writing++;
+    desks.run(room.boardId, 'group', depart, (failure, results) => {
+      room.writing--;
+      if (failure) {
         flushOperations(room);
-        sendOperationError(client, error, operation.id);
-      } else publishSingleOperation(client, operation, outcome.value);
+        for (const { client, request: { operation } } of current ?? group) sendOperationError(client, failure, operation.id);
+        for (const { client } of group) saved(client);
+      } else {
+        // Un geste écarté au départ n’attend plus rien.
+        for (const waiting of group) if (!current.includes(waiting)) saved(waiting.client);
+        publishWrites(room, current, results, (performance.now() - departed) / current.length);
+      }
+      pushWrites(room);
+    }, 'write', front);
+  }
+  function publishWrites(room, current, results, writeTime) {
+    for (const [index, { client, request: { operation, scope } }] of current.entries()) {
+      const outcome = results[index];
+      if (outcome.value?.alone) {
+        // Rien n’a été écrit pour ce geste ni pour les suivants : il passe seul, à sa place, et les autres repartent après lui.
+        if (room.writtenAlone.size >= 1000) room.writtenAlone.clear();
+        room.writtenAlone.add(operation.objectId);
+        writeAlone(client, operation, scope, true);
+        saved(client);
+        return commitCanvasWrites(room, current.slice(index + 1), true);
+      }
+      const error = outcome.ok ? outcome.value.rejection : outcome.error;
+      try {
+        if (error) throw error;
+        publishSingleOperation(client, operation, outcome.value);
+      } catch (thrown) {
+        flushOperations(room);
+        sendOperationError(client, thrown, operation.id);
+      }
+      saved(client, writeTime);
     }
-    // SQLite is committed. The publication timer combines these revisions with the next writes.
+    // La base a tout enregistré. Le minuteur de publication réunit ces révisions et les suivantes.
   }
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
     const room = client.room;
     if (!canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
-      room.breakoutSession || !store.canGroupCanvasOperation(client.boardId, operation)) return false;
-    if (canvasWrites.length && canvasWrites[0].client.room !== room) flushCanvasWrites();
+      room.breakoutSession || !store.mayGroupCanvasOperation(operation)) return false;
+    // Seul l’objet dit s’il accepte un envoi groupé. La transaction le vérifie ; ici, on ne le relit que s’il a déjà refusé.
+    if (room.writtenAlone.has(operation.objectId)) {
+      if (!store.canGroupCanvasOperation(client.boardId, operation)) return false;
+      room.writtenAlone.delete(operation.objectId);
+    }
     const { boardId, session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
     const request = { boardId, userId, sessionHash, operation, scope, principal };
-    canvasWrites.push({ client, request });
-    if (canvasWrites.length === 32) flushCanvasWrites();
-    else canvasWriteTimer ??= setTimeout(flushCanvasWrites, 10).unref();
+    room.writes.push({ client, request });
+    saving(client);
+    waitingRooms.add(room);
+    if (room.writes.length >= groupLimit()) pushWrites(room);
+    else room.writeTimer ??= setTimeout(() => { room.writeTimer = undefined; pushWrites(room); }, 10).unref();
     return true;
   }
 
@@ -907,8 +2191,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (bytes > 32 * 1024 || Object.keys(input).length !== 6) throw invalid('Commentaire de présentation invalide.');
       const text = requiredText(input.text, 'Le commentaire', 4000);
       if (client.presentationCommentView !== presentationCommentKey(input)) {
-        throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires du cadre avant de publier.');
+        throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires de la zone avant de publier.');
       }
+      commentRate(user.id);
       flushOperations(room);
       const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
         text, parentId: null,
@@ -922,7 +2207,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const expected = error instanceof RequestError;
       if (expected && error.code === 'organization_sso_required') return closeExpiredSso(client);
       if (expected && error.code === 'shared_presentation_host_unavailable') presentations.stop(room);
-      if (!expected) console.error('MonApp presentation comment:', error.code ?? error.name);
+      if (!expected) console.error('Canevif presentation comment:', error.code ?? error.name);
       respond({ accepted: false, code: expected ? error.code : 'internal_error' });
     }
   }
@@ -933,12 +2218,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.session.expiresAt <= time) return disconnect(client, 'Session expired');
     if (binary) return disconnect(client, 'Use JSON messages', 1003);
     client.lastSeen = time;
-    if (time - client.messageWindow >= 1000) {
-      client.messageWindow = time;
-      client.messages = 0;
-      client.atomicOperations = 0;
-    }
-    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    client.lastMessageAt = time;
+    renewCredit(client, time);
 
     let opId;
     let batchId;
@@ -951,35 +2232,96 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (typeof active !== 'boolean') throw invalid('Présence invalide.');
         const x = active || input.x !== undefined ? coordinate(input.x) : client.presence.x;
         const y = active || input.y !== undefined ? coordinate(input.y) : client.presence.y;
-        client.presence = { ...client.presence, x, y, active, changedAt: time };
-        client.room.presenceDirty = true;
+        const before = client.presence.active;
+        // Pendant une manche privée, un curseur désignerait l’auteur d’un contour : seule la présence reste.
+        client.presence = client.room.privateRoundActive || followControl.cursorHidden(client) ? { ...client.presence, x: 0, y: 0, active: false, changedAt: time }
+          : { ...client.presence, x, y, active, changedAt: time };
+        client.room.placesDirty = true;
+        pointCursor(client.boardId, client.session.user.id, client.presence, before, sentAt(client, input));
         if (active) client.room.cursorChat?.move(client, x, y);
         return;
       }
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
+      if (input.type === 'typing') return onceSaved(client, () => receiveTyping(client, input, raw.length));
+      if (input.type === 'object-motion') {
+        const at = sentAt(client, input);
+        return onceSaved(client, () => receiveMotion(client, input, raw.length, at));
+      }
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
+      if (visitorComments && isVisitorCommentWatch(input)) {
+        const { boardId, session, visitorCommentPrincipal } = client;
+        return visitorComments.receive(client, input, raw.length, anchor => {
+          if (!canDeliver(client) || !visitorCommentPrincipal) return null;
+          const topic = store.canWatchMemberVisitorComments(boardId, session.user.id, visitorCommentPrincipal, anchor);
+          return topic?.boardId === boardId && topic.linkId === undefined ? topic : null;
+        }, (type, watchId) => send(client, JSON.stringify({ type, watchId })));
+      }
       if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
-      if (input.type === 'view') return updateView(client, input.view);
-      if (input.type === 'follow') return follow(client, input.userId);
-      if (input.type === 'focus-request') return requestFocus(client, input.userId, time);
-      if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
-      if (input.type === 'laser') return receiveLaser(client, input, raw.length, time);
+      if (input.type === 'view') return updateView(client, input.view, sentAt(client, input));
+      if (input.type === 'follow') return follow(client, input.userId, input.resume === true);
+      if (input.type === 'focus-request') {
+        requireEditor(client);
+        return followControl.requestFocus(client, input, time);
+      }
+      if (client.followControls) {
+        if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
+        if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
+        if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
+      }
+      if (input.type === 'reaction') return receiveReaction(client, input, time);
+      if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
+        if (raw.length > 256 || Object.keys(input).length !== 2) throw invalid('Abonnement aux réactions invalide.');
+        client.stickyReactionObject = input.objectId === null ? null : identifier(input.objectId);
+        notifyStickyReactions(client);
+        return;
+      }
+      if (input.type === 'sticky-reaction-counts-watch' && client.stickyReactionCountsPrincipal) {
+        if (raw.length > stickyReactionCountsMessageLimit) throw invalid('Vue des réactions trop grande.');
+        const view = stickyReactionCountsInput(input);
+        if (time - (client.stickyReactionCountWindow ?? 0) >= 1000) {
+          client.stickyReactionCountWindow = time;
+          client.stickyReactionCountReads = 0;
+        }
+        if (view.objectIds.size && (client.stickyReactionCountReads ?? 0) >= reactionCountReadsPerSecond) {
+          return send(client, JSON.stringify({ type: 'sticky-reaction-counts-retry', watchId: view.watchId }));
+        }
+        client.stickyReactionCountsWatch = undefined;
+        if (!view.objectIds.size) return;
+        client.stickyReactionCountReads = (client.stickyReactionCountReads ?? 0) + 1;
+        const notes = store.stickyReactions.readView(client.boardId, client.session.user.id,
+          client.stickyReactionCountsPrincipal, view.objectIds, view.observedRevision);
+        if (notes) client.stickyReactionCountsWatch = { ...view, invalidated: false };
+        return send(client, JSON.stringify({ type: 'sticky-reaction-counts', watchId: view.watchId, notes: notes ?? [] }));
+      }
+      if (input.type === 'laser') return receiveLaser(client, input, raw.length, time, sentAt(client, input));
       if (input.type === 'laser-clear') {
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
-      const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind) {
+      if (input.type === 'table-independent-copy' || input.type === 'table-independent-copy-group') {
+        opId = identifier(input.command?.id);
+        return receiveIndependentTableCopy(client, input, raw.length);
+      }
+      const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
+        ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
+      const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
+        || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
+        || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
+        || input.type === colorBatchType) {
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
-        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind);
+        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind, richCopyKind);
       }
       const diagramMove = input.type === 'op-diagram-move';
       const documentMerge = input.type === 'op-document-merge';
-      if (input.type !== 'op' && !diagramMove && !documentMerge) {
-        flushCanvasWrites();
+      const richText = input.type === 'op-rich-text';
+      const richCell = input.type === 'op-rich-cell';
+      const textBackground = input.type === 'op-text-background';
+      if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell && !textBackground) {
+        settleRoom(client.room);
         if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
         if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
         throw invalid('Message inconnu.');
@@ -990,8 +2332,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const scope = writeScope(client, identifier(input.draftScope));
         if (raw.length > 2048 || Object.keys(input).length !== 3) throw invalid('Déplacement de diagramme invalide.');
         const operation = diagramMoveOperationInput(input.op);
-        return publishSingleOperation(client, operation, store.applyDiagramMove(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+        return writeApart(client, 'applyDiagramMove', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
       }
       if (documentMerge) {
         requireEditor(client);
@@ -1000,102 +2342,537 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           throw invalid('Enregistrement de la fusion du document invalide.');
         }
         const operation = documentMergeOperationInput(input.op);
-        return publishSingleOperation(client, operation, store.applyDocumentMerge(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+        return writeApart(client, 'applyDocumentMerge', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
+      }
+      if (richText) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (!client.richTextSupported || raw.length > richTextMessageLimit || Object.keys(input).length !== 3) {
+          throw invalid('Modification du texte enrichi invalide.');
+        }
+        const operation = richTextOperationInput(input.op);
+        const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
+        return writeApart(client, 'applyRichText', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures],
+          result => publishSingleOperation(client, plain, result), { opId });
+      }
+      if (richCell) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (!client.richTextFeatures.cells || raw.length > richTextMessageLimit || Object.keys(input).length !== 3) {
+          throw invalid('Modification du texte enrichi de la cellule invalide.');
+        }
+        const operation = richCellOperationInput(input.op);
+        return writeApart(client, 'applyRichCell', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures],
+          result => publishSingleOperation(client, result.op ?? operation, result), { opId });
+      }
+      if (textBackground) {
+        requireEditor(client);
+        const scope = writeScope(client, identifier(input.draftScope));
+        if (!client.textBackgrounds || raw.length > 2048 || Object.keys(input).length !== 3) {
+          throw invalid('Modification du fond du texte invalide.');
+        }
+        if (client.room.breakoutSession || client.room.sharedPresentation) {
+          throw new RequestError(409, 'text_background_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer ce fond.');
+        }
+        const operation = textBackgroundOperationInput(input.op);
+        const { expectedTextBackground, ...plain } = operation;
+        return writeApart(client, 'applyTextBackground', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, plain, result), { opId });
       }
       const scope = writeScope(client, input.draftScope);
       requireEditor(client);
       if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
       if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
-      const operation = operationInput(input.op);
+      if (input.op?.expectedFrameLayout?.pictogramColor !== undefined) {
+        if (!client.pictogramColorPrincipal || !input.draftScope || raw.length > 130_000 || Object.keys(input).length !== 3) {
+          throw invalid('Cette connexion ne permet pas de modifier la couleur du pictogramme.');
+        }
+        if (client.room.breakoutSession || client.room.sharedPresentation) {
+          throw new RequestError(409, 'pictogram_unavailable', 'Quittez les sous-groupes ou la présentation avant de changer la couleur.');
+        }
+        const operation = pictogramColorOperationInput(input.op);
+        return writeApart(client, 'applyOperation', () => [client.session.user.id, operation, scope, client.pictogramColorPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
+      }
+      const operation = input.op?.expectedMindMapLink === undefined ? knownView(client, operationInput(input.op)) : mindMapLinkOperationInput(input.op);
+      if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
+      if (operation.expectedFrameLayout?.mindMapBranchStyle && (!client.mindMapBranchStyles || client.room.breakoutSession || client.room.sharedPresentation)) {
+        throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
+      }
+      if (operation.expectedMindMapLink && (client.room.breakoutSession || client.room.sharedPresentation)) {
+        throw new RequestError(409, 'mind_map_link_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer cette liaison.');
+      }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
-      publishSingleOperation(client, operation,
-        store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
+      applyAlone(client, operation, scope);
     } catch (error) {
       sendOperationError(client, error, opId, batchId);
     }
   }
+
+  /** Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde. */
+  function requireCascadeCredit(client, operation) {
+    renewCredit(client, Date.now());
+    if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
+      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    }
+  }
+  /**
+   * Le temps que prennent ses propres écritures ne renouvelle pas le crédit d’une personne : sinon, plus la base est lente, moins la limite
+   * protège les autres. Son horloge s’arrête donc pendant qu’elle écrit, même si d’autres messages arrivent d’elle.
+   */
+  function renewCredit(client, time) {
+    const own = time - client.writingTime - (client.writingSince === undefined ? 0 : Math.max(0, time - client.writingSince));
+    if (own - client.creditWindow < 1000) return;
+    client.creditWindow = own;
+    client.atomicOperations = 0;
+    client.checkedOperations = 0;
+  }
+
+  function applyAlone(client, operation, scope) {
+    requireCascadeCredit(client, operation);
+    writeAlone(client, operation, scope, false);
+  }
+  /** `front` : à la place d’un envoi groupé qui vient de l’écarter, avant ce qui attend. */
+  function writeAlone(client, operation, scope, front) {
+    writeApart(client, 'applyMemberOperation', () => {
+      // Ce que les écritures précédentes ont déplacé est compté : un envoi en rafale ne passe pas avant son addition.
+      requireCascadeCredit(client, operation);
+      return [client.session.user.id, client.session.hash, operation, scope, client.ssoPrincipal];
+    }, result => publishSingleOperation(client, operation, result), { opId: operation.id, front });
+  }
+
+  /**
+   * Une écriture qui part seule, à sa place dans la file du tableau. Session et droits se relisent dans sa transaction. `args` rend ses
+   * arguments au départ, ou lève un refus ; `publish` reçoit la réponse, avant tout ce que le fil principal écrit ensuite.
+   */
+  function writeApart(client, method, args, publish, { opId, batchId, front = false }) {
+    const { room, session } = client;
+    if (!front) {
+      // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
+      pushWrites(room, true);
+      room.group = undefined;
+    }
+    client.apart++;
+    saving(client);
+    room.alone++;
+    let departed;
+    const depart = () => {
+      departed = performance.now();
+      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      const given = args();
+      client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
+      return [method, ...given];
+    };
+    desks.run(client.boardId, 'command', depart, (failure, result) => {
+      room.alone--;
+      client.apart--;
+      // La page est partie et une autre a rouvert le tableau entre-temps : cette écriture se publie à ceux qui y sont.
+      if (client.closed) client.room = rooms.get(client.boardId) ?? client.room;
+      // Un objet rétabli ou déplacé peut ramener une étape masquée.
+      client.room.uncovered = false;
+      try {
+        if (failure) throw failure;
+        publish(result);
+      } catch (error) { sendOperationError(client, error, opId, batchId); }
+      if (client.writingSince !== undefined) client.writingTime += Math.max(0, Date.now() - client.writingSince);
+      client.writingSince = undefined;
+      saved(client, performance.now() - departed);
+    }, 'write', front);
+  }
+
+  /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
+  const knownView = (client, operation) => {
+    const read = id => {
+      // Une écriture de cet objet attend peut-être encore : la page ancienne se juge sur ce qu’elle laisse.
+      if (client.room.writing || client.room.alone || client.room.writes.some(({ request }) => request.operation.objectId === id)) settleRoom(client.room);
+      return store.liveObject(client.boardId, id);
+    };
+    if (!client.largeTables) refuseLargeTable(operation, read);
+    const viewed = client.tableViews ? operation : keepTableView(operation, read);
+    return client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
+  };
 
   function upgrade(request, socket, head, url) {
     socket.on('error', () => socket.destroy());
     const match = /^\/api\/boards\/([^/]+)\/live$/.exec(url.pathname);
     if (!match || request.method !== 'GET') return rejectUpgrade(socket, 404, 'Not Found');
     if (!allowsOrigin(request)) return rejectUpgrade(socket, 403, 'Forbidden');
+    if (isFormerLivePage(url.searchParams)) return rejectUpgrade(socket, 409, 'Conflict');
 
-    let boardId, session, snapshot, ssoPrincipal, ssoLease, accounts;
     try {
-      boardId = identifier(decodeURIComponent(match[1]));
-      session = auth.readSession(request);
+      const boardId = identifier(decodeURIComponent(match[1]));
+      if (!desks.parallel) return enter(request, socket, head, url, boardId, auth.readSession(request));
+      const hash = auth.sessionHash(request);
+      if (!hash) return rejectUpgrade(socket, 401, 'Unauthorized');
+      readSession(hash, (error, session) => error ? refuseUpgrade(socket, error) : enter(request, socket, head, url, boardId, session && { ...session, hash }));
+    } catch (error) { return refuseUpgrade(socket, error); }
+  }
+
+  function enter(request, socket, head, url, boardId, session) {
+    let ssoPrincipal, accounts;
+    try {
       if (!session) return rejectUpgrade(socket, 401, 'Unauthorized');
+      if (closing || socket.destroyed) return socket.destroy();
       accounts = url.searchParams.getAll('account');
       if (accounts.length && (accounts.length !== 1 || accounts[0] !== session.user.id)) return rejectUpgrade(socket, 403, 'Forbidden');
-      if (organizationSsoActive) {
-        ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
-        ({ snapshot, ssoLease } = store.liveAdmission(boardId, ssoPrincipal));
-        if (ssoLease && ssoLease.validUntil <= organizationSsoNow()) return rejectUpgrade(socket, 403, 'Forbidden');
-      } else {
-        snapshot = store.snapshot(boardId, session.user.id, { includeWorkshopTimer: true });
-      }
-    } catch (error) {
-      if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
-      if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
-      console.error('MonApp live upgrade:', error.code ?? error.name);
-      return rejectUpgrade(socket, 500, 'Internal Server Error');
-    }
-    wss.handleUpgrade(request, socket, head, (websocket) => {
-      // The snapshot already contains these revisions. Send them to existing peers before adding this one.
-      flushOperations(rooms.get(boardId));
-      let room = rooms.get(boardId);
-      if (!room) {
-        room = {
-          clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
-          privateRoundActive: snapshot.privateRoundActive,
-          reactions: new Map(), reactionTimes: new Map(),
-          followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(),
-        };
-        rooms.set(boardId, room);
-      }
+      if (connectionsOf(session.user.id) >= accountConnectionLimit) return rejectUpgrade(socket, 429, 'Too Many Requests');
+      if (organizationSsoActive) ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
+    } catch (error) { return refuseUpgrade(socket, error); }
+    // Ce que la page sait lire, connu avant de lire le tableau.
+    const client = (() => {
       const { user } = session;
+      const tableViews = url.searchParams.getAll('tableViews');
+      const dynamicTables = url.searchParams.getAll('dynamicTables');
+      const largeTables = url.searchParams.getAll('largeTables');
+      const canvasBounds = url.searchParams.getAll('canvasBounds');
+      const canvasCenter = url.searchParams.getAll('canvasCenter');
+      const boardSettings = url.searchParams.getAll('boardSettings');
+      const workshopTools = url.searchParams.getAll('workshopTools');
+      const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
+      const participantTools = url.searchParams.getAll('participantTools');
+      const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
+      const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
+      const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
+      const workshopShapePaste = url.searchParams.getAll('workshopShapePaste');
+      const stickyLockBatches = url.searchParams.getAll('stickyLockBatches');
+      const selectionLockBatches = url.searchParams.getAll('selectionLockBatches');
+      const facilitatorLockBatches = url.searchParams.getAll('facilitatorLockBatches');
+      const facilitatorLockV3Release = url.searchParams.getAll('facilitatorLockV3Release');
+      const facilitatorLockV3Placement = url.searchParams.getAll('facilitatorLockV3Placement');
+      const parentAreas = url.searchParams.getAll('parentAreas');
+      const parentAreaOutline = url.searchParams.getAll('parentAreaOutline');
+      const stickyUnlockAll = url.searchParams.getAll('stickyUnlockAll');
+      const pictogramColors = url.searchParams.getAll('pictogramColors');
+      const imageSizeBatches = url.searchParams.getAll('imageSizeBatches');
+      const textResize = url.searchParams.getAll('textResize');
+      const stickyClearBatches = url.searchParams.getAll('stickyClearBatches');
+      const stickyStyleBatches = url.searchParams.getAll('stickyStyleBatches');
+      const layerStepBatches = url.searchParams.getAll('layerStepBatches');
+      const followControls = url.searchParams.getAll('followControls');
+      const reactionBursts = url.searchParams.getAll('reactionBursts');
+      const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
+      const tableIndependentCopyBatches = url.searchParams.getAll('tableIndependentCopyBatches');
+      const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
       const presentationVeil = url.searchParams.getAll('presentationVeil');
       const presentationComments = url.searchParams.getAll('presentationComments');
       const presentationCommentPosting = url.searchParams.getAll('presentationCommentPosting');
+      const richText = url.searchParams.getAll('richText');
+      const textBackgrounds = url.searchParams.getAll('textBackgrounds');
+      const colorBatches = url.searchParams.getAll('colorBatches');
+      const richTextLists = url.searchParams.getAll('richTextLists');
+      const richTextLinks = url.searchParams.getAll('richTextLinks');
+      const richTextHighlights = url.searchParams.getAll('richTextHighlights');
+      const richTextShapeLabels = url.searchParams.getAll('richTextShapeLabels');
+      const richTextCells = url.searchParams.getAll('richTextCells');
+      const richTextCellLists = url.searchParams.getAll('richTextCellLists');
+      const richTextCellLinks = url.searchParams.getAll('richTextCellLinks');
+      const richCopy = url.searchParams.getAll('richCopy');
+      const objectDragCopies = url.searchParams.getAll('objectDragCopies');
+      const gridAreaCopy = url.searchParams.getAll('gridAreaCopy');
+      const gridAreaCut = url.searchParams.getAll('gridAreaCut');
+      const stickySketchClipboard = url.searchParams.getAll('stickySketchClipboard');
+      const noteStyleResets = url.searchParams.getAll('noteStyleResets');
+      const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
+      const shapeSizeResets = url.searchParams.getAll('shapeSizeResets');
+      const mindMapStyleBatches = url.searchParams.getAll('mindMapStyleBatches');
+      const mindMapBranchStyles = url.searchParams.getAll('mindMapBranchStyles');
+      const mindMapRichFontBatches = url.searchParams.getAll('mindMapRichFontBatches');
+      const stickyRichFontBatches = url.searchParams.getAll('stickyRichFontBatches');
+      const objectRichFontBatches = url.searchParams.getAll('objectRichFontBatches');
+      const connectionStyleBatches = url.searchParams.getAll('connectionStyleBatches');
+      const objectConversionTagReset = url.searchParams.getAll('objectConversionTagReset');
+      const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
+      const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
+      const objectShapeParagraphs = url.searchParams.getAll('objectShapeParagraphs');
+      const noteConversionReleases = url.searchParams.getAll('noteConversionReleases');
+      const objectConversionLooks = url.searchParams.getAll('objectConversionLooks');
+      const presentationOutline = url.searchParams.getAll('presentationOutline');
+      const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
+      const outlineCovers = url.searchParams.getAll('outlineCovers');
+      const presentationOutlineParagraphs = url.searchParams.getAll('presentationOutlineParagraphs');
+      const presentationOutlineFrames = url.searchParams.getAll('presentationOutlineFrames');
+      const presentationOutlineFocus = url.searchParams.getAll('presentationOutlineFocus');
+      const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
+      const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
+      const presentationOutlineFrameVeil = url.searchParams.getAll('presentationOutlineFrameVeil');
+      const presentationPlan = url.searchParams.getAll('presentationPlan');
+      const stickyReactions = url.searchParams.getAll('stickyReactions');
+      const stickyReactionNames = url.searchParams.getAll('stickyReactionNames');
+      const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
+      const noteEditors = url.searchParams.getAll('noteEditors');
+      const nativeObjectEditors = url.searchParams.getAll('nativeObjectEditors');
+      const nativeObjectInformation = url.searchParams.getAll('nativeObjectInformation');
+      const objectEditors = url.searchParams.getAll('objectEditors');
+      const objectActivity = url.searchParams.getAll('objectActivity');
+      const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
+      const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
+      const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
+      const highlights = richTextSupported && richTextHighlights.length === 1 && richTextHighlights[0] === '1';
+      const shapeLabels = richTextSupported && richTextShapeLabels.length === 1 && richTextShapeLabels[0] === '1';
+      const canConvertShapes = shapeLabels && objectShapeConversions.length === 1 && objectShapeConversions[0] === '1';
+      const canConvertToShapes = shapeLabels && objectShapeConversionTargets.length === 1 && objectShapeConversionTargets[0] === '1';
+      const cells = richTextSupported && richTextCells.length === 1 && richTextCells[0] === '1';
+      const cellLists = cells && richTextCellLists.length === 1 && richTextCellLists[0] === '1';
+      const cellLinks = cells && richTextCellLinks.length === 1 && richTextCellLinks[0] === '1';
+      const canCopyRichText = lists && links && richCopy.length === 1 && richCopy[0] === '1';
+      const canUseWorkshopShapeBatch = canUseWorkshopTools && canCopyRichText && shapeLabels
+        && workshopShapeBatch.length === 1 && workshopShapeBatch[0] === '1';
+      const canCopyGridArea = canCopyRichText && gridAreaCopy.length === 1 && gridAreaCopy[0] === '1';
       const commentsSupported = presentationComments.length === 1 && presentationComments[0] === '1';
-      const client = {
-        socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
-        presentationVeil: presentationVeil.length === 1 && presentationVeil[0] === '1',
+      const outlineSupported = accounts.length === 1 && presentationOutline.length === 1 && presentationOutline[0] === '1';
+      const outlineParagraphs = outlineSupported && presentationOutlineParagraphs.length === 1 && presentationOutlineParagraphs[0] === '1';
+      const outlineFrames = outlineParagraphs && presentationOutlineFrames.length === 1 && presentationOutlineFrames[0] === '1';
+      const canCreateParentAreas = accounts.length === 1 && parentAreas.length === 1 && parentAreas[0] === '1';
+      const outlineFocus = outlineSupported && presentationOutlineFocus.length === 1 && presentationOutlineFocus[0] === '1';
+      const outlineParagraphFocus = outlineParagraphs && outlineFocus && presentationOutlineParagraphFocus.length === 1
+        && presentationOutlineParagraphFocus[0] === '1';
+      const outlineFrameFocus = outlineFrames && outlineParagraphFocus && presentationOutlineFrameFocus.length === 1
+        && presentationOutlineFrameFocus[0] === '1';
+      const veilSupported = presentationVeil.length === 1 && presentationVeil[0] === '1';
+      return {
+        boardId, session, ssoPrincipal,
+        canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
+        boardSettings: accounts.length === 1 && boardSettings.length === 1 && boardSettings[0] === '1',
+        canvasCenter: canvasBounds.length === 1 && canvasCenter.length === 1 && canvasCenter[0] === '1',
+        textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
+        colorBatches: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1' && colorBatches.length === 1 && colorBatches[0] === '1',
+        workshopTools: canUseWorkshopTools,
+        workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
+        participantTools: canUseWorkshopTools && participantTools.length === 1 && participantTools[0] === '1',
+        workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
+        workshopShapeBatch: canUseWorkshopShapeBatch,
+        workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
+        workshopShapePaste: canUseWorkshopShapeBatch && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1'
+          && workshopShapePaste.length === 1 && workshopShapePaste[0] === '1',
+        stickyLockBatches: accounts.length === 1 && stickyLockBatches.length === 1 && stickyLockBatches[0] === '1',
+        selectionLockBatches: accounts.length === 1 && selectionLockBatches.length === 1 && selectionLockBatches[0] === '1',
+        facilitatorLockBatches: accounts.length === 1 && facilitatorLockBatches.length === 1 && facilitatorLockBatches[0] === '1',
+        facilitatorLockV3Release: accounts.length === 1 && facilitatorLockV3Release.length === 1 && facilitatorLockV3Release[0] === '1',
+        facilitatorLockV3Placement: accounts.length === 1 && facilitatorLockV3Placement.length === 1 && facilitatorLockV3Placement[0] === '1',
+        parentAreas: canCreateParentAreas,
+        parentAreaOutline: canCreateParentAreas && outlineFrames && parentAreaOutline.length === 1 && parentAreaOutline[0] === '1',
+        stickyUnlockAll: accounts.length === 1 && stickyUnlockAll.length === 1 && stickyUnlockAll[0] === '1',
+        textResize: accounts.length === 1 && textResize.length === 1 && textResize[0] === '1',
+        pictogramColorPrincipal: accounts.length === 1 && pictogramColors.length === 1 && pictogramColors[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
+        imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
+        stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
+        stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
+        tableViews: tableViews.length === 1 && tableViews[0] === '1',
+        dynamicTables: dynamicTables.length === 1 && dynamicTables[0] === '1',
+        largeTables: largeTables.length === 1 && largeTables[0] === '1',
+        layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
+        reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
+        followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',
+        tableIndependentCopyBatches: accounts.length === 1 && tableIndependentCopyBatches.length === 1 && tableIndependentCopyBatches[0] === '1',
+        tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
+        visitorCommentPrincipal: visitorComments && accounts.length === 1
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
+        presentationVeil: veilSupported,
         presentationComments: commentsSupported,
+        presentationOutline: outlineSupported,
+        presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
+        typingPreviews: url.searchParams.get('typingPreviews') === '1',
+        objectMotions: url.searchParams.get('objectMotions') === '1',
+        cursorPaths: url.searchParams.get('cursorPaths') === '1',
+        outlineCovers: outlineSupported && outlineCovers.length === 1 && outlineCovers[0] === '1',
+        presentationOutlineParagraphs: outlineParagraphs,
+        presentationOutlineFrames: outlineFrames,
+        presentationOutlineFocus: outlineFocus,
+        presentationOutlineParagraphFocus: outlineParagraphFocus,
+        presentationOutlineFrameFocus: outlineFrameFocus,
+        presentationPlan: outlineFrames && presentationPlan.length === 1 && presentationPlan[0] === '1',
+        presentationOutlineFrameVeil: outlineFrameFocus && veilSupported && presentationOutlineFrameVeil.length === 1
+          && presentationOutlineFrameVeil[0] === '1',
+        noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
+        noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
+        shapeSizeResets: shapeSizeResets.length === 1 && shapeSizeResets[0] === '1',
+        mindMapStyleBatches: accounts.length === 1 && mindMapStyleBatches.length === 1 && mindMapStyleBatches[0] === '1',
+        mindMapBranchStyles: store.mindMapBranchStyles && accounts.length === 1 && mindMapBranchStyles.length === 1 && mindMapBranchStyles[0] === '1',
+        mindMapRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && mindMapRichFontBatches.length === 1 && mindMapRichFontBatches[0] === '1',
+        stickyRichFontBatches: accounts.length === 1 && lists && links && stickyRichFontBatches.length === 1 && stickyRichFontBatches[0] === '1',
+        objectRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && objectRichFontBatches.length === 1 && objectRichFontBatches[0] === '1',
+        connectionStyleBatches: accounts.length === 1 && connectionStyleBatches.length === 1 && connectionStyleBatches[0] === '1',
+        objectConversionTagReset: objectConversionTagReset.length === 1 && objectConversionTagReset[0] === '1',
+        objectShapeConversions: canConvertShapes,
+        objectShapeConversionTargets: canConvertToShapes,
+        objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
+          && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
+        noteConversionReleases: noteConversionReleases.length === 1 && noteConversionReleases[0] === '1',
+        objectConversionLooks: canConvertShapes && canConvertToShapes && lists && links && objectConversionLooks.length === 1 && objectConversionLooks[0] === '1',
+        stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
+        stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
+        stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
+          ? ssoPrincipal ?? { kind: 'member', accountId: user.id, sessionHash: session.hash, accountPins: accounts } : null,
+        noteEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1',
+        nativeObjectEditors: accounts.length === 1 && nativeObjectEditors.length === 1 && nativeObjectEditors[0] === '1',
+        objectEditors: accounts.length === 1 && noteEditors.length === 1 && noteEditors[0] === '1' && objectEditors.length === 1 && objectEditors[0] === '1',
+        nativeObjectInformation: accounts.length === 1 && nativeObjectInformation.length === 1 && nativeObjectInformation[0] === '1',
+        objectActivity: accounts.length === 1 && objectActivity.length === 1 && objectActivity[0] === '1',
+        richTextSupported,
+        richTextFeatures: { lists, links, highlights, shapeLabels, cells, cellLists, cellLinks },
+        richCopy: canCopyRichText,
+        objectDragCopies: canCopyRichText && objectDragCopies.length === 1 && objectDragCopies[0] === '1',
+        gridAreaCopy: canCopyGridArea,
+        gridAreaCut: canCopyGridArea && gridAreaCut.length === 1 && gridAreaCut[0] === '1',
+        stickySketchClipboard: canCopyRichText && stickySketchClipboard.length === 1 && stickySketchClipboard[0] === '1',
         presentationCommentPosting: accounts.length === 1 && commentsSupported
           && presentationCommentPosting.length === 1 && presentationCommentPosting[0] === '1',
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
-        lastSeen: Date.now(), closed: false,
-        messages: 0, messageWindow: Date.now(), atomicOperations: 0,
-        following: null, viewSequence: 0,
-        presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
+        closed: false,
+        saving: 0, apart: 0, writeTime: supposedWriteTime, writingTime: 0, writingSince: undefined, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
+        following: null, awaiting: undefined, viewSequence: 0,
+        tab: tabName(url.searchParams.getAll('tab')), returns: false,
       };
-      room.clients.add(client);
-      if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);
-      if (!room.clientsByUser.has(user.id)) room.clientsByUser.set(user.id, new Set());
-      room.clientsByUser.get(user.id).add(client);
-      room.presenceDirty = true;
-      if (!sessions.has(session.hash)) sessions.set(session.hash, new Set());
-      sessions.get(session.hash).add(client);
-      if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
-      connectedUsers.get(user.id).add(client);
-      websocket.on('error', () => {
-        detach(client);
-        websocket.terminate();
-      });
-      websocket.once('close', () => detach(client));
-      websocket.on('pong', () => { client.lastSeen = Date.now(); });
-      websocket.on('message', (raw, binary) => receive(client, raw, binary));
-      if (ssoLease) setSsoLease(client, ssoLease);
-      sendSnapshot(client, snapshot);
-      sendCursorChatPolicy(client);
-      calls?.attach(client);
-      if (room.sharedPresentation) presentations.attach(client);
-      if (room.breakoutSession) breakouts.attach(client);
+    })();
+    // Session, accès et contenu se lisent ensemble, sans écriture du tableau ni du fil principal entre deux (board-desks.mjs).
+    let known, epoch;
+    const { id: accountId } = session.user;
+    opening.set(accountId, (opening.get(accountId) ?? 0) + 1);
+    const asked = () => {
+      if (closing || socket.destroyed) throw new URIError('closed'); // Refus sans suite : plus personne n’écoute.
+      known = scenes.get(boardId);
+      epoch = rightsEpoch();
+      return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision, workshops: !rooms.has(boardId) };
+    };
+    const forgetOpening = () => {
+      if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
+      else opening.delete(accountId);
+    };
+    const finish = (error, opened) => {
+      forgetOpening();
+      if (error) return refuseUpgrade(socket, error);
+      if (closing || socket.destroyed) return socket.destroy();
+      if (opened.ended) return rejectUpgrade(socket, 401, 'Unauthorized');
+      if (opened.ssoLease && opened.ssoLease.validUntil <= organizationSsoNow()) return rejectUpgrade(socket, 403, 'Forbidden');
+      const { revision } = opened.snapshot;
+      if (opened.scene === undefined) opened.scene = known.scene;
+      else if (opened.scene.length <= sceneCacheLimit) {
+        scenes.delete(boardId);
+        scenes.set(boardId, { revision, scene: opened.scene });
+        if (scenes.size > 4) scenes.delete(scenes.keys().next().value);
+      }
+      try { wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened)); }
+      catch (failure) { socket.destroy(); throw failure; }
+    };
+    if (!pods) return openBoard(boardId, asked, finish);
+    let answered = false;
+    const once = (error, opened) => { answered = true; finish(error, opened); };
+    relay().connect(boardId, request, socket, head, {
+      // Le droit de lire se vérifie d’abord : à qui ne l’a pas, rien ne dit que le tableau est ouvert ailleurs, ni même qu’il existe.
+      person: () => session.user.id,
+      right: () => ({ boardId, userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal }),
+      allowed: () => store.stillReadable([boardId], session.user.id, ssoPrincipal).has(boardId),
+      stranger: () => openBoard(boardId, asked, (error, opened) => once(error || opened.ended ? error : movedBoard(), opened)),
+      here(leave) {
+        const lease = pods.lease(boardId);
+        let reads = 0;
+        const read = () => openBoard(boardId, asked, (error, opened) => {
+          // Un droit a changé quelque part pendant la lecture. La page entre aussitôt après cette relecture ; elle ne recommence que pour les siens.
+          if (!error && !opened.ended && rightsEpoch() !== epoch) try {
+            if (!sameRights(boardId, session, ssoPrincipal, opened)) {
+              if (++reads < 5) return read();
+              error = movedBoard();
+            }
+          } catch (failure) { error = failure; }
+          try {
+            // Le bail a pu passer, et même revenir, pendant la lecture : ce qui a été lu ne vaut alors plus rien.
+            if (!error && !opened.ended && (lease === undefined || pods.lease(boardId) !== lease || relay().leaves(boardId))) once(movedBoard());
+            else once(error, opened);
+          } finally { leave(); }
+        });
+        read();
+      },
+    }).then(carried => { if (carried && !answered) forgetOpening(); }, error => { if (!answered) once(error); })
+      .catch(error => { console.error('Canevif live upgrade:', error.code ?? error.name); socket.destroy(); });
+  }
+  /** Vrai si cette page garde ce qu’elle a lu : la liste des personnes et l’échéance de sa preuve d’identité sont alors remises à jour. */
+  function sameRights(boardId, { user, hash }, principal, opened) {
+    const { board, draftScope } = opened.snapshot;
+    const { open, access, barred } = store.standing([{ boardId, userId: user.id, sessionHash: hash, principal }]);
+    const [role, scope] = access[boardId]?.[user.id] ?? [];
+    if (!open.length || barred.length || role !== board.role || (scope ?? undefined) !== draftScope) return false;
+    if (organizationSsoActive) opened.ssoLease = store.liveAccess(boardId, principal)?.ssoLease;
+    if (opened.snapshot.members) opened.snapshot.members = store.members(boardId, user.id, role);
+    return true;
+  }
+  const movedBoard = () => Object.assign(new Error('Tableau tenu par un autre pod'), { code: 'board_elsewhere' });
+  /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */
+  const connectionsOf = accountId => (connectedUsers.get(accountId)?.size ?? 0) + (opening.get(accountId) ?? 0);
+  function refuseUpgrade(socket, error) {
+    if (error.code === 'board_moving' || error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
+    if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
+    if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
+    console.error('Canevif live upgrade:', error.code ?? error.name);
+    return rejectUpgrade(socket, 500, 'Internal Server Error');
+  }
+
+  function admit(client, websocket, { snapshot, ssoLease, animator, workshops: saved, ...opening }) {
+    const { boardId, session, session: { user } } = client;
+    // The snapshot already contains these revisions. Send them to existing peers before adding this one.
+    flushOperations(rooms.get(boardId));
+    let room = rooms.get(boardId);
+    if (!room) {
+      room = {
+        boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), writtenAlone: new Set(), operations: [], operationBytes: 0,
+        writes: [], group: undefined, writing: 0, alone: 0, writeTimer: undefined, asking: {}, uncovered: false,
+        privateRoundActive: snapshot.privateRoundActive,
+        reactions: new Map(), reactionTimes: new Map(),
+        followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(), awaiting: new Set(),
+      };
+      rooms.set(boardId, room);
+      room.lease = pods?.hold(boardId);
+      try { resumeWorkshops(room, saved); } catch (error) {
+        // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
+        console.error('Canevif live workshop:', error.code ?? error.name);
+        abandonWorkshops(room);
+        rooms.delete(boardId);
+        workshops.forget(boardId);
+        room.lease?.();
+        websocket.on('error', () => {});
+        return websocket.close(1012, 'Board moved');
+      }
+    }
+    Object.assign(client, {
+      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
+      presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
     });
+    room.clients.add(client);
+    if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);
+    if (!room.clientsByUser.has(user.id)) room.clientsByUser.set(user.id, new Set());
+    room.clientsByUser.get(user.id).add(client);
+    room.presenceDirty = true;
+    if (!sessions.has(session.hash)) sessions.set(session.hash, new Set());
+    sessions.get(session.hash).add(client);
+    if (!connectedUsers.has(user.id)) connectedUsers.set(user.id, new Set());
+    connectedUsers.get(user.id).add(client);
+    websocket.on('error', () => {
+      detach(client, true, true);
+      websocket.terminate();
+    });
+    websocket.once('close', code => leave(client, comesBack(code)));
+    websocket.on('pong', () => { client.lastSeen = Date.now(); });
+    websocket.on('message', pods ? (raw, binary) => pods.guard(boardId, () => intake(client, raw, binary)) : (raw, binary) => intake(client, raw, binary));
+    if (ssoLease) setSsoLease(client, ssoLease);
+    sendSnapshot(client, snapshot, opening);
+    sendCursorChatPolicy(client);
+    followControl.attach(client, animator);
+    for (const follower of [...room.awaiting]) if (follower.awaiting.userId === user.id) follow(follower, user.id);
+    calls?.attach(client);
+    if (room.sharedPresentation) presentations.attach(client);
+    if (room.breakoutSession) breakouts.attach(client);
+  }
+
+  /** `renewed` : la même personne vient de prouver de nouveau son identité. Sa page revient avec sa nouvelle session ; sa place l’attend, ses droits se relisent à son retour. */
+  function endSession(hash, { renewed = false } = {}) {
+    const connections = sessions.get(hash);
+    if (!connections) return;
+    const reason = renewed ? 'Session renewed' : 'Session ended';
+    for (const client of connections) client.accessRevoked = true;
+    for (const client of connections) disconnect(client, reason, 1008, true, renewed);
   }
 
   const timer = setInterval(flushPresence, presenceInterval);
@@ -1103,12 +2880,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);
   const recoveryTimer = setInterval(() => {
+    if (versionOptions?.maintenanceAllowed?.() === false || versionOptions?.tends?.() === false) return;
     try { store.pruneDeletedObjects(); } catch (error) {
-      console.error('MonApp deleted-object recovery cleanup:', error.code ?? error.name);
+      console.error('Canevif deleted-object recovery cleanup:', error.code ?? error.name);
     }
   }, 5000).unref();
   const heartbeat = setInterval(() => {
     const time = Date.now();
+    // Une commande d’exploitation ferme des sessions sans passer par ce processus.
+    try {
+      for (const hash of [...sessions.keys()]) {
+        if (!store.sessionInfo(hash)) endSession(hash);
+      }
+    } catch (error) { console.error('Canevif session check:', error.code ?? error.name); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);
@@ -1118,7 +2902,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
       }
       for (const [userId, lastReaction] of room.reactionTimes) {
-        if (time - lastReaction >= reactionInterval) room.reactionTimes.delete(userId);
+        if (time - lastReaction.at >= liveReactionLimits.confetti) room.reactionTimes.delete(userId);
       }
       for (const client of room.clients) {
         if (time - client.lastSeen > heartbeatInterval * 3 || client.session.expiresAt <= time) {
@@ -1145,29 +2929,152 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       commitPrivateCallTransition: calls.commitPrivateTransition,
       abortPrivateCallTransition: calls.abortPrivateTransition,
       resolveGroupAdmission: calls.resolveGroupAdmission,
+      groupRelayUnavailable() {
+        calls.relayUnavailable();
+        for (const room of rooms.values()) calls.pause(room);
+      },
+      groupRelayAvailable() {
+        calls.relayAvailable();
+        for (const room of rooms.values()) calls.pause(room);
+      },
     }),
     ...(groupCalls?.groupScreens && {
       allowNewGroupScreenTransport: calls.allowNewScreenTransport,
       groupScreenTransportLost: calls.screenTransportLost,
     }),
     upgrade,
+    /** Les objets d’un tableau ont changé sans nouvelle révision. */
+    forgetScene(boardId) { scenes.delete(boardId); },
+    /** À plusieurs pods, la salle peut être ailleurs : la base dit alors si des groupes y travaillent. */
+    hasActiveBreakout(boardId) {
+      const room = rooms.get(boardId);
+      return room || !pods ? Boolean(room?.breakoutSession) : store.liveWorkshops.has(boardId, 'breakout');
+    },
+    nativeObjectEditContextBlocked(boardId) {
+      const room = rooms.get(boardId);
+      return Boolean(room?.privateRoundActive || room?.breakoutSession || room?.sharedPresentation);
+    },
+    publishPresentationOutline,
+    publishOutlineCovers,
+    publishVersionsChanged,
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);
       const current = room?.sharedPresentation;
       const active = current?.frames[current.index];
       if (!active || current.id !== presentation || active.id !== frame || current.step !== step || current.veiled
-        || current.mode !== 'frames' || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
+        || current.mode !== 'frames' || !presentsRootFrame(current) || room.privateRoundActive || room.breakoutSession || current.host.away || !hasPresentationSession(current.host)) return null;
       return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
     },
-    broadcast(boardId, message) { broadcast(rooms.get(boardId), message); },
-    broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
-    publishOperation(boardId, commit) {
+    broadcast(boardId, message) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit);
+      broadcast(room, message);
+      if (room && message.type === 'board-classification-changed') refreshSharedOutline(room);
+    },
+    publishBoardSettings(boardId, settings) {
+      const message = JSON.stringify({ type: 'board-settings', settings });
+      for (const client of rooms.get(boardId)?.clients ?? []) if (client.boardSettings && canReceiveContribution(client)) send(client, message);
+    },
+    publishCanvasBounds(boardId, canvasBounds) {
+      const room = rooms.get(boardId);
+      const encode = state => JSON.stringify({ type: 'board-canvas-bounds', canvasBounds: state });
+      const [placed, origin] = [encode(canvasBounds), encode(originCanvasBounds(canvasBounds))];
+      for (const client of room?.clients ?? []) {
+        if (client.canvasBounds && canReceiveContribution(client)) send(client, client.canvasCenter ? placed : origin);
+      }
+      if (room) refreshSharedOutline(room);
+    },
+    broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
+    publishWorkshopTools(boardId, workshopTools) {
+      const messages = new Map();
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (!client.workshopTools || !canReceiveContribution(client)) continue;
+        const variant = `${client.workshopShapeTools}${client.participantTools}`;
+        if (!messages.has(variant)) messages.set(variant, JSON.stringify({ type: 'workshop-tools',
+          workshopTools: workshopToolsProjection(workshopTools, client.workshopShapeTools, client.participantTools) }));
+        send(client, messages.get(variant));
+      }
+    },
+    publishOperation(boardId, commit, textFormat, tableTextFormat) {
+      const room = rooms.get(boardId);
+      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat });
+    },
+    publishObjectConversion(boardId, { commit, shapeConversion, shapeTargetConversion, shapeParagraphConversion }) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      if (shapeConversion) {
+        const capability = shapeParagraphConversion ? 'objectShapeParagraphs'
+          : shapeTargetConversion ? 'objectShapeConversionTargets' : 'objectShapeConversions';
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, capability));
+      }
+      if (commit.op.patch.type === 'text' && commit.op.patch.tags?.length === 0) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionTagReset'));
+      }
+      commitOperation(room, commit);
+    },
+    /** Des objets convertis ensemble : une page qui sait les montrer reçoit tout d’un bloc, les autres relisent le tableau. */
+    publishObjectConversions(boardId, results) {
+      if (results.length) broadcastOperationBatch(rooms.get(boardId), results.map(({ commit }) => commit),
+        (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionLooks'));
+    },
+    publishWorkshopShapeBatch(boardId, operations, formats) {
+      broadcastRichBatch(rooms.get(boardId), operations, formats);
+    },
+    publishScenePlacement(boardId, placed, boardTags) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      broadcastBoardTags(room, { boardTags });
+      for (const { commits, formats, tableTextFormat } of scenePlacementRuns(placed)) {
+        if (tableTextFormat) commitOperation(room, commits[0], undefined, false, { format: tableTextFormat });
+        else broadcastRichBatch(room, commits, formats);
+      }
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
+    },
+    /** Un geste d’invité arrive d’un bloc, avec ses mises en forme. Seul un style retiré demande une relecture complète. */
+    publishVisitorEdits(boardId, commits) {
+      const room = rooms.get(boardId);
+      const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
+        .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
+      const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
+      if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
+      const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
+      if (!formatted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
+      const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
+      broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
+        false, false, new Set(shapes));
+    },
+    publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
+      const { op } = commit;
+      const room = rooms.get(boardId);
+      if (!room) return;
+      if (stickyAppearanceField && op.kind === 'update' && op.patch[stickyAppearanceField] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
+      if (textFormat !== undefined) {
+        if (op.kind === 'update' && op.patch.text === null) {
+          return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+        }
+        return commitOperation(room, commit, textFormat);
+      }
+      if (shapeColor && op.kind === 'update' && op.patch[shapeColor] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
+      if (connectorField && op.kind === 'update' && op.patch[connectorField] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
+      const style = op.kind === 'update' ? visitorNoteTextStyleField(op.patch) : null;
+      // Older member clients only understand a style reset on a sticky. Refresh their canonical view.
+      if (freeTextStyle && style && op.patch[style] === null) {
+        return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, null));
+      }
+      if (style && style !== 'fontSize' && op.patch[style] === null) {
+        return broadcastOperationBatch(room, [commit],
+          (room, message) => broadcastNoteStyleReset(room, message, 'noteTextStyleResets'));
+      }
+      const resetsStyle = op.kind === 'update' && (op.patch.color === null || op.patch.fill === null || op.patch.fontSize === null);
+      broadcastOperationBatch(room, [commit], resetsStyle ? broadcastNoteStyleReset : broadcastContribution);
     },
     publishDocumentSuggestionChange(boardId, objectId) {
       const room = rooms.get(boardId);
@@ -1175,16 +3082,72 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const hint = JSON.stringify({ type: 'document-suggestions-changed', objectId });
       for (const client of room.clients) if (canReceiveContribution(client, canEdit)) send(client, hint);
     },
+    publishNoteLastEditorBadges(boardId, hasBadges) {
+      const room = rooms.get(boardId);
+      if (!room?.clients.size) return;
+      const hint = JSON.stringify({ type: 'note-editor-badges-changed', hasBadges });
+      for (const client of room.clients) {
+        if (client.noteEditors && hasPresentationSession(client) && canReceiveContribution(client)) send(client, hint);
+      }
+    },
     publishAccessRequests(userId, boardId) { sendToUser(userId, '{"type":"access-requests-changed"}', boardId); },
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
+    /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
+    renameAccount(userId, name, boardIds) {
+      for (const client of connectedUsers.get(userId) ?? []) {
+        client.session = { ...client.session, user: { ...client.session.user, name } };
+        client.presence = { ...client.presence, name, changedAt: Date.now() };
+        client.room.presenceDirty = true;
+        send(client, JSON.stringify({ type: 'account-renamed', userId, name }));
+      }
+      for (const boardId of boardIds) if (rooms.has(boardId)) this.refreshMembers(boardId, { sceneUnchanged: true });
+    },
     publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },
     refreshClassifications(organizationId) {
       if (!rooms.size) return;
       for (const { boardId, label } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
-        broadcast(rooms.get(boardId), { type: 'board-classification-invalidated', label });
+        const room = rooms.get(boardId);
+        broadcast(room, { type: 'board-classification-invalidated', label });
+        if (room) refreshSharedOutline(room);
+      }
+    },
+    /** Sans espace nommé, le plafond de l’installation a changé : tous les tableaux ouverts sont concernés. */
+    refreshVisitorLinks(organizationId) {
+      if (!rooms.size) return;
+      if (organizationId === undefined) {
+        for (const room of rooms.values()) broadcast(room, { type: 'board-visitor-links-changed' });
+        return;
+      }
+      for (const { boardId } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
+        broadcast(rooms.get(boardId), { type: 'board-visitor-links-changed' });
       }
     },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
+    leadWrites,
+    /** Les pages des salles de ce pod, relayées comprises, avec les droits que chacune croit avoir. */
+    pages: () => [...rooms.values()].flatMap(({ clients }) => [...clients]).map(({ boardId, session, role, draftScope, animator, ssoPrincipal }) =>
+      ({ boardId, userId: session.user.id, sessionHash: session.hash, role, draftScope, animator, principal: ssoPrincipal })),
+    /** Ses pages se reconnectent (1012), sans rien enregistrer ici. */
+    closeBoard,
+    cutUnsent,
+    /** Pour le relais entre pods (pod-relay.mjs). */
+    rooms: {
+      release: releaseBoard,
+      people: boardId => boardId === undefined ? [...rooms.values()].reduce((total, { clients }) => total + clients.size, 0) : rooms.get(boardId)?.clients.size ?? 0,
+      /** Un atelier s’enregistre et se reprend (live-workshops.mjs) ; seul un appel vit encore en mémoire. */
+      movable: boardId => { const room = rooms.get(boardId); return !room || !calls?.holds(room); },
+    },
+    publishStickyReactions(boardId, objectId, createdRevision) {
+      for (const client of rooms.get(boardId)?.clients ?? []) {
+        if (client.stickyReactionObject === objectId) notifyStickyReactions(client);
+        const view = client.stickyReactionCountsWatch;
+        if (view && !view.invalidated && createdRevision <= view.observedRevision && view.objectIds.has(objectId)
+          && hasPresentationSession(client) && store.canReceiveStickyReactions(workshopRights(client))) {
+          view.invalidated = true;
+          send(client, JSON.stringify({ type: 'sticky-reaction-counts-changed', watchId: view.watchId }));
+        }
+      }
+    },
     disconnectMember(boardId, userId) {
       const room = rooms.get(boardId);
       const clients = room?.clientsByUser.get(userId);
@@ -1195,19 +3158,49 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room?.breakoutSession) breakouts.revalidate(room);
     },
     publishNotifications,
+    /** Personnes présentes qui peuvent voter : membres par compte, visiteurs contributeurs par session. */
+    voters: boardId => ({ users: [...rooms.get(boardId)?.clientsByUser.keys() ?? []], sessions: visitorPresence?.contributors(boardId) ?? [] }),
+    votingStarted(boardId) {
+      const room = rooms.get(boardId);
+      if (room) pauseFollowing(room);
+    },
+    /** Un vote commence, finit ou s’efface. Le signal ne dit rien de plus : chacun relit le vote avec ses propres droits. */
+    votingChanged(boardId) {
+      const room = rooms.get(boardId);
+      if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
+    },
+    /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
+    async publishRevealPart(boardId, operations, authors) {
+      const room = rooms.get(boardId);
+      if (room) broadcastRevealed(room, operations);
+      // Leurs notes ne sont plus privées : ces personnes, et elles seules, relisent ce qui leur reste.
+      for (const author of authors) for (const client of room?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
+      const limit = performance.now() + revealPauseMs;
+      do await new Promise(resolve => setTimeout(resolve, 20));
+      while (performance.now() < limit && [...rooms.get(boardId)?.clients ?? []].some(({ socket }) => socket.bufferedAmount > ephemeralBufferLimit));
+    },
     publishPrivateWorkshop(boardId, operations, active, authorId) {
       const room = rooms.get(boardId);
       if (!room) return;
       if (room.privateRoundActive !== active) {
         flushOperations(room);
         room.privateRoundActive = active;
-        if (active) room.cursorChat?.clearAll();
+        if (active) {
+          room.cursorChat?.clearAll();
+          room.typing?.clearAll();
+          room.motions?.clearAll();
+          pauseFollowing(room);
+          for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
+          for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
+          cursorPaths.forget(room.boardId);
+          room.presenceDirty = true;
+        }
         if (active && room.breakoutSession) breakouts.stop(room);
         calls?.pause(room);
         if (room.sharedPresentation) presentations.pause(room);
         for (const client of room.clients) sendCursorChatPolicy(client, sendGroupEvent);
       }
-      broadcastOperationBatch(room, operations, broadcastContribution);
+      broadcastRevealed(room, operations);
       const change = JSON.stringify({ type: 'private-workshop-changed', active });
       if (authorId) {
         for (const client of room.clientsByUser.get(authorId) ?? []) sendGroupEvent(client, change);
@@ -1265,9 +3258,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           room.reactions.delete(userId);
           client.presentationCommentView = undefined;
         }
+        followControl.refreshAnimator(client);
+        if (!client.animator) clearLaser(client);
         if (!isEditing) {
-          clearLaser(client);
           room.cursorChat?.clear(client);
+          room.typing?.clear(client);
+          room.motions?.clear(userId, client);
         }
         if (room.sharedPresentation) presentations.revalidate(client, isEditing);
         let members;
@@ -1284,7 +3280,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         } else {
           members = store.members(boardId, userId, client.role);
         }
-        if (wasEditing !== isEditing) sendCursorChatPolicy(client);
+        refreshCursorChat(client);
         send(client, JSON.stringify({ type: 'members', members, draftScope: client.draftScope }));
       }
       if (room.clients.size) {
@@ -1294,14 +3290,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         broadcast(room, { type: 'card-assignees', assignments: store.cardAssignees(boardId) });
       }
     },
-    endSession(hash, { renewed = false } = {}) {
-      const connections = sessions.get(hash);
-      if (!connections) return;
-      const reason = renewed ? 'Session renewed' : 'Session ended';
-      for (const client of connections) client.accessRevoked = true;
-      for (const client of connections) disconnect(client, reason);
+    endSession,
+    restartConnections() {
+      flushCanvasWrites();
+      for (const room of rooms.values()) flushOperations(room);
+      for (const room of [...rooms.values()]) {
+        abandonWorkshops(room);
+        for (const client of [...room.clients]) disconnect(client, 'Service restart', 1012, false);
+      }
     },
     close() {
+      closing = true;
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);
       automaticVersions.close();
@@ -1310,13 +3309,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearInterval(recoveryTimer);
       clearInterval(heartbeat);
       clearInterval(callTimer);
+      clearInterval(workshopTimer);
+      livePace.close();
       calls?.close();
       for (const room of rooms.values()) {
         clearTimeout(room.laser?.timer);
         room.laser = undefined;
-        if (room.sharedPresentation) presentations.stop(room);
-        if (room.breakoutSession) breakouts.stop(room);
+        abandonWorkshops(room);
       }
+      workshops.close();
       for (const socket of wss.clients) socket.terminate();
       wss.close();
     },

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -16,6 +17,7 @@ const search = view => view.getByRole('searchbox', { name: 'Filtrer les lignes',
 async function openGrid(page, url) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(grid(view)).toBeVisible();
   await expect(summary(view)).toBeVisible();
@@ -43,10 +45,11 @@ test('adding dependencies preserves an existing positional view until its column
   await button(view, 'Ajouter la dépendance').click();
   await button(view, 'Enregistrer les cellules').click();
   const fieldsUrl = '/api/boards/' + board.id + '/table-fields/' + object.id;
-  const readFields = async () => (await page.request.get(fieldsUrl, { headers: { 'X-MonApp-Table-Relations': '1' } })).json();
+  const readFields = async () => (await page.request.get(fieldsUrl, { headers: { 'X-Canevif-Table-Relations': '1' } })).json();
   await expect.poll(async () => (await readFields()).rowLayout?.legacyColumnIds.length).toBe(2);
 
   await page.reload();
+  await showObjectProperties(page);
   await expect(summary(view)).toBeVisible();
   await expect(search(view)).toHaveValue('');
   await summary(view).click();
@@ -101,7 +104,7 @@ test('named table views survive reload on one device and remain private to the a
 
     const encrypted = await page.evaluate(async ({ marker, filter }) => {
       const database = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('monapp-table-views', 1);
+        const open = indexedDB.open('canevif-table-views', 1);
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
       });
@@ -122,6 +125,7 @@ test('named table views survive reload on one device and remain private to the a
     expect(encrypted).toBe(true);
 
     await page.reload();
+    await showObjectProperties(page);
     await expect(summary(view)).toBeVisible();
     await expect(search(view)).toHaveValue('');
     await summary(view).click();
@@ -137,7 +141,7 @@ test('named table views survive reload on one device and remain private to the a
     await expect(grid(view).getByRole('textbox', { name: 'Cellule A3', exact: true })).toHaveCount(0);
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+    await chooseAccountCommand(page, 'Se déconnecter');
     await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible();
     await page.getByLabel('Adresse e-mail', { exact: true }).fill(credentials.email);
     await page.getByLabel('Mot de passe', { exact: true }).fill(credentials.password);
@@ -159,6 +163,38 @@ test('named table views survive reload on one device and remain private to the a
   } finally {
     await memberContext.close();
   }
+});
+
+test('two timeline settings given at once keep the proposed date, so the view can still be saved', async ({ page }) => {
+  await registerByApi(page, 'Réglages rapprochés');
+  const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 570, h: 320,
+    text: serializeTableText([['Projet', 'Début', 'Livraison'], ['Alpha', '2032-02-20', '2032-04-04']]) };
+  const fields = ['text', 'date', 'date'].map(kind => ({ id: randomUUID(), kind }));
+  const imported = await page.request.post('/api/boards/import', { data: {
+    name: 'Chronologie rapide', objects: [object], tableFields: [{ objectId: object.id, fields }],
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const view = await openGrid(page, '/?board=' + board.id + '#object=' + object.id);
+  await summary(view).click();
+  await view.getByRole('group', { name: 'Présentation des lignes', exact: true }).getByRole('button', { name: 'Chronologie', exact: true }).click();
+  const timeline = view.getByRole('region', { name: 'Chronologie des lignes', exact: true });
+  await expect(newName(view)).toBeEnabled();
+  // Dans la même tâche : la date proposée par le premier réglage n’est pas encore retenue quand le second arrive.
+  await timeline.evaluate(region => {
+    const choose = (label, value) => {
+      const select = [...region.querySelectorAll('label')].find(node => node.textContent.startsWith(label)).querySelector('select');
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    choose('Date de fin', '');
+    choose('Échelle', 'week');
+  });
+  await expect(combo(view, 'Échelle')).toHaveValue('week');
+  await expect(newName(view)).toBeEnabled();
+  await newName(view).fill('Semaine');
+  await button(view, 'Enregistrer la vue actuelle').click();
+  await expect(view.getByRole('status').filter({ hasText: 'Vue enregistrée.' })).toBeVisible();
 });
 
 test('named Kanban and timeline views restore selection and period and reject incompatible fields atomically', async ({ page }) => {
@@ -213,6 +249,7 @@ test('named Kanban and timeline views restore selection and period and reject in
   expect((await (await page.request.get('/api/boards/' + board.id)).json()).revision).toBe(0);
 
   await page.reload();
+  await showObjectProperties(page);
   await expect(grid(view)).toBeVisible();
   await summary(view).click();
   await apply(laneName);

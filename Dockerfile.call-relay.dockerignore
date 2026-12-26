@@ -1,0 +1,8 @@
+**
+!scripts/
+!scripts/board-call-relay-supervisor.mjs
+!scripts/board-call-relay-recovery-files.mjs
+!kubernetes/
+!kubernetes/components/
+!kubernetes/components/appels/
+!kubernetes/components/appels/group-call-init.mjs

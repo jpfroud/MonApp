@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const timelineName = 'Chronologie du tableau';
 const card = (text, dates = {}) => ({ id: randomUUID(), type: 'card', x: 40, y: 60, w: 228, h: 125, text, ...dates });
@@ -21,6 +21,7 @@ async function openTimeline(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await page.getByRole('button', { name: timelineName, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: timelineName, exact: true });
   await expect(dialog.getByRole('heading', { name: timelineName, exact: true })).toBeVisible();

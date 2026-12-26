@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { register } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
 
 // Page routes provide the synthetic identity service in this scenario.
 test.use({ serviceWorkers: 'block' });
@@ -30,18 +31,26 @@ test('the optional organization sign-in validates navigation and confirms only a
 
   await register(page, 'Rémi Lefèvre');
   await page.goto('/?oidc=linked');
-  const opener = page.getByRole('button', { name: 'Associer une identité d’organisation', exact: true });
-  await expect(opener).toBeVisible();
+  // La commande est rangée dans le menu du compte.
+  const account = page.getByRole('button', { name: 'Mon compte', exact: true });
+  const command = name => page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name, exact: true });
+  const link = 'Associer une identité d’organisation';
+  const verify = 'Vérifier mon identité d’organisation';
+  await account.click();
+  await expect(command(link)).toBeEnabled();
+  await expect(command(verify)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
   await expect(linkedMessage).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has('oidc')).toBe(false);
-  await opener.click();
-  const dialog = page.getByRole('dialog', { name: 'Associer une identité d’organisation' });
+  await chooseAccountCommand(page, link);
+  const dialog = page.getByRole('dialog', { name: link });
   const password = dialog.getByLabel('Mot de passe actuel', { exact: true });
   await password.fill('mot-de-passe-de-recette');
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(opener).toBeFocused();
-  await opener.click();
+  await expect(account).toBeFocused();
+  await chooseAccountCommand(page, link);
   await expect(password).toHaveValue('');
 
   const provider = 'http://127.0.0.1:4541/oidc-ui/autoriser';
@@ -71,7 +80,9 @@ test('the optional organization sign-in validates navigation and confirms only a
   await password.fill('preuve-synthetique');
   await submit.click();
   await expect(linkedMessage).toBeVisible();
-  await expect(opener).toHaveCount(0);
+  await account.click();
+  await expect(command(verify)).toBeEnabled();
+  await expect(command(link)).toHaveCount(0);
   expect(attempts).toBe(2);
   expect(authorized).toBe(true);
   expect(new URL(page.url()).searchParams.has('oidc')).toBe(false);

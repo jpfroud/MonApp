@@ -1,0 +1,5 @@
+.text-palette .tool-tile__art { align-content: center; justify-items: center; font-size: 30px; font-weight: 750; letter-spacing: -.03em; line-height: 1; }
+.text-palette .tool-tile__art i { width: 46px; height: 4px; border-radius: 3px; background: #6b8091; }
+.text-palette .tool-tile__art i:last-child { width: 30px; justify-self: start; margin-inline-start: 14px; }
+.text-palette-preview { overflow: hidden; padding-inline-start: .1em; border: 1px dashed var(--selection); background: #f1f6ffd9; color: #263d4d; font-weight: 550; }
+.text-palette-preview[data-variant='heading'] { font-weight: 700; }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const frameStageNoteLimit = 16;
 export const frameStageTextLimit = 2000;
@@ -59,7 +60,7 @@ function uuidInput(value, errorMessage) {
 }
 
 function stageGuard(input) {
-  if (!Number.isSafeInteger(input.frameRevision)) throw invalid('Version du cadre invalide.');
+  if (!Number.isSafeInteger(input.frameRevision)) throw invalid('Version de la zone invalide.');
   return {
     frameRevision: input.frameRevision,
     draftScope: identifier(input.draftScope),
@@ -68,7 +69,7 @@ function stageGuard(input) {
 }
 
 function noteInput(value) {
-  const message = `Chaque note accepte de 1 à ${frameStageTextLimit} caractères de texte.`;
+  const message = phrase('Chaque note accepte de 1 à {max} caractères de texte.', { max: frameStageTextLimit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeTextControls.test(value)) throw invalid(message);
   const text = value.replace(/\r\n?/gu, '\n').trim();
   if (!text || text.length > frameStageTextLimit) throw invalid(message);
@@ -78,7 +79,7 @@ function noteInput(value) {
 export function frameStageSaveInput(value) {
   const input = requireRecord(value);
   if (Object.keys(input).length !== 4 || !Array.isArray(input.notes) || input.notes.length > frameStageNoteLimit) {
-    throw invalid(`Une préparation accepte jusqu’à ${frameStageNoteLimit} notes.`);
+    throw invalid(phrase('Une préparation accepte jusqu’à {max} notes.', { max: frameStageNoteLimit }));
   }
   return { ...stageGuard(input), notes: input.notes.map(noteInput) };
 }
@@ -99,12 +100,12 @@ export function frameStageLayout(frame, count) {
   let best;
   for (let columns = 1; columns <= Math.min(count, 4); columns++) {
     const rows = Math.ceil(count / columns);
-    const w = Math.min(188, (width - 2 * padding - gap * (columns - 1)) / columns);
+    const w = Math.min(160, (width - 2 * padding - gap * (columns - 1)) / columns);
     const h = Math.min(160, (height - 2 * padding - gap * (rows - 1)) / rows);
     const score = Math.min(w, h);
     if (score >= minNoteSide && (!best || score > best.score)) best = { columns, rows, w, h, score };
   }
-  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez le cadre pour y placer les notes préparées.');
+  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez la zone pour y placer les notes préparées.');
   const { columns, rows, w, h } = best;
   const left = frame.x + (width - columns * w - (columns - 1) * gap) / 2;
   const top = frame.y + (height - rows * h - (rows - 1) * gap) / 2;
@@ -125,15 +126,18 @@ function stageChanged() {
   return new RequestError(409, 'frame_stage_changed', 'La préparation a changé. Relisez les notes avant de continuer.');
 }
 
-export function createFrameStages(db, { transaction, requireBoard, requireWriteBoard, requireOrganizationSso, readBoardObject, publish }) {
+export function createFrameStages(db, { transaction, requireBoard, requireWriteBoard, requireOrganizationSso, readBoardObject, requireOpenWriting, publish }) {
   const read = db.prepare('SELECT frame_revision, version, notes, note_count FROM board_frame_stages WHERE board_id = ? AND frame_id = ?');
   const write = db.prepare(`INSERT INTO board_frame_stages (board_id, frame_id, frame_revision, version, notes, note_count)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(board_id, frame_id) DO UPDATE SET frame_revision = excluded.frame_revision,
       version = excluded.version, notes = excluded.notes, note_count = excluded.note_count`);
   const boardUsage = db.prepare('SELECT COUNT(*) AS slots FROM board_frame_stages WHERE board_id = ?');
-  const storageUsage = db.prepare('SELECT COUNT(*) AS slots FROM board_frame_stages');
+  // Bornes de toute l’installation, lues sans attendre les autres tableaux : deux préparations au même instant les dépassent d’une fiche.
+  const storageUsage = db.prepare('SELECT /* board */ COUNT(*) AS slots FROM board_frame_stages');
   const boardActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
-  const storageActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE note_count > 0');
+  const storageActive = db.prepare('SELECT /* board */ COUNT(*) AS stages FROM board_frame_stages WHERE note_count > 0');
+  const clearBoard = db.prepare("UPDATE board_frame_stages SET notes = '[]', note_count = 0, version = ? WHERE board_id = ? AND frame_id = ?");
+  const preparedFrames = db.prepare('SELECT frame_id FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
   const framePrepared = db.prepare('SELECT 1 FROM board_frame_stages WHERE board_id = ? AND frame_id = ? AND note_count > 0');
   const boardPrepared = db.prepare('SELECT 1 FROM board_frame_stages WHERE board_id = ? AND note_count > 0 LIMIT 1');
   const receipt = db.prepare(`SELECT operation_id, frame_id, frame_revision, stage_version, first_revision, last_revision, published_count
@@ -148,7 +152,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
 
   function requireStageOwner(board, userId, principal) {
     if (board.role !== 'owner' || board.owner_id !== userId) {
-      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les notes de ce cadre.');
+      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les notes de cette zone.');
     }
     requireOrganizationSso(board.organization_id, userId, principal);
     return board;
@@ -157,13 +161,13 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
   function target(boardId, frameId) {
     const record = readBoardObject(boardId, frameId);
     const frame = record && !record.deleted ? JSON.parse(record.payload) : null;
-    if (frame?.type !== 'frame') throw new RequestError(404, 'frame_stage_frame_not_found', 'Cadre introuvable.');
+    if (frame?.type !== 'frame') throw new RequestError(404, 'frame_stage_frame_not_found', 'Zone introuvable.');
     return { frame, frameRevision: record.created_revision };
   }
 
   function requireGeneration(expectedRevision, currentRevision) {
     if (expectedRevision !== currentRevision) {
-      throw new RequestError(409, 'frame_stage_frame_changed', 'Ce cadre a été recréé. Rouvrez sa préparation.');
+      throw new RequestError(409, 'frame_stage_frame_changed', 'Cette zone a été recréée. Rouvrez sa préparation.');
     }
   }
 
@@ -220,9 +224,10 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
           }
           return { receipt: receiptOf(previous), commits: [] };
         }
+        requireOpenWriting(boardId);
         const stage = currentStage(boardId, frameId, frameRevision);
         if (stage?.version !== input.expectedVersion) throw stageChanged();
-        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler le cadre.');
+        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler la zone.');
         const boxes = frameStageLayout(frame, stage.note_count);
         const objects = JSON.parse(stage.notes).map((text, index) => {
           const box = boxes[index];
@@ -243,6 +248,10 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
         trimStorageReceipts.run();
         return { receipt: { operationId: input.operationId, firstRevision, lastRevision, publishedCount: objects.length }, commits };
       });
+    },
+    /** Transmission après un retrait : les notes préparées en privé ne passent pas à la personne suivante. */
+    clearBoard(boardId) {
+      for (const { frame_id: frameId } of preparedFrames.all(boardId)) clearBoard.run(randomUUID(), boardId, frameId);
     },
     hasPreparedFrame: (boardId, frameId) => Boolean(framePrepared.get(boardId, frameId)),
     hasPreparedBoard: (boardId) => Boolean(boardPrepared.get(boardId)),

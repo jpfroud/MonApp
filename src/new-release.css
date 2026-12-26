@@ -1,0 +1,4 @@
+.new-release-card { position: fixed; z-index: 9; bottom: 72px; left: 50%; translate: -50%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; }
+.new-release-card p { margin: 0; }
+/* Au téléphone, deux barres occupent le bas du tableau. */
+@media (max-width: 700px) { .new-release-card { bottom: 128px; } }

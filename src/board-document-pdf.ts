@@ -1,8 +1,9 @@
 import { jsPDF } from 'jspdf';
 import { decodeBoardDocument } from '../server/board-document.mjs';
+import { t } from './i18n/text.ts';
 
 const regularFont = 'NotoSans-Regular.ttf';
-const fontName = 'MonAppDocumentSans';
+const fontName = 'CanevifDocumentSans';
 // NFC singletons with a distinct nonzero glyph in the pinned Noto Sans Regular face.
 // Keep this bounded repertoire independent from the font parser used by jsPDF.
 const supportedRanges = [
@@ -18,21 +19,28 @@ const supportedRanges = [
   [0x1fca, 0x1fca], [0x1fcc, 0x1fcc], [0x1fd0, 0x1fd2], [0x1fd6, 0x1fda],
   [0x1fe0, 0x1fe2], [0x1fe4, 0x1fea], [0x1fec, 0x1fec], [0x1ff2, 0x1ff4],
   [0x1ff6, 0x1ff8], [0x1ffa, 0x1ffa], [0x1ffc, 0x1ffc],
-  [0x2013, 0x2014], [0x2018, 0x2019], [0x201c, 0x201d], [0x2022, 0x2022],
-  [0x2026, 0x2026], [0x202f, 0x202f], [0x20ac, 0x20ac],
+  [0x2010, 0x2015], [0x2018, 0x2022], [0x2026, 0x2026], [0x202f, 0x2034],
+  [0x2039, 0x203a], [0x2044, 0x2044],
+  [0x20ac, 0x20ac], [0x20b4, 0x20b4], [0x20ba, 0x20ba], [0x20bd, 0x20bd],
+  [0x2103, 0x2103], [0x2109, 0x2109], [0x2116, 0x2116], [0x2122, 0x2122], [0x2212, 0x2212],
 ] as const;
 const margin = 52;
 let bundledFont: string | undefined;
+
+/** Vrai quand la police du projet sait écrire ce caractère. */
+export const knownCharacter = (character: string) => {
+  const point = character.codePointAt(0)!;
+  return supportedRanges.some(([first, last]) => point >= first && point <= last);
+};
 
 function checkedText(value: string) {
   const text = value.normalize('NFC');
   for (const character of text) {
     const point = character.codePointAt(0)!;
-    if (character !== '\n' && !supportedRanges.some(([first, last]) => point >= first && point <= last)) {
+    if (character !== '\n' && !knownCharacter(character)) {
       const codePoint = point.toString(16).toUpperCase().padStart(4, '0');
       throw new Error(
-        'Le PDF ne prend pas en charge le caractère U+' + codePoint
-        + '. Utilisez l’export Markdown pour conserver tout le texte.',
+        t('Le PDF ne prend pas en charge le caractère U+{codePoint}. Utilisez l’export Markdown pour conserver tout le texte.', { codePoint }),
       );
     }
   }
@@ -42,7 +50,9 @@ function checkedText(value: string) {
 function wrapLine(text: string, width: number, measure: (text: string) => number) {
   const lines: string[] = [];
   let line = '';
-  for (const word of text.match(/[^ ]+ *| +/gu) ?? []) {
+  // « ? », « ! », « : » et « ; » suivent leur mot quand les deux tiennent sur une ligne.
+  const words = (text.match(/[^ ]+ [?!:;]+(?= |$) *|[^ ]+ *| +/gu) ?? []).flatMap(word => measure(word) <= width ? word : word.match(/[^ ]+ *| +/gu) ?? []);
+  for (const word of words) {
     if (line && measure(line + word) > width) {
       lines.push(line);
       line = '';
@@ -71,9 +81,18 @@ function base64Font(bytes: Uint8Array) {
   return btoa(binary);
 }
 
+/** Ajoute la police du projet au fichier si besoin, puis la choisit. */
+export function selectDocumentFont(pdf: jsPDF, fontBase64: string) {
+  if (!pdf.getFontList()[fontName]) {
+    pdf.addFileToVFS(regularFont, fontBase64);
+    pdf.addFont(regularFont, fontName, 'normal');
+  }
+  pdf.setFont(fontName, 'normal');
+}
+
 export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   const document = decodeBoardDocument(text);
-  if (!document) throw new Error('Ce document publié ne peut pas être lu.');
+  if (!document) throw new Error(t('Ce document publié ne peut pas être lu.'));
   const title = checkedText(document.title);
   const blocks = document.blocks.map(block => ({
     text: checkedText(block.text),
@@ -82,12 +101,10 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
     keepWithNext: block.kind === 'heading',
     marker: block.kind === 'bullet' ? '•' : block.kind === 'checklist' ? (block.checked ? '[x]' : '[ ]') : '',
   }));
-  blocks.unshift({ text: title.trim() ? title : 'Document sans titre', size: 24, gap: 16, keepWithNext: true, marker: '' });
+  blocks.unshift({ text: title.trim() ? title : t('Document sans titre'), size: 24, gap: 16, keepWithNext: true, marker: '' });
 
   const pdf = new jsPDF({ orientation: 'portrait', format: 'a4', unit: 'pt', compress: true, putOnlyUsedFonts: true });
-  pdf.addFileToVFS(regularFont, fontBase64);
-  pdf.addFont(regularFont, fontName, 'normal');
-  pdf.setFont(fontName, 'normal');
+  selectDocumentFont(pdf, fontBase64);
   const contentWidth = pdf.internal.pageSize.getWidth() - 2 * margin;
   const bottom = pdf.internal.pageSize.getHeight() - margin;
 
@@ -125,20 +142,24 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
 
   const suggestedName = title.trim().replace(/[\n]+/gu, ' ').slice(0, 120);
   const name = !suggestedName || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(suggestedName)
-    ? 'Document' : suggestedName;
+    ? t('Document') : suggestedName;
   return { blob: pdf.output('blob'), name: name + '.pdf' };
 }
 
-export async function renderPublishedDocumentPdf(text: string, signal: AbortSignal) {
+export async function documentFont(signal: AbortSignal) {
   if (!bundledFont) {
     const url = new URL('./assets/noto-sans/NotoSans-Regular.ttf', import.meta.url);
     const response = await fetch(url, { signal, mode: 'same-origin' });
-    if (!response.ok) throw new Error('La police du PDF est indisponible. Réessayez.');
+    if (!response.ok) throw new Error(t('La police du PDF est indisponible. Réessayez.'));
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length !== 621572) throw new Error('La police du PDF ne peut pas être lue.');
+    if (bytes.length !== 621572) throw new Error(t('La police du PDF ne peut pas être lue.'));
     signal.throwIfAborted();
     bundledFont = base64Font(bytes);
   }
   signal.throwIfAborted();
-  return encodePublishedDocumentPdf(text, bundledFont);
+  return bundledFont;
+}
+
+export async function renderPublishedDocumentPdf(text: string, signal: AbortSignal) {
+  return encodePublishedDocumentPdf(text, await documentFont(signal));
 }

@@ -133,29 +133,89 @@ test('busy rooms preserve revision order and scope idempotency to the author', {
   for (let offset = 1; offset < 24; offset += 5) {
     const reviewers = await Promise.all(Array.from({ length: Math.min(5, 24 - offset) }, (_, index) => account(app.url, `Participant ${offset + index}`)));
     for (const reviewer of reviewers) {
-      await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reviewer.email, role: 'editor' } });
+      const role = actors.length === 23 ? 'viewer' : 'editor';
+      await request(app.url, `${path}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reviewer.email, role } });
       actors.push(reviewer);
     }
   }
   sockets.push(...actors.map(({ cookie }) => connectBoard(app.url, data.board.id, cookie)));
-  await Promise.all(sockets.map((connection) => connection.next((message) => message.type === 'snapshot')));
-  const recorded = [];
-  sockets[0].socket.on('message', (raw) => recorded.push(JSON.parse(raw.toString())));
+  const snapshots = await Promise.all(sockets.map((connection) => connection.next((message) => message.type === 'snapshot')));
+  const reader = sockets.at(-1);
+  assert.equal(snapshots.at(-1).board.role, 'viewer');
+  const received = [sockets[0], reader].map(({ socket }) => {
+    const frames = [];
+    socket.on('message', (raw, binary) => {
+      const message = JSON.parse(raw.toString());
+      if (message.type === 'op' || message.type === 'ops') frames.push({ raw, message, binary });
+    });
+    return frames;
+  });
   const sameId = randomUUID();
-  const object = (index) => ({ id: randomUUID(), type: 'rect', x: index * 100, y: 0, w: 70, h: 70 });
+  const text = (index) => `Été 🎨 — Київ « ${index} »`;
+  const object = (index) => ({
+    id: randomUUID(), type: 'rect', x: index * 100, y: 0, w: 70, h: 70, text: text(index),
+  });
   for (let index = 0; index < 10; index += 1) {
     const id = index === 0 ? sameId : randomUUID();
     sockets[0].send({ type: 'op', op: { id, kind: 'create', object: object(index) } });
   }
   sockets[1].send({ type: 'op', op: { id: sameId, kind: 'create', object: object(10) } });
-  await sockets[0].next((message) => message.type === 'op' && message.revision === 11);
-  assert.ok(recorded.some((message) => message.type === 'ops'));
-  const commits = recorded.flatMap((message) => message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : []);
+  await Promise.all([sockets[0], reader].map(socket => socket.next(message => message.type === 'op' && message.revision === 11)));
+  assert.deepEqual(received[1], received[0]);
+  assert.ok(received[0].some(({ message }) => message.type === 'ops' && message.operations.length > 1));
+  const commits = received[0].flatMap(({ message }) => message.type === 'ops' ? message.operations : [message]);
   assert.deepEqual(commits.map(({ revision }) => revision), Array.from({ length: 11 }, (_, index) => index + 1));
   assert.equal(commits.filter(({ op }) => op.id === sameId).length, 2);
+  assert.deepEqual(commits.map(({ op }) => op.object.text).sort(), Array.from({ length: 11 }, (_, index) => text(index)).sort());
+
+  const singleId = randomUUID();
+  const single = object(11);
+  sockets[0].send({ type: 'op', op: { id: singleId, kind: 'create', object: single } });
+  await Promise.all([sockets[0], reader].map(socket => socket.next(message => message.type === 'op' && message.op.id === singleId)));
+  assert.deepEqual(received[1], received[0]);
+  assert.ok(received[0].every(({ binary }) => binary === false));
+  const frame = received[0].at(-1).message;
+  assert.equal(frame.type, 'op');
+  assert.equal(frame.op.object.text, single.text);
+  assert.equal(frame.revision, 12);
   const metadata = await request(app.url, `${path}?metadata=1`, { cookie: owner.cookie });
-  assert.equal(metadata.data.revision, 11);
+  assert.equal(metadata.data.revision, 12);
   assert.deepEqual(metadata.data.objects, []);
   const full = await request(app.url, path, { cookie: owner.cookie });
-  assert.equal(full.data.objects.length, 11);
+  assert.equal(full.data.objects.length, 12);
+});
+
+test('opening metadata omits the roster without changing account and board access', async (t) => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [owner, reader, outsider] = await Promise.all([
+    account(app.url, 'Propriétaire'), account(app.url, 'Lecteur'), account(app.url, 'Compte externe'),
+  ]);
+  const { data: { board } } = await request(app.url, '/api/boards', {
+    cookie: owner.cookie, method: 'POST', body: { name: 'Métadonnées d’ouverture' },
+  });
+  const path = `/api/boards/${board.id}`;
+  const openingPath = `${path}?metadata=1&members=0`;
+  assert.equal((await request(app.url, `${path}/share`, {
+    method: 'POST', cookie: owner.cookie, body: { email: reader.email, role: 'viewer' },
+  })).status, 200);
+
+  for (const actor of [owner, reader]) {
+    const options = { cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id } };
+    const standard = await request(app.url, `${path}?metadata=1`, options);
+    const { members, ...metadata } = standard.data;
+    assert.equal(members.length, 2);
+    assert.equal(members.find(member => member.userId === owner.id).email, actor === owner ? owner.email : '');
+    assert.deepEqual(await request(app.url, openingPath, options), { ...standard, data: metadata });
+    const { data: full } = await request(app.url, `${path}?members=0`, options);
+    assert.deepEqual(full.members, members);
+    const connection = connectBoard(app.url, board.id, actor.cookie, [['account', actor.id]]);
+    try { assert.deepEqual((await connection.next(message => message.type === 'snapshot')).members, members); }
+    finally { await connection.close(); }
+  }
+  assert.ok(dropped(await request(app.url, openingPath, { cookie: outsider.cookie })));
+  const wrongAccount = await request(app.url, openingPath, { cookie: reader.cookie, headers: { 'X-Canevif-Account': owner.id } });
+  assert.equal(wrongAccount.status, 403);
+  assert.equal(wrongAccount.data.code, 'board_account_changed');
 });

@@ -70,7 +70,7 @@ function project(row) {
   return row?.cues != null ? { version: row.version, language: 'fr', cues: JSON.parse(row.cues) } : null;
 }
 
-export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoard, requireReplication, requireVideo, transaction }) {
+export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoard, requireReplication, requireVideo, requireOpenWriting, transaction }) {
   const get = db.prepare(`SELECT version, previous_version, writer_id, cues
     FROM board_attachment_transcripts WHERE board_id = ? AND attachment_id = ?`);
   const write = db.prepare(`INSERT INTO board_attachment_transcripts (board_id, attachment_id, version, previous_version, writer_id, cues)
@@ -82,7 +82,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
     read(boardId, userId, id, principal) {
       return transaction(() => {
         requireReplication(requireBoard(boardId, userId, undefined, principal));
-        requireVideo(boardId, id);
+        requireVideo(boardId, userId, id);
         return { transcript: project(get.get(boardId, id)) };
       }, 'DEFERRED');
     },
@@ -90,7 +90,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
       const payload = JSON.stringify(cues);
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        requireVideo(boardId, id, fileVersion);
+        requireVideo(boardId, userId, id, fileVersion);
         const current = get.get(boardId, id);
         const previous = current?.cues != null ? current.version : null;
         if (previous !== expectedVersion) {
@@ -100,6 +100,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
           throw changed();
         }
         if (current?.cues === payload) return { transcript: project(current), changed: false };
+        requireOpenWriting(boardId);
         const version = randomUUID();
         write.run(boardId, id, version, expectedVersion, userId, payload);
         return { transcript: { version, language: 'fr', cues }, changed: true };
@@ -108,7 +109,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
     remove(boardId, userId, scope, id, fileVersion, expectedVersion, principal) {
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        requireVideo(boardId, id, fileVersion);
+        requireVideo(boardId, userId, id, fileVersion);
         const current = get.get(boardId, id);
         if (!current || current.version !== expectedVersion) throw changed();
         if (current.cues === null) {

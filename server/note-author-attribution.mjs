@@ -1,3 +1,5 @@
+import { runTransaction } from './database.mjs';
+
 const jsonField = (column, path) => `CASE WHEN json_valid(${column}) THEN json_extract(${column}, '${path}') END`;
 const deletionKind = jsonField('payload', '$.kind');
 const deletedObject = jsonField('payload', '$.objectId');
@@ -32,32 +34,32 @@ export const noteAuthorAttributionSchema = `
 
 `;
 
-const backfillAnonymousNotes = `INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id)
+const backfillAnonymous = matching => `INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id)
     SELECT marker.board_id, ${createdObject}
       FROM private_workshop_anonymous_operations marker
       JOIN board_operations creation ON creation.board_id = marker.board_id AND creation.revision = marker.revision
-      WHERE ${anonymousSticky};`;
+      WHERE ${matching};`;
+// Le déclencheur ne retient que les post-it. Les autres objets d’une manche anonyme se retrouvent ici, puis à chaque révélation.
+const backfills = [
+  ['anonymous-note-attribution-v1', backfillAnonymous(anonymousSticky)],
+  ['anonymous-object-attribution-v1', backfillAnonymous(`${creationKind} = 'create' AND typeof(${createdObject}) = 'text' AND length(${createdObject}) > 0`)],
+];
 
 export function initializeNoteAuthorAttribution(db) {
-  const migration = 'anonymous-note-attribution-v1';
   const complete = db.prepare('SELECT 1 FROM board_note_attribution_migrations WHERE name = ?');
-  if (complete.get(migration)) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (!complete.get(migration)) {
-      db.exec(backfillAnonymousNotes);
+  if (backfills.every(([migration]) => complete.get(migration))) return;
+  runTransaction(db, () => {
+    for (const [migration, backfill] of backfills) {
+      if (complete.get(migration)) continue;
+      db.exec(backfill);
       db.prepare('INSERT INTO board_note_attribution_migrations (name) VALUES (?)').run(migration);
     }
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 export function createNoteAuthorAttribution(db, { activeName }) {
   const read = db.prepare(`
-    WITH selection AS (
+    WITH /* board $boardId */ selection AS (
       SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS generation FROM json_each($selection)
     )
     SELECT selected.id,

@@ -1,0 +1,34 @@
+# Surcharge du service canevif : branche une IA compatible OpenAI (vLLM, Ollama, LiteLLM, passerelle).
+# Un seul modèle ; pour plusieurs, voir docs/operations/ia-installation.md. Sans ce fichier, l’IA est absente de l’interface.
+services:
+  canevif:
+    environment:
+      CANEVIF_AI_BASE_URL: "${CANEVIF_AI_BASE_URL:?Adresse de base du serveur requise, par exemple https://llm.exemple.fr/v1}"
+      CANEVIF_AI_MODEL: "${CANEVIF_AI_MODEL:?Nom du modèle requis}"
+      CANEVIF_AI_LABEL: "${CANEVIF_AI_LABEL:-}"
+      CANEVIF_AI_KEY_FILE: /run/secrets/canevif-ai-key
+      CANEVIF_AI_PLAIN_HTTP_HOSTS: "${CANEVIF_AI_PLAIN_HTTP_HOSTS:-}"
+      CANEVIF_AI_TIMEOUT_SECONDS: "${CANEVIF_AI_TIMEOUT_SECONDS:-}"
+      CANEVIF_AI_CONTEXT_TOKENS: "${CANEVIF_AI_CONTEXT_TOKENS:-}"
+      CANEVIF_AI_OUTPUT_TOKENS: "${CANEVIF_AI_OUTPUT_TOKENS:-}"
+      CANEVIF_AI_UNSUPPORTED: "${CANEVIF_AI_UNSUPPORTED:-}"
+      CANEVIF_AI_EXTRA_BODY: "${CANEVIF_AI_EXTRA_BODY:-}"
+      CANEVIF_AI_THINKING: "${CANEVIF_AI_THINKING:-}"
+      CANEVIF_AI_PERSON_PER_HOUR: "${CANEVIF_AI_PERSON_PER_HOUR:-}"
+      CANEVIF_AI_SPACE_PER_HOUR: "${CANEVIF_AI_SPACE_PER_HOUR:-}"
+      CANEVIF_AI_TOTAL_PER_HOUR: "${CANEVIF_AI_TOTAL_PER_HOUR:-}"
+      CANEVIF_AI_CONCURRENT: "${CANEVIF_AI_CONCURRENT:-}"
+      CANEVIF_AI_PERSONAL_BOARDS: "${CANEVIF_AI_PERSONAL_BOARDS:-}"
+      # En-têtes de plus : monter le fichier JSON, puis indiquer son chemin.
+      CANEVIF_AI_HEADERS_FILE: "${CANEVIF_AI_HEADERS_FILE:-}"
+      # Avec une autorité interne : monter son certificat, puis indiquer son chemin.
+      CANEVIF_AI_CA_FILE: "${CANEVIF_AI_CA_FILE:-}"
+      # Le nom, jamais la valeur, des réglages restés à l’ancien nom : Canevif refuse alors de démarrer (server/former-name.mjs).
+      CANEVIF_ANCIENS_IA: "${MONAPP_AI_BASE_URL+MONAPP_AI_BASE_URL} ${MONAPP_AI_MODEL+MONAPP_AI_MODEL} ${MONAPP_AI_LABEL+MONAPP_AI_LABEL} ${MONAPP_AI_PLAIN_HTTP_HOSTS+MONAPP_AI_PLAIN_HTTP_HOSTS} ${MONAPP_AI_TIMEOUT_SECONDS+MONAPP_AI_TIMEOUT_SECONDS} ${MONAPP_AI_CONTEXT_TOKENS+MONAPP_AI_CONTEXT_TOKENS} ${MONAPP_AI_OUTPUT_TOKENS+MONAPP_AI_OUTPUT_TOKENS} ${MONAPP_AI_UNSUPPORTED+MONAPP_AI_UNSUPPORTED} ${MONAPP_AI_EXTRA_BODY+MONAPP_AI_EXTRA_BODY} ${MONAPP_AI_THINKING+MONAPP_AI_THINKING} ${MONAPP_AI_PERSON_PER_HOUR+MONAPP_AI_PERSON_PER_HOUR} ${MONAPP_AI_SPACE_PER_HOUR+MONAPP_AI_SPACE_PER_HOUR} ${MONAPP_AI_TOTAL_PER_HOUR+MONAPP_AI_TOTAL_PER_HOUR} ${MONAPP_AI_CONCURRENT+MONAPP_AI_CONCURRENT} ${MONAPP_AI_PERSONAL_BOARDS+MONAPP_AI_PERSONAL_BOARDS} ${MONAPP_AI_HEADERS_FILE+MONAPP_AI_HEADERS_FILE} ${MONAPP_AI_CA_FILE+MONAPP_AI_CA_FILE}"
+    secrets:
+      - canevif-ai-key
+
+secrets:
+  canevif-ai-key:
+    # Un serveur sans clé accepte n’importe quel mot : écrire « sans-cle » dans ce fichier.
+    file: "${CANEVIF_AI_KEY_PATH:?Chemin absolu du fichier qui contient la clé requis}"

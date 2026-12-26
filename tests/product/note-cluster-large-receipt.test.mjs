@@ -31,7 +31,7 @@ test('manual clustering retains oversized source receipts through apply, undo, r
   const draftScope = first.draftScope;
   assert.equal(first.objects.length, 199);
   const post = (body, action = '') => request(app.url, `${boardPath}/note-clusters${action}`, {
-    cookie: owner.cookie, method: 'POST', headers: { 'X-MonApp-Account': owner.id }, body,
+    cookie: owner.cookie, method: 'POST', headers: { 'X-Canevif-Account': owner.id }, body,
   });
   const inspectReceipt = requestId => {
     const db = new DatabaseSync(database.path, { readOnly: true });

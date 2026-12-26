@@ -1,9 +1,8 @@
 import { once } from 'node:events';
-import { resolve } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { RequestError } from './validation.mjs';
-import { quizPublicationBatch, quizScoreLimit } from './presentation-quiz-publication-store.mjs';
+import { quizPublicationBatch, quizScoreLimit, quizScoreUnavailable } from './presentation-quiz-publication-store.mjs';
 
 const capacity = 2;
 const deadlineMs = 12_000;
@@ -25,6 +24,7 @@ async function* captureScores(databasePath, scope, signal) {
       const reply = once(worker, 'message', { signal });
       worker.postMessage('next');
       const [message] = await Promise.race([reply, stopped]);
+      if (message?.type === 'missing_speed_points') throw quizScoreUnavailable();
       if (message?.type !== 'scores' || !Array.isArray(message.rows) || message.rows.length > quizPublicationBatch
         || typeof message.done !== 'boolean' || (!message.done && message.rows.length !== quizPublicationBatch)) throw unavailable();
       seen += message.rows.length;
@@ -35,18 +35,20 @@ async function* captureScores(databasePath, scope, signal) {
   } finally { await worker.terminate(); }
 }
 
-export function createPresentationQuizPublisher({ databasePath, store, queue, capture = captureScores, report }) {
-  const database = resolve(databasePath);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms).unref());
+
+export function createPresentationQuizPublisher({ databasePath: database, store, queue, capture = captureScores, report, enter }) {
   const active = new Map();
   const lifetime = new AbortController();
   let cleanup;
+  let sweeping = false;
   let sweepTimer;
   let closing;
 
   function sweepNext() {
-    if (lifetime.signal.aborted || cleanup || sweepTimer) return;
+    if (!sweeping || lifetime.signal.aborted || cleanup || sweepTimer) return;
     function schedule(delay) {
-      if (lifetime.signal.aborted) return;
+      if (!sweeping || lifetime.signal.aborted) return;
       sweepTimer = setTimeout(() => { sweepTimer = undefined; sweepNext(); }, delay).unref();
     }
     let next;
@@ -57,9 +59,11 @@ export function createPresentationQuizPublisher({ databasePath, store, queue, ca
       return;
     }
     if (next) {
-      cleanup = queue.write(() => {
-        if (!lifetime.signal.aborted && !active.has(key(next))) store.publicationCleanup(next);
-      }).then(() => schedule(35), () => { report?.('write'); schedule(1000); })
+      // Plusieurs pods : une publication en cours ailleurs n’est pas un reste. Seul le pod du tableau, ou celui qui peut le prendre, l’efface.
+      const clear = () => queue.write(() => {
+        if (sweeping && !lifetime.signal.aborted && !active.has(key(next))) store.publicationCleanup(next);
+      });
+      cleanup = (enter ? enter(next.boardId).then(({ held, leave }) => held ? clear().finally(leave) : wait(1000)) : clear()).then(() => schedule(35), () => { report?.('write'); schedule(1000); })
         .finally(() => { cleanup = undefined; });
     }
   }
@@ -125,7 +129,17 @@ export function createPresentationQuizPublisher({ databasePath, store, queue, ca
   }
 
   return {
-    publish, warm: sweepNext,
+    publish,
+    warm() {
+      sweeping = true;
+      sweepNext();
+    },
+    pause() {
+      sweeping = false;
+      clearTimeout(sweepTimer);
+      sweepTimer = undefined;
+      return cleanup;
+    },
     close() {
       if (closing) return closing;
       lifetime.abort(unavailable());

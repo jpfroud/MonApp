@@ -1,0 +1,9 @@
+.action-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.action-filters button { min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 15px; background: white; color: #3f586d; font-size: 12px; }
+.action-filters button:hover { background: var(--accent-surface); }
+.action-filters button[aria-pressed='true'] { border-color: var(--accent-strong); background: var(--accent-surface); color: var(--accent-strong); font-weight: 600; }
+.command-list button > span { display: grid; min-width: 0; }
+.command-list button small { color: #5d6f7d; font-size: 12px; }
+.command-list button[aria-disabled='true'] { cursor: default; }
+.command-list button[aria-disabled='true'] > svg { opacity: .5; }
+@media (pointer: coarse) { .action-filters button { min-height: 38px; } }

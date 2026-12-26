@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { cleanVisitorName, visitorName, visitorNameLimit, VisitorAvatar, type VisitorIdentity } from './identity';
+import type { VisitorVisit } from './use-visitor-visit';
+import { t } from '../i18n/text.ts';
+import { LanguageMenu } from '../i18n/LanguageChoice';
+import { rich } from '../i18n/rich';
+
+function Card({ children }: { children: ReactNode }) {
+  return <main className="visitor-landing"><div className="visitor-card">
+    <div className="visitor-wordmark">Canevif</div>
+    {children}
+  </div></main>;
+}
+
+/** Entrée sans compte : un nom si l’on veut, la phrase secrète si le lien en demande une. */
+export default function VisitorEntry({ visit, signIn, account, identity, rename, keepLink, children }: {
+  visit: Pick<VisitorVisit, 'token' | 'state' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
+  /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
+  signIn: string;
+  /** Compte ouvert dans ce navigateur, sans accès au tableau. */
+  account: string | null;
+  identity: VisitorIdentity;
+  rename: (name: string) => void;
+  /** Garde le lien et le nom déjà saisi quand la page change de langue. */
+  keepLink: (name: string) => void;
+  /** Textes que la visite n’a pas pu enregistrer. */
+  children?: ReactNode;
+}) {
+  const { token, state, busy, failure, needsPassphrase } = visit;
+  const [name, setName] = useState(identity.name);
+  const passphraseField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const clear = () => { if (passphraseField.current) passphraseField.current.value = ''; };
+    window.addEventListener('pagehide', clear);
+    return () => { window.removeEventListener('pagehide', clear); clear(); };
+  }, []);
+  // Le champ est inactif pendant l’envoi : il reprend le focus à la première demande comme après un refus.
+  useEffect(() => { if (needsPassphrase && !busy) passphraseField.current?.focus(); }, [needsPassphrase, busy]);
+
+  function enter(event: FormEvent) {
+    event.preventDefault();
+    const field = passphraseField.current;
+    const passphrase = needsPassphrase ? field?.value : undefined;
+    if (needsPassphrase && !passphrase) return;
+    // La phrase ne reste jamais dans la page après son envoi.
+    if (field) field.value = '';
+    rename(cleanVisitorName(name));
+    void visit.redeem(passphrase);
+  }
+
+  const alert = failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>;
+  if (token) return <Card>
+    <h1>{t('Ouvrir un tableau partagé')}</h1>
+    <p>{t('Entrez sans créer de compte. Si ce lien permet de modifier, les personnes présentes voient votre nom.')}</p>
+    <form className="visitor-redeem" autoComplete="off" onSubmit={enter}>
+      <div className="visitor-identity">
+        <VisitorAvatar animal={identity.animal} size="large"/>
+        <label>{t('Votre nom (facultatif)')}
+          <input value={name} maxLength={visitorNameLimit} autoComplete="off" disabled={busy} placeholder={visitorName({ ...identity, name: '' })}
+            onChange={event => setName(event.currentTarget.value)}/>
+        </label>
+      </div>
+      {needsPassphrase && <label>{t('Phrase secrète du lien')}
+        <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>
+      </label>}
+      <button type="submit" className="button button-primary" disabled={busy}>{busy ? t('Ouverture…') : t('Entrer en visiteur')}</button>
+    </form>
+    {alert}
+    {children}
+    <p className="visitor-account">{account ? <>{rich('Connecté : {account}. <link>Entrer avec mon compte</link>. Votre nom sera visible des membres du tableau.', { account, link: text => <a href={signIn}>{text}</a> })}</>
+      : <>{rich('Vous avez un compte Canevif ? <link>Se connecter</link>', { link: text => <a href={signIn}>{text}</a> })}</>}</p>
+    <LanguageMenu keep={() => keepLink(cleanVisitorName(name))}/>
+  </Card>;
+  return <Card>
+    {state === 'closed' ? <><h1>{t('Visite indisponible')}</h1><p>{t('Ce lien a expiré ou a été retiré.')}</p></>
+      : <><h1>{t('Ouverture du tableau')}</h1>{state === 'retry'
+        ? <button type="button" className="button button-secondary" onClick={visit.retry}>{t('Réessayer')}</button>
+        : <p role="status">{t('Chargement de la visite…')}</p>}</>}
+    {alert}
+    {children}
+    <a href="/" className="text-button">{t('Mes tableaux')}</a>
+    <LanguageMenu keep={() => keepLink(identity.name)}/>
+  </Card>;
+}

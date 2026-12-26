@@ -1,0 +1,889 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Les coulisses d’un service",
+ "description": "Ce que l’usager voit, ce que font les agents en coulisse et les outils qui tiennent le tout.",
+ "category": "research",
+ "also": [
+  "services",
+  "design-thinking",
+  "project"
+ ],
+ "keywords": "service blueprint plan de service coulisses agents guichet back office parcours",
+ "scene": {
+  "objects": [
+   {
+    "id": "d83b4b49-543e-53c7-adec-004feafc47d3",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1960,
+    "h": 80,
+    "text": "Les coulisses d’un service",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "94693dcc-4024-5f32-adbf-526655123c2a",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1960,
+    "h": 37,
+    "text": "Décrivez d’abord le chemin de l’usager. Descendez ensuite, étape par étape, jusqu’à ce qui rend ce chemin possible.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1960,
+    "h": 1120,
+    "text": "Étape par étape",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "484d56b7-44a9-5474-a999-e54c590d5402",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 246,
+    "y": 72,
+    "w": 328,
+    "h": 60,
+    "text": "Découvrir",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "adc77790-6ef9-518e-ac43-84be62076ad9",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 586,
+    "y": 72,
+    "w": 328,
+    "h": 60,
+    "text": "Demander",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "1f524282-1aae-5b7c-a26b-dc164de85a19",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 926,
+    "y": 72,
+    "w": 328,
+    "h": 60,
+    "text": "Échanger",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "0f239fb6-a131-5bab-a4cb-638e672b7a2f",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1266,
+    "y": 72,
+    "w": 328,
+    "h": 60,
+    "text": "Recevoir",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "9073ab5b-1eda-5ba2-a40b-1b5e8d7e5665",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1606,
+    "y": 72,
+    "w": 328,
+    "h": 60,
+    "text": "Après",
+    "fill": "#1c65c2",
+    "stroke": "#1c65c2",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 22,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "1c902b99-b762-5056-ad74-4b852e76aa19",
+    "type": "table",
+    "x": 20,
+    "y": 148,
+    "w": 1920,
+    "h": 344,
+    "text": "canevif/table\n[[\"Ce que l’usager reçoit ou voit\",\"\",\"\",\"\",\"\",\"\"],[\"Ce que fait l’usager\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 220
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 340
+     },
+     {
+      "x": 2304769,
+      "y": 340
+     },
+     {
+      "x": 2305025,
+      "y": 340
+     },
+     {
+      "x": 2305281,
+      "y": 340
+     },
+     {
+      "x": 2329601,
+      "y": 172
+     },
+     {
+      "x": 2329857,
+      "y": 172
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 5120257,
+      "y": 2048
+     },
+     {
+      "x": 5120513,
+      "y": 2048
+     },
+     {
+      "x": 5120769,
+      "y": 2048
+     },
+     {
+      "x": 5121025,
+      "y": 2048
+     },
+     {
+      "x": 5121281,
+      "y": 2048
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955"
+   },
+   {
+    "id": "46ac3fe4-0117-5716-a855-4c8a160facd0",
+    "type": "sticky",
+    "x": 260,
+    "y": 164,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "4a36c87f-33cf-5e60-aeb0-3b10d639c6cf",
+    "type": "sticky",
+    "x": 600,
+    "y": 164,
+    "w": 300,
+    "h": 140,
+    "text": "Un courriel, un reçu",
+    "fill": "#fff2a8",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "573b8c8b-2d7a-53e5-a0ff-de4876557a15",
+    "type": "sticky",
+    "x": 940,
+    "y": 164,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "3329e249-3940-58a2-aeae-08672d00bc4e",
+    "type": "sticky",
+    "x": 1280,
+    "y": 164,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "ed002490-9cae-5b29-a0c8-ca3cb0626ab1",
+    "type": "sticky",
+    "x": 1620,
+    "y": 164,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "84b46023-d78e-5cff-a3d7-1ce5db0069ae",
+    "type": "sticky",
+    "x": 260,
+    "y": 336,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "c1ac496d-9bcf-5cfb-a93e-209f81464b6a",
+    "type": "sticky",
+    "x": 600,
+    "y": 336,
+    "w": 300,
+    "h": 140,
+    "text": "Remplit le formulaire",
+    "fill": "#cfe4fb",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "4cd64eef-de6b-524e-a919-ddbf9ab0a514",
+    "type": "sticky",
+    "x": 940,
+    "y": 336,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "af09c196-6f49-55fc-a65d-2df9c1c79232",
+    "type": "sticky",
+    "x": 1280,
+    "y": 336,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "aeb4345b-855a-5712-ac2c-04f4253a156a",
+    "type": "sticky",
+    "x": 1620,
+    "y": 336,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "31afd59a-4d25-5d75-a2ea-ebca7efc6f8f",
+    "type": "line",
+    "x": 20,
+    "y": 532,
+    "w": 1920,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1920,
+      "y": 0
+     }
+    ],
+    "stroke": "#c2255c",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "abdb39eb-d424-5a03-a724-20c215d1d88c",
+    "type": "text",
+    "x": 28,
+    "y": 498,
+    "w": 1904,
+    "h": 29,
+    "text": "Ligne de contact : ici, l’usager rencontre un agent",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textColor": "#8a1c46",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "3d9a5dd0-bcb4-5063-a263-0c2ff19ed74f",
+    "type": "table",
+    "x": 20,
+    "y": 536,
+    "w": 1920,
+    "h": 172,
+    "text": "canevif/table\n[[\"Les agents en contact\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 220
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 340
+     },
+     {
+      "x": 2304769,
+      "y": 340
+     },
+     {
+      "x": 2305025,
+      "y": 340
+     },
+     {
+      "x": 2305281,
+      "y": 340
+     },
+     {
+      "x": 2329601,
+      "y": 172
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 5120257,
+      "y": 2048
+     },
+     {
+      "x": 5120513,
+      "y": 2048
+     },
+     {
+      "x": 5120769,
+      "y": 2048
+     },
+     {
+      "x": 5121025,
+      "y": 2048
+     },
+     {
+      "x": 5121281,
+      "y": 2048
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955"
+   },
+   {
+    "id": "ae36c8b6-13bd-5cbe-a7e4-d3c476ab81de",
+    "type": "sticky",
+    "x": 260,
+    "y": 552,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "f2abd880-9c3b-5c3c-a6ac-28081b2412bc",
+    "type": "sticky",
+    "x": 600,
+    "y": 552,
+    "w": 300,
+    "h": 140,
+    "text": "Répond aux questions",
+    "fill": "#c2ece6",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "b5f51906-c50c-5af9-a78d-8891e21fd715",
+    "type": "sticky",
+    "x": 940,
+    "y": 552,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "2b76a394-f782-51cb-a433-953f7b3a7579",
+    "type": "sticky",
+    "x": 1280,
+    "y": 552,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "4c73f737-23c9-50b2-af27-4b9c9eeb58f7",
+    "type": "sticky",
+    "x": 1620,
+    "y": 552,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "8fe132db-4e2c-5b4d-ab95-3f7ce9d868d6",
+    "type": "line",
+    "x": 20,
+    "y": 748,
+    "w": 1920,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1920,
+      "y": 0
+     }
+    ],
+    "stroke": "#c2255c",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "70133238-9014-56c2-ab76-f986550856ee",
+    "type": "text",
+    "x": 28,
+    "y": 714,
+    "w": 1904,
+    "h": 29,
+    "text": "Ligne de visibilité : au-dessous, l’usager ne voit rien",
+    "fontSize": 18,
+    "fontWeight": "bold",
+    "textColor": "#8a1c46",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "24a1cfb8-f9ed-5d08-a263-2450804de7bc",
+    "type": "table",
+    "x": 20,
+    "y": 752,
+    "w": 1920,
+    "h": 344,
+    "text": "canevif/table\n[[\"Les agents en coulisse\",\"\",\"\",\"\",\"\",\"\"],[\"Outils et partenaires\",\"\",\"\",\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 220
+     },
+     {
+      "x": 2304257,
+      "y": 340
+     },
+     {
+      "x": 2304513,
+      "y": 340
+     },
+     {
+      "x": 2304769,
+      "y": 340
+     },
+     {
+      "x": 2305025,
+      "y": 340
+     },
+     {
+      "x": 2305281,
+      "y": 340
+     },
+     {
+      "x": 2329601,
+      "y": 172
+     },
+     {
+      "x": 2329857,
+      "y": 172
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 5120257,
+      "y": 2048
+     },
+     {
+      "x": 5120513,
+      "y": 2048
+     },
+     {
+      "x": 5120769,
+      "y": 2048
+     },
+     {
+      "x": 5121025,
+      "y": 2048
+     },
+     {
+      "x": 5121281,
+      "y": 2048
+     },
+     {
+      "x": 5145601,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955"
+   },
+   {
+    "id": "fabe0b7a-28f4-5e84-a8c0-d691fb17e348",
+    "type": "sticky",
+    "x": 260,
+    "y": 768,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "8e50847c-9bb0-5f1c-a02c-35f570d987cc",
+    "type": "sticky",
+    "x": 600,
+    "y": 768,
+    "w": 300,
+    "h": 140,
+    "text": "Contrôle le dossier",
+    "fill": "#e2d6f9",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "d630e888-5cd2-5baa-a139-34e4be75baa4",
+    "type": "sticky",
+    "x": 940,
+    "y": 768,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "db132b13-07f2-5024-a8ff-452a935d311b",
+    "type": "sticky",
+    "x": 1280,
+    "y": 768,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "a72bd689-1445-59a6-a007-a9aa32650de4",
+    "type": "sticky",
+    "x": 1620,
+    "y": 768,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "52c5f412-068b-5698-a004-e4cc8b550888",
+    "type": "sticky",
+    "x": 260,
+    "y": 940,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "b728098d-dd55-59d0-aa61-a2a78642f77d",
+    "type": "sticky",
+    "x": 600,
+    "y": 940,
+    "w": 300,
+    "h": 140,
+    "text": "Logiciel de suivi",
+    "fill": "#e3e9ee",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "331acf3f-ba79-51f2-a4a0-b64b5ad22ec0",
+    "type": "sticky",
+    "x": 940,
+    "y": 940,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "eb6c49b5-2ce5-55f9-ae16-f030e2896637",
+    "type": "sticky",
+    "x": 1280,
+    "y": 940,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "9478c705-437c-5cf2-a582-f2d46455f610",
+    "type": "sticky",
+    "x": 1620,
+    "y": 940,
+    "w": 300,
+    "h": 140,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "3ef48f09-732f-5bb8-af4f-ea341e703955",
+    "layer": 1
+   },
+   {
+    "id": "ccbfacc2-741f-5116-ab9a-76f7f7905917",
+    "type": "frame",
+    "x": 0,
+    "y": 1152,
+    "w": 964,
+    "h": 268,
+    "text": "Où cela coince",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "2c6800a1-4eac-5619-ad81-2f39785af045",
+    "type": "sticky",
+    "x": 28,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "Une attente, une double saisie",
+    "fill": "#f9d3e0",
+    "frameParentId": "ccbfacc2-741f-5116-ab9a-76f7f7905917",
+    "layer": 1
+   },
+   {
+    "id": "76ffb1bd-8c02-5661-a35b-54b611428ccb",
+    "type": "sticky",
+    "x": 220,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ccbfacc2-741f-5116-ab9a-76f7f7905917",
+    "layer": 1
+   },
+   {
+    "id": "944d7854-a44d-50a5-a509-801852138b9b",
+    "type": "sticky",
+    "x": 412,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ccbfacc2-741f-5116-ab9a-76f7f7905917",
+    "layer": 1
+   },
+   {
+    "id": "27df12b3-692a-5dfc-a853-fb088107d65c",
+    "type": "sticky",
+    "x": 604,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "ccbfacc2-741f-5116-ab9a-76f7f7905917",
+    "layer": 1
+   },
+   {
+    "id": "53561e35-ce5d-520f-abf3-3826888eac15",
+    "type": "frame",
+    "x": 996,
+    "y": 1152,
+    "w": 964,
+    "h": 268,
+    "text": "Ce que nous améliorons d’abord",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "605ea71a-7b2d-58f3-a754-10829f943978",
+    "type": "sticky",
+    "x": 1024,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "Un changement visible par l’usager",
+    "fill": "#c9edcf",
+    "frameParentId": "53561e35-ce5d-520f-abf3-3826888eac15",
+    "layer": 1
+   },
+   {
+    "id": "d2e3106c-017b-5783-aeec-4b25f322facd",
+    "type": "sticky",
+    "x": 1216,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "53561e35-ce5d-520f-abf3-3826888eac15",
+    "layer": 1
+   },
+   {
+    "id": "814eff9f-c995-5c3f-a14a-8d35570c8d0a",
+    "type": "sticky",
+    "x": 1408,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "53561e35-ce5d-520f-abf3-3826888eac15",
+    "layer": 1
+   },
+   {
+    "id": "8c96708d-85e7-5643-a525-0cea53897e39",
+    "type": "sticky",
+    "x": 1600,
+    "y": 1224,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "53561e35-ce5d-520f-abf3-3826888eac15",
+    "layer": 1
+   }
+  ]
+ }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const periodMs = 100;
 const maxInFlight = 2;
 const minimumReadRatio = 0.95;
-const queries = ['note', 'reference commune', 'note', 'monappintrouvable'];
+const queries = ['note', 'reference commune', 'note', 'canevifintrouvable'];
 
 async function readSearch(url, actor, query) {
   const response = await fetch(`${url}/api/search`, {
@@ -72,7 +72,7 @@ export function createSearchExercise({ actors, boardId, objectIds, read = readSe
       const started = performance.now();
       reads.sent += 1;
       const task = search(url, actor, query).then(results => {
-        if (query === 'monappintrouvable') assert.equal(results.length, 0);
+        if (query === 'canevifintrouvable') assert.equal(results.length, 0);
         if (query === 'reference commune' && results.some(result => result.excerpt.startsWith('Référence commune '))) {
           reads.accentInsensitiveHits += 1;
         }

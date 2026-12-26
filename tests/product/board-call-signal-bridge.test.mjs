@@ -33,7 +33,7 @@ async function listener(t) {
 
 function clientOf(server, headers = {}) {
   const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}${route}`, {
-    headers: { Host: new URL(origin).host, Origin: origin, Cookie: 'monapp_session=synthetic-cookie', ...headers },
+    headers: { Host: new URL(origin).host, Origin: origin, Cookie: 'canevif_session=synthetic-cookie', ...headers },
   });
   socket.on('error', () => {});
   const closed = new Promise(resolve => socket.once('close', resolve));
@@ -176,7 +176,7 @@ test('malformed downstream handshakes fail before dialing the private relay', { 
     raw.resume();
     await once(raw, 'connect');
     raw.write([`GET ${route} HTTP/1.1`, `Host: ${new URL(origin).host}`, `Origin: ${origin}`,
-      'Cookie: monapp_session=synthetic-cookie', 'Connection: Upgrade', 'Upgrade: websocket', ...headers, '', ''].join('\r\n'));
+      'Cookie: canevif_session=synthetic-cookie', 'Connection: Upgrade', 'Upgrade: websocket', ...headers, '', ''].join('\r\n'));
     const attempt = await f.prepared;
     assert.equal(await attempt.ready, false);
     await ended;
@@ -224,9 +224,9 @@ test('either transport closing during authorization prevents a late 101 and clos
   }
 });
 
-test('no MonApp credentials are copied upstream and a stalled handshake is closed on both sides', { timeout: 5000 }, async t => {
+test('no Canevif credentials are copied upstream and a stalled handshake is closed on both sides', { timeout: 5000 }, async t => {
   const f = await fixture(t, { timeoutMs: 200 }, { preauthorized: true, noUpstreamReply: true });
-  const client = f.socket({ Authorization: 'Bearer synthetic-monapp-credential' });
+  const client = f.socket({ Authorization: 'Bearer synthetic-canevif-credential' });
   const [attempt, upstream] = await Promise.all([f.prepared, f.received]);
   assert.equal(upstream.credentialHeadersForwarded, false);
   assert.equal(await attempt.ready, false);

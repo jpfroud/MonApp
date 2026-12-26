@@ -1,19 +1,62 @@
-# Security alerts / security updates require separate repository settings.
+# Seul pilote des mises à jour (ADR 0009). GitHub ne lit ce fichier que dans la branche de référence.
+# Les alertes et les correctifs de sécurité s’activent à part : docs/operations/reglages-github.md. Ils n’attendent aucun délai.
+# Seul le groupe « correctifs » peut être fusionné sans personne ; scripts/ci/correctifs.mjs refait le tri sans se fier à ces groupes.
 version: 2
+multi-ecosystem-groups:
+  # La même image PostgreSQL est écrite dans Compose et dans Kubernetes : une seule PR, ou les deux installations divergent.
+  postgresql:
+    schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
 updates:
-  - package-ecosystem: github-actions
-    directory: "/"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      actions-minor-patch:
-        update-types: [minor, patch]
   - package-ecosystem: npm
-    directory: "/"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+    directory: /
+    schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
+    open-pull-requests-limit: 10
+    cooldown: { default-days: 7, semver-patch-days: 7, semver-minor-days: 14, semver-major-days: 30 }
     groups:
-      app-minor-patch:
-        update-types: [minor, patch]
+      # Un paquet entre dans le premier groupe qui lui convient.
+      reserves:
+        patterns: [jose, openid-client, '@peculiar/*', reflect-metadata, pg, ws, fflate]
+        update-types: [patch, minor]
+      # Seul, et jamais fusionné sans personne : notre serveur refuse un paramètre que 2.26.3 ajoute (tâche T103).
+      appels:
+        patterns: [livekit-client]
+        update-types: [patch, minor]
+      # Outils qui jugent ou construisent : à une personne aussi.
+      outils:
+        patterns: [vite, '@vitejs/*', '@playwright/test', '@axe-core/*', typescript]
+        update-types: [patch, minor]
+      correctifs:
+        update-types: [patch]
+      mineures:
+        update-types: [minor]
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup-canevif]
+    schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
+    cooldown: { default-days: 7 }
+    groups:
+      actions-correctifs:
+        update-types: [patch]
+      actions-mineures:
+        update-types: [minor]
+  # Dockerfile et Dockerfile.call-relay : Node, base distroless, LiveKit.
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
+    cooldown: { default-days: 3 }
+    ignore:
+      # Changer de version majeure de Node se décide avec « engines » de package.json, pas dans une image.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: docker
+    directory: /kubernetes/base
+    patterns: ['*']
+    multi-ecosystem-group: postgresql
+  - package-ecosystem: docker-compose
+    directory: /
+    patterns: ['*']
+    multi-ecosystem-group: postgresql
+  # Semgrep et ses dépendances, figées par empreinte.
+  - package-ecosystem: pip
+    directory: /.github/outils/semgrep
+    schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }
+    cooldown: { default-days: 7 }

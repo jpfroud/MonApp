@@ -1,4 +1,5 @@
 import { isOrganizationSsoDenial } from './identity-verification-intent';
+import { t } from './i18n/text.ts';
 
 type KeyRequest = { userId: string; boardId: string } & (
   { purpose: 'outbox'; draftScope: string } | { purpose: 'table-views' }
@@ -16,7 +17,7 @@ export type BoardLocalDataKey = { mode: 'account' } | ProtectedBoardLocalDataKey
 
 export class BoardLocalDataKeyError extends Error {
   constructor(readonly status: number, readonly verificationRequired: boolean) {
-    super('Clé de stockage local du tableau indisponible.');
+    super(t('Clé de stockage local du tableau indisponible.'));
   }
 }
 
@@ -34,7 +35,7 @@ function keyLease(start: { wall: number; monotonic: number }, leaseMs: number, a
     clearTimeout(timer);
     if (!signal.aborted) {
       const duration = remaining();
-      if (duration <= 0) expiry.abort(new DOMException('La preuve SSO a expiré.', 'TimeoutError'));
+      if (duration <= 0) expiry.abort(new DOMException(t('La preuve SSO a expiré.'), 'TimeoutError'));
       else timer = setTimeout(check, Math.min(1_000, Math.ceil(duration)));
     }
   }
@@ -52,7 +53,7 @@ export async function requestBoardLocalDataKey(input: KeyRequest, access: AbortS
   access.throwIfAborted();
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/local-data-key`, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': userId },
+    headers: { 'Content-Type': 'application/json', 'X-Canevif-Account': userId },
     body: JSON.stringify({ purpose, draftScope }),
     signal: AbortSignal.any([access, AbortSignal.timeout(5_000)]),
   });

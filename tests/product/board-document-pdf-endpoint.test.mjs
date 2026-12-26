@@ -20,15 +20,15 @@ async function fixture(t) {
   server = await startServer(database.path, { staticDir: null, secureCookies: false });
   const [owner, reader, outsider] = await Promise.all(['Lou', 'Yaël', 'Nora'].map(name => account(server.url, name)));
   const call = (user, path, method = 'GET', body) => request(server.url, path,
-    { method, body, cookie: user?.cookie, headers: user ? { 'X-MonApp-Account': user.id } : undefined });
+    { method, body, cookie: user?.cookie, headers: user ? { 'X-Canevif-Account': user.id } : undefined });
   async function read(user, path, match, pin = user?.id) {
     const headers = {};
     if (user) headers.Cookie = user.cookie;
-    if (pin !== null && pin !== undefined) headers['X-MonApp-Account'] = pin;
+    if (pin !== null && pin !== undefined) headers['X-Canevif-Account'] = pin;
     if (match !== undefined) headers['If-Match'] = match;
     const response = await fetch(server.url + path, { headers });
     return { status: response.status, etag: response.headers.get('etag'), cache: response.headers.get('cache-control'),
-      verifiedRevision: response.headers.get('X-MonApp-Board-Revision'), body: await response.text() };
+      verifiedRevision: response.headers.get('X-Canevif-Board-Revision'), body: await response.text() };
   }
   async function open(id, user = owner) {
     const socket = connectBoard(server.url, id, user.cookie, [['account', user.id]]);

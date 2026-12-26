@@ -13,4 +13,4 @@ Un éditeur choisit 2 à 20 cadres racines inclus dans une présentation commune
 
 ## Périmètre de cet incrément
 
-Le barème est fixe et la participation classée se fait depuis un compte membre. Le chronométrage par question, le bonus de vitesse et les classements multi-manches pour invités restent des écarts documentés dans la parité complète. Le code et les essais utilisent des données fictives.
+Le barème de cet incrément est fixe et la participation classée se fait depuis un compte membre. Les incréments de durée et de vitesse sont décrits séparément. Le classement multi-manches pour invités reste un écart documenté. Le code et les essais utilisent des données fictives. [Chronométrage](../004-quiz-chronometre/spec.md) · [Barème de vitesse](../010-quiz-vitesse/spec.md)

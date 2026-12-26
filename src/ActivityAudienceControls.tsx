@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudienceHttpError, audienceLink, audienceRequest, isAudienceScope, normalizeAudienceCode } from './activity-audience';
 import './audience-participation.css';
+import { locale, t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 interface AudienceSummary { id: string; activityId: string; expiresAt: string }
 interface ControlsProps { boardId: string; accountId: string; activeActivityId: string | null; organization: boolean }
 interface AdvanceInvitation { id: string; expectedActivityId: string; activityId: string }
 
-const audienceFailure = 'Les invitations sont momentanément indisponibles.';
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const audienceFailure = t('Les invitations sont momentanément indisponibles.');
+const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
 function summary(value: unknown): AudienceSummary | null {
   if (value === null) return null;
@@ -27,7 +29,7 @@ function AudienceQr({ link }: { link: string }) {
       if (!active) return;
       const image = canvas.current;
       const context = image?.getContext('2d');
-      if (!image || !context) throw new Error('Canvas indisponible');
+      if (!image || !context) throw new Error(t('Canvas indisponible'));
       const { data } = encode(link, { ecc: 'M', border: 0 });
       const quietZone = 4;
       const scale = 5;
@@ -46,8 +48,8 @@ function AudienceQr({ link }: { link: string }) {
   }, [link]);
 
   return <>
-    <canvas className="audience-qr" ref={canvas} hidden={status !== 'ready'} role="img" aria-label="Code QR de participation"/>
-    {status === 'unavailable' && <p className="workshop-muted">Le code QR est indisponible. Le lien et le code restent utilisables.</p>}
+    <canvas className="audience-qr" ref={canvas} hidden={status !== 'ready'} role="img" aria-label={t('Code QR de participation')}/>
+    {status === 'unavailable' && <p className="workshop-muted">{t('Le code QR est indisponible. Le lien et le code restent utilisables.')}</p>}
   </>;
 }
 
@@ -64,18 +66,18 @@ function InvitationDetails({ code }: { code: string }) {
     } catch {
       input?.focus();
       input?.select();
-      setNotice('Copiez le texte sélectionné.');
+      setNotice(t('Copiez le texte sélectionné.'));
     }
   }
 
   return <div className="audience-invitation-details">
     <div className="audience-copy-row">
-      <label>Code de participation<input ref={codeInput} className="audience-code" readOnly value={code} onFocus={event => event.currentTarget.select()}/></label>
-      <button type="button" className="button button-secondary" onClick={() => void copy(code, codeInput.current, 'Code de participation copié.')}>Copier le code</button>
+      <label>{t('Code de participation')}<input ref={codeInput} className="audience-code" readOnly value={code} onFocus={event => event.currentTarget.select()}/></label>
+      <button type="button" className="button button-secondary" onClick={() => void copy(code, codeInput.current, t('Code de participation copié.'))}>{t('Copier le code')}</button>
     </div>
     <div className="audience-copy-row">
-      <label>Lien de participation<input ref={linkInput} readOnly value={link} onFocus={event => event.currentTarget.select()}/></label>
-      <button type="button" className="button button-secondary" onClick={() => void copy(link, linkInput.current, 'Lien de participation copié.')}>Copier le lien</button>
+      <label>{t('Lien de participation')}<input ref={linkInput} readOnly value={link} onFocus={event => event.currentTarget.select()}/></label>
+      <button type="button" className="button button-secondary" onClick={() => void copy(link, linkInput.current, t('Lien de participation copié.'))}>{t('Copier le lien')}</button>
     </div>
     <AudienceQr link={link}/>
     {notice && <p className="workshop-muted" role="status">{notice}</p>}
@@ -132,7 +134,7 @@ function AudienceControls({ boardId, accountId, activeActivityId, organization }
     if (method === 'POST' || method === 'DELETE') setIssued(null);
     try {
       const result = await audienceRequest<{ audience: unknown; code?: unknown }>(path, {
-        method, body, headers: { 'X-MonApp-Account': accountId }, signal: controller.signal, fallback: audienceFailure,
+        method, body, headers: { 'X-Canevif-Account': accountId }, signal: controller.signal, fallback: audienceFailure,
       });
       if (controller.signal.aborted) return;
       const invitation = summary(result.audience);
@@ -147,11 +149,11 @@ function AudienceControls({ boardId, accountId, activeActivityId, organization }
       setAvailable(true);
       setFailure('');
       if (method === 'DELETE') {
-        setNotice(invitation ? 'L’invitation du tableau a changé.' : 'Invitation retirée.');
+        setNotice(invitation ? t('L’invitation du tableau a changé.') : t('Invitation retirée.'));
         disclosure.current?.focus();
       }
       if (method === 'PUT') {
-        setNotice('L’invitation donne accès à la nouvelle activité.');
+        setNotice(t('L’invitation donne accès à la nouvelle activité.'));
         disclosure.current?.focus();
       }
     } catch (error) {
@@ -201,53 +203,53 @@ function AudienceControls({ boardId, accountId, activeActivityId, organization }
     if (expanded) void submit('GET');
     if (!expanded) { setConfirmRemoval(false); setConfirmAdvance(null); }
   }}>
-    <summary ref={disclosure}>Participation sans compte</summary>
+    <summary ref={disclosure}>{t('Participation sans compte')}</summary>
     {open && <div className="activity-audience-body">
       {failure && <p className="workshop-error" role="alert">{failure}</p>}
       {notice && <p className="workshop-muted" role="status">{notice}</p>}
-      {audience === undefined && (busy || !loaded ? <p className="workshop-muted" role="status">Chargement de l’invitation…</p> :
-        <button type="button" className="workshop-text-button" onClick={() => void submit('GET')}>Actualiser l’invitation</button>)}
-      {audience === null && !available && <p className="workshop-muted" role="status">La politique, la classification ou les réglages SSO ne permettent pas d’inviter ici.</p>}
+      {audience === undefined && (busy || !loaded ? <p className="workshop-muted" role="status">{t('Chargement de l’invitation…')}</p> :
+        <button type="button" className="workshop-text-button" onClick={() => void submit('GET')}>{t('Actualiser l’invitation')}</button>)}
+      {audience === null && !available && <p className="workshop-muted" role="status">{t('La politique, la classification ou les réglages SSO ne permettent pas d’inviter ici.')}</p>}
       {audience === null && available && (activeActivityId ? <form className="audience-copy-row" onSubmit={event => {
         event.preventDefault();
         void submit('POST', { activityId: activeActivityId, lifetimeMinutes });
       }}>
-        <label>Durée de l’invitation<select value={lifetimeMinutes} disabled={busy} onChange={event => setLifetimeMinutes(Number(event.currentTarget.value))}>
-          <option value={5}>5 minutes</option><option value={15}>15 minutes</option><option value={30}>30 minutes</option><option value={60}>1 heure</option>
+        <label>{t('Durée de l’invitation')}<select value={lifetimeMinutes} disabled={busy} onChange={event => setLifetimeMinutes(Number(event.currentTarget.value))}>
+          <option value={5}>{t('5 minutes')}</option><option value={15}>{t('15 minutes')}</option><option value={30}>{t('30 minutes')}</option><option value={60}>{t('1 heure')}</option>
         </select></label>
-        <button className="button button-secondary" type="submit" disabled={busy}>Créer une invitation</button>
-      </form> : <p className="workshop-muted">Ouvrez une activité pour inviter des participants sans compte.</p>)}
+        <button className="button button-secondary" type="submit" disabled={busy}>{t('Créer une invitation')}</button>
+      </form> : <p className="workshop-muted">{t('Ouvrez une activité pour inviter des participants sans compte.')}</p>)}
       {audience && <>
-        <p className="workshop-muted">Expiration de l’invitation <time dateTime={audience.expiresAt}>{dateFormat.format(new Date(audience.expiresAt))}</time></p>
-        {busy ? <p className="workshop-muted" role="status">Vérification de l’invitation…</p> : inviteCode ? <InvitationDetails key={audience.id} code={inviteCode}/> : <p className="workshop-muted">
-          {audience.activityId === activeActivityId ? 'Le code de participation est affiché à sa création.' : 'Ce lien concerne une activité clôturée.'}
+        <p className="workshop-muted">{rich('Expiration de l’invitation {date}', { date: <time dateTime={audience.expiresAt}>{dateFormat.format(new Date(audience.expiresAt))}</time> })}</p>
+        {busy ? <p className="workshop-muted" role="status">{t('Vérification de l’invitation…')}</p> : inviteCode ? <InvitationDetails key={audience.id} code={inviteCode}/> : <p className="workshop-muted">
+          {audience.activityId === activeActivityId ? t('Le code de participation est affiché à sa création.') : t('Ce lien concerne une activité clôturée.')}
         </p>}
         {activeActivityId && audience.activityId !== activeActivityId && (advancing ?
-          <div className="audience-revoke-confirm" role="group" aria-label="Confirmation du passage">
-            <p>Le même code et les sessions déjà ouvertes donneront accès à la nouvelle activité. L’échéance reste inchangée.</p>
+          <div className="audience-revoke-confirm" role="group" aria-label={t('Confirmation du passage')}>
+            <p>{t('Le même code et les sessions déjà ouvertes donneront accès à la nouvelle activité. L’échéance reste inchangée.')}</p>
             <button ref={confirmButton} className="button button-primary" type="button" disabled={busy}
-              onClick={() => void submit('PUT', confirmAdvance)}>Confirmer le passage</button>
+              onClick={() => void submit('PUT', confirmAdvance)}>{t('Confirmer le passage')}</button>
             <button className="workshop-text-button" type="button" onClick={() => {
               setConfirmAdvance(null);
               requestAnimationFrame(() => advanceButton.current?.focus());
-            }}>Annuler le passage</button>
+            }}>{t('Annuler le passage')}</button>
           </div> : <button ref={advanceButton} className="button button-secondary" type="button" disabled={busy} onClick={() => {
             setConfirmRemoval(false);
             setConfirmAdvance({ id: audience.id, expectedActivityId: audience.activityId, activityId: activeActivityId });
             requestAnimationFrame(() => confirmButton.current?.focus());
-          }}>Partager l’activité suivante</button>)}
-        {confirmRemoval ? <div className="audience-revoke-confirm" role="group" aria-label="Confirmation du retrait">
-          <p>Le retrait met fin à l’accès des participants sans compte.</p>
-          <button ref={confirmButton} className="button button-danger" type="button" disabled={busy} onClick={() => void submit('DELETE', { id: audience.id })}>Confirmer le retrait</button>
+          }}>{t('Partager l’activité suivante')}</button>)}
+        {confirmRemoval ? <div className="audience-revoke-confirm" role="group" aria-label={t('Confirmation du retrait')}>
+          <p>{t('Le retrait met fin à l’accès des participants sans compte.')}</p>
+          <button ref={confirmButton} className="button button-danger" type="button" disabled={busy} onClick={() => void submit('DELETE', { id: audience.id })}>{t('Confirmer le retrait')}</button>
           <button className="workshop-text-button" type="button" onClick={() => {
             setConfirmRemoval(false);
             requestAnimationFrame(() => removeButton.current?.focus());
-          }}>Annuler</button>
+          }}>{t('Annuler')}</button>
         </div> : <button ref={removeButton} className="workshop-text-button" type="button" disabled={busy} onClick={() => {
           setConfirmAdvance(null);
           setConfirmRemoval(true);
           requestAnimationFrame(() => confirmButton.current?.focus());
-        }}>Retirer l’invitation</button>}
+        }}>{t('Retirer l’invitation')}</button>}
       </>}
     </div>}
   </details>;

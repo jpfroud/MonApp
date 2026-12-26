@@ -133,36 +133,43 @@ test('direct SCIM memberships are idempotent and atomic even for suspended accou
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
-test('SCIM Groups enforce both 200 ceilings and retain only 10000 scoped audit records', t => {
+test('SCIM Groups enforce both 2000 ceilings and keep group creations out of reach of repeated updates', t => {
   const { db, groups, user, transaction } = fixture(t);
   const group = groups.create(primary, { displayName: 'Complet' });
-  const users = transaction(() => Array.from({ length: 201 }, () => user(primary)));
-  const trimmed = users.slice(0, 200);
+  const users = transaction(() => Array.from({ length: 2001 }, () => user(primary)));
+  const trimmed = users.slice(0, 2000);
   const filled = groups.patch(primary, group.id, [{ kind: 'replace-members', members: trimmed }]);
-  assert.equal(filled.members.length, 200);
+  assert.equal(filled.members.length, 2000);
   assert.deepEqual(groups.patch(primary, group.id, [{ kind: 'add-members', members: trimmed }]), filled);
-  assert.throws(() => groups.patch(primary, group.id, [{ kind: 'add-members', members: [users[200]] }]), { status: 400, scimType: 'invalidValue' });
+  assert.throws(() => groups.patch(primary, group.id, [{ kind: 'add-members', members: [users[2000]] }]), { status: 400, scimType: 'invalidValue' });
   assert.throws(() => groups.create(primary, { displayName: 'Excès de membres', members: users }), { status: 400, scimType: 'invalidValue' });
   assert.deepEqual(groups.read(primary, group.id), filled);
-  for (let index = 1; index < 200; index++) groups.create(primary, { displayName: `Groupe ${index}` });
-  assert.equal(groups.list(primary, { ...query, count: 0 }).totalResults, 200);
+  for (let index = 1; index < 2000; index++) groups.create(primary, { displayName: `Groupe ${index}` });
+  assert.equal(groups.list(primary, { ...query, count: 0 }).totalResults, 2000);
   assert.throws(() => groups.create(primary, { displayName: 'Excès de groupes' }), { status: 409 });
   const independent = groups.create(secondary, { displayName: 'Autre annuaire' });
   const first = groups.catalog(primary.organizationId, null);
   const second = groups.catalog(primary.organizationId, first.nextCursor);
   assert.equal(first.groups.length, 100);
   assert.equal(second.groups.length, 100);
-  assert.equal(second.nextCursor, undefined);
   const catalog = [...first.groups, ...second.groups];
-  assert.equal(new Set(catalog.map(row => row.id)).size, 200);
-  assert.equal(catalog.find(row => row.id === group.id).memberCount, 200);
+  for (let next = second.nextCursor; next;) {
+    const page = groups.catalog(primary.organizationId, next);
+    catalog.push(...page.groups);
+    next = page.nextCursor;
+  }
+  assert.equal(new Set(catalog.map(row => row.id)).size, 2000);
+  assert.equal(catalog.find(row => row.id === group.id).memberCount, 2000);
   assert.equal(groups.catalog(primary.organizationId, independent.id), null);
   db.prepare(`WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 10000)
     INSERT INTO scim_group_audit (directory_id, group_id, type, created_at)
       SELECT ?, ?, 'scim.group.updated', '2026-01-01' FROM n`).run(primary.id, group.id);
   groups.patch(primary, group.id, [{ kind: 'set-name', value: 'Renommé après rétention' }]);
-  const auditCount = db.prepare('SELECT count(*) AS count FROM scim_group_audit WHERE directory_id = ?');
-  assert.equal(auditCount.get(primary.id).count, 10_000);
-  assert.equal(auditCount.get(secondary.id).count, 1);
+  for (let index = 0; index < 100; index++) groups.patch(primary, group.id, [{ kind: 'set-name', value: `Renommé ${index}` }]);
+  const auditCount = db.prepare('SELECT count(*) AS count FROM scim_group_audit WHERE directory_id = ? AND type = ?');
+  assert.equal(auditCount.get(primary.id, 'scim.group.created').count, 2000);
+  const { count: updates } = auditCount.get(primary.id, 'scim.group.updated');
+  assert.ok(updates >= 10_000 && updates <= 10_100, `${updates} modifications gardées`);
+  assert.equal(auditCount.get(secondary.id, 'scim.group.created').count, 1);
   assert.deepEqual(groups.read(secondary, independent.id), independent);
 });

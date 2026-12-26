@@ -4,7 +4,7 @@ Le changement de profil a été accepté à la demande de l’utilisateur le 202
 
 ## Contexte et contraintes
 
-MonApp a été généré avec le profil Production pour Codex. Le projet est au stade du cadrage.
+Canevif a été généré avec le profil Production pour Codex. Le projet est au stade du cadrage.
 Le starter enregistre un changement de profil dans un ADR et applique les règles du profil actif.
 
 ## Options et compromis
@@ -16,7 +16,7 @@ Le starter enregistre un changement de profil dans un ADR et applique les règle
 
 ## Décision et raisons
 
-Adopter Entreprise pour MonApp à la demande de l’utilisateur. Le profil actif est enregistré
+Adopter Entreprise pour Canevif à la demande de l’utilisateur. Le profil actif est enregistré
 dans `starter.project.json` et la constitution Spec Kit reprend les exigences correspondantes.
 
 ## Conséquences, risques et mesures compensatoires

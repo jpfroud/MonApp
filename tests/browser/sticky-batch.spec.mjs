@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, registerByApi as registerApiOnly } from './support.mjs';
 
 const batchLabel = 'Ajouter des notes en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const trigger = page => button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), batchLabel);
+const more = page => button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils');
+const toolMenu = page => page.getByRole('group', { name: 'Plus d’outils', exact: true });
+async function openBatch(page, input = 'click') {
+  if (input === 'press') { await more(page).press('Enter'); await toolMenu(page).getByRole('button', { name: /^Post-it en série/u }).press('Enter'); }
+  else { await more(page)[input](); await toolMenu(page).getByRole('button', { name: /^Post-it en série/u })[input](); }
+}
 const dialogOf = page => page.getByRole('dialog', { name: batchLabel, exact: true });
 const editorOf = dialog => dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true });
 const submit = dialog => button(dialog, 'Créer les notes');
 const statusOf = page => page.locator('#connection-status');
-const notesOf = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
-const paletteLabel = 'Palette de commandes';
+const notesOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
+const paletteLabel = 'Actions';
 
 async function openBoard(page, id) {
   await page.goto(`/?board=${id}`);
@@ -24,9 +29,9 @@ async function snapshot(page, id) {
 }
 
 async function searchPalette(page) {
-  await button(page, `${paletteLabel} (Ctrl+K)`).press('Enter');
+  await button(page, `${paletteLabel} (Ctrl+/)`).press('Enter');
   const palette = page.getByRole('dialog', { name: paletteLabel, exact: true });
-  await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(batchLabel);
+  await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(batchLabel);
   return palette;
 }
 
@@ -73,7 +78,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     const reader = await readerContext.newPage();
     const owner = { request };
     const [, editorEmail, readerEmail] = await Promise.all([
-      registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
+      registerApiOnly(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
     ]);
     const existing = { id: randomUUID(), type: 'sticky', text: 'Note déjà présente', x: -450, y: -250, w: 185, h: 110 };
     const seeded = await owner.request.post('/api/boards/import', { data: { name: 'Idées en série', objects: [existing] } });
@@ -88,12 +93,12 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     const before = await snapshot(editor, board.id);
     expect(before.board.role).toBe('editor');
     expect((await snapshot(reader, board.id)).board.role).toBe('viewer');
-    await expect(trigger(reader)).toHaveCount(0);
+    await expect(more(reader)).toHaveCount(0);
     const readerPalette = await searchPalette(reader);
     await expect(button(readerPalette, batchLabel)).toHaveCount(0);
     await button(readerPalette, 'Fermer').press('Enter');
 
-    await trigger(editor).press('Enter');
+    await openBatch(editor, 'press');
     const dialog = dialogOf(editor);
     const input = editorOf(dialog);
     const wrong = `Courte idée\n${'x'.repeat(601)}`;
@@ -114,7 +119,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(readerWire.committed).toEqual([]);
     expect(await snapshot(reader, board.id)).toMatchObject({ revision: before.revision, objects: before.objects });
     await button(dialog, 'Annuler').press('Enter');
-    await expect(trigger(editor)).toBeFocused();
+    await expect(more(editor)).toBeFocused();
 
     const palette = await searchPalette(editor);
     await button(palette, batchLabel).press('Enter');
@@ -124,7 +129,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(editorWire.writes).toHaveLength(0);
     await submit(dialog).press('Enter');
     await expect(dialog).toHaveCount(0);
-    await expect(trigger(editor)).toBeFocused();
+    await expect(more(editor)).toBeFocused();
     await expect.poll(() => readerWire.committed.length).toBe(1);
     const first = await snapshot(reader, board.id);
     expect(first.revision).toBe(before.revision + notes.length);
@@ -134,6 +139,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     expect(created.every(note => note.type === 'sticky' && note.w > 0 && note.h > 0)).toBe(true);
     expect(new Set(created.map(({ x, y }) => `${x},${y}`)).size).toBe(notes.length);
     const generations = expectCommit(editorWire, readerWire, 0, 'create', created, before.revision);
+    await openBoardSearch(reader);
     for (const title of notes) await expect(notesOf(reader).getByText(title, { exact: true })).toBeVisible();
 
     const undo = button(editor, 'Annuler (Ctrl+Z)');
@@ -160,6 +166,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
 
     await Promise.all([editor.reload(), reader.reload()]);
     await Promise.all([editor, reader].map(page => expect(statusOf(page)).toContainText('En direct')));
+    await openBoardSearch(reader);
     for (const title of notes) await expect(notesOf(reader).getByText(title, { exact: true })).toBeVisible();
     expect(await snapshot(editor, board.id)).toMatchObject({ revision: redone.revision, objects: redone.objects });
   } finally { await readerContext.close(); }
@@ -168,7 +175,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
 function storedBatch(page, boardId, marker) {
   return page.evaluate(async ({ boardId, marker }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -225,7 +232,7 @@ test('the form keeps its draft after a refusal and a committed retry replays aft
   });
 
   await openBoard(page, id);
-  await trigger(page).click();
+  await openBatch(page);
   const dialog = dialogOf(page);
   await editorOf(dialog).fill(draft);
   await submit(dialog).click();
@@ -272,7 +279,7 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     const before = await snapshot(page, id);
     expect(before.objects).toEqual([]);
 
-    await trigger(page).press('Enter');
+    await openBatch(page, 'press');
     const dialog = dialogOf(page);
     const format = dialog.getByRole('combobox', { name: 'Format des données', exact: true });
     const sheet = dialog.getByRole('textbox', { name: 'Cellules du tableur', exact: true });
@@ -332,8 +339,8 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     const offset = { x: after.objects[2].x, y: after.objects[0].y };
     for (const [index, cell] of cells.entries()) {
       const note = after.objects[index];
-      expect(note).toMatchObject({ type: 'sticky', w: 188, h: 160 });
-      expect(note.x - offset.x).toBe(cell.column * 212);
+      expect(note).toMatchObject({ type: 'sticky', w: 160, h: 160 });
+      expect(note.x - offset.x).toBe(cell.column * 184);
       expect(note.y - offset.y).toBe(cell.row * 184);
       // Firefox's Playwright frame events can present UTF-8 bytes as Latin-1 text.
       // Compare the observed envelope geometry and verify literal content through the live board and API.
@@ -341,13 +348,14 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
         x: note.x, y: note.y, w: note.w, h: note.h });
     }
     expect(readerWire.writes).toEqual([]);
+    await openBoardSearch(reader);
     for (const { text } of cells) await expect(notesOf(reader).getByText(text, { exact: true })).toBeVisible();
 
     await page.reload();
     await expect(statusOf(page)).toContainText('En direct');
     expect(await snapshot(page, id)).toMatchObject({ revision: after.revision, objects: after.objects });
     expect(editorWire.writes).toHaveLength(1);
-    await trigger(page).press('Enter');
+    await openBatch(page, 'press');
     await expect(format).toHaveValue('lines');
   } finally { await readerContext.close(); }
 });

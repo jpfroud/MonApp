@@ -4,13 +4,14 @@ import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createAuth } from '../../server/auth.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { createPublicIngress } from '../../server/public-ingress.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const canonicalOrigin = 'https://boards.example.test:8443';
 const canonicalHost = 'boards.example.test:8443';
-const envNames = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_OIDC_ISSUER',
-  'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET', 'NODE_ENV'];
+const envNames = ['CANEVIF_PUBLIC_ORIGIN', 'CANEVIF_TRUSTED_PROXY_IPS', 'CANEVIF_OIDC_ISSUER',
+  'CANEVIF_OIDC_CLIENT_ID', 'CANEVIF_OIDC_CLIENT_SECRET', 'NODE_ENV'];
 
 async function fixture(t, env, options = {}) {
   const database = await temporaryDatabase();
@@ -75,17 +76,17 @@ test('an optional public origin is a canonical HTTPS origin and trusted peers ar
     'http://boards.example.test', 'https://name@boards.example.test', 'https://boards.example.test/?',
     'https://boards.example.test/#', 'https://boards.example.test/room/..', 'https://boards.example.test:443',
     'https://boards.example.test,https://other.example.test', ` ${canonicalOrigin}`, ' ',
-  ]) assert.throws(() => createPublicIngress({ MONAPP_PUBLIC_ORIGIN: origin }), /canonical HTTPS origin/);
+  ]) assert.throws(() => createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: origin }), /canonical HTTPS origin/);
   for (const addresses of ['10.0.0.0/8', 'localhost', '127.0.0.1:443', '[::1]', 'fe80::1%eth0', '127.0.0.1,', ' ']) {
-    assert.throws(() => createPublicIngress({ MONAPP_TRUSTED_PROXY_IPS: addresses }), /exact IP addresses/);
+    assert.throws(() => createPublicIngress({ CANEVIF_TRUSTED_PROXY_IPS: addresses }), /exact IP addresses/);
   }
-  const ingress = createPublicIngress({ MONAPP_PUBLIC_ORIGIN: `${canonicalOrigin}/` });
+  const ingress = createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: `${canonicalOrigin}/` });
   assert.equal(ingress.allowsHost(nativeRequest('127.0.0.1', { host: [canonicalHost] })), true);
   assert.equal(ingress.allowsHost(nativeRequest('127.0.0.1', { host: [canonicalHost, canonicalHost] })), false);
 });
 
 test('the canonical Host and raw Origin policy is shared by the API and WebSocket upgrade', async t => {
-  const app = await fixture(t, { MONAPP_PUBLIC_ORIGIN: canonicalOrigin });
+  const app = await fixture(t, { CANEVIF_PUBLIC_ORIGIN: canonicalOrigin });
   const same = { Host: canonicalHost, Origin: canonicalOrigin, 'Sec-Fetch-Site': 'same-origin' };
   assert.equal((await readHttp(app, '/api/health', { headers: same })).status, 200);
   assert.equal((await readHttp(app, '/api/health', { headers: { Host: canonicalHost.toUpperCase(), 'Sec-Fetch-Site': 'none' } })).status, 200);
@@ -122,8 +123,9 @@ test('the canonical Host and raw Origin policy is shared by the API and WebSocke
   assert.equal(await upgrade(app, id, { ...same, Cookie, 'Sec-Fetch-Site': 'same-site' }), 403);
 });
 
-test('trusted peer resolution accepts one literal forwarded address and preserves both auth rate buckets', async () => {
-  const ingress = createPublicIngress({ MONAPP_TRUSTED_PROXY_IPS: '127.0.0.1, 2001:0db8::2' });
+test('trusted peer resolution accepts one literal forwarded address and preserves both auth rate buckets', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const ingress = createPublicIngress({ CANEVIF_TRUSTED_PROXY_IPS: '127.0.0.1, 2001:0db8::2' });
   const forwarded = value => ({ 'x-forwarded-for': [value] });
   const proxy = (value, peer = '127.0.0.1') => nativeRequest(peer, forwarded(value));
   assert.equal(ingress.clientAddress(proxy('192.0.2.25', '::FFFF:7f00:1')), '192.0.2.25');
@@ -138,12 +140,24 @@ test('trusted peer resolution accepts one literal forwarded address and preserve
 
   const lookup = new Error('Lookup marker');
   const auth = createAuth({ userByEmail() { throw lookup; } }, {
-    authRateLimit: true, secureCookies: true, clientAddress: ingress.clientAddress,
+    authRateLimit: true, limits: memoryLimits(Date.now), secureCookies: true, clientAddress: ingress.clientAddress,
   });
-  for (let i = 0; i < 60; i++) auth.throttleOidc(proxy('2001:db8::4'));
-  assert.throws(() => auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
-  assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::5')));
-  assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
+  for (let i = 0; i < 60; i++) await auth.throttleOidc(proxy('2001:db8::4'), { local: true });
+  await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4'), { local: true }), { status: 429 });
+  for (let i = 0; i < 510; i++) await auth.throttleOidc(proxy('2001:db8::4'));
+  await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
+  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::5')));
+  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
+  // A sign-in waits five minutes: what one address starts across two windows must stay well under the pending ones of the whole installation.
+  const greedy = proxy('2001:db8::6');
+  await auth.throttleOidc(greedy);
+  t.mock.timers.tick(5 * 60 * 1000 - 1000);
+  let waiting = 0;
+  const insist = async () => { for (let i = 0; i < 1100; i++) try { await auth.throttleOidc(greedy); waiting++; } catch (error) { assert.equal(error.status, 429); } };
+  await insist();
+  t.mock.timers.tick(1000);
+  await insist();
+  assert.ok(waiting > 1000 && waiting < 1024, `${waiting} connexions en attente`);
 
   const attempt = (request, index) => auth.login(request, null, { email: `test-${index}@ingress.example.test`, password: 'fixture' });
   for (let i = 0; i < 500; i++) await assert.rejects(attempt(proxy('192.0.2.25'), i), error => error === lookup);
@@ -154,8 +168,8 @@ test('trusted peer resolution accepts one literal forwarded address and preserve
 test('OIDC callbacks keep the cross-site exception and a generic result with an unrecognized preserved Host', async t => {
   const origin = 'https://127.0.0.1:4495';
   const app = await fixture(t, { NODE_ENV: 'test' }, { oidcTest: {
-    env: { MONAPP_OIDC_ISSUER: 'https://127.0.0.1:4496/identity', MONAPP_OIDC_CLIENT_ID: 'fixture',
-      MONAPP_OIDC_CLIENT_SECRET: 'fixture-secret', MONAPP_PUBLIC_ORIGIN: origin },
+    env: { CANEVIF_OIDC_ISSUER: 'https://127.0.0.1:4496/identity', CANEVIF_OIDC_CLIENT_ID: 'fixture',
+      CANEVIF_OIDC_CLIENT_SECRET: 'fixture-secret', CANEVIF_PUBLIC_ORIGIN: origin },
     fetch() { throw new Error('An invalid callback must not use discovery'); },
   } });
   const callback = '/api/auth/oidc/callback';

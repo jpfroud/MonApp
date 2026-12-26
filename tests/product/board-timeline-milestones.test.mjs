@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { request as streamRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 const boardPath = id => `/api/boards/${id}`;
@@ -19,7 +19,7 @@ function result(reply, status, code) {
 }
 
 function headers(actor, pin = actor?.id, hasBody = false) {
-  return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+  return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
     ...(hasBody && { 'Content-Type': 'application/json' }) };
 }
 
@@ -28,7 +28,7 @@ async function fixture(t, names = []) {
   let app;
   const sockets = new Set();
   async function start() {
-    const created = createMonAppServer({ dbPath: database.path, authRateLimit: false, secureCookies: false });
+    const created = createCanevifServer({ dbPath: database.path, authRateLimit: false, secureCookies: false });
     created.server.listen(0, '127.0.0.1');
     await once(created.server, 'listening');
     app = { ...created, url: `http://127.0.0.1:${created.server.address().port}` };

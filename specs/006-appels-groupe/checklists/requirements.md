@@ -5,4 +5,4 @@
 - [x] Les cas de retrait, de reconnexion et de réutilisation d’une autorisation permettent de vérifier la coupure au-delà du navigateur révoqué.
 - [x] Les commandes audio, vidéo et écran préservent les préférences et la participation volontaire.
 - [x] Les scénarios média, la qualité du tableau sous charge et l’exploitation OpenShift ont des critères observables.
-- [x] Les résultats du banc de transport sont attribués à son environnement. Les hypothèses de qualification MonApp, l’infrastructure et les capacités différées sont identifiées.
+- [x] Les résultats du banc de transport sont attribués à son environnement. Les hypothèses de qualification Canevif, l’infrastructure et les capacités différées sont identifiées.

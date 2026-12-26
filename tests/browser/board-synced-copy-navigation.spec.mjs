@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const copyLabel = 'Copier pour synchroniser';
 const insertionTitle = 'Insérer une copie liée';
@@ -40,11 +40,12 @@ async function pasteText(page, text) {
   expect(handled).toBe(true);
 }
 
-async function navigation(page, board, objectId) {
+async function navigation(page, board, objectId, section) {
+  const properties = await showObjectProperties(page, section);
   const path = `${copiesPath(board)}/${objectId}`;
   const [response] = await Promise.all([
     page.waitForResponse(reply => new URL(reply.url()).pathname === path && reply.request().method() === 'GET'),
-    button(page, 'Voir les copies liées').click(),
+    button(properties, 'Voir les copies liées').click(),
   ]);
   const dialog = page.getByRole('dialog', { name: navigationTitle, exact: true });
   await expect(dialog).toBeVisible();
@@ -79,10 +80,11 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     });
     await page.bringToFront();
     await openBoard(page, objectPath(source, original.id));
-    await button(page, copyLabel).click();
+    const sourceProperties = await showObjectProperties(page, 'Étiquettes, liens et actions');
+    await button(sourceProperties, copyLabel).click();
     await expect(page.getByText('Référence de copie liée copiée.', { exact: true })).toBeVisible();
     const sourceUrl = new URL(objectPath(source, original.id), baseURL).href;
-    const marker = `monapp-linked-copy/v1\n${sourceUrl}`;
+    const marker = `canevif-linked-copy/v1\n${sourceUrl}`;
     expect(await page.evaluate(() => window.syncedClipboardWrites)).toEqual([marker]);
 
     await openBoard(page, `/?board=${target.id}`);
@@ -108,7 +110,8 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await pasteText(page, sourceUrl);
     await expect(confirmation).toHaveCount(0);
     await expect.poll(async () => (await json(await page.request.get(boardPath(target)))).objects).toEqual([
-      expect.objectContaining({ type: 'text', text: sourceUrl }),
+      // Un lien vers un tableau se colle en carte : elle ne nomme pas le tableau.
+      expect.objectContaining({ type: 'rect', text: `Tableau Canevif\n${new URL(sourceUrl).host}`, linkUrl: sourceUrl }),
     ]);
     expect(linkedPosts).toBe(0);
 
@@ -127,7 +130,7 @@ test('an explicit clipboard reference asks before linking and navigates only to 
 
     const { draftScope } = await json(await page.request.get(boardPath(privateBoard)));
     await json(await page.request.post(copiesPath(privateBoard), {
-      headers: { 'X-MonApp-Account': owner.id },
+      headers: { 'X-Canevif-Account': owner.id },
       data: { id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: 0, y: 0 },
     }), 201);
     const expectedNavigation = {
@@ -137,7 +140,7 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await expect.poll(() => reader.evaluate(() => document.visibilityState)).toBe('visible');
     await openBoard(reader, objectPath(target, copyId));
     const fromTarget = await navigation(reader, target, copyId);
-    expect(await fromTarget.response.request().headerValue('x-monapp-account')).toBe(participant.id);
+    expect(await fromTarget.response.request().headerValue('x-canevif-account')).toBe(participant.id);
     expect(await json(fromTarget.response)).toEqual(expectedNavigation);
     await expect(fromTarget.dialog.getByRole('region', { name: 'Copies', exact: true })
       .getByText(`${target.name} · Objet sélectionné`, { exact: true })).toBeVisible();
@@ -145,7 +148,7 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await button(fromTarget.dialog.getByRole('region', { name: 'Original', exact: true }), source.name).click();
     await arriveAt(reader, source, original.id);
 
-    const fromSource = await navigation(reader, source, original.id);
+    const fromSource = await navigation(reader, source, original.id, 'Étiquettes, liens et actions');
     expect(await json(fromSource.response)).toEqual(expectedNavigation);
     await expect(fromSource.dialog.getByRole('region', { name: 'Original', exact: true })
       .getByText(`${source.name} · Objet sélectionné`, { exact: true })).toBeVisible();
@@ -156,12 +159,12 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await json(await page.request.delete(`${boardPath(source)}/share?email=${encodeURIComponent(email)}`));
     const denied = await navigation(reader, target, copyId);
     expect(denied.response.status()).toBe(404);
-    expect(await denied.response.request().headerValue('x-monapp-account')).toBe(participant.id);
+    expect(await denied.response.request().headerValue('x-canevif-account')).toBe(participant.id);
     await expect(denied.dialog.getByRole('alert')).toHaveText('Les emplacements de cette copie ne sont plus accessibles.');
     await expect(denied.dialog).not.toContainText(source.name);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     // The reader UI cancels denial bodies. Verify the JSON separately with its same session and account pin.
-    const deniedApi = await reader.request.get(denied.response.url(), { headers: { 'X-MonApp-Account': participant.id } });
+    const deniedApi = await reader.request.get(denied.response.url(), { headers: { 'X-Canevif-Account': participant.id } });
     expect(await json(deniedApi, 404)).toMatchObject({ code: 'synced_copy_source_unavailable' });
   } finally {
     await readerContext.close();

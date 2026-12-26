@@ -2,19 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openExport, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const slideFiles = ['ppt/slides/slide1.xml', 'ppt/slides/slide2.xml'];
 const imageFiles = ['ppt/media/slide1.jpg', 'ppt/media/slide2.jpg'];
 const pageSize = { width: 12_192_000, height: 6_858_000 };
 
-async function downloadDeck(page, name, outputPath) {
+async function downloadDeck(page, name, browserName, outputPath) {
   await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter les zones en PowerPoint');
   const [file] = await Promise.all([
-    page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click(),
+    page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
   ]);
-  expect(file.suggestedFilename()).toBe(`${name}.pptx`);
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`${name}-zones.pptx`, browserName));
   if (outputPath) await file.saveAs(outputPath);
   return unzipSync(await readFile(outputPath ?? await file.path()));
 }
@@ -108,7 +109,7 @@ async function inspectDeck(page, packageParts, { titleOrder, privateNote, link }
   }
 }
 
-test('PowerPoint exports the two ordered root frames as local slides and leaves presenter notes private', async ({ page, browser, baseURL }, testInfo) => {
+test('PowerPoint exports the two ordered root frames as local slides and leaves presenter notes private', async ({ page, browser, baseURL, browserName }, testInfo) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
@@ -116,8 +117,8 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     const frame = (text, x, w, h) => ({ id: randomUUID(), type: 'frame', text, x, y: 20, w, h });
     const first = frame('Ouverture & contexte', 0, 480, 220);
     const second = frame('Décisions <atelier> "finales"', 650, 260, 390);
-    const omitted = frame('Cadre omis de la présentation', 1150, 320, 250);
-    const nested = { ...frame('Cadre secondaire', 30, 88, 60), y: 35, frameParentId: first.id };
+    const omitted = frame('Zone omise de la présentation', 1150, 320, 250);
+    const nested = { ...frame('Zone secondaire', 30, 88, 60), y: 35, frameParentId: first.id };
     const link = 'https://example.test/recette-pptx-externe';
     const row = (parent, fill, fields = {}) => ({
       id: randomUUID(), type: 'rect', frameParentId: parent.id,
@@ -133,7 +134,7 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     await grantByApi(page, board.id, email, 'viewer');
     const path = `/api/boards/${board.id}`;
     const notePath = `${path}/presenter-notes/${second.id}`;
-    const ownerHeaders = { 'X-MonApp-Account': board.ownerId };
+    const ownerHeaders = { 'X-Canevif-Account': board.ownerId };
     const before = await page.request.get(notePath, { headers: ownerHeaders });
     expect(before.status()).toBe(200);
     const { note } = await before.json();
@@ -143,7 +144,7 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     expect(saved.status()).toBe(200);
     expect((await saved.json()).note.text).toBe(privateNote);
     const { user } = await (await reader.request.get('/api/auth/me')).json();
-    const readerNote = await reader.request.get(notePath, { headers: { 'X-MonApp-Account': user.id } });
+    const readerNote = await reader.request.get(notePath, { headers: { 'X-Canevif-Account': user.id } });
     expect(readerNote.status()).toBe(200);
     expect((await readerNote.json()).note.text).toBeNull();
 
@@ -154,7 +155,7 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     const titleOrder = [{ ...second, color: [41, 74, 220, 255] }, { ...first, color: [209, 42, 58, 255] }];
     await Promise.all([page, reader].map(async view => {
       const outputPath = view === page ? testInfo.outputPath('presentation-recette.pptx') : undefined;
-      await inspectDeck(view, await downloadDeck(view, name, outputPath), { titleOrder, privateNote, link });
+      await inspectDeck(view, await downloadDeck(view, name, browserName, outputPath), { titleOrder, privateNote, link });
     }));
     const snapshot = await reader.request.get(path);
     expect(snapshot.status()).toBe(200);

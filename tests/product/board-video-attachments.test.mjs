@@ -53,13 +53,13 @@ test('WebM and MP4 attachments retain upload guards and exact download bytes aft
 
   function file(path, actor, { method = 'GET', headers = {}, body } = {}) {
     return fetch(`${app.url}${path}`, {
-      method, body, headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5_000),
+      method, body, headers: { Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...headers }, signal: AbortSignal.timeout(5_000),
     });
   }
   function upload(id, name, body, { actor = editor, scope = current, type = 'application/octet-stream', pin = actor.id } = {}) {
     return file(`${attachments}/${id}`, actor, {
       method: 'PUT', body, headers: {
-        'X-MonApp-Account': pin, 'X-MonApp-Draft-Scope': scope, 'X-MonApp-File-Name': encodeURIComponent(name),
+        'X-Canevif-Account': pin, 'X-Canevif-Draft-Scope': scope, 'X-Canevif-File-Name': encodeURIComponent(name),
         'Content-Type': type, 'Content-Length': String(body.length),
       },
     });

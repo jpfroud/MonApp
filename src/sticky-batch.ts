@@ -1,5 +1,8 @@
 import type { BoardObject, Point } from './model';
 import type { StickyCellLayout } from './sticky-cell-batch';
+import { defaultStickyDimensions } from './sticky-appearance.ts';
+import { frameContentTop } from '../server/frame-appearance.mjs';
+import { t } from './i18n/text.ts';
 
 export const stickyBatchLimits = { notes: 100, noteLength: 600, inputLength: 64 * 1024 } as const;
 
@@ -28,19 +31,18 @@ export function stickyBatchPlacement(notes: readonly string[], center: Point, co
 
 export function stickyCellBatchPlacement({ rows, columns, cells }: StickyCellLayout, center: Point, color: string,
   frame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>) {
-  if (!cells.length) throw new Error('Ajoutez au moins une cellule ou une idée contenant du texte.');
-  const width = 188;
-  const height = 160;
+  if (!cells.length) throw new Error(t('Ajoutez au moins une cellule ou une idée contenant du texte.'));
+  const { w: width, h: height } = defaultStickyDimensions;
   const gap = 24;
   const limit = 1e8;
   const widthAtFullSize = columns * (width + gap) - gap;
   const heightAtFullSize = rows * (height + gap) - gap;
   const left = frame ? Math.max(-limit, frame.x) + gap / 2 : -limit;
-  const top = frame ? Math.max(-limit, frame.y) + gap / 2 : -limit;
+  const top = frame ? Math.max(-limit, frameContentTop(frame)) + gap / 2 : -limit;
   const right = frame ? Math.min(limit, frame.x + frame.w) - gap / 2 : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h) - gap / 2 : limit;
   const scale = Math.min(1, (right - left) / widthAtFullSize, (bottom - top) / heightAtFullSize);
-  if (scale < 0.5) throw new Error('Le cadre est trop petit pour ce lot. Répartissez la saisie en plusieurs lots.');
+  if (scale < 0.5) throw new Error(t('La zone est trop petite pour ce lot. Répartissez la saisie en plusieurs lots.'));
   const w = widthAtFullSize * scale;
   const h = heightAtFullSize * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));

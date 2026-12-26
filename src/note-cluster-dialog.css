@@ -2,6 +2,18 @@
   flex-wrap: wrap;
 }
 
+.note-cluster-dialog .dialog-actions .button {
+  max-width: 100%;
+  white-space: normal;
+  padding-block: 8px;
+}
+
+.note-cluster-preview > p {
+  margin: 0;
+  font-size: .82rem;
+  line-height: 1.4;
+}
+
 .note-cluster-preview {
   display: grid;
   gap: 8px;

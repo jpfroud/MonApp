@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 function observeScene() {
   const prototype = CanvasRenderingContext2D.prototype;
@@ -67,7 +67,7 @@ test('offscreen edits update the outline without repainting and visible movement
     expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
 
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -83,13 +83,15 @@ test('offscreen edits update the outline without repainting and visible movement
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
-    await reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await openBoardSearch(reader);
     const outline = reader.locator('.outline-list');
     await expect(outline.getByText(note.text, { exact: true })).toBeVisible();
     const canvas = reader.getByTestId('board-canvas');
     await expect(canvas).toHaveAttribute('data-scene-paints', /^[1-9][0-9]*$/);
     await nextPaintOpportunity(reader);
-    const emptyPixel = await pixelsAtWorldOrigin(canvas, 25);
+    // Sample the note surface above its label across system fonts.
+    const sampleY = note.y + 12;
+    const emptyPixel = await pixelsAtWorldOrigin(canvas, sampleY);
     const paintCount = await canvas.getAttribute('data-scene-paints');
 
     const movedFar = 'La note reste au loin';
@@ -99,9 +101,9 @@ test('offscreen edits update the outline without repainting and visible movement
     expect(await canvas.getAttribute('data-scene-paints')).toBe(paintCount);
 
     await patchNote({ x: -65 });
-    await expect.poll(() => pixelsAtWorldOrigin(canvas, 25)).toEqual([28, 180, 140, 255]);
+    await expect.poll(() => pixelsAtWorldOrigin(canvas, sampleY)).toEqual([28, 180, 140, 255]);
     await patchNote({ x: -4200 });
-    await expect.poll(() => pixelsAtWorldOrigin(canvas, 25)).toEqual(emptyPixel);
+    await expect.poll(() => pixelsAtWorldOrigin(canvas, sampleY)).toEqual(emptyPixel);
 
     const left = { id: randomUUID(), type: 'rect', x: -1900, y: -40, w: 80, h: 80 };
     const right = { ...left, id: randomUUID(), x: 1900 };
@@ -162,6 +164,62 @@ function overviewFiller() {
   })));
 }
 
+async function closeBoardOptions(page) {
+  const options = page.locator('#board-options-panel, .board-settings');
+  await page.keyboard.press('Escape');
+  // Échap referme d’abord le groupe ouvert.
+  if (await options.isVisible()) await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+}
+
+// Rétrécit le tableau pas à pas et relève chaque image une fois affichée.
+async function narrowBoard(element) {
+  const context = element.getContext('2d');
+  const { activeElement } = document;
+  const { parentElement: area } = element;
+  const width = area.clientWidth;
+  const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = resolve;
+    port2.postMessage(null);
+  }));
+  const frames = [];
+  for (let step = 1; step <= 30; step++) {
+    area.style.width = `${width - 18 * step}px`;
+    await afterPaint();
+    frames.push({
+      narrowed: element.clientWidth === width - 18 * step,
+      drawn: context.getImageData(element.width / 2, element.height / 2, 1, 1).data[3] === 255,
+      focusKept: document.activeElement === activeElement,
+    });
+  }
+  return frames;
+}
+
+test('the board never shows an empty frame while its size changes, and its object bar keeps the focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await registerByApi(page, 'Nour Fenêtre');
+  const objects = [-150, -50].map(x => ({ id: randomUUID(), type: 'sticky', text: 'Idée', x, y: -100, w: 200, h: 200 }));
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Taille du tableau', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const everyFrame = Array.from({ length: 30 }, () => ({ narrowed: true, drawn: true, focusKept: true }));
+  await expect.poll(async () => (await pixelsAtWorldOrigin(canvas))[3]).toBe(255);
+  expect(await canvas.evaluate(narrowBoard)).toEqual(everyFrame);
+
+  await canvas.evaluate(element => { element.parentElement.style.width = ''; });
+  await canvas.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const move = page.getByRole('button', { name: 'Déplacer la sélection', exact: true });
+  await move.focus();
+  await expect(move).toBeFocused();
+  // En dessous de 692 pixels, la barre prend toute la largeur et rétrécit avec le tableau.
+  expect(await canvas.evaluate(narrowBoard)).toEqual(everyFrame);
+});
+
 test('an inter-tile live move clears only the affected overview pixels and matches a full redraw', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, reducedMotion: 'reduce' });
   let writer;
@@ -183,7 +241,7 @@ test('an inter-tile live move clears only the affected overview pixels and match
     const boardPath = `/api/boards/${board.id}`;
     expect((await page.request.put(`${boardPath}/start-view`, { data: view })).status()).toBe(200);
     await grantByApi(page, board.id, readerEmail, 'viewer');
-    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -241,7 +299,12 @@ test('an inter-tile live move clears only the affected overview pixels and match
     expect(fullDigest).toBe(partialDigest);
 
     await reader.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-    await reader.getByRole('button', { name: 'Masquer la grille', exact: true }).click();
+    await showBoardOptionsGroup(reader, 'Affichage');
+    const grid = reader.getByRole('button', { name: 'Afficher la grille', exact: true });
+    await expect(grid).toHaveAttribute('aria-pressed', 'true');
+    await grid.click();
+    await expect(grid).toHaveAttribute('aria-pressed', 'false');
+    await closeBoardOptions(reader);
     await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(reference.full);
     await nextPaintOpportunity(reader);
     expect(await sceneDigest(canvas)).not.toBe(fullDigest);
@@ -271,7 +334,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     const { board } = await imported.json();
     const view = { x: 17.5, y: -11.25, zoom: 0.23 };
     expect((await editor.request.put(`/api/boards/${board.id}/start-view`, { data: view })).status()).toBe(200);
-    const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await context.cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
     await writer.open;
@@ -287,7 +350,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
       x: surface.cssWidth / 2 + (moving.x + moving.w / 2 - view.x) * view.zoom,
       y: surface.cssHeight / 2 + (moving.y + moving.h / 2 - view.y) * view.zoom,
     } });
-    const position = editor.getByRole('spinbutton', { name: 'Position horizontale' });
+    const position = (await showObjectProperties(editor)).getByRole('spinbutton', { name: 'Position horizontale' });
     await expect(position).toHaveValue(String(moving.x));
     await nextPaintOpportunity(editor);
     const baseline = await sceneStats(canvas);
@@ -298,7 +361,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     const points = [{ x: moving.x + moving.w / 2, y: outlineY }, { x: destination + moving.w / 2, y: outlineY },
       { x: witness.x + witness.w / 2, y: witness.y + witness.h / 2 }];
     const before = await scenePixels(canvas, view, points);
-    expect(before[0][1]).toBeGreaterThan(before[0][0] + 60);
+    expect(before[0][2]).toBeGreaterThan(before[0][0] + 60);
     expect(before[2]).toEqual([28, 180, 140, 255]);
 
     async function updateSelection(patch) {
@@ -316,16 +379,19 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     expect(after.full).toBe(baseline.full);
     expect(after.partialPixels - baseline.partialPixels).toBeLessThan(after.width * after.height / 2);
     expect(pixels[0]).not.toEqual(before[0]);
-    expect(pixels[1][1]).toBeGreaterThan(pixels[1][0] + 60);
+    expect(pixels[1][2]).toBeGreaterThan(pixels[1][0] + 60);
     expect(pixels[2]).toEqual(before[2]);
     const partial = await sceneDigest(canvas);
 
     // Redraw at the exact same camera without losing selection or its handles.
     const options = editor.getByRole('button', { name: 'Options du tableau', exact: true });
     let full = after.full;
-    for (const name of ['Masquer la grille', 'Afficher la grille']) {
-      await options.click();
-      await editor.getByRole('button', { name, exact: true }).click();
+    const grid = editor.getByRole('button', { name: 'Afficher la grille', exact: true });
+    await options.click();
+    await showBoardOptionsGroup(editor, 'Affichage');
+    for (const shown of ['false', 'true']) {
+      await grid.click();
+      await expect(grid).toHaveAttribute('aria-pressed', shown);
       await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(full);
       full = (await sceneStats(canvas)).full;
     }

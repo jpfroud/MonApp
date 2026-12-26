@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { activityAudienceSchema } from './activity-audience.mjs';
 import { migratePollStorage } from './activity-poll-migration.mjs';
+import { runTransaction } from './database.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { named, phrase } from './phrase.mjs';
 
 const activitiesTable = (table) => `
   CREATE TABLE ${table} (
@@ -152,8 +154,7 @@ export function migrateActivities(db) {
     db.exec(ballotGuards + guestBallotsSchema);
     return;
   }
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  runTransaction(db, () => {
     if (needsUpgrade()) {
       // Copy the dependent table first, then replace the pair without disabling foreign keys.
       db.exec(`
@@ -175,14 +176,10 @@ export function migrateActivities(db) {
       if (db.prepare("PRAGMA foreign_key_check('board_activity_responses')").get()) throw new Error('Activity migration violated foreign keys');
     }
     db.exec(ballotGuards + guestBallotsSchema);
-    db.exec('COMMIT');
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const unsafeControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e]/u;
 const responderLimit = 2000;
 const resultEntryLimit = 100;
@@ -192,7 +189,7 @@ const changedActivity = () => conflict('activity_changed', 'Cette activité a ch
 const usedActivityId = () => conflict('activity_id_conflict', 'Cet identifiant désigne une autre activité.');
 const foldedKey = value => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/gu, ' ').trim();
 const lexical = (left, right) => left < right ? -1 : left > right ? 1 : 0;
-function openingHash(kind, prompt, settings, correctOption = null) {
+export function openingHash(kind, prompt, settings, correctOption = null) {
   const openingSettings = correctOption === null ? settings : JSON.stringify({ ...JSON.parse(settings), correctOption });
   return createHash('sha256').update(JSON.stringify([kind, prompt, openingSettings])).digest('hex');
 }
@@ -213,8 +210,8 @@ export function activityExportInput(activityId, input) {
   return { activityId: activityId.toLowerCase(), format, requestId: requestId.toLowerCase(), draftScope: identifier(draftScope), x: coordinate(x), y: coordinate(y) };
 }
 
-function plainText(value, limit, label) {
-  const message = `${label} doit contenir entre 1 et ${limit} caractères de texte.`;
+export function plainText(value, limit, label) {
+  const message = phrase('{label} doit contenir entre 1 et {max} caractères de texte.', { label: named(label), max: limit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeControls.test(value)) throw invalid(message);
   const text = value.replace(/\r\n?/gu, '\n').trim().normalize('NFC');
   if (!text || text.length > limit) throw invalid(message);
@@ -405,51 +402,57 @@ function tally(kind, settings, values, correctOption) {
   ...(omitted && { omittedEntryCount: omitted }) };
 }
 
-export function createActivities(db, requireBoard, transaction, quizTiming) {
+export function createActivities(db, requireBoard, transaction, quizTiming, guestRanking) {
   const columns = 'id, kind, prompt, settings, opened_at, closed_at, results, correct_option, quiz_started_by';
-  const latest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
-  const byRound = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? AND id = ?`);
-  const openAudienceRound = db.prepare('SELECT 1 FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NULL');
-  const closedAudienceRound = db.prepare('SELECT 1 FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL');
+  // Une session de vote occupe la même table : elle réserve l’activité ouverte, mais ne se lit que par server/voting.mjs.
+  const ordinary = "AND json_type(settings, '$.voting') IS NULL";
+  const newest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
+  const latest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ${ordinary} ORDER BY ordinal DESC LIMIT 1`);
+  const byRound = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? AND id = ? ${ordinary}`);
+  const openAudienceRound = db.prepare(`SELECT 1 FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NULL ${ordinary}`);
+  const closedAudienceRound = db.prepare(`SELECT 1 FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL ${ordinary}`);
   const historyRows = `SELECT id, kind, prompt, opened_at AS openedAt, closed_at AS closedAt,
-    json_extract(results, '$.responseCount') AS responseCount FROM board_activities WHERE board_id = ? AND closed_at IS NOT NULL`;
+    json_extract(results, '$.responseCount') AS responseCount FROM board_activities WHERE board_id = ? AND closed_at IS NOT NULL ${ordinary}`;
   const newestHistory = db.prepare(`${historyRows} ORDER BY ordinal DESC LIMIT ?`);
   const olderHistory = db.prepare(`${historyRows} AND ordinal < ? ORDER BY ordinal DESC LIMIT ?`);
-  const historyCursor = db.prepare('SELECT ordinal FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL');
+  const historyCursor = db.prepare(`SELECT ordinal FROM board_activities WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL ${ordinary}`);
   const byId = db.prepare('SELECT kind, prompt, settings, correct_option, quiz_started_by FROM board_activities WHERE board_id = ? AND id = ?');
-  const forExport = db.prepare('SELECT id, kind, prompt, settings, closed_at, results FROM board_activities WHERE board_id = ? AND id = ?');
+  const forExport = db.prepare(`SELECT id, kind, prompt, settings, closed_at, results FROM board_activities WHERE board_id = ? AND id = ? ${ordinary}`);
   const discarded = db.prepare('SELECT opening_hash, quiz_started_by FROM discarded_board_activities WHERE board_id = ? AND id = ?');
   const start = db.prepare(`INSERT INTO board_activities (board_id, id, kind, prompt, settings, opened_at, correct_option, quiz_started_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const close = db.prepare('UPDATE board_activities SET closed_at = ?, results = ? WHERE board_id = ? AND id = ? AND closed_at IS NULL');
-  function ballots(table, participant) {
+  function ballots(table, participant, ranking) {
+    const ballotSql = `INSERT INTO ${table} (board_id, activity_id, ${participant}, version, value) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(board_id, activity_id, ${participant}) DO UPDATE SET version = excluded.version, value = excluded.value`;
+    const answer = db.prepare(ballotSql);
     return {
       own: db.prepare(`SELECT version, value FROM ${table} WHERE board_id = ? AND activity_id = ? AND ${participant} = ?`),
-      answer: db.prepare(`INSERT INTO ${table} (board_id, activity_id, ${participant}, version, value) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(board_id, activity_id, ${participant}) DO UPDATE SET version = excluded.version, value = excluded.value`),
+      answer,
+      answerWithRanking: ranking?.prepareGuestAnswer(ballotSql),
       values: db.prepare(`SELECT value FROM ${table} WHERE board_id = ? AND activity_id = ? ORDER BY ordinal`),
       count: db.prepare(`SELECT count(*) AS total FROM ${table} WHERE board_id = ? AND activity_id = ?`),
     };
   }
   const members = ballots('board_activity_responses', 'user_id');
-  const guests = ballots('board_activity_guest_responses', 'participant_id');
+  const guests = ballots('board_activity_guest_responses', 'participant_id', guestRanking);
   const rememberDiscarded = db.prepare('INSERT INTO discarded_board_activities (board_id, id, opening_hash, quiz_started_by) VALUES (?, ?, ?, ?)');
   const discard = db.prepare('DELETE FROM board_activities WHERE board_id = ? AND closed_at IS NULL');
 
   function state(boardId, participantId, row, responses) {
     if (!row) return { activity: null };
     const response = responses.own.get(boardId, row.id, participantId);
-    const timing = row.kind === 'quiz' && row.closed_at === null ? quizTiming?.read(boardId, row.id) : null;
+    const round = row.kind === 'quiz' && row.closed_at === null ? quizTiming?.read(boardId, row.id, responses === members) : null;
     return { activity: {
       id: row.id, kind: row.kind, prompt: row.prompt, settings: JSON.parse(row.settings),
       active: row.closed_at === null, openedAt: row.opened_at, closedAt: row.closed_at,
       myResponse: response ? { version: response.version, value: JSON.parse(response.value) } : null,
       results: row.results === null ? null : JSON.parse(row.results),
-      ...(timing && { timing }),
+      ...round,
     } };
   }
 
-  function open(boardId, userId, current, input, allowExisting = true) {
+  function open(boardId, userId, input, allowExisting = true) {
     const { correctOption = null, ...publicSettings } = input.settings;
     const settings = JSON.stringify(publicSettings);
     const previous = byId.get(boardId, input.id);
@@ -468,11 +471,15 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
       if (retired.opening_hash !== openingHash(input.kind, input.prompt, settings, correctOption)) throw usedActivityId();
       return;
     }
+    const current = newest.get(boardId);
+    if (current?.closed_at === null && JSON.parse(current.settings).voting) {
+      throw conflict('voting_open', 'Un vote est en cours sur ce tableau. Terminez-le avant de lancer une activité.');
+    }
     if (current?.closed_at === null) throw conflict('activity_open', 'Fermez l’activité ouverte avant d’en lancer une autre.');
     start.run(boardId, input.id, input.kind, input.prompt, settings, Date.now(), correctOption, input.kind === 'quiz' ? userId : null);
   }
 
-  function respond(boardId, participantId, current, input, responses) {
+  function respond(boardId, participantId, current, input, responses, audienceId) {
     const settings = JSON.parse(current.settings);
     validateAnswer(current.kind, settings, input.value);
     const previous = responses.own.get(boardId, current.id, participantId);
@@ -487,7 +494,12 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
     if (!previous && members.count.get(boardId, current.id).total + guests.count.get(boardId, current.id).total >= responderLimit) {
       throw conflict('activity_response_limit', 'Cette activité a atteint la limite de 2 000 répondants.');
     }
-    const write = () => responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    const write = () => {
+      if (timing && audienceId && responses.answerWithRanking) {
+        return responses.answerWithRanking(boardId, current.id, participantId, version + 1, value, audienceId);
+      }
+      return responses.answer.run(boardId, current.id, participantId, version + 1, value);
+    };
     if (timing) timing.write(write);
     else write();
   }
@@ -495,7 +507,7 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
   return {
     startPresentationQuiz(boardId, userId, input, replay) {
       if (!db.isTransaction) throw new Error('Presentation quiz requires an activity transaction.');
-      open(boardId, userId, latest.get(boardId), input, replay);
+      open(boardId, userId, input, replay);
     },
     readPresentationRound(boardId, activityId, userId) {
       const round = byRound.get(boardId, activityId);
@@ -537,7 +549,7 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
       return transaction(() => {
         requireBoard(boardId, userId, input.action === 'answer' ? undefined : canModerate, principal);
         const current = latest.get(boardId);
-        if (input.action === 'start') open(boardId, userId, current, input);
+        if (input.action === 'start') open(boardId, userId, input);
         else {
           if (current?.id !== input.id) throw changedActivity();
           if (input.action === 'answer') respond(boardId, userId, current, input, members);
@@ -555,14 +567,14 @@ export function createActivities(db, requireBoard, transaction, quizTiming) {
     readAudience(boardId, activityId, participantId) {
       return state(boardId, participantId, byRound.get(boardId, activityId), guests);
     },
-    answerAudience(boardId, activityId, participantId, input) {
+    answerAudience(boardId, activityId, participantId, input, audienceId) {
       const current = byRound.get(boardId, activityId);
       if (!current || input.action !== 'answer' || current.id !== input.id) throw changedActivity();
-      respond(boardId, participantId, current, input, guests);
+      respond(boardId, participantId, current, input, guests, audienceId);
       return state(boardId, participantId, current, guests);
     },
     discardActive(boardId) {
-      const current = latest.get(boardId);
+      const current = newest.get(boardId);
       if (current?.closed_at !== null) return false;
       rememberDiscarded.run(boardId, current.id,
         openingHash(current.kind, current.prompt, current.settings, current.correct_option), current.quiz_started_by);

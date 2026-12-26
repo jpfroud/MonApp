@@ -1,0 +1,55 @@
+# Le schéma, avant les pods. Le rejouer ne change rien. Un Job ne se modifie pas : retirer le précédent avant une mise à jour.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: canevif-schema
+  labels: { app.kubernetes.io/name: canevif-schema }
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: canevif-schema }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        # La règle réseau n’admet un pod neuf qu’après quelques secondes, et chaque nouvel essai du Job est un pod neuf.
+        - name: attente
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          command:
+            - node
+            - -e
+            - |
+                const { hostname: host, port } = new URL(process.env.CANEVIF_POSTGRES_OWNER);
+                const until = Date.now() + 60000;
+                (function reach() {
+                  const socket = require('node:net').connect({ host, port: port || 5432, timeout: 2000 }, () => process.exit(0));
+                  const again = () => { socket.destroy(); if (Date.now() > until) process.exit(1); setTimeout(reach, 1000); };
+                  socket.once('error', again).once('timeout', again);
+                })();
+          env: &proprietaire
+            - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - name: CANEVIF_POSTGRES_OWNER
+              value: postgres://canevif_proprietaire@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt
+            - { name: CANEVIF_POSTGRES_ACCOUNT, value: canevif }
+          securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+      containers:
+        - name: schema
+          image: canevif
+          imagePullPolicy: IfNotPresent
+          command: [node, server/postgres/manage.mjs, migrate]
+          env: *proprietaire
+          securityContext: { privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: '1', memory: 512Mi } }
+          volumeMounts:
+            - { name: canevif-schema, mountPath: /run/secrets/canevif-schema, readOnly: true }
+            - { name: canevif-postgres-ca, mountPath: /run/config/canevif-postgres, readOnly: true }
+      volumes:
+        - { name: canevif-schema, secret: { secretName: canevif-base, optional: false, defaultMode: 0440, items: [{ key: owner-password, path: owner-password }] } }
+        - { name: canevif-postgres-ca, secret: { secretName: canevif-postgres-tls, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

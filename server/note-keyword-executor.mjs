@@ -1,6 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { pageLanguage } from './board-words.mjs';
+import { heard, phrase } from './phrase.mjs';
 
 const maximumWaiting = 2;
 const deadlineMs = 5_000;
@@ -10,7 +12,7 @@ const abortReason = signal => signal.reason instanceof Error ? signal.reason : n
 
 function projectNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   return Array.from(notes, candidate => {
     const note = requireRecord(candidate);
@@ -27,7 +29,7 @@ function businessError(value) {
   if ((value?.status === 400 || value?.status === 409)
     && typeof value.code === 'string' && /^[a-z0-9_]{1,64}$/u.test(value.code)
     && typeof value.message === 'string' && value.message.length <= 400) {
-    return new RequestError(value.status, value.code, value.message);
+    return new RequestError(value.status, value.code, heard(value));
   }
   return null;
 }
@@ -130,7 +132,7 @@ export function createNoteKeywordExecutor() {
       current.job = job;
       current.worker.ref();
       try {
-        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes });
+        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes, ...(job.language && { language: job.language }) });
       } catch {
         retire(current, unavailable());
       }
@@ -153,7 +155,7 @@ export function createNoteKeywordExecutor() {
       const requestId = identifier(requireRecord(options).requestId);
       const selected = projectNotes(notes);
       return new Promise((resolve, reject) => {
-        const job = { id: ++nextId, notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
+        const job = { id: ++nextId, language: pageLanguage(), notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
         job.abort = () => cancel(job, abortReason(signal));
         job.timer = setTimeout(() => cancel(job, unavailable()), Math.max(0, Math.ceil(deadline - performance.now()))).unref();
         signal?.addEventListener('abort', job.abort, { once: true });

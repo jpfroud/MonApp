@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer un diagramme Mermaid';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -22,6 +22,7 @@ async function snapshot(view, boardId) {
 
 async function showDialog(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(sourceOf(view)).toBeVisible();
 }
@@ -52,8 +53,9 @@ test('board insertion keeps the board and publishes native editable shapes in on
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([open(page, board.id), open(viewer, board.id)]);
     await button(viewer, 'Options du tableau').click();
+    await showBoardOptionsGroup(viewer, 'Insérer et importer');
     await expect(button(viewer, label)).toHaveCount(0);
-    await button(viewer, 'Fermer les options').click();
+    await viewer.keyboard.press('Escape');
 
     await showDialog(page);
     await expect(dialog(page).getByRole('textbox', { name: 'Nom du tableau', exact: true })).toHaveCount(0);
@@ -123,6 +125,7 @@ test('a live downgrade closes a pending diagram preview before any disk write', 
     await grantByApi(page, id, editorEmail, 'viewer');
     await expect(dialog(editor)).toHaveCount(0);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
     const state = await snapshot(page, id);
     expect(state).toMatchObject({ revision: 0, objects: [] });
@@ -135,7 +138,7 @@ test('diagram insertion in a workshop respects its assigned frame and preserves 
     const editor = await editorContext.newPage();
     const editorName = 'Lina Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 340, h: 330, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 340, h: 330, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Diagrammes en groupes', objects: [assigned, other] },
@@ -145,19 +148,19 @@ test('diagram insertion in a workshop respects its assigned frame and preserves 
     await grantByApi(page, board.id, email, 'editor');
     const remoteWrites = receive(page, board.id);
     await Promise.all([open(page, board.id), open(editor, board.id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showDialog(editor);
     await sourceOf(editor).fill(flow);
     await button(dialog(editor), 'Prévisualiser').click();
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toHaveText('Le diagramme doit tenir dans le cadre d’atelier déverrouillé.');
+    await expect(dialog(editor).getByRole('alert')).toHaveText('Le diagramme doit tenir dans la zone d’atelier déverrouillée.');
     expect((await snapshot(page, board.id)).revision).toBe(0);
     expect(remoteWrites).toHaveLength(0);
 

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
 async function createBoard(page, name, after) {
   // The application server in this fixture uses the host clock for board dates.
@@ -29,6 +30,7 @@ test('library sorts authorized boards and tracks ownership across an editor tran
     expect(updated.status()).toBe(200);
 
     await page.goto('/');
+    await showHome(page, 'Tableaux');
     const sort = page.getByRole('combobox', { name: 'Trier par', exact: true });
     const ownership = page.getByRole('combobox', { name: 'Propriétaire', exact: true });
     const status = page.getByRole('combobox', { name: 'Filtrer par statut', exact: true });
@@ -57,16 +59,18 @@ test('library sorts authorized boards and tracks ownership across an editor tran
     const transferred = await previousOwner.request.post('/api/boards/' + shared.id + '/ownership', { data: { userId: user.id } });
     expect(transferred.status()).toBe(200);
     await page.reload();
+    await showHome(page, 'Tableaux');
     await ownership.selectOption('owned');
     await sort.selectOption('created');
     await expect(titles).toHaveText([recent.name, shared.name, first.name]);
-    await expect(card(shared.name)).toContainText('Propriétaire');
+    await expect(card(shared.name)).not.toContainText('Éditeur');
 
     await card(shared.name).click();
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.locator('.home-mark').click();
-    await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
-    await expect(sort).toHaveValue('modified');
+    // Le retour retrouve la page quittée et son tri ; les filtres repartent de zéro.
+    await expect(page.getByRole('heading', { name: 'Tableaux', exact: true, level: 1 })).toBeVisible();
+    await expect(sort).toHaveValue('created');
     await expect(ownership).toHaveValue('all');
     await expect(status).toHaveValue('all');
     await ownership.selectOption('others');

@@ -1,20 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, registerByApi, selectFromSearch, showObjectProperties } from './support.mjs';
 
 test.use({ acceptDownloads: true });
 
-const command = 'Exporter le cadre en JPEG';
+const command = 'Exporter la zone en JPEG';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
-test('a reader exports only the selected frame branch as a cropped JPEG from properties and the palette', async ({ page: owner, browser, baseURL }) => {
+test('a reader exports only the selected frame branch as a cropped JPEG from properties and the palette', async ({ page: owner, browser, baseURL, browserName }) => {
   const readerContext = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });
   try {
     const reader = await readerContext.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(owner, 'Lou Responsable'), registerByApi(reader, 'Noa Lecture')]);
     const frame = { id: randomUUID(), type: 'frame', text: 'Synthèse focale', x: 120, y: 220, w: 300, h: 200 };
-    const nested = { id: randomUUID(), type: 'frame', text: 'Cadre intérieur', x: 150, y: 244, w: 140, h: 115, frameParentId: frame.id };
+    const nested = { id: randomUUID(), type: 'frame', text: 'Zone intérieur', x: 150, y: 244, w: 140, h: 115, frameParentId: frame.id };
     const block = (x, y, w, h, fill, layer, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', x, y, w, h, fill, layer, strokeWidth: 0,
       ...(parent && { frameParentId: parent.id }) });
     const interior = block(165, 265, 75, 45, '#23ac58', 1, nested);
@@ -40,7 +40,7 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
 
     async function download(action) {
       const [file] = await Promise.all([reader.waitForEvent('download'), action.click()]);
-      expect(file.suggestedFilename()).toBe(`${frame.text}.jpg`);
+      expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`${frame.text}.jpg`, browserName));
       const bytes = await readFile(await file.path());
       expect(bytes.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
       expect(bytes.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
@@ -50,9 +50,8 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const original = await scene();
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-    await button(outline, `${frame.text} Cadre`).click();
-    const properties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await selectFromSearch(reader, `${frame.text} Zone`);
+    const properties = await showObjectProperties(reader, 'Exporter la zone');
     const bytes = await download(button(properties, command));
     const image = await reader.evaluate(async encoded => {
       const image = new Image();
@@ -78,8 +77,8 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
       for (const [channel, value] of color.entries()) expect(Math.abs(image.pixels[index][channel] - value)).toBeLessThan(18);
     }
     await reader.getByTestId('board-canvas').press('ControlOrMeta+k');
-    const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(command);
+    const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(command);
     await download(button(palette, command));
     expect(await scene()).toEqual(original);
   } finally {

@@ -1,17 +1,22 @@
+import { shownFigure } from '../server/drawing-looks.mjs';
 import { connectionStyle } from './connection-line.ts';
 import { boardDiagramLimit, type MermaidEdge, type MermaidNode } from './mermaid-flowchart.ts';
 import { mermaidFlowchartObjects } from './mermaid-layout.ts';
 import type { BoardObject } from './model';
 import { readDelimitedRows, requiresCsvFormulaEscape, tableToCsv } from './table.ts';
+import { t } from './i18n/text.ts';
 
 export const orgChartCsvByteLimit = 64 * 1024;
 const personLimit = 100;
 const displayLimit = 100;
 const idLimit = 128;
 const columns = new Map([
+  // hors traduction : en-têtes de colonnes lus dans le fichier, en français comme en anglais.
   ['personid', 'id'], ['work email', 'id'], ['identifiant', 'id'],
+  // hors traduction : autres en-têtes lus.
   ['supervisorid', 'manager'], ['manager email address', 'manager'], ['responsable', 'manager'],
   ['name', 'name'], ['nom', 'name'],
+  // hors traduction : autres en-têtes lus.
   ['title', 'title'], ['job title', 'title'], ['fonction', 'title'],
 ]);
 
@@ -25,20 +30,20 @@ interface Person {
 function validatePerson(person: Person): Person {
   const { id, managerId, name, title } = person;
   if (!id || id.length > idLimit || managerId.length > idLimit || /[\s\p{Cc}]/u.test(id + managerId)) {
-    throw new Error('Utilisez des identifiants sans espaces de 128 caractères au plus.');
+    throw new Error(t('Utilisez des identifiants sans espaces de 128 caractères au plus.'));
   }
   if (!name || name.length > displayLimit || title.length > displayLimit || /\p{Cc}/u.test(name + title)) {
-    throw new Error('Le nom est obligatoire. Le nom et la fonction tiennent chacun sur une ligne de 100 caractères au plus.');
+    throw new Error(t('Le nom est obligatoire. Le nom et la fonction tiennent chacun sur une ligne de 100 caractères au plus.'));
   }
   return person;
 }
 
 function readTeam(input: string): Person[] {
   if (input.length > orgChartCsvByteLimit || new TextEncoder().encode(input).byteLength > orgChartCsvByteLimit) {
-    throw new Error('Le CSV de l’organigramme dépasse 64 Kio.');
+    throw new Error(t('Le CSV de l’organigramme dépasse 64 Kio.'));
   }
   const csv = input.replace(/^\uFEFF/u, '');
-  if (!csv.trim()) throw new Error('Ajoutez un CSV contenant au moins une personne.');
+  if (!csv.trim()) throw new Error(t('Ajoutez un CSV contenant au moins une personne.'));
 
   for (const delimiter of [',', ';'] as const) {
     const rows = readDelimitedRows(csv, delimiter);
@@ -49,29 +54,29 @@ function readTeam(input: string): Person[] {
       || !fields.includes('id') || !fields.includes('manager') || !fields.includes('name')) continue;
 
     const records = data.filter(row => row.length !== 1 || row[0].trim());
-    if (!records.length) throw new Error('Ajoutez au moins une personne sous les en-têtes.');
-    if (records.length > personLimit) throw new Error('L’organigramme accepte au plus 100 personnes.');
+    if (!records.length) throw new Error(t('Ajoutez au moins une personne sous les en-têtes.'));
+    if (records.length > personLimit) throw new Error(t('L’organigramme accepte au plus 100 personnes.'));
     return records.map(row => {
-      if (row.length !== fields.length) throw new Error('Chaque ligne de personne doit avoir les mêmes colonnes que l’en-tête.');
+      if (row.length !== fields.length) throw new Error(t('Chaque ligne de personne doit avoir les mêmes colonnes que l’en-tête.'));
       const read = (field: string) => (row[fields.indexOf(field)] ?? '').trim().normalize('NFC');
       return validatePerson({ id: read('id'), managerId: read('manager'), name: read('name'), title: read('title') });
     });
   }
-  throw new Error('Vérifiez les en-têtes et les guillemets du CSV. Utilisez les colonnes affichées dans le formulaire.');
+  throw new Error(t('Vérifiez les en-têtes et les guillemets du CSV. Utilisez les colonnes affichées dans le formulaire.'));
 }
 
 function checkHierarchy(people: Person[]) {
   const byId = new Map(people.map(person => [person.id, person]));
-  if (byId.size !== people.length) throw new Error('Chaque identifiant de personne doit être unique.');
+  if (byId.size !== people.length) throw new Error(t('Chaque identifiant de personne doit être unique.'));
   for (const { managerId } of people) {
-    if (managerId && !byId.has(managerId)) throw new Error('Chaque responsable indiqué doit figurer dans le CSV.');
+    if (managerId && !byId.has(managerId)) throw new Error(t('Chaque responsable indiqué doit figurer dans le CSV.'));
   }
   const confirmed = new Set<string>();
   for (const person of people) {
     const chain = new Set<string>();
     let current: Person | undefined = person;
     while (current && !confirmed.has(current.id)) {
-      if (chain.has(current.id)) throw new Error('La hiérarchie contient un cycle de responsables.');
+      if (chain.has(current.id)) throw new Error(t('La hiérarchie contient un cycle de responsables.'));
       chain.add(current.id);
       current = byId.get(current.managerId);
     }
@@ -107,26 +112,26 @@ export function orgChartPreviewLabels(people: readonly Person[]): Map<string, st
 
 export function boardSelectionOrgChartCsv(selection: readonly BoardObject[]): string {
   if (!selection.length || selection.length > boardDiagramLimit) {
-    throw new Error('Sélectionnez entre 1 et 200 formes et connecteurs pour l’organigramme.');
+    throw new Error(t('Sélectionnez entre 1 et 200 formes et connecteurs pour l’organigramme.'));
   }
   const ids = new Set<string>();
   const nodes: BoardObject[] = [];
   const connectors: BoardObject[] = [];
   for (const object of selection) {
-    if (ids.has(object.id)) throw new Error('La sélection contient un objet en double.');
+    if (ids.has(object.id)) throw new Error(t('La sélection contient un objet en double.'));
     ids.add(object.id);
     if (object.type === 'connector') {
       connectors.push(object);
     } else {
       if (object.type !== 'rect' || object.mindMapParentId !== undefined
-        || object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle') {
-        throw new Error('Sélectionnez des rectangles et leurs connecteurs pour exporter l’organigramme.');
+        || shownFigure(object) || object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle') {
+        throw new Error(t('Sélectionnez des rectangles et leurs connecteurs pour exporter l’organigramme.'));
       }
       nodes.push(object);
     }
   }
   if (!nodes.length || nodes.length > personLimit) {
-    throw new Error('L’organigramme accepte de 1 à 100 personnes.');
+    throw new Error(t('L’organigramme accepte de 1 à 100 personnes.'));
   }
 
   nodes.sort((left, right) => left.x - right.x || (left.id < right.id ? -1 : 1));
@@ -134,7 +139,7 @@ export function boardSelectionOrgChartCsv(selection: readonly BoardObject[]): st
     const [name, title = '', ...extra] = text.replace(/\r\n/g, '\n').split('\n');
     if (extra.length || name !== name.trim().normalize('NFC') || title !== title.trim().normalize('NFC')
       || text.endsWith('\n')) {
-      throw new Error('Chaque rectangle doit contenir le nom sur la première ligne et, éventuellement, la fonction sur la seconde.');
+      throw new Error(t('Chaque rectangle doit contenir le nom sur la première ligne et, éventuellement, la fonction sur la seconde.'));
     }
     return validatePerson({ id, managerId: '', name, title });
   });
@@ -142,23 +147,24 @@ export function boardSelectionOrgChartCsv(selection: readonly BoardObject[]): st
   for (const connector of connectors) {
     const manager = byId.get(connector.fromId ?? '');
     const person = byId.get(connector.toId ?? '');
-    if (!manager || !person) throw new Error('Sélectionnez les deux rectangles de chaque connecteur.');
+    if (!manager || !person) throw new Error(t('Sélectionnez les deux rectangles de chaque connecteur.'));
     const { lineStartArrow, linePattern } = connectionStyle(connector);
     if (connector.cardDependency || connector.text?.trim() || lineStartArrow !== 'none' || linePattern !== 'solid') {
-      throw new Error('Utilisez des connecteurs hiérarchiques sans libellé, en trait continu et orientés du responsable vers la personne.');
+      throw new Error(t('Utilisez des connecteurs hiérarchiques sans libellé, en trait continu et orientés du responsable vers la personne.'));
     }
-    if (person.managerId) throw new Error('Chaque personne doit recevoir un seul lien de responsable.');
+    if (person.managerId) throw new Error(t('Chaque personne doit recevoir un seul lien de responsable.'));
     person.managerId = manager.id;
   }
 
   checkHierarchy(people);
   const rows = hierarchyPreorder(people).map(person => [person.id, person.managerId, person.name, person.title]);
   if (rows.some(row => row.some(requiresCsvFormulaEscape))) {
-    throw new Error('Un identifiant, un nom ou une fonction ressemble à une formule de tableur. Corrigez la valeur pour conserver son texte à la réimportation.');
+    throw new Error(t('Un identifiant, un nom ou une fonction ressemble à une formule de tableur. Corrigez la valeur pour conserver son texte à la réimportation.'));
   }
+  // hors traduction : en-têtes que l’import relit quelle que soit la langue.
   const csv = tableToCsv([['PersonID', 'SupervisorID', 'Name', 'Title'], ...rows]);
   if (new TextEncoder().encode(csv).byteLength > orgChartCsvByteLimit) {
-    throw new Error('Le CSV de l’organigramme dépasse 64 Kio.');
+    throw new Error(t('Le CSV de l’organigramme dépasse 64 Kio.'));
   }
   return csv;
 }
@@ -173,6 +179,6 @@ export function orgChartFromCsv(input: string, id?: () => string) {
   const edges: MermaidEdge[] = people.filter(person => person.managerId).map(person => ({
     from: person.managerId, to: person.id, style: 'plain',
   }));
-  if (nodes.length + edges.length > boardDiagramLimit) throw new Error('L’organigramme est trop grand pour une insertion.');
+  if (nodes.length + edges.length > boardDiagramLimit) throw new Error(t('L’organigramme est trop grand pour une insertion.'));
   return { people, objects: mermaidFlowchartObjects({ direction: 'TB', nodes, edges }, id) };
 }

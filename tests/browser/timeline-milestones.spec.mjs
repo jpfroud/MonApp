@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const timelineName = 'Chronologie du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -12,6 +12,7 @@ async function openTimeline(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
   await button(page, timelineName).click();
   const view = page.getByRole('dialog', { name: timelineName, exact: true });
   await expect(milestoneRegion(view)).toBeVisible();
@@ -40,7 +41,7 @@ test('milestones share a dated rail and survive an explicit collaborative merge'
     const account = (await (await owner.request.get('/api/auth/me')).json()).user.id;
     const before = await (await owner.request.get(boardPath)).json();
     const read = async () => {
-      const response = await owner.request.get(milestonesPath, { headers: { 'X-MonApp-Account': account } });
+      const response = await owner.request.get(milestonesPath, { headers: { 'X-Canevif-Account': account } });
       expect(response.status()).toBe(200);
       return response.json();
     };
@@ -72,7 +73,7 @@ test('milestones share a dated rail and survive an explicit collaborative merge'
     const state = await read();
     expect(state.version).toBe(2);
     const same = state.milestones.find(milestone => milestone.title === firstTitle);
-    const remote = await owner.request.put(milestonesPath, { headers: { 'X-MonApp-Account': account }, data: {
+    const remote = await owner.request.put(milestonesPath, { headers: { 'X-Canevif-Account': account }, data: {
       expectedVersion: state.version, draftScope: before.draftScope,
       milestones: state.milestones.map(milestone => milestone.id === same.id ? { ...milestone, date: laterDate, color: 'blue' } : milestone),
     } });

@@ -1,0 +1,12 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: canevif
+  labels: { app.kubernetes.io/name: canevif }
+spec:
+  ingressClassName: nginx
+  tls: [{ secretName: canevif-tls, hosts: [canevif.example.test] }] # Le nom vient de components/adresse.
+  rules:
+    - host: canevif.example.test
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: canevif, port: { name: http } } } }]

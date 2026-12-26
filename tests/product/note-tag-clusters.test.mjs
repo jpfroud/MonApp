@@ -44,7 +44,7 @@ async function fixture(t) {
   async function call(actor, path, { method = 'GET', body, pin = actor.id } = {}) {
     const response = await fetch(`${app.url}${path}`, {
       method, signal: AbortSignal.timeout(5_000), body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -259,7 +259,7 @@ test('one durable tag batch preserves originals and connections, and undo protec
   await protectedUndo('note_cluster_referenced');
   result(await f.call(owner, `/comments/${noteFeedback.id}?expectedVersion=0`, { method: 'DELETE' }), 200);
   const changedFrame = plan.groups[1].frame;
-  await mutate(ownerSocket, update(changedFrame.id, { text: 'Cadre renommé' }));
+  await mutate(ownerSocket, update(changedFrame.id, { text: 'Zone renommé' }));
   await protectedUndo('note_cluster_changed');
   await mutate(ownerSocket, update(changedFrame.id, { text: changedFrame.text }));
   const extra = { ...connector, id: 'new-connection-to-copy', fromId: copyId };

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
 
-const script = fileURLToPath(new URL('../../scripts/monapp-mcp.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../../scripts/canevif-mcp.mjs', import.meta.url));
 const version = '2025-11-25';
 const grant = { label: 'Lecture MCP synthétique', lifetime: '1h' };
 const boardPath = id => '/api/boards/' + id;
@@ -17,7 +17,7 @@ function wireClient(t, origin, boardId, token, options = {}) {
   const environment = Object.fromEntries(Object.entries(process.env)
     .filter(([name]) => ['SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'].includes(name.toUpperCase())));
   const child = spawn(process.execPath, [script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...environment, MONAPP_MCP_ORIGIN: origin, MONAPP_MCP_BOARD_ID: boardId, MONAPP_MCP_READ_TOKEN: token, ...options } });
+    env: { ...environment, CANEVIF_MCP_ORIGIN: origin, CANEVIF_MCP_BOARD_ID: boardId, CANEVIF_MCP_READ_TOKEN: token, ...options } });
   const events = new EventEmitter();
   const messages = [];
   let stdout = '';
@@ -80,7 +80,7 @@ async function fixture(t) {
   const owner = await account(app.url, 'Propriétaire synthétique');
   async function call(path, { method = 'GET', body, status = 200 } = {}) {
     const response = await fetch(app.url + path, { method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: owner.cookie, Origin: app.url, 'X-MonApp-Account': owner.id,
+      headers: { Cookie: owner.cookie, Origin: app.url, 'X-Canevif-Account': owner.id,
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }) });
     assert.equal(response.status, status);
@@ -102,7 +102,7 @@ test('stdio reads only the real delegated board and its confirmed pages, then en
   const f = await fixture(t);
   const note = { id: randomUUID(), type: 'sticky', text: 'Contenu synthétique 🔵', linkUrl: 'https://example.test/a',
     x: 10, y: 20, w: 240, h: 120 };
-  const table = { id: randomUUID(), type: 'table', text: 'monapp-table/1\n[["Cellule confidentielle de recette"]]',
+  const table = { id: randomUUID(), type: 'table', text: 'canevif/table\n[["Cellule confidentielle de recette"]]',
     x: 10, y: 160, w: 280, h: 220 };
   const objects = [note, table, ...Array.from({ length: 49 }, (_, index) => ({ ...note, id: randomUUID(), text: 'Note ' + index }))];
   const { board } = await f.call('/api/boards/import', { method: 'POST', status: 201, body: { name: 'Tableau synthétique', objects } });
@@ -128,7 +128,7 @@ test('stdio reads only the real delegated board and its confirmed pages, then en
   const ids = [...first.items, ...second.items].map(item => item.id);
   assert.equal(new Set(ids).size, objects.length);
 
-  const withText = wireClient(t, f.app.url, board.id, token, { MONAPP_MCP_TEXT: '1' });
+  const withText = wireClient(t, f.app.url, board.id, token, { CANEVIF_MCP_TEXT: '1' });
   await withText.initialize();
   const textItems = value(await withText.call('board_list_items')).items;
   assert.equal(textItems.find(item => item.id === note.id).text, note.text);
@@ -208,7 +208,7 @@ async function localServer(t, listener) {
 }
 
 test('stdio confines HTTP destinations, suppresses upstream errors, and bounds or cancels pending reads', { timeout: 19_000 }, async t => {
-  const token = 'monapp_read_' + randomBytes(32).toString('base64url');
+  const token = 'canevif_read_' + randomBytes(32).toString('base64url');
   const boardId = randomUUID();
   let redirects = 0;
   const other = await localServer(t, (_request, response) => { redirects++; response.end(); });
@@ -262,7 +262,7 @@ test('stdio confines HTTP destinations, suppresses upstream errors, and bounds o
 });
 
 test('malformed and oversized stdio do not disclose the configured credential', { timeout: 7_000 }, async t => {
-  const token = 'monapp_read_' + randomBytes(32).toString('base64url');
+  const token = 'canevif_read_' + randomBytes(32).toString('base64url');
   const client = wireClient(t, 'http://127.0.0.1:1', randomUUID(), token);
   client.child.stdin.write('{invalide\n');
   assert.equal((await client.reply(undefined)).error.code, -32700);
@@ -275,7 +275,7 @@ test('malformed and oversized stdio do not disclose the configured credential', 
 });
 
 test('stdio shuts down if a client closes its input and stops draining a large reply', { timeout: 8_000 }, async t => {
-  const token = 'monapp_read_' + randomBytes(32).toString('base64url');
+  const token = 'canevif_read_' + randomBytes(32).toString('base64url');
   const boardId = randomUUID();
   const body = JSON.stringify({ revision: 1, items: Array.from({ length: 50 }, () => ({
     id: randomUUID(), type: 'sticky', text: '🚀'.repeat(240), x: 0, y: 0, w: 240, h: 120,
@@ -286,7 +286,7 @@ test('stdio shuts down if a client closes its input and stops draining a large r
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(body, () => { if (++pages === 2) wrote.resolve(); });
   });
-  const client = wireClient(t, origin, boardId, token, { MONAPP_MCP_TEXT: '1' });
+  const client = wireClient(t, origin, boardId, token, { CANEVIF_MCP_TEXT: '1' });
   await client.initialize();
   client.stopReading();
   client.begin('board_list_items');

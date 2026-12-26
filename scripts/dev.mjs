@@ -1,9 +1,11 @@
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'vite';
-import { createMonAppServer } from '../server/index.mjs';
+import { createCanevifServer } from '../server/index.mjs';
 
-const app = createMonAppServer({ dbPath: resolve(process.env.MONAPP_DB ?? '.local/monapp.sqlite') });
+// Sans adresse donnée, la base de développement de cette machine (scripts/dev-database.sh).
+const dbPath = process.env.CANEVIF_DB ?? execFileSync('scripts/dev-database.sh', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+const app = createCanevifServer({ dbPath });
 let vite;
 
 try {

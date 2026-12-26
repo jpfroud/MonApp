@@ -48,7 +48,8 @@ export function createVersionReplays(db, { transaction, requireBoard, requireOrg
 
   function packedReplay(boardId, replay) {
     const cached = snapshots.get(replay.id);
-    if (cached) {
+    // Une version renommée, même par un autre réplica, se relit sous son nouveau nom.
+    if (cached?.name === replay.name) {
       snapshots.delete(replay.id);
       snapshots.set(replay.id, cached);
       return cached.bytes;
@@ -59,9 +60,18 @@ export function createVersionReplays(db, { transaction, requireBoard, requireOrg
     const bytes = Buffer.from(JSON.stringify({
       replay, version, objects: JSON.parse(row.snapshot).map(object => detachVideoAttachment(stripCardAssignee(object))), presentation: JSON.parse(row.presentation),
     }));
-    snapshots.set(replay.id, { boardId, bytes });
+    snapshots.set(replay.id, { boardId, name: replay.name, bytes });
     if (snapshots.size > maxCachedReplays) snapshots.delete(snapshots.keys().next().value);
     return bytes;
+  }
+
+  function revoke(boardId, ownerId, replayId) {
+    const removed = remove.run(boardId, replayId).changes > 0;
+    if (removed) {
+      recordEvent(boardId, 'board.replay.revoked', ownerId);
+      snapshots.delete(replayId);
+    }
+    return removed;
   }
 
   return {
@@ -88,13 +98,13 @@ export function createVersionReplays(db, { transaction, requireBoard, requireOrg
     revoke(boardId, ownerId, replayId, principal) {
       return transaction(() => {
         requireBoard(boardId, ownerId, isOwner, principal);
-        const removed = remove.run(boardId, replayId).changes > 0;
-        if (removed) {
-          recordEvent(boardId, 'board.replay.revoked', ownerId);
-          snapshots.delete(replayId);
-        }
-        return { removed };
+        return { removed: revoke(boardId, ownerId, replayId) };
       });
+    },
+    /** Retire la relecture partagée d’une version, dans la transaction qui supprime cette version. */
+    revokeVersion(boardId, ownerId, versionId) {
+      const replay = byVersion.get(boardId, versionId);
+      return replay ? revoke(boardId, ownerId, replay.id) : false;
     },
     read(boardId, userId, replayId, { metadataOnly = false } = {}, principal) {
       return transaction(() => {

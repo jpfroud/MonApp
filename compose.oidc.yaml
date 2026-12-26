@@ -1,0 +1,24 @@
+# Surcharge du service canevif. Utiliser une image chargée et un proxy HTTPS.
+# Voir docs/operations/sso-installation.md.
+services:
+  canevif:
+    build: !reset null
+    image: "${CANEVIF_IMAGE:?Image Canevif locale requise}"
+    pull_policy: never
+    environment:
+      CANEVIF_SECURE_COOKIES: "1"
+      CANEVIF_PUBLIC_ORIGIN: "${CANEVIF_PUBLIC_ORIGIN:?Origine HTTPS publique requise}"
+      CANEVIF_OIDC_ISSUER: "${CANEVIF_OIDC_ISSUER:?Émetteur OIDC requis}"
+      CANEVIF_OIDC_CLIENT_ID: "${CANEVIF_OIDC_CLIENT_ID:?Identifiant du client requis}"
+      CANEVIF_OIDC_CLIENT_SECRET_FILE: /run/secrets/canevif-oidc
+      CANEVIF_OIDC_AUTO_LOGIN: "${CANEVIF_OIDC_AUTO_LOGIN-0}"
+      CANEVIF_ORGANIZATION_SSO_RUNTIME: "${CANEVIF_ORGANIZATION_SSO_RUNTIME:-0}"
+      CANEVIF_PASSWORD_REGISTRATION: "${CANEVIF_PASSWORD_REGISTRATION-1}"
+      # Le nom, jamais la valeur, des réglages restés à l’ancien nom : Canevif refuse alors de démarrer (server/former-name.mjs).
+      CANEVIF_ANCIENS_SSO: "${MONAPP_PUBLIC_ORIGIN+MONAPP_PUBLIC_ORIGIN} ${MONAPP_OIDC_ISSUER+MONAPP_OIDC_ISSUER} ${MONAPP_OIDC_CLIENT_ID+MONAPP_OIDC_CLIENT_ID} ${MONAPP_OIDC_AUTO_LOGIN+MONAPP_OIDC_AUTO_LOGIN} ${MONAPP_ORGANIZATION_SSO_RUNTIME+MONAPP_ORGANIZATION_SSO_RUNTIME} ${MONAPP_PASSWORD_REGISTRATION+MONAPP_PASSWORD_REGISTRATION}"
+    secrets:
+      - canevif-oidc
+
+secrets:
+  canevif-oidc:
+    file: "${CANEVIF_OIDC_SECRET_PATH:?Chemin du fichier secret requis}"

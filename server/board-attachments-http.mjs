@@ -1,3 +1,4 @@
+import { attachmentPreviewLimits } from './attachment-previews.mjs';
 import { attachmentLimits, attachmentName } from './board-attachments.mjs';
 import { RequestError, invalid } from './validation.mjs';
 
@@ -15,16 +16,23 @@ function oversized() {
   return new RequestError(413, 'attachment_too_large', 'Ce fichier dépasse la taille autorisée.');
 }
 
-export function attachmentUploadInfo(request) {
+function binaryLength(request, limit) {
   if (onlyHeader(request, 'content-type') !== 'application/octet-stream' || onlyHeader(request, 'content-encoding')) {
     throw new RequestError(415, 'unsupported_attachment_type', 'Le fichier doit être transmis sous forme binaire.');
   }
   const declared = onlyHeader(request, 'content-length');
   if (!declared || !/^\d+$/u.test(declared)) throw new RequestError(411, 'attachment_length_required', 'La taille du fichier doit être indiquée.');
   const length = Number(declared);
-  if (length > attachmentLimits.fileBytes) throw oversized();
+  if (length > limit) throw oversized();
   if (length < 1) throw invalid('Le fichier est vide.');
-  const encoded = onlyHeader(request, 'x-monapp-file-name');
+  return length;
+}
+
+export const attachmentPreviewLength = request => binaryLength(request, attachmentPreviewLimits.bytes);
+
+export function attachmentUploadInfo(request) {
+  const length = binaryLength(request, attachmentLimits.fileBytes);
+  const encoded = onlyHeader(request, 'x-canevif-file-name');
   if (!encoded || encoded.length > 2400) throw invalid('Nom de fichier invalide.');
   let filename;
   try { filename = decodeURIComponent(encoded); } catch { throw invalid('Nom de fichier invalide.'); }
@@ -38,16 +46,18 @@ export function attachmentVersion(request) {
 }
 
 export function attachmentWriteScope(request) {
-  return onlyHeader(request, 'x-monapp-draft-scope');
+  return onlyHeader(request, 'x-canevif-draft-scope');
 }
 
 export function createAttachmentTransfers() {
-  const active = { upload: new Map(), download: new Map(), publication: new Map() };
+  const active = { upload: new Map(), download: new Map(), publication: new Map(), preview: new Map() };
   return function reserve(kind, accountId) {
     const transfers = active[kind];
     const current = transfers.get(accountId) ?? 0;
-    const accountLimit = kind === 'upload' ? 1 : 2;
-    if (current >= accountLimit || Array.from(transfers.values()).reduce((total, count) => total + count, 0) >= transferLimit) {
+    // Une vignette est petite, et plusieurs PDF ajoutés ensemble donnent chacun la leur.
+    const small = kind === 'preview';
+    const accountLimit = small ? 4 : kind === 'upload' ? 1 : 2;
+    if (current >= accountLimit || Array.from(transfers.values()).reduce((total, count) => total + count, 0) >= (small ? 32 : transferLimit)) {
       throw new RequestError(429, 'attachment_transfer_busy', 'Trop de fichiers sont en cours de transfert. Réessayez.');
     }
     transfers.set(accountId, current + 1);
@@ -83,7 +93,7 @@ export function readAttachmentBytes(request, length) {
 }
 
 export function finishAttachmentTransfer(response, release) {
-  const timeout = setTimeout(() => response.destroy(), transferTimeout).unref();
+  const timeout = setTimeout(() => { response.destroy(); finish(); }, transferTimeout).unref();
   function finish() {
     clearTimeout(timeout);
     response.off('close', finish);
@@ -92,6 +102,7 @@ export function finishAttachmentTransfer(response, release) {
   }
   response.once('close', finish);
   response.once('finish', finish);
+  if (response.destroyed) finish(); // Partie pendant une attente : « close » est déjà passé et ne reviendra pas.
   return finish;
 }
 
@@ -113,4 +124,12 @@ export function sendAttachment(response, file, bytes) {
     ETag: `"${file.version}"`,
   });
   response.end(bytes ?? undefined);
+}
+
+export function sendAttachmentPreview(response, bytes) {
+  response.writeHead(200, {
+    'Content-Type': 'image/jpeg', 'Content-Length': bytes.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+  });
+  response.end(bytes);
 }

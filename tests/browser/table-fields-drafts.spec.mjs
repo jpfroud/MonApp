@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const tablePanel = page => page.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -9,12 +9,13 @@ const tableCells = panel => panel.getByRole('table', { name: 'Cellules du tablea
 const liveStatus = page => page.locator('#connection-status');
 
 async function pickFromOutline(page, name) {
-  await button(page, 'Plan du tableau').click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name, exact: typeof name === 'string' }).click();
 }
 
 async function renameNote(page, note, text) {
   await pickFromOutline(page, note.text + ' Note');
+  await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(note.text);
   await input.fill(text);
@@ -24,7 +25,7 @@ async function renameNote(page, note, text) {
 async function storedDrafts(page, { userId, boardId, scope, markers, previousLevel = 'base' }) {
   return page.evaluate(async ({ userId, boardId, scope, markers, previousLevel }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -35,8 +36,8 @@ async function storedDrafts(page, { userId, boardId, scope, markers, previousLev
         const all = store.getAll();
         // Read precisely the same compound index and scope as the previous client.
         const scopes = [scope];
-        if (previousLevel !== 'base') scopes.push('\u0000monapp-table-fields:' + scope);
-        if (previousLevel === 'formula') scopes.push('\u0000monapp-table-formulas:' + scope);
+        if (previousLevel !== 'base') scopes.push('\u0000canevif-table-fields:' + scope);
+        if (previousLevel === 'formula') scopes.push('\u0000canevif-table-formulas:' + scope);
         const legacy = scopes.map(lane => store.index('board').getAll(IDBKeyRange.only([userId, boardId, lane])));
         transaction.onabort = () => reject(transaction.error);
         transaction.oncomplete = () => resolve({
@@ -117,7 +118,7 @@ async function verifyReplay({ page, context }, mode) {
   const entry = '/?board=' + board.id;
   const tableEntry = entry + '#object=' + table.id;
   async function readFields() {
-    const result = await context.request.get(boardPath + '/table-fields/' + table.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const result = await context.request.get(boardPath + '/table-fields/' + table.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
     expect(result.status()).toBe(200);
     return result.json();
   }
@@ -145,12 +146,13 @@ async function verifyReplay({ page, context }, mode) {
   expect(typeof scope).toBe('string');
   expect(scope.length).toBeGreaterThan(0);
   const protocol = relations ? 'relations' : formula ? 'formulas' : 'fields';
-  const protectedScope = '\u0000monapp-table-' + protocol + ':' + scope;
+  const protectedScope = '\u0000canevif-table-' + protocol + ':' + scope;
   const draftKey = { userId: user.id, boardId: board.id, scope, markers, previousLevel: relations ? 'formula' : formula ? 'typed' : 'base' };
   const drafts = () => storedDrafts(page, draftKey);
   await expect.poll(async () => (await drafts()).legacyIds).toEqual([earlier.op.id]);
 
-  await pickFromOutline(page, /^Grille(?:\s+Grille)?$/u);
+  await pickFromOutline(page, /^Tableau(?:\s+Tableau)?$/u);
+  await showObjectProperties(page);
   const grid = tablePanel(page);
   await expect(tableCells(grid)).toBeVisible();
   if (relations) {
@@ -229,6 +231,7 @@ async function verifyReplay({ page, context }, mode) {
   const replay = { sent: [], events: [], acks: [] };
   await routeOperations(reopened, boardPath, replay);
   await reopened.goto(tableEntry);
+  await showObjectProperties(reopened);
   const recoveredGrid = tablePanel(reopened);
   if (relations) {
     await recoveredGrid.getByText('Dépendances entre les lignes', { exact: true }).click();

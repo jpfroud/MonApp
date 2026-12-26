@@ -1,0 +1,4 @@
+# Ferme toute sortie de Canevif, sauf vers les noms du cluster et sa base. Une surcouche y ajoute l’IA et le fournisseur d’identité, sinon ils sont coupés. Pas avec les appels de groupe : le relais serait coupé.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [reseau.yaml]

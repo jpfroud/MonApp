@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks } from '../../src/clipboard.ts';
-import { createMindMapBranch, createMindMapRoot, deriveMindMapBranches, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView } from '../../src/mind-map.ts';
+import { createMindMapBranch } from '../../src/mind-map-tools/branch-layout.ts';
+import { connectionEndpoints } from '../../src/connection-line.ts';
+import { mindMapColumnGap } from '../../src/mind-map-tools/tree-layout.ts';
+import { createMindMapRoot, deriveMindMapBranches, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView } from '../../src/mind-map.ts';
 import { account, connectBoard, request, startServer } from './support.mjs';
 
 const rootNode = (id, point = { x: 200, y: 120 }) => createMindMapRoot(id, point);
@@ -230,4 +233,14 @@ test('direct navigation opens only ancestors of the target or of its line endpoi
   assert.deepEqual(mindMapAncestors(line, find), new Set(['child', 'branch', 'root']));
   assert.deepEqual(mindMapAncestors(root, find), new Set());
   assert.deepEqual(mindMapAncestors(childNode('detached', 'removed'), find), new Set());
+});
+
+test('chaque branche d’une colonne quitte le parent par le côté des enfants, sans passer sous un voisin', () => {
+  const root = { ...createMindMapRoot('root', { x: 0, y: 0 }), x: 0, y: 0 };
+  const below = [0, 80, 160, 240, 320].map((y, index) => ({ ...root, id: `child-${index}`, mindMapParentId: 'root', x: root.w + mindMapColumnGap, y }));
+  const ends = nodes => deriveMindMapBranches([root, ...nodes])
+    .map(branch => connectionEndpoints(branch, new Map([root, ...nodes].map(node => [node.id, node]))).slice(0, 2));
+  assert.deepEqual(ends(below), below.map(({ x, y }) => [{ x: root.w, y: root.h / 2 }, { x, y: y + root.h / 2 }]));
+  const row = below.map((node, index) => ({ ...node, x: index * 200, y: root.h + mindMapColumnGap }));
+  assert.deepEqual(ends(row), row.map(({ x, y }) => [{ x: root.w / 2, y: root.h }, { x: x + root.w / 2, y }]));
 });

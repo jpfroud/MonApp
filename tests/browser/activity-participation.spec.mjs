@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, register, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, register, registerByApi } from './support.mjs';
 
 const activityPanel = page => page.getByRole('region', { name: 'Activités', exact: true });
 const exactButton = (container, name) => container.getByRole('button', { name, exact: true });
@@ -18,7 +18,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     });
     await page.goto(`/?board=${boardId}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await exactButton(page, 'Atelier').click();
+    await openFacilitation(page, 'Activités');
     const owner = activityPanel(page);
     await exactButton(owner, 'Copier le lien de participation').click();
     await expect(owner.getByText('Lien de participation copié.', { exact: true })).toBeVisible();
@@ -33,7 +33,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     const sockets = [];
     reader.on('request', request => {
       const pathname = new URL(request.url()).pathname;
-      if (pathname.startsWith('/api/')) apiRequests.push({ pathname, pin: request.headers()['x-monapp-account'] });
+      if (pathname.startsWith('/api/')) apiRequests.push({ pathname, pin: request.headers()['x-canevif-account'] });
     });
     reader.on('websocket', socket => sockets.push(socket.url()));
     await reader.reload();
@@ -69,7 +69,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     await exactButton(participant, 'Envoyer ma réponse').click();
     await expect(participant.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
     const path = `/api/boards/${boardId}/activities`;
-    const response = await reader.request.get(path, { headers: { 'X-MonApp-Account': account.user.id } });
+    const response = await reader.request.get(path, { headers: { 'X-Canevif-Account': account.user.id } });
     expect(response.status()).toBe(200);
     expect((await response.json()).activity).toMatchObject({ active: true, results: null, myResponse: { version: 2 } });
 
@@ -90,7 +90,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     expect(sockets).toEqual([]);
 
     await reader.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
-    await expect(reader.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+    await expect(reader.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
     expect(new URL(reader.url()).search).toBe('');
   } finally {
     await Promise.all([mobile.close(), outsider.close()]);

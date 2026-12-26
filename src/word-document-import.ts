@@ -1,6 +1,7 @@
 import { boardDocumentLimits, encodeBoardDocument, type BoardDocument } from '../server/board-document.mjs';
 import { readOfficeArchive } from './office-package-xml.ts';
 import { openOfficePackage } from './pptx-package.ts';
+import { t } from './i18n/text.ts';
 
 export const wordDocumentFileLimit = 2 * 1024 * 1024;
 
@@ -28,11 +29,11 @@ type StyleType = 'paragraph' | 'character';
 type SimpleWordDocument = { document: BoardDocument; text: string };
 
 function invalid(): never {
-  throw new Error('La structure du fichier Word est invalide.');
+  throw new Error(t('La structure du fichier Word est invalide.'));
 }
 
 function unsupported(): never {
-  throw new Error('Ce fichier Word contient des éléments non pris en charge. Importez un document simple composé de titres et de paragraphes.');
+  throw new Error(t('Ce fichier Word contient des éléments non pris en charge. Importez un document simple composé de titres et de paragraphes.'));
 }
 
 function isWord(element: Element, ns: string, name: string) {
@@ -77,7 +78,7 @@ function visibleWordStyles(root: Element | undefined, ns: string) {
     const style = id ? catalog.get(id) : undefined;
     if (linked && id && checking.has(id)) return;
     if (!id || !style || style.type !== type || checking.has(id) || checking.size >= 32) {
-      throw new Error('Un style utilisé dans ce fichier Word ne peut pas être vérifié.');
+      throw new Error(t('Un style utilisé dans ce fichier Word ne peut pas être vérifié.'));
     }
     if (used.has(id)) return;
     checking.add(id);
@@ -100,7 +101,7 @@ function visibleWordStyles(root: Element | undefined, ns: string) {
       if (revisionMarkers.test(localName)) unsupported();
       if (field.namespaceURI !== ns) continue;
       if (hiddenProperties.has(localName) && on(field.getAttributeNS(ns, 'val'))) {
-        throw new Error('Ce fichier Word contient du texte ou des marques de paragraphe masqués.');
+        throw new Error(t('Ce fichier Word contient du texte ou des marques de paragraphe masqués.'));
       }
       if (localName === 'numPr') unsupported();
       if (localName === 'pStyle' || localName === 'rStyle') {
@@ -171,13 +172,13 @@ export function projectWordDocument(root: Element, styleParts: readonly Element[
     if (role === 'title' && !document.title && !document.blocks.length && text.trim()) document.title = text;
     else {
       if (document.blocks.length >= boardDocumentLimits.blocks) {
-        throw new Error('Le document accepte jusqu’à 64 blocs.');
+        throw new Error(t('Le document accepte jusqu’à 64 blocs.'));
       }
       document.blocks.push({ id: id(), kind: role === 'paragraph' ? 'paragraph' : 'heading', text });
     }
   }
   if (!document.title.trim() && document.blocks.every(block => !block.text.trim())) {
-    throw new Error('Le corps de ce fichier Word est vide.');
+    throw new Error(t('Le corps de ce fichier Word est vide.'));
   }
   return { document, text: encodeBoardDocument(document) };
 }
@@ -185,7 +186,7 @@ export function projectWordDocument(root: Element, styleParts: readonly Element[
 export async function readWordDocument(bytes: Uint8Array, signal: AbortSignal): Promise<SimpleWordDocument> {
   signal.throwIfAborted();
   if (!bytes.length || bytes.length > wordDocumentFileLimit) {
-    throw new Error('Sélectionnez un fichier Word .docx de 2 Mio maximum.');
+    throw new Error(t('Sélectionnez un fichier Word .docx de 2 Mio maximum.'));
   }
   const pkg = await openOfficePackage(bytes, 'Word');
   signal.throwIfAborted();
@@ -193,7 +194,7 @@ export async function readWordDocument(bytes: Uint8Array, signal: AbortSignal): 
   const mains = [...archive.relationsFor('').values()].filter(relation => relation.kind === 'officeDocument');
   const main = mains[0]?.target;
   if (mains.length !== 1 || !main || archive.contentType(main) !== wordMainMime) {
-    throw new Error('Sélectionnez un document Word .docx sans macros.');
+    throw new Error(t('Sélectionnez un document Word .docx sans macros.'));
   }
   const relations = [...archive.relationsFor(main).values()];
   const styles: Element[] = [];

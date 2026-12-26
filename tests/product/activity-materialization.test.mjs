@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createActivityExportBudget, materializeActivity } from '../../server/activity-materialization.mjs';
-import { parseTableText, tableCellLimit, tableColumnLimit, tableRowLimit, tableTextLimit } from '../../server/table-text.mjs';
+import { parseTableText, tableCellLimit, ordinaryTable } from '../../server/table-text.mjs';
 import { operationInput } from '../../server/validation.mjs';
 
 const requestId = '6ad83d14-4cf3-4794-91bd-2cc933df8720';
@@ -42,17 +42,17 @@ test('one hundred large escaped UTF-8 entries fit split canonical grids and a bo
   const source = activity('text', {}, { responseCount: 174, entries, omittedEntryCount: 74 });
   const snapshot = structuredClone(source);
   const table = materializeActivity(source, at('table'));
-  assert.ok(table.length > Math.ceil(entries.length / (tableRowLimit - 4)), 'Le budget texte doit aussi répartir les lignes.');
+  assert.ok(table.length > Math.ceil(entries.length / (ordinaryTable.rows - 4)), 'Le budget texte doit aussi répartir les lignes.');
   assertCanonical(table, 'table');
   assert.deepEqual(materializeActivity(source, at('table')), table);
   assert.deepEqual(source, snapshot);
   assert.ok(Buffer.byteLength(JSON.stringify(table)) <= 256 * 1024);
-  for (const operation of table) assert.ok(operation.object.text.length <= tableTextLimit);
+  for (const operation of table) assert.ok(operation.object.text.length <= ordinaryTable.text);
   const pages = grids(table);
   const prefix = [['Question', prompt], ['Réponses', '174'], ['Historique', '74 libellés supplémentaires omis de la projection.'], ['Réponse', 'Occurrences']];
   for (const page of pages) {
     assert.deepEqual(page.slice(0, prefix.length), prefix);
-    assert.ok(page.length <= tableRowLimit && page[0].length <= tableColumnLimit);
+    assert.ok(page.length <= ordinaryTable.rows && page[0].length <= ordinaryTable.columns);
     assert.ok(page.every(row => row.length === page[0].length && row.every(cell => cell.length <= tableCellLimit)));
   }
   assert.deepEqual(pages.flatMap(page => page.slice(prefix.length)), entries.map(item => [item.label, String(item.count)]));
@@ -76,7 +76,7 @@ test('the historical 100-entry ceiling is signaled without an invented count, an
   const entries = Array.from({ length: 100 }, (_, index) => ({ label: `Idée ${index + 1}`, count: 1 }));
   const oldResults = activity('words', {}, { responseCount: 100, entries });
   const [first] = grids(materializeActivity(oldResults, at('table')));
-  assert.equal(first.length, tableRowLimit);
+  assert.equal(first.length, ordinaryTable.rows);
   assert.deepEqual(first[2], ['Historique', 'La projection historique est limitée à 100 libellés.']);
   const [newSummary] = materializeActivity(activity('words', {}, { responseCount: 101, entries, omittedEntryCount: 1 }), at('notes'));
   assert.match(newSummary.object.text, /1 libellé supplémentaire omis de la projection\./u);

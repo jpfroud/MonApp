@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
-import { fileDigest } from '../../scripts/managed-release-preflight.mjs';
-import { prepareFacilitatorLockReturn } from '../../scripts/prepare-facilitator-lock-return.mjs';
 import { createWorkshop, workshopSchema } from '../../server/workshop.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -25,7 +21,7 @@ test('a frozen workshop timer survives restart and can resume only once', { time
   const { id } = created.data.board;
   const path = `/api/boards/${id}/workshop`;
   const api = (actor, target, body) => request(app.url, target, {
-    cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method: body ? 'POST' : 'GET', body,
+    cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method: body ? 'POST' : 'GET', body,
   });
   assert.equal((await api(owner, `/api/boards/${id}/share`, { email: reader.email, role: 'viewer' })).status, 200);
   const command = (actor, body) => api(actor, path + '?timerPause=1', body);
@@ -67,35 +63,6 @@ test('a frozen workshop timer survives restart and can resume only once', { time
 
   await live.close();
   await app.close();
-  const backupPath = join(dirname(database.path), 'timer-backup.sqlite');
-  const rollbackPath = join(dirname(database.path), 'timer-facilitator-rollback.sqlite');
-  await backupMonApp(database.path, backupPath);
-  const restored = await prepareFacilitatorLockReturn({
-    source: backupPath, output: rollbackPath, stoppedDatabaseSha256: fileDigest(backupPath),
-  });
-  assert.equal(restored.facilitatorLockSchema, 'sqlite-v1');
-
-  for (const filename of [backupPath, rollbackPath]) {
-    using db = new DatabaseSync(filename);
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    const read = db.prepare('SELECT remaining_ms, token FROM workshop_timer_phases WHERE board_id = ?');
-    assert.deepEqual({ ...read.get(id) }, { remaining_ms: paused.pausedRemainingMs, token: paused.pauseToken });
-    // These are the previous package's statements. An older start/stop supersedes this pause.
-    if (filename === backupPath) {
-      db.prepare('UPDATE workshop_timers SET ends_at = NULL WHERE board_id = ?').run(id);
-    } else {
-      db.prepare(`INSERT INTO workshop_timers (board_id, ends_at, duration_seconds) VALUES (?, ?, ?)
-        ON CONFLICT(board_id) DO UPDATE SET ends_at = excluded.ends_at, duration_seconds = excluded.duration_seconds`).run(id, Date.now() + 60_000, 60);
-    }
-    const phase = read.get(id);
-    if (filename === backupPath) assert.equal(phase, undefined);
-    else {
-      assert.equal(phase.remaining_ms, null);
-      assert.match(phase.token, /^[a-f0-9]{32}$/u);
-      assert.notEqual(phase.token, paused.pauseToken);
-    }
-  }
-
   app = await startServer(database.path);
   const recovered = await connect();
   assert.equal(recovered.revision, original.revision);
@@ -168,4 +135,32 @@ test('timer guards distinguish restarted and resumed phases with the same deadli
   assert.notEqual(extended.timerToken, resumed.timerToken);
   clock.mock.mockImplementation(() => extended.endsAt);
   assert.throws(() => change(pauseCommand(extended)), { code: 'workshop_timer_changed' });
+});
+
+test('time is added by the wanted amount, paused or not, up to two hours', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [owner, reader] = await Promise.all([account(app.url, 'Alix'), account(app.url, 'Camille')]);
+  const { id } = (await request(app.url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Temps ajouté' } })).data.board;
+  assert.equal((await request(app.url, `/api/boards/${id}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reader.email, role: 'editor' } })).status, 200);
+  const command = (actor, body) => request(app.url, `/api/boards/${id}/workshop?timerPause=1`, { cookie: actor.cookie, headers: { 'X-Canevif-Account': actor.id }, method: 'POST', body });
+  const { data } = await command(owner, { action: 'timer-start', durationSeconds: 60 });
+  assert.equal(data.timerExtensionSupported, true);
+  const running = { action: 'timer-extend', expectedEndsAt: data.timer.endsAt, expectedTimerToken: data.timer.timerToken };
+  for (const seconds of [0, -60, 1.5, '300', 7200]) assert.equal((await command(owner, { ...running, seconds })).status, 400);
+  assert.equal((await command(reader, { ...running, seconds: 300 })).status, 403);
+  const { timer } = (await command(owner, { ...running, seconds: 300 })).data;
+  assert.deepEqual([timer.endsAt - data.timer.endsAt, timer.durationSeconds], [300_000, 360]);
+
+  const { timer: paused } = (await command(owner, { action: 'timer-pause', expectedEndsAt: timer.endsAt, expectedTimerToken: timer.timerToken })).data;
+  const longer = { action: 'timer-extend', expectedPauseToken: paused.pauseToken, seconds: 720 };
+  assert.equal((await command(reader, longer)).status, 403);
+  const attempts = await Promise.all([command(owner, longer), command(owner, longer)]);
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409], 'a repeated click adds once');
+  const { timer: extended } = attempts.find(({ status }) => status === 200).data;
+  assert.deepEqual([extended.endsAt, extended.pausedRemainingMs - paused.pausedRemainingMs, extended.durationSeconds], [null, 720_000, 1080]);
+  assert.equal((await command(owner, { ...longer, expectedPauseToken: extended.pauseToken, seconds: 7000 })).data.code, 'workshop_timer_limit');
+  const { timer: resumed } = (await command(owner, { action: 'timer-resume', expectedPauseToken: extended.pauseToken })).data;
+  assert.ok(resumed.endsAt > Date.now() + 1_000_000);
 });

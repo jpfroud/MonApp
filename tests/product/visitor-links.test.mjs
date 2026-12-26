@@ -1,25 +1,35 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { createVisitorRateLimits, visitorLinkOrigin } from '../../server/visitor-links.mjs';
+import { memoryLimits } from '../support/shared-state.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://boards.example.test:8443';
 const host = new URL(origin).host;
-const environment = ['MONAPP_PUBLIC_ORIGIN', 'MONAPP_TRUSTED_PROXY_IPS', 'MONAPP_VISITOR_LINKS',
-  'MONAPP_OIDC_ISSUER', 'MONAPP_OIDC_CLIENT_ID', 'MONAPP_OIDC_CLIENT_SECRET'];
+const environment = ['CANEVIF_PUBLIC_ORIGIN', 'CANEVIF_TRUSTED_PROXY_IPS', 'CANEVIF_VISITOR_LINKS',
+  'CANEVIF_VISITOR_CONTRIBUTION',
+  'CANEVIF_OIDC_ISSUER', 'CANEVIF_OIDC_CLIENT_ID', 'CANEVIF_OIDC_CLIENT_SECRET'];
 const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
+const previousPenServer = process.env.CANEVIF_VISITOR_PEN_PREVIOUS_SERVER;
 
-function read(app, path, { cookie, method = 'GET', body, visit, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, headers: extra, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
-  const headers = { Host: requestHost };
+  const headers = { Host: requestHost, ...extra };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
   if (cookie) headers.Cookie = cookie;
-  if (visit !== undefined) headers['X-MonApp-Visit'] = visit;
+  if (account) headers['X-Canevif-Account'] = account;
+  if (visit !== undefined) headers['X-Canevif-Visit'] = visit;
+  if (scope !== undefined) headers['X-Canevif-Visit-Scope'] = scope;
+  if (linkCapacity !== undefined) headers['X-Canevif-Visitor-Link-Capacity'] = linkCapacity;
+  if (pen !== undefined) headers['X-Canevif-Visitor-Pen'] = pen;
   if (json !== undefined) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   return new Promise((resolve, reject) => {
     const request = httpRequest(`${app.url}${path}`, { method, headers, timeout: 5000 }, response => {
@@ -61,18 +71,43 @@ function upgrade(app, boardId, cookie, readSnapshot) {
   });
 }
 
-async function fixture(t, enabled = true) {
+function contributionScope(app, cookie, linkId) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(app.url.replace(/^http/u, 'ws') + '/api/visitors/live', {
+      headers: { Host: host, Origin: origin, Cookie: cookie }, handshakeTimeout: 4000,
+    });
+    const deadline = setTimeout(() => {
+      ws.terminate();
+      reject(new Error('Visitor scope was not received'));
+    }, 5000).unref();
+    ws.once('error', reject);
+    ws.once('close', () => clearTimeout(deadline));
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'join', linkId })));
+    ws.once('message', raw => {
+      try {
+        const { type, scope } = JSON.parse(raw.toString());
+        assert.equal(type, 'ready');
+        assert.match(scope, /^[a-f0-9]{64}$/u);
+        resolve(scope);
+      } catch (error) { reject(error); }
+      finally { ws.close(); }
+    });
+  });
+}
+
+async function fixture(t, enabled = true, contribution = false) {
   const database = await temporaryDatabase();
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
 
-  function start() {
+  function start(allowContribution, factory = startServer) {
     const previous = new Map(environment.map(name => [name, process.env[name]]));
     try {
       for (const name of environment) delete process.env[name];
-      process.env.MONAPP_PUBLIC_ORIGIN = origin;
-      if (enabled) process.env.MONAPP_VISITOR_LINKS = '1';
-      return startServer(database.path, { secureCookies: true });
+      process.env.CANEVIF_PUBLIC_ORIGIN = origin;
+      if (enabled) process.env.CANEVIF_VISITOR_LINKS = '1';
+      if (allowContribution) process.env.CANEVIF_VISITOR_CONTRIBUTION = '1';
+      return factory(database.path, { secureCookies: true });
     } finally {
       for (const [name, value] of previous) {
         if (value === undefined) delete process.env[name];
@@ -81,12 +116,17 @@ async function fixture(t, enabled = true) {
     }
   }
 
-  app = await start();
+  app = await start(contribution);
   const call = (...args) => read(app, ...args);
   return {
     call, database: () => new DatabaseSync(database.path),
     upgrade: (boardId, cookie, readSnapshot = false) => upgrade(app, boardId, cookie, readSnapshot),
-    async restart() { await app.close(); app = await start(); },
+    contributionScope: (cookie, linkId) => contributionScope(app, cookie, linkId),
+    async restart(allowContribution = contribution, factory = startServer) {
+      await app.close();
+      app = undefined;
+      app = await start(allowContribution, factory);
+    },
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST', body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
       assert.equal(response.status, 201);
@@ -114,21 +154,273 @@ async function member({ call }, owner, boardId, invitee) {
   assert.equal(joined.data.board.role, 'viewer');
 }
 
-test('visitor links require explicit secure ingress and enforce a separate bounded rate window', () => {
-  assert.equal(visitorLinkOrigin({ MONAPP_PUBLIC_ORIGIN: origin }, true), null);
-  assert.equal(visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
-  for (const value of [undefined, origin.replace('https:', 'http:'), `${origin}/a`, `${origin}#`]) {
-    assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: value }, true), /canonical HTTPS public origin/u);
+test('a visitor learns nothing of a picture or a table kept private during a round, not even an outline', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Animatrice de recette');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Atelier privé');
+  const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const workshop = body => f.call(`/api/boards/${board.id}/private-workshop`, { ...identity, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: false, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  const roundId = started.data.round.id;
+  const before = await f.call(visitorBoard, { cookie });
+  assert.equal(before.status, 200);
+  const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  for (const [noteId, object] of [['photo', { type: 'image', w: 90, h: 60, url, imageAlt: 'Quartz' }], ['grille', { type: 'table', w: 90, h: 60, text: 'canevif/table\n[["Quartz","1"],["2","3"]]' }]]) {
+    assert.equal((await workshop({ action: 'save-note', roundId, noteId, text: '', x: 0, y: 0, object })).status, 200);
   }
-  assert.throws(() => visitorLinkOrigin({ MONAPP_VISITOR_LINKS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
+  const { status, data } = await f.call(visitorBoard, { cookie });
+  assert.equal(status, 200);
+  // Seules les durées restantes peuvent changer entre deux lectures.
+  assert.deepEqual(data.objects, before.data.objects);
+  assert.equal(data.revision, before.data.revision);
+  assert.deepEqual(Object.keys(data), Object.keys(before.data));
+  assert.doesNotMatch(JSON.stringify(data), /Quartz|iVBOR|[:~]private:|outline/iu);
+  for (const path of ['', '/photo']) assert.notEqual((await f.call(`/api/boards/${board.id}/private-workshop${path}`, { cookie })).status, 200);
+});
+
+test('a guest pen checks bounds and workshop policy while retaining an independent author history', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette du stylo');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Planche de traits visiteurs');
+  const readBoard = `/api/boards/${board.id}`;
+  const { draftScope } = (await f.call(readBoard, identity)).data;
+  const fixed = await f.call(`${readBoard}/appearance/canvas-bounds`, { ...identity, method: 'PATCH',
+    body: { expectedVersion: 0, draftScope, bounds: { width: 400, height: 400 } } });
+  assert.equal(fixed.status, 200);
+  const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  async function openGuest() {
+    const admission = await redeem(f, issued.data.token);
+    assert.equal(admission.status, 200);
+    return { cookie: admission.cookie, visit: issued.data.link.id, scope: await f.contributionScope(admission.cookie, issued.data.link.id), pen: '1' };
+  }
+  const [writer, peer] = await Promise.all([openGuest(), openGuest()]);
+  for (const method of ['GET', 'PUT']) {
+    const response = await f.call('/api/account/color-palette', { cookie: writer.cookie, account: owner.id, method,
+      ...(method === 'PUT' && { body: { colors: ['#123456'], revision: 0 } }) });
+    assert.equal(response.status, 401);
+  }
+  const initial = (await f.call(visitorBoard, writer)).data;
+  assert.deepEqual(initial.contribution.pen, { writable: true, history: { undo: false, redo: false } });
+  const stroke = { id: randomUUID(), type: 'pen', x: 79, y: 30, w: 80, h: 25, strokeWidth: 2.5, color: '#8065e9',
+    points: [{ x: 0, y: 0 }, { x: 36, y: 18 }, { x: 80, y: 25 }] };
+  const command = { id: randomUUID(), kind: 'create', object: stroke };
+  const post = (body, actor = writer) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  assert.equal((await post(command, { ...writer, pen: undefined })).status, 400);
+  for (const invalid of [{ points: [] }, { points: Array(1801).fill({ x: 0, y: 0 }) }, { w: 1 }, { points: [{ x: -1, y: 0 }] },
+    { strokeWidth: 16 }, { url: 'https://links.example.test/piece' }]) {
+    assert.equal((await post({ ...command, object: { ...stroke, ...invalid } })).status, 400);
+  }
+  for (const outside of [{ x: 180 }, { x: 119 }, { x: -199 }, { y: 174 }, { y: -199 },
+    { x: 198.7, y: 30, w: 0, h: 0, points: [{ x: 0, y: 0 }] }]) {
+    assert.equal((await post({ ...command, object: { ...stroke, ...outside } })).data.code, 'visitor_pen_bounds');
+  }
+  assert.equal((await f.call(visitorBoard, writer)).data.revision, initial.revision);
+
+  const created = await post(command);
+  assert.equal(created.status, 200);
+  assert.equal(created.data.revision, initial.revision + 1);
+  assert.deepEqual((await post(command)).data, { ...created.data, duplicate: true });
+  const legacy = (await f.call(visitorBoard, { ...writer, pen: undefined })).data;
+  assert.equal(Object.hasOwn(legacy.contribution, 'pen'), false);
+  assert.equal(legacy.contribution.history.undo, null);
+  assert.deepEqual(legacy.objects, [stroke]);
+  assert.deepEqual((await f.call(readBoard, identity)).data.objects, [stroke]);
+  const undo = { id: randomUUID(), kind: 'undo', objectType: 'pen', targetOperationId: command.id };
+  const redo = { ...undo, id: randomUUID(), kind: 'redo' };
+  assert.equal((await post(undo, peer)).status, 409);
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.contribution.pen.history, { undo: true, redo: false });
+
+  const workshopPath = `${readBoard}/workshop/tools`;
+  const policy = { active: true, images: true, drawing: false, expectedVersion: 0, draftScope };
+  const changed = await f.call(workshopPath, { ...identity, method: 'PATCH', body: policy });
+  assert.equal(changed.status, 200);
+  assert.equal((await f.call(visitorBoard, writer)).data.contribution.pen.writable, false);
+  assert.equal((await post({ ...command, id: randomUUID(), object: { ...stroke, id: randomUUID() } })).data.code, 'visitor_pen_unavailable');
+  assert.equal((await f.call(workshopPath, { ...identity, method: 'PATCH', body: { ...policy, drawing: true, expectedVersion: 1 } })).status, 200);
+  const round = await f.call(`${readBoard}/private-workshop`, { ...identity, method: 'POST',
+    body: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  assert.equal(round.status, 200);
+  assert.equal((await post(undo)).data.code, 'visitor_private_workshop');
+  assert.equal((await f.call(`${readBoard}/private-workshop`, { ...identity, method: 'POST', body: { action: 'close', roundId: round.data.round.id } })).status, 200);
+
+  assert.equal((await post(undo)).status, 200);
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.objects, []);
+  const resizeBounds = (expectedVersion, width) => f.call(`${readBoard}/appearance/canvas-bounds`, {
+    ...identity, method: 'PATCH', body: { expectedVersion, draftScope, bounds: { width, height: 400 } },
+  });
+  assert.equal((await resizeBounds(1, 320)).status, 200);
+  assert.equal((await post(redo)).data.code, 'visitor_pen_bounds');
+  assert.deepEqual((await f.call(visitorBoard, writer)).data.objects, []);
+  assert.equal((await resizeBounds(2, 400)).status, 200);
+  const restored = await post(redo);
+  assert.equal(restored.status, 200);
+  assert.ok(restored.data.createdRevision > created.data.createdRevision);
+  assert.deepEqual((await f.call(visitorBoard, peer)).data.objects, [stroke]);
+  assert.equal((await f.call(`${linkPath(board.id)}/${issued.data.link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  assert.equal((await post(command)).status, 401);
+
+  const readerGrant = await issue(f, board.id, owner);
+  assert.equal(readerGrant.status, 201);
+  const reader = await redeem(f, readerGrant.data.token);
+  const readerSession = { cookie: reader.cookie, visit: readerGrant.data.link.id, pen: '1' };
+  const readOnly = (await f.call(visitorBoard, readerSession)).data;
+  assert.equal(Object.hasOwn(readOnly, 'contribution'), false);
+  assert.deepEqual(readOnly.objects, [stroke]);
+  assert.equal((await post(command, readerSession)).data.code, 'visitor_read_only');
+});
+
+test('the previous binary reads guest pen changes and the current binary resumes the original history', {
+  skip: previousPenServer ? false : 'Set CANEVIF_VISITOR_PEN_PREVIOUS_SERVER to the historical server/index.mjs.',
+}, async t => {
+  const { createCanevifServer } = await import(pathToFileURL(previousPenServer).href);
+  async function startPrevious(dbPath, options) {
+    const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  }
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de reprise du stylo');
+  const board = await f.board(owner, 'Planche de reprise des traits');
+  const granted = await f.call(linkPath(board.id), { account: owner.id, cookie: owner.cookie, method: 'POST',
+    body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(granted.status, 201);
+  const { link, token } = granted.data;
+  async function admit() {
+    const opened = await redeem(f, token);
+    assert.equal(opened.status, 200);
+    return { cookie: opened.cookie, visit: link.id, scope: await f.contributionScope(opened.cookie, link.id) };
+  }
+  const writer = { ...await admit(), pen: '1' };
+  const peer = await admit();
+  const readBoard = actor => f.call(visitorBoard, actor);
+  const post = (actor, body) => f.call('/api/visitors/notes', { ...actor, method: 'POST', body });
+  const stroke = { id: randomUUID(), type: 'pen', x: 100_000, y: -30, w: 40, h: 16,
+    points: [{ x: 0, y: 0 }, { x: 40, y: 16 }], color: '#8065e9', strokeWidth: 2.5 };
+  const create = { id: randomUUID(), kind: 'create', object: stroke };
+  const undo = { id: randomUUID(), kind: 'undo', objectType: 'pen', targetOperationId: create.id };
+  const redo = { ...undo, id: randomUUID(), kind: 'redo' };
+  const created = await post(writer, create);
+  assert.equal(created.status, 200);
+
+  await f.restart(true, startPrevious);
+  const visible = await readBoard(writer);
+  assert.equal(visible.status, 200);
+  assert.deepEqual(visible.data.objects, [stroke]);
+  assert.equal(Object.hasOwn(visible.data.contribution, 'pen'), false);
+  assert.deepEqual(visible.data.contribution.history, { undo: null, redo: null });
+  assert.equal((await post(writer, undo)).status, 400);
+  assert.equal((await readBoard(writer)).data.revision, visible.data.revision);
+
+  await f.restart();
+  assert.deepEqual((await post(writer, create)).data, { ...created.data, duplicate: true });
+  const undone = await post(writer, undo);
+  assert.equal(undone.status, 200);
+  assert.deepEqual((await readBoard(writer)).data.objects, []);
+
+  await f.restart(true, startPrevious);
+  const absent = await readBoard(writer);
+  assert.equal(absent.status, 200);
+  assert.deepEqual(absent.data.objects, []);
+  assert.equal(Object.hasOwn(absent.data.contribution, 'pen'), false);
+  assert.deepEqual(absent.data.contribution.history, { undo: null, redo: null });
+  assert.equal((await post(writer, redo)).status, 400);
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de la version précédente', x: 0, y: 0, w: 170, h: 140 };
+  const createNote = { id: randomUUID(), kind: 'create', object: note };
+  assert.equal((await post(peer, createNote)).status, 200);
+  assert.equal((await readBoard(peer)).data.contribution.history.undo, createNote.id);
+  assert.equal((await post(peer, { id: randomUUID(), kind: 'undo', targetOperationId: createNote.id })).status, 200);
+  assert.equal((await post(peer, { id: randomUUID(), kind: 'redo', targetOperationId: createNote.id })).status, 200);
+  assert.deepEqual((await readBoard(writer)).data.objects, [note]);
+
+  await f.restart();
+  const resumed = await readBoard(writer);
+  assert.deepEqual(resumed.data.contribution.pen.history, { undo: false, redo: true });
+  assert.equal(resumed.data.contribution.history.redo, create.id);
+  assert.deepEqual((await post(writer, undo)).data, { ...undone.data, duplicate: true });
+  const restored = await post(writer, redo);
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.revision, resumed.data.revision + 1);
+  assert.deepEqual((await readBoard(peer)).data.objects, [note, stroke]);
+  assert.equal((await readBoard(peer)).data.contribution.history.undo, createNote.id);
+  assert.deepEqual((await post(writer, redo)).data, { ...restored.data, duplicate: true });
+});
+
+test('concurrent identical visitor comment requests publish one comment and one receipt', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette commentaires');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Post-it de recette', x: 0, y: 0, w: 200, h: 140 };
+  const imported = await f.call('/api/boards/import', {
+    ...identity, method: 'POST', body: { name: 'Publication concurrente', objects: [note] },
+  });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const issued = await f.call(linkPath(boardId), {
+    ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute', noteComments: true },
+  });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  const admission = await redeem(f, token);
+  assert.equal(admission.status, 200);
+  const visitor = { cookie: admission.cookie, visit: link.id, scope: await f.contributionScope(admission.cookie, link.id) };
+  const initial = await f.call(visitorBoard, visitor);
+  const { createdRevision } = initial.data.contribution.notes.find(item => item.id === note.id);
+  const body = { id: randomUUID(), objectId: note.id, expectedCreatedRevision: createdRevision, text: 'Commentaire concurrent' };
+  const comments = '/api/visitors/comments';
+  const post = data => f.call(comments, { ...visitor, method: 'POST', body: data });
+
+  const replies = await Promise.all([post(body), post(body)]);
+  assert.deepEqual(replies.map(response => response.status).sort(), [200, 201]);
+  const published = replies.find(response => response.status === 201).data;
+  assert.equal(published.duplicate, false);
+  assert.deepEqual(replies.find(response => response.status === 200).data, { comment: published.comment, duplicate: true });
+  assert.equal((await post({ ...body, text: 'Autre contenu' })).status, 409);
+
+  const query = new URLSearchParams({ objectId: note.id, createdRevision: String(createdRevision) });
+  const page = await f.call(`${comments}?${query}`, visitor);
+  assert.equal(page.status, 200);
+  assert.deepEqual(page.data, { comments: [published.comment], createdRevision, nextCursor: null });
+  const after = await f.call(visitorBoard, visitor);
+  assert.equal(after.data.revision, initial.data.revision);
+  assert.equal(after.data.version, initial.data.version);
+  const memberPath = '/api/boards/' + boardId;
+  const memberScene = (await f.call(memberPath, identity)).data;
+  const conversion = await f.call(memberPath + '/object-conversion/' + note.id, {
+    ...identity, method: 'POST', body: { requestId: randomUUID(), draftScope: memberScene.draftScope,
+      observedRevision: memberScene.revision, currentObject: memberScene.objects[0], currentFormat: null, target: 'text' },
+  });
+  assert.equal(conversion.data.code, 'object_conversion_note_dependencies');
+  assert.deepEqual((await f.call(`${comments}?${query}`, visitor)).data, page.data);
+  assert.deepEqual((await f.call(memberPath, identity)).data.objects, memberScene.objects);
+  const db = f.database();
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_comments WHERE board_id = ?').get(boardId).total, 1);
+    assert.equal(db.prepare('SELECT count(*) AS total FROM board_visitor_comment_receipts WHERE board_id = ?').get(boardId).total, 1);
+  } finally { db.close(); }
+});
+
+test('visitor links require explicit secure ingress and enforce a separate bounded rate window', async () => {
+  assert.equal(visitorLinkOrigin({ CANEVIF_PUBLIC_ORIGIN: origin }, true), null);
+  assert.equal(visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: `${origin}/` }, true), origin);
+  for (const value of [undefined, origin.replace('https:', 'http:'), `${origin}/a`, `${origin}#`]) {
+    assert.throws(() => visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: value }, true), /canonical HTTPS public origin/u);
+  }
+  assert.throws(() => visitorLinkOrigin({ CANEVIF_VISITOR_LINKS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false), /secure cookies/u);
   let time = 1000;
-  const rate = createVisitorRateLimits({ now: () => time });
-  for (let attempt = 0; attempt < 12; attempt++) rate('issue', 'owner-a');
-  for (let attempt = 0; attempt < 150; attempt++) assert.throws(() => rate('issue', 'owner-a'), { status: 429 });
-  rate('redeem', 'owner-a');
-  rate('issue', 'owner-b');
+  const rate = createVisitorRateLimits(memoryLimits(() => time), 'essai');
+  for (let attempt = 0; attempt < 12; attempt++) await rate('issue', 'owner-a');
+  for (let attempt = 0; attempt < 150; attempt++) await assert.rejects(rate('issue', 'owner-a'), { status: 429 });
+  await rate('redeem', 'owner-a');
+  await rate('issue', 'owner-b');
   time += 60_000;
-  rate('issue', 'owner-a');
+  await rate('issue', 'owner-a');
 });
 
 test('disabled visitor routes do not change registered readers or board metadata', { timeout: 15_000 }, async t => {
@@ -141,6 +433,69 @@ test('disabled visitor routes do not change registered readers or board metadata
   assert.equal(Object.hasOwn(snapshot.data, 'visitorLinks'), false);
   assert.equal((await issue(fixtureData, board.id, owner)).status, 404);
   assert.equal((await call(visitorBoard)).status, 404);
+});
+
+test('only an opted-in owner can issue a separately scoped contributor credential', { timeout: 15_000 }, async t => {
+  const data = await fixture(t);
+  const { call } = data;
+  const owner = await data.account('Propriétaire');
+  const reader = await data.account('Lecteur');
+  const board = await data.board(owner, 'Atelier personnel');
+  const endpoint = linkPath(board.id);
+  const phrase = 'Phrase synthétique de recette';
+  const create = (user, role) => call(endpoint, { cookie: user.cookie, method: 'POST',
+    body: { durationHours: 1, passphrase: phrase, role } });
+  assert.equal((await create(owner, 'contribute')).status, 404);
+  await data.restart(true);
+  await member(data, owner, board.id, reader);
+  assert.equal((await create(reader, 'contribute')).status, 403);
+  assert.equal((await create(owner, 'owner')).status, 400);
+  const issued = await create(owner, 'contribute');
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.role, 'contribute');
+  assert.equal((await call(endpoint, { cookie: owner.cookie })).data.link.role, 'contribute');
+  assert.equal((await redeem(data, token)).status, 401);
+  const admitted = await redeem(data, token, undefined, phrase);
+  assert.equal(admitted.status, 200);
+  assert.equal(admitted.data.role, 'contribute');
+  assert.match(guestCookieToken(admitted.cookie), /^c1\.[A-Za-z0-9_-]{43}$/u);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).data.role, 'contribute');
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: randomUUID() })).status, 401);
+  assert.deepEqual((await call('/api/auth/me', { cookie: admitted.cookie })).data, { user: null });
+  assert.equal(await data.upgrade(board.id, admitted.cookie), 401);
+
+  const db = data.database();
+  try {
+    const stored = db.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash;
+    for (const domain of ['link', 'protected-link', 'contribution-link']) {
+      assert.notEqual(stored, createHash('sha256').update(`${sealedName}:visitor:${domain}:${token}`).digest('hex'));
+    }
+  } finally { db.close(); }
+
+  await data.restart(false);
+  assert.equal((await redeem(data, token, undefined, phrase)).status, 404);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).status, 401);
+  await data.restart(true);
+  const damaged = data.database();
+  try {
+    damaged.prepare('DELETE FROM board_visitor_link_secrets WHERE link_id = ?').run(link.id);
+    assert.equal((await redeem(data, token)).status, 404);
+    damaged.prepare('DELETE FROM board_visitor_contribution_links WHERE link_id = ?').run(link.id);
+  }
+  finally { damaged.close(); }
+  assert.equal((await redeem(data, token)).status, 404);
+  assert.equal((await call(visitorBoard, { cookie: admitted.cookie, visit: link.id })).status, 401);
+  await data.restart(false);
+  assert.equal((await call(`${endpoint}/${link.id}`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  await data.restart(true);
+  assert.equal((await redeem(data, token, undefined, phrase)).status, 404);
+  const ordinary = await issue(data, board.id, owner);
+  assert.equal(ordinary.status, 201);
+  assert.equal(ordinary.data.link.role, undefined);
+  const visit = await redeem(data, ordinary.data.token);
+  assert.equal(visit.status, 200);
+  assert.equal(visit.data.role, undefined);
 });
 
 test('an owner can share one projected reader board without exposing a member identity or broadening normal rights', { timeout: 20_000 }, async t => {
@@ -170,7 +525,7 @@ test('an owner can share one projected reader board without exposing a member id
   assert.equal(Object.hasOwn(await fixtureData.upgrade(id, reader.cookie, true), 'visitorLinks'), false);
   assert.equal((await call(`${path}/comments`, { method: 'POST', cookie: owner.cookie, body: { objectId: card.id, text: 'Commentaire réservé' } })).status, 201);
   assert.equal((await issue(fixtureData, id, reader)).status, 403);
-  assert.equal((await issue(fixtureData, id, owner, 3)).status, 400);
+  assert.equal((await issue(fixtureData, id, owner, 1.5)).status, 400);
   assert.equal((await call(linkPath(id), { method: 'POST', cookie: owner.cookie, body: { durationHours: 1 }, requestOrigin: null })).status, 403);
   const issued = await issue(fixtureData, id, owner, 24);
   assert.equal(issued.status, 201);
@@ -178,7 +533,7 @@ test('an owner can share one projected reader board without exposing a member id
   const { link, token } = issued.data;
   assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
   assert.equal(Date.parse(link.expiresAt) - Date.parse(link.createdAt), 24 * hour);
-  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link });
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link, token });
   assert.equal((await issue(fixtureData, id, owner)).data.code, 'visitor_link_exists');
   assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: null })).status, 403);
   assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: 'https://other.example.test' })).status, 403);
@@ -187,7 +542,7 @@ test('an owner can share one projected reader board without exposing a member id
   const acquired = await redeem(fixtureData, token, owner.cookie);
   assert.equal(acquired.status, 200);
   assert.deepEqual(acquired.data, { linkId: link.id, expiresAt: link.expiresAt });
-  assert.match(acquired.setCookie, /^__Host-monapp_visitor=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  assert.match(acquired.setCookie, /^__Host-canevif_visitor=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
   assert.equal((await redeem(fixtureData, token, acquired.cookie)).setCookie, undefined);
   const guest = { cookie: acquired.cookie };
   const visible = await call(visitorBoard, guest);
@@ -200,7 +555,8 @@ test('an owner can share one projected reader board without exposing a member id
   assert.equal(visible.data.linkId, link.id);
   assert.equal((await call('/api/auth/me', guest)).data.user, null);
   assert.equal((await call('/api/auth/me', { cookie: `${owner.cookie}; ${acquired.cookie}` })).data.user.id, owner.id);
-  for (const protectedPath of [path, '/api/boards', '/api/organizations', '/api/notifications', `${path}/versions`, `${path}/private-workshop`]) {
+  for (const protectedPath of [path, '/api/boards', '/api/organizations', '/api/notifications', `${path}/versions`, `${path}/private-workshop`,
+    `${path}/preview`, `/api/organizations/${randomUUID()}/overview`]) {
     assert.equal((await call(protectedPath, guest)).status, 401);
   }
   assert.equal((await call(`${visitorBoard}?board=other`, guest)).status, 400);
@@ -221,7 +577,7 @@ test('an owner can share one projected reader board without exposing a member id
   const persisted = fixtureData.database();
   try {
     const rawSession = guestCookieToken(acquired.cookie);
-    const digest = (domain, raw) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(raw).digest('hex');
+    const digest = (domain, raw) => createHash('sha256').update(`${sealedName}:visitor:${domain}:`).update(raw).digest('hex');
     assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_links WHERE id = ?').get(link.id).token_hash, digest('link', token));
     assert.equal(persisted.prepare('SELECT token_hash FROM board_visitor_sessions WHERE link_id = ?').get(link.id).token_hash, digest('session', rawSession));
     assert.equal(persisted.prepare('SELECT count(*) AS count FROM users').get().count, 2);
@@ -236,12 +592,53 @@ test('an owner can share one projected reader board without exposing a member id
   const replacement = await issue(fixtureData, id, owner);
   assert.equal(replacement.status, 201);
   assert.equal((await call(`${linkPath(id)}/${link.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
-  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link: replacement.data.link });
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, replacement.data);
   const next = await redeem(fixtureData, replacement.data.token);
   const leaving = await call('/api/visitors/session', { method: 'DELETE', cookie: `${owner.cookie}; ${next.cookie}` });
-  assert.match(leaving.setCookie, /^__Host-monapp_visitor=; .*Max-Age=0$/u);
+  assert.match(leaving.setCookie, /^__Host-canevif_visitor=; .*Max-Age=0$/u);
   assert.equal((await call(visitorBoard, { cookie: next.cookie })).status, 401);
   assert.equal((await call(path, { cookie: owner.cookie })).status, 200);
+});
+
+test('a reader link never sends the content of a hidden step, and sends it again once the step is revealed', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } };
+  const area = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 600, h: 400, text: 'Budget réservé' };
+  const stickyTags = [{ label: 'Chiffre réservé', color: '#d9413b' }];
+  const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id, tags: [stickyTags[0].label] };
+  const open = { id: randomUUID(), type: 'sticky', x: 800, y: 0, w: 160, h: 120, text: 'Contexte' };
+  // Posée sur la zone sans y être rangée, et reliée au contenu visible : ni l’une ni l’autre ne doit sortir.
+  const caption = { id: randomUUID(), type: 'text', x: 240, y: 320, w: 200, h: 40, text: 'Légende réservée' };
+  const link = { id: randomUUID(), type: 'connector', x: 200, y: 60, w: 600, h: 60, fromId: note.id, toId: open.id, text: 'Barème réservé' };
+  const textFormats = [{ objectId: note.id, format: { version: 1, label: { basis: note.text, runs: [{ start: 0, end: 7, bold: true }] } } }];
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST',
+    body: { format: 'canevif-board', version: 2, name: 'Revue', scene: { objects: [area, note, open, caption, link], textFormats, stickyTags } } });
+  assert.equal(imported.status, 201, imported.data.error);
+  const path = `/api/boards/${imported.data.board.id}`;
+  const scene = (await f.call(path, own)).data;
+  const outline = `${path}/presentation-outline`;
+  const pinned = await f.call(outline, { ...own, method: 'PATCH', body: { action: 'add', kind: 'frame', objectId: area.id, observedRevision: scene.revision,
+    expectedVersion: (await f.call(outline, own)).data.outline.version, draftScope: scene.draftScope } });
+  assert.equal(pinned.status, 200);
+  const [{ generation }] = pinned.data.outline.steps;
+
+  const { token } = (await issue(f, imported.data.board.id, owner)).data;
+  const guest = { cookie: (await redeem(f, token)).cookie };
+  const before = (await f.call(visitorBoard, guest)).data;
+  assert.equal(JSON.stringify(before).includes('Montant réservé'), true);
+  assert.deepEqual(before.tagColors, stickyTags);
+  assert.deepEqual(before.textFormats.map(({ objectId }) => objectId), [note.id]);
+  const cover = action => f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action, objectId: area.id, generation, draftScope: scene.draftScope } });
+  assert.equal((await cover('hide')).status, 200);
+  // La copie déjà lue n’est plus dite à jour : la page du lecteur se vide de ce qui vient d’être masqué.
+  const hidden = (await f.call(`${visitorBoard}?version=${before.version}`, guest)).data;
+  assert.equal(JSON.stringify(hidden).includes('réservé'), false);
+  assert.deepEqual(hidden.objects.map(({ id, type, text }) => [id, type, text]), [['_step-1', 'frame', 'Étape masquée'], [open.id, 'sticky', 'Contexte']]);
+  for (const field of ['outlineCovers', 'tagColors', 'textFormats']) assert.equal(Object.hasOwn(hidden, field), false, field);
+  assert.equal(JSON.stringify(hidden).includes(area.id), false);
+  assert.equal((await cover('reveal')).status, 200);
+  assert.deepEqual((await f.call(visitorBoard, guest)).data.objects, before.objects);
 });
 
 test('protected links keep previous access on failed proof and persist only domain-separated credentials', { timeout: 25_000 }, async t => {
@@ -268,7 +665,7 @@ test('protected links keep previous access on failed proof and persist only doma
   assert.deepEqual(Object.keys(link).sort(), ['createdAt', 'expiresAt', 'id', 'protected']);
   assert.equal(link.protected, true);
   assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
-  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link, token });
 
   const missing = await redeem(fixtureData, token, previousCookies);
   const incorrect = await redeem(fixtureData, token, previousCookies, passphrase.trim());
@@ -287,7 +684,7 @@ test('protected links keep previous access on failed proof and persist only doma
   const accepted = await redeem(fixtureData, token, previousCookies, passphrase);
   assert.equal(accepted.status, 200);
   assert.deepEqual(accepted.data, { linkId: link.id, expiresAt: link.expiresAt });
-  assert.match(accepted.setCookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
+  assert.match(accepted.setCookie, /^__Host-canevif_visitor=p1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=\d+$/u);
   const authenticated = { cookie: `${outsider.cookie}; ${accepted.cookie}`, visit: link.id };
   const boardPath = `/api/boards/${protectedBoard.id}`;
   const viewed = await call(visitorBoard, authenticated);
@@ -305,7 +702,7 @@ test('protected links keep previous access on failed proof and persist only doma
   const rawSession = rawCookie.slice('p1.'.length);
   const rawLegacyCookie = accepted.cookie.replace('p1.', '');
   assert.equal((await call(visitorBoard, { cookie: rawLegacyCookie })).status, 401);
-  const digest = (domain, value) => createHash('sha256').update(`monapp:visitor:${domain}:`).update(value).digest('hex');
+  const digest = (domain, value) => createHash('sha256').update(`${sealedName}:visitor:${domain}:`).update(value).digest('hex');
   const db = fixtureData.database();
   try {
     const persistedLink = db.prepare('SELECT * FROM board_visitor_links WHERE id = ?').get(link.id);
@@ -324,11 +721,11 @@ test('protected links keep previous access on failed proof and persist only doma
   } finally { db.close(); }
 
   await fixtureData.restart();
-  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link, token });
   assert.equal((await call(visitorBoard, authenticated)).data.version, viewed.data.version);
   const independent = await redeem(fixtureData, token, undefined, passphrase);
   assert.equal(independent.status, 200);
-  assert.match(independent.cookie, /^__Host-monapp_visitor=p1\.[A-Za-z0-9_-]{43}$/u);
+  assert.match(independent.cookie, /^__Host-canevif_visitor=p1\.[A-Za-z0-9_-]{43}$/u);
   assert.equal((await call(`${protectedLinkPath}/${link.id}`, { ...ownerRequest, method: 'DELETE' })).status, 200);
   const deleted = await redeem(fixtureData, token, authenticated.cookie, passphrase);
   assert.equal(deleted.status, 404);
@@ -446,4 +843,464 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   assert.equal(pinnedExit.setCookie, undefined);
   assert.equal((await fixtureData.call(visitorBoard, currentBrowser)).status, 401);
   assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
+});
+
+test('a visitor, even one allowed to contribute, neither reads a content library nor places content', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Propriétaire de la bibliothèque');
+  const workshop = await f.board(owner, 'Atelier aux contenus');
+  const id = randomUUID();
+  const item = `/api/content-library/${id}`;
+  const scene = { objects: [{ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'À garder' }] };
+  assert.equal((await f.call(item, { cookie: owner.cookie, account: owner.id, method: 'PUT', body: { name: 'Fiche', boardId: workshop.id, scene } })).status, 201);
+  const issued = await f.call(linkPath(workshop.id), { cookie: owner.cookie, account: owner.id, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  assert.equal((await f.call(visitorBoard, { cookie, visit: issued.data.link.id })).status, 200);
+
+  const place = { action: 'place', id: randomUUID(), draftScope: randomUUID(), scene };
+  for (const account of [undefined, owner.id]) {
+    for (const [method, path, body] of [['GET', '/api/content-library'], ['GET', item], ['PUT', `/api/content-library/${randomUUID()}`, { name: 'Autre', boardId: workshop.id, scene }],
+      ['PATCH', item, { name: 'Autre' }], ['DELETE', item], ['POST', `/api/boards/${workshop.id}/scene-placements`, place]]) {
+      const answer = await f.call(path, { cookie, account, method, body, visit: issued.data.link.id });
+      assert.equal(answer.status, 401, `${method} ${path}`);
+      assert.equal(JSON.stringify(answer.data).includes('garder'), false);
+    }
+  }
+  const { items } = (await f.call('/api/content-library', { cookie: owner.cookie, account: owner.id })).data;
+  assert.deepEqual(items.map(({ name }) => name), ['Fiche']);
+  assert.deepEqual((await f.call(`/api/boards/${workshop.id}`, { cookie: owner.cookie, account: owner.id })).data.objects, []);
+});
+
+test('visitor workshop capacity is an opt-in setting confirmed to the owner', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Propriétaire de recette');
+  const reader = await f.account('Lecteur de recette');
+  const workshop = await f.board(owner, 'Atelier de lecture');
+  const ordinary = await f.board(owner, 'Atelier de capacité historique');
+  const identity = { cookie: owner.cookie, account: owner.id };
+  await member(f, owner, workshop.id, reader);
+  const path = linkPath(workshop.id);
+  const offered = await f.call(path, { ...identity, linkCapacity: '1' });
+  assert.equal(offered.status, 200);
+  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true, maxHours: 8_760 });
+
+  const body = { durationHours: 1, maxSessions: 120 };
+  const create = (options = {}) => f.call(path, { ...identity, method: 'POST', body, ...options });
+  assert.equal((await create({ cookie: reader.cookie, account: reader.id })).status, 403);
+  assert.equal((await create({ requestOrigin: null })).status, 403);
+  for (const maxSessions of [null, 49, 121, '120']) {
+    assert.equal((await create({ body: { ...body, maxSessions } })).status, 400);
+  }
+  const issued = await create();
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.maxSessions, 120);
+  assert.deepEqual((await f.call(path, identity)).data, { link, token });
+  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true, maxHours: 8_760 });
+  const opened = await redeem(f, token);
+  assert.equal(opened.status, 200);
+  assert.deepEqual(opened.data, { linkId: link.id, expiresAt: link.expiresAt });
+  const view = await f.call(visitorBoard, { cookie: opened.cookie, visit: link.id });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.contribution, undefined);
+  assert.equal(Object.hasOwn(view.data, 'maxSessions'), false);
+
+  const defaultIssue = await issue(f, ordinary.id, owner);
+  assert.equal(defaultIssue.status, 201);
+  assert.equal(Object.hasOwn(defaultIssue.data.link, 'maxSessions'), false);
+  const ordinaryPath = linkPath(ordinary.id);
+  assert.equal((await f.call(`${ordinaryPath}/${defaultIssue.data.link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  const explicitDefault = await f.call(ordinaryPath, { ...identity, method: 'POST', body: { durationHours: 1, maxSessions: 50 } });
+  assert.equal(explicitDefault.status, 201);
+  assert.equal(Object.hasOwn(explicitDefault.data.link, 'maxSessions'), false);
+  assert.deepEqual((await f.call(ordinaryPath, identity)).data, explicitDefault.data);
+});
+
+test('a protected 120-seat workshop admits only one last visitor and retains existing sessions', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Propriétaire du grand atelier');
+  const workshop = await f.board(owner, 'Grand atelier protégé');
+  const other = await f.board(owner, 'Autre tableau');
+  const identity = { cookie: owner.cookie, account: owner.id };
+  const path = linkPath(workshop.id);
+  const passphrase = 'Phrase de recette du grand atelier';
+  const issued = await f.call(path, { ...identity, method: 'POST',
+    body: { durationHours: 1, role: 'contribute', passphrase, maxSessions: 120 } });
+  assert.equal(issued.status, 201);
+  const { link, token } = issued.data;
+  assert.equal(link.maxSessions, 120);
+  assert.equal(link.protected, true);
+  const { data: otherLink } = await issue(f, other.id, owner);
+  const reader = await redeem(f, otherLink.token);
+  assert.equal(reader.status, 200);
+  const existing = await redeem(f, token, undefined, passphrase);
+  assert.equal(existing.status, 200);
+  assert.deepEqual(existing.data, { linkId: link.id, expiresAt: link.expiresAt, role: 'contribute' });
+
+  const db = f.database();
+  try {
+    const storedCapacity = db.prepare('SELECT max_sessions AS capacity FROM board_visitor_link_capacities WHERE link_id = ?');
+    const countSessions = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?');
+    assert.equal(storedCapacity.get(link.id).capacity, 120);
+    assert.equal(storedCapacity.get(otherLink.link.id), undefined);
+    const insert = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+    db.exec('BEGIN');
+    for (let index = 0; index < 118; index++) {
+      const hash = createHash('sha256').update(`workshop-test-visitor-${index}`).digest('hex');
+      insert.run(`c1.${hash}`, link.id, Date.parse(link.expiresAt));
+    }
+    db.exec('COMMIT');
+    assert.equal(countSessions.get(link.id).total, 119);
+    const attempts = await Promise.all([redeem(f, token, undefined, passphrase), redeem(f, token, undefined, passphrase)]);
+    assert.deepEqual(attempts.map(result => result.status).sort(), [200, 429]);
+    const admitted = attempts.find(result => result.status === 200);
+    const denied = attempts.find(result => result.status === 429);
+    assert.ok(admitted.setCookie);
+    assert.equal(denied.data.code, 'visitor_session_limit');
+    assert.equal(denied.setCookie, undefined);
+    assert.equal(countSessions.get(link.id).total, 120);
+
+    for (const phrase of [undefined, 'Phrase incorrecte de recette']) {
+      const challenge = await redeem(f, token, undefined, phrase);
+      assert.equal(challenge.status, 401);
+      assert.equal(challenge.data.code, 'visitor_passphrase_required');
+      assert.equal(challenge.setCookie, undefined);
+    }
+    const refusedSwitch = await redeem(f, token, reader.cookie, passphrase);
+    assert.equal(refusedSwitch.status, 429);
+    assert.equal(refusedSwitch.data.code, 'visitor_session_limit');
+    assert.equal(refusedSwitch.setCookie, undefined);
+    const otherVisit = await f.call(visitorBoard, { cookie: reader.cookie, visit: otherLink.link.id });
+    assert.equal(otherVisit.data.board.id, other.id);
+    const readOnlyWrite = await f.call('/api/visitors/notes', { cookie: reader.cookie, visit: otherLink.link.id, method: 'POST',
+      body: { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'sticky', text: '', x: 0, y: 0, w: 200, h: 140 } } });
+    assert.equal(readOnlyWrite.status, 403);
+    assert.equal(readOnlyWrite.data.code, 'visitor_read_only');
+
+    await f.restart();
+    assert.equal((await f.call(path, identity)).data.link.maxSessions, 120);
+    const resumed = await redeem(f, token, existing.cookie);
+    assert.equal(resumed.status, 200);
+    assert.equal(resumed.setCookie, undefined);
+    const view = await f.call(visitorBoard, { cookie: admitted.cookie, visit: link.id });
+    assert.equal(view.status, 200);
+    assert.equal(view.data.contribution.writable, true);
+    assert.equal(Object.hasOwn(view.data, 'maxSessions'), false);
+    assert.equal(countSessions.get(link.id).total, 120);
+    const released = await f.call('/api/visitors/session', { cookie: admitted.cookie, visit: link.id, method: 'DELETE' });
+    assert.equal(released.status, 200);
+    assert.equal(countSessions.get(link.id).total, 119);
+    const refill = await redeem(f, token, undefined, passphrase);
+    assert.equal(refill.status, 200);
+    assert.equal(countSessions.get(link.id).total, 120);
+
+    assert.equal((await f.call(`${path}/${link.id}`, { ...identity, method: 'DELETE' })).status, 200);
+    assert.equal(storedCapacity.get(link.id), undefined);
+    assert.equal(countSessions.get(link.id).total, 0);
+    assert.equal((await f.call(visitorBoard, { cookie: refill.cookie, visit: link.id })).status, 401);
+    assert.equal((await redeem(f, token, undefined, passphrase)).status, 404);
+  } finally { db.close(); }
+});
+
+test('a guest keeps every note command inside an area, and a note moved out of it no longer belongs to it', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette des zones');
+  const [zone, note] = [{ id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Idées' },
+    { id: randomUUID(), type: 'sticky', x: 40, y: 60, w: 160, h: 160, text: 'Note de zone' }];
+  note.frameParentId = zone.id;
+  const imported = await f.call('/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Zone partagée', objects: [zone, note] } });
+  assert.equal(imported.status, 201);
+  const boardId = imported.data.board.id;
+  const issued = await f.call(linkPath(boardId), { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id) };
+  const read = async () => (await f.call(`/api/boards/${boardId}`, { cookie: owner.cookie })).data;
+  const current = async () => (await read()).objects.find(object => object.id === note.id);
+  const { createdRevision } = (await f.call(visitorBoard, guest)).data.contribution.notes.find(item => item.id === note.id);
+  const submit = async body => {
+    const id = randomUUID();
+    const response = await f.call('/api/visitors/notes', { ...guest, method: 'POST', body: { id, ...body } });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    return id;
+  };
+  const move = (from, to) => submit({ kind: 'update', objectId: note.id, expectedCreatedRevision: createdRevision,
+    expected: { x: from.x, y: from.y }, patch: { x: to.x, y: to.y } });
+
+  await move(note, { x: 300, y: 200 });
+  assert.deepEqual(await current(), { ...note, x: 300, y: 200 });
+  const targetOperationId = await move({ x: 300, y: 200 }, { x: 560, y: 200 });
+  assert.deepEqual(await current(), { ...note, x: 560, y: 200, frameParentId: null });
+  await submit({ kind: 'undo', targetOperationId });
+  assert.deepEqual(await current(), { ...note, x: 300, y: 200, frameParentId: null });
+  await submit({ kind: 'redo', targetOperationId });
+  assert.deepEqual(await current(), { ...note, x: 560, y: 200, frameParentId: null });
+});
+
+test('a guest can neither take a note out from under a curtain nor delete a hidden step', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Membre de recette du rideau');
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } };
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Corrigé' };
+  const [answer, dropped, step] = [[40, 60, { frameParentId: zone.id }], [900, 60], [900, 500]]
+    .map(([x, y, fields], index) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: `Réponse ${index}`, ...fields }));
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Corrigé commun', objects: [zone, answer, dropped, step] } });
+  const path = `/api/boards/${imported.data.board.id}`;
+  const issued = await f.call(linkPath(imported.data.board.id), { ...own, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const guest = { cookie, visit: issued.data.link.id, scope: await f.contributionScope(cookie, issued.data.link.id), headers: { 'X-Canevif-Visitor-Note-Removal': '1' } };
+  const submit = async (body, code) => {
+    const id = randomUUID();
+    const response = await f.call('/api/visitors/notes', { ...guest, method: 'POST', body: { id, ...body } });
+    assert.deepEqual([response.status, response.data.code], code ? [409, code] : [200, undefined]);
+    return id;
+  };
+  const { contribution: { notes } } = (await f.call(visitorBoard, guest)).data;
+  const generation = ({ id }) => notes.find(item => item.id === id).createdRevision;
+  const move = (note, from, to) => ({ kind: 'update', objectId: note.id, expectedCreatedRevision: generation(note), expected: from, patch: to });
+  // Déposée par l’invité avant que la zone ne soit masquée.
+  const targetOperationId = await submit(move(dropped, { x: 900, y: 60 }, { x: 300, y: 60 }));
+
+  const outline = `${path}/presentation-outline`;
+  for (const source of [zone, step]) {
+    const [{ data: scene }, { data: plan }] = await Promise.all([f.call(path, own), f.call(outline, own)]);
+    const pinned = await f.call(outline, { ...own, method: 'PATCH', body: { action: 'add', kind: source.type, objectId: source.id, observedRevision: scene.revision,
+      expectedVersion: plan.outline.version, draftScope: scene.draftScope } });
+    const { generation: pin } = pinned.data.outline.steps.find(({ id }) => id === source.id);
+    const hidden = await f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action: 'hide', objectId: source.id, generation: pin, draftScope: scene.draftScope } });
+    assert.equal(hidden.status, 200);
+  }
+  const read = async () => (await f.call(path, own)).data;
+  const before = await read();
+  await submit(move(answer, { x: 40, y: 60 }, { x: 900, y: 60 }), 'presentation_outline_step_hidden');
+  await submit({ kind: 'undo', targetOperationId }, 'presentation_outline_step_hidden');
+  await submit({ kind: 'delete', objectId: step.id, observedRevision: before.revision, expectedCreatedRevision: generation(step) }, 'presentation_outline_step_hidden');
+  // Même sans quitter le rideau : ce qu’un visiteur ne voit pas, il ne le change pas.
+  await submit(move(answer, { x: 40, y: 60 }, { x: 60, y: 200 }), 'presentation_outline_step_hidden');
+  assert.deepEqual((await read()).objects, before.objects);
+});
+
+test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {
+  const data = await fixture(t, true, true);
+  const { call } = data;
+  const owner = await data.account('Propriétaire de recette');
+  const locked = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 188, h: 160, text: 'Note verrouillée', locked: true };
+  const foreign = { ...locked, id: randomUUID(), locked: false, text: 'Autre tableau' };
+  async function importBoard(name, object) {
+    const response = await call('/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name, objects: [object] } });
+    assert.equal(response.status, 201);
+    return response.data.board.id;
+  }
+  const boardId = await importBoard('Contributions de recette', locked);
+  const otherId = await importBoard('Tableau de lecture', foreign);
+  const issued = await call(linkPath(boardId), { cookie: owner.cookie, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const pin = issued.data.link.id;
+  const guest = await redeem(data, issued.data.token);
+  assert.equal(guest.status, 200);
+  assert.equal(guest.data.role, 'contribute');
+  const ordinary = await issue(data, otherId, owner);
+  assert.equal(ordinary.status, 201);
+  const reader = await redeem(data, ordinary.data.token);
+  assert.equal(reader.status, 200);
+  const readerPin = ordinary.data.link.id;
+  const scope = await data.contributionScope(guest.cookie, pin);
+  const submit = (body, options) => call('/api/visitors/notes', { cookie: guest.cookie, visit: pin, scope, method: 'POST', body, ...options });
+  async function scene(path, options) {
+    const response = await call(path, options);
+    assert.equal(response.status, 200);
+    const { revision, objects } = response.data;
+    return { revision, objects };
+  }
+  const memberScene = (id = boardId) => scene(`/api/boards/${id}`, { cookie: owner.cookie });
+  const guestScene = () => scene(visitorBoard, { cookie: guest.cookie, visit: pin });
+  const identities = () => {
+    const db = data.database();
+    try { return {
+      users: db.prepare('SELECT id FROM users ORDER BY id').all(),
+      members: db.prepare('SELECT user_id, role FROM board_members WHERE board_id = ? ORDER BY user_id').all(boardId),
+      memberOperations: db.prepare('SELECT user_id, operation_id FROM board_operations WHERE board_id = ? ORDER BY revision').all(boardId),
+    }; } finally { db.close(); }
+  };
+  const before = await memberScene();
+  const otherBefore = await memberScene(otherId);
+  const identityBefore = identities();
+  const note = { id: randomUUID(), type: 'sticky', x: 10, y: 20, w: 188, h: 160, text: 'Premier texte', color: '#ffdd88' };
+  const create = { id: randomUUID(), kind: 'create', object: note };
+  const wrongScope = (scope[0] === 'a' ? 'b' : 'a') + scope.slice(1);
+  for (const options of [{ visit: undefined }, { visit: randomUUID() }, { visit: [pin, pin] },
+    { scope: undefined }, { scope: wrongScope }, { scope: [scope, scope] }, { cookie: owner.cookie },
+    { cookie: reader.cookie }, { visit: readerPin }]) assert.equal((await submit(create, options)).status, 401);
+  assert.equal((await submit(create, { cookie: reader.cookie, visit: readerPin, scope: undefined })).status, 403);
+  for (const requestOrigin of [null, 'https://other.example.test']) assert.equal((await submit(create, { requestOrigin })).status, 403);
+  for (const invalid of [{ ...create, draftScope: randomUUID() },
+    ...[{ locked: false }, { type: 'rect' }, { linkUrl: 'https://example.test/fiche' }].map(patch => ({ ...create, object: { ...note, ...patch } }))]) {
+    assert.equal((await submit(invalid)).status, 400);
+  }
+  assert.deepEqual(await memberScene(), before);
+
+  const created = await submit(create);
+  assert.equal(created.status, 200);
+  assert.equal(created.cache, 'no-store');
+  const generation = before.revision + 1;
+  const receipt = (op, revision, duplicate = false) => ({ operationId: op.id, objectId: note.id, createdRevision: generation, revision, duplicate });
+  assert.deepEqual(created.data, receipt(create, generation));
+  const reordered = { object: Object.fromEntries(Object.entries(note).reverse()), kind: 'create', id: create.id };
+  const replay = await submit(reordered);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, receipt(create, generation, true));
+  assert.equal((await submit({ ...create, object: { ...note, text: 'Autre demande' } })).status, 409);
+  assert.equal((await guestScene()).revision, generation);
+
+  const change = { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: generation,
+    expected: { text: note.text }, patch: { text: 'Texte mis à jour' } };
+  const moved = { ...change, id: randomUUID(), expected: { x: note.x, y: note.y }, patch: { x: 35, y: 55 } };
+  for (const [index, op] of [change, moved].entries()) {
+    const updated = await submit(op);
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data, receipt(op, generation + index + 1));
+  }
+  const expectedBoard = { revision: generation + 2, objects: [locked, { ...note, ...change.patch, ...moved.patch }] };
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(await guestScene(), expectedBoard);
+
+  const workshop = body => call(`/api/boards/${boardId}/private-workshop`, { cookie: owner.cookie, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  assert.equal((await submit(moved)).data.code, 'visitor_private_workshop');
+  const freshMove = { ...moved, id: randomUUID(), expected: moved.patch, patch: { x: 90, y: 120 } };
+  assert.equal((await submit(freshMove)).data.code, 'visitor_private_workshop');
+  assert.equal((await workshop({ action: 'close', roundId: started.data.round.id })).status, 200);
+
+  const ledger = data.database();
+  try {
+    const records = ledger.prepare('SELECT revision, author_id, payload FROM board_visitor_operations WHERE board_id = ? ORDER BY revision').all(boardId);
+    assert.deepEqual(records.map(row => row.revision), [generation, generation + 1, generation + 2]);
+    assert.equal(new Set(records.map(row => row.author_id)).size, 1);
+    assert.notEqual(records[0].author_id, owner.id);
+    assert.deepEqual(JSON.parse(records[2].payload), { id: moved.id, kind: 'update', objectId: note.id, patch: moved.patch });
+    ledger.exec(`CREATE TRIGGER reject_visitor_receipt BEFORE INSERT ON board_visitor_operations
+      BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END`);
+    assert.equal((await submit(freshMove)).status, 500);
+    assert.deepEqual(await memberScene(), expectedBoard);
+  } finally {
+    ledger.exec('DROP TRIGGER IF EXISTS reject_visitor_receipt');
+    ledger.close();
+  }
+
+  const mutation = fields => ({ ...change, id: randomUUID(), ...fields });
+  assert.equal((await submit(mutation({ expectedCreatedRevision: generation + 1 }))).status, 409);
+  assert.equal((await submit(mutation({}))).status, 409);
+  for (const patch of [{ text: 'Autre texte', x: 0 }, { locked: false }]) assert.equal((await submit(mutation({ patch }))).status, 400);
+  assert.equal((await submit(mutation({ expected: { x: 35, y: 55 } }))).status, 400);
+  const db = data.database();
+  let lockedGeneration;
+  try { lockedGeneration = db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, locked.id).created_revision; }
+  finally { db.close(); }
+  const blocked = await submit(mutation({ objectId: locked.id, expectedCreatedRevision: lockedGeneration, expected: { text: locked.text } }));
+  assert.ok([403, 409].includes(blocked.status), `locked note returned ${blocked.status}`);
+  const hidden = await submit(mutation({ objectId: foreign.id, expected: { text: foreign.text } }));
+  assert.ok([403, 404].includes(hidden.status), `other board note returned ${hidden.status}`);
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(await memberScene(otherId), otherBefore);
+  assert.deepEqual(identities(), identityBefore);
+  assert.deepEqual((await call('/api/auth/me', { cookie: guest.cookie })).data, { user: null });
+
+  await data.restart();
+  assert.equal(await data.contributionScope(guest.cookie, pin), scope);
+  assert.deepEqual(await guestScene(), expectedBoard);
+  const durable = await submit(moved);
+  assert.equal(durable.status, 200);
+  assert.deepEqual(durable.data, receipt(moved, generation + 2, true));
+  assert.equal((await call(`${linkPath(boardId)}/${pin}`, { cookie: owner.cookie, method: 'DELETE' })).status, 200);
+  assert.equal((await submit(create)).status, 401);
+  assert.equal((await submit(mutation({ expected: { text: change.patch.text } }))).status, 401);
+  assert.equal((await call(visitorBoard, { cookie: guest.cookie, visit: pin })).status, 401);
+  assert.deepEqual(await memberScene(), expectedBoard);
+  assert.deepEqual(identities(), identityBefore);
+});
+
+test('the owner changes the duration or the passphrase without a new address', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const [owner, editor] = [await f.account('Nour'), await f.account('Camille')];
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 1)).data;
+  const change = (body, user = owner, id = link.id, options = {}) => f.call(`${linkPath(board.id)}/${id}`, { cookie: user.cookie, account: user.id, method: 'PATCH', body, ...options });
+  const guest = await redeem(f, token);
+  const visit = cookie => f.call(visitorBoard, { cookie, visit: link.id });
+  assert.equal((await visit(guest.cookie)).status, 200);
+
+  for (const body of [{}, { durationHours: 0 }, { durationHours: 8_761 }, { durationHours: 24, expiresAt: null }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'owner' }, { role: 'read', durationHours: 24 }, { role: 'read', passphrase: null }, { role: 'read', noteComments: true },
+    { role: 'read', maxSessions: 120 }, { noteComments: true }]) assert.equal((await change(body)).status, 400);
+  assert.equal((await change({ durationHours: 24 }, editor)).status, 404);
+  assert.equal((await change({ durationHours: 24 }, owner, randomUUID())).status, 409);
+  assert.equal((await change({ durationHours: 24 }, owner, link.id, { requestOrigin: 'https://ailleurs.example.test' })).status, 403);
+
+  assert.equal((await change({ role: 'contribute' })).status, 404, 'la contribution est éteinte sur cette installation');
+
+  const longer = await change({ durationHours: 168 });
+  assert.equal(longer.status, 200);
+  assert.equal(longer.data.link.id, link.id);
+  assert.ok(Date.parse(longer.data.link.expiresAt) - Date.now() > 167 * 3_600_000);
+  assert.equal((await visit(guest.cookie)).status, 200, 'prolonger ne coupe personne');
+
+  // Une phrase ajoutée vaut aussi pour les visites déjà ouvertes et pour l’adresse déjà diffusée.
+  const [first, second] = ['Une première phrase secrète', 'Une deuxième phrase secrète'];
+  assert.equal((await change({ passphrase: first })).data.link.protected, true);
+  assert.equal((await visit(guest.cookie)).status, 401);
+  assert.equal((await redeem(f, token, guest.cookie)).status, 401);
+  const entered = await redeem(f, token, undefined, first);
+  assert.equal(entered.status, 200);
+  assert.equal((await change({ passphrase: second })).status, 200);
+  assert.equal((await visit(entered.cookie)).status, 401);
+  assert.equal((await redeem(f, token, undefined, first)).status, 401);
+  assert.equal((await redeem(f, token, undefined, second)).status, 200);
+  assert.equal((await change({ passphrase: null })).data.code, 'visitor_link_replacement_required');
+  assert.equal((await redeem(f, token)).status, 401, 'la phrase n’est pas retirée à moitié');
+});
+
+test('visits that ended with the first duration leave their place on a prolonged link', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 1)).data;
+  const fill = (name, expiresAt) => {
+    const db = f.database();
+    try {
+      const insert = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+      for (let index = 0; index < 50; index++) insert.run(createHash('sha256').update(`${name}-${index}`).digest('hex'), link.id, expiresAt);
+    } finally { db.close(); }
+  };
+  assert.equal((await f.call(`${linkPath(board.id)}/${link.id}`, { cookie: owner.cookie, account: owner.id, method: 'PATCH', body: { durationHours: 168 } })).status, 200);
+  fill('ended', Date.now() - 1000);
+  assert.equal((await redeem(f, token)).status, 200);
+  fill('open', Date.now() + 3_600_000);
+  assert.equal((await redeem(f, token)).data.code, 'visitor_session_limit', 'le plafond vaut toujours pour les visites ouvertes');
+});
+
+test('only a contribution link learns the avatar theme, and no link may change it', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Lou Réglages');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Avatars en musique');
+  const path = `/api/boards/${board.id}`;
+  const { draftScope } = (await f.call(path, identity)).data;
+  const visitWith = async role => {
+    const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, ...(role && { role }) } });
+    assert.equal(issued.status, 201);
+    return { cookie: (await redeem(f, issued.data.token)).cookie, id: issued.data.link.id };
+  };
+  const seen = async ({ cookie }) => (await f.call(visitorBoard, { cookie })).data.board;
+  const contributor = await visitWith('contribute');
+  assert.equal(Object.hasOwn(await seen(contributor), 'avatars'), false);
+  const change = { method: 'PATCH', body: { draftScope, expectedVersion: 0, avatars: 'music' } };
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, cookie: contributor.cookie, account: owner.id })).status, 401);
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, ...identity })).status, 200);
+  assert.equal((await seen(contributor)).avatars, 'music');
+  // Un tableau n’a qu’un lien à la fois.
+  assert.equal((await f.call(`${linkPath(board.id)}/${contributor.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  const reader = await visitWith();
+  assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
 });

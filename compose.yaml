@@ -1,21 +1,110 @@
+# Canevif et sa base PostgreSQL, chacune dans son conteneur et son volume : docker compose up --build
+# Les mots de passe et le certificat sont fabriqués au premier démarrage, dans des volumes. Voir docs/operations/postgresql.md.
+# L’ancien volume d’une installation SQLite n’est ni lu ni effacé.
+x-postgres: &postgres
+  image: quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
-  monapp:
-    build:
-      context: .
-      target: production
+  postgres-cles:
+    image: "${CANEVIF_IMAGE:-canevif-cles}"
+    build: { context: ., target: production }
+    command: ["node", "server/postgres/first-keys.mjs"]
+    user: "0:0"
+    network_mode: none
+    healthcheck: { disable: true }
+    volumes:
+      - postgres-cles:/cles/base
+      - sauvegardes:/cles/sauvegardes
+      - schema-cles:/cles/schema
+      - canevif-cles:/cles/service
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  postgres:
+    <<: *postgres
+    user: "26:0"
+    # L’image exige un mot de passe d’administration : un tirage oublié aussitôt, puisque ce compte n’entre que de l’intérieur.
+    command: ["bash", "-c", "POSTGRESQL_ADMIN_PASSWORD=$$(od -An -N32 -tx1 /dev/urandom | tr -dc 0-9a-f) exec run-postgresql"]
+    stop_signal: SIGINT # Arrêt immédiat et propre ; SIGTERM attendrait le départ de Canevif.
+    stop_grace_period: 60s
+    restart: unless-stopped
+    depends_on:
+      postgres-cles: { condition: service_completed_successfully }
+    networks: [base]
+    shm_size: 256m
+    tmpfs:
+      - /tmp
+      - /run/postgresql:uid=26,gid=0,mode=0770
+      - /var/lib/pgsql:uid=26,gid=0,mode=0770
+    volumes:
+      - postgres-data:/var/lib/pgsql/data
+      - postgres-cles:/run/canevif-postgres:ro
+      - ./kubernetes/base/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
+      - ./kubernetes/base/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
+      - ./kubernetes/base/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
+      - ./kubernetes/base/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
+      - ./kubernetes/base/postgres/restaurer.sh:/outils/restaurer.sh:ro
+      - sauvegardes:/sauvegardes
+    healthcheck:
+      # Pendant sa préparation, l’image n’écoute que sur sa prise locale : l’adresse prouve que le service est ouvert.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "canevif", "-d", "canevif"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+
+  schema:
+    image: "${CANEVIF_IMAGE:-canevif-schema}"
+    build: { context: ., target: production }
+    command: ["node", "server/postgres/manage.mjs", "migrate"]
     environment:
-      MONAPP_SECURE_COOKIES: "0"
+      CANEVIF_POSTGRES_OWNER: postgres://canevif_proprietaire@postgres:5432/canevif?passwordFile=/run/canevif/owner-password&ca=/run/canevif/ca.crt
+      CANEVIF_POSTGRES_ACCOUNT: canevif
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [base]
+    volumes:
+      - schema-cles:/run/canevif:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  canevif:
+    build: { context: ., target: production }
+    restart: unless-stopped # Il s’arrête de lui-même s’il n’est plus le seul à servir la base.
+    environment:
+      CANEVIF_SECURE_COOKIES: "0"
+      CANEVIF_DB: postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=/var/lib/canevif
+      CANEVIF_BOARD_DESKS: "${CANEVIF_BOARD_DESKS:-}"
+      # Le nom, jamais la valeur, des réglages restés à l’ancien nom : Canevif refuse alors de démarrer (server/former-name.mjs).
+      CANEVIF_ANCIENS: "${MONAPP_BOARD_DESKS+MONAPP_BOARD_DESKS}"
+    depends_on:
+      schema: { condition: service_completed_successfully }
+    networks: [default, base]
     ports:
       - "127.0.0.1:4173:4173"
     volumes:
-      - monapp-data:/var/lib/monapp
-    tmpfs:
-      - /tmp
+      - canevif-data:/var/lib/canevif
+      - canevif-cles:/run/canevif:ro
+    tmpfs: [/tmp]
     read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  # Sans sortie vers l’extérieur : PostgreSQL n’est joignable que par Canevif.
+  base: { internal: true }
 
 volumes:
-  monapp-data:
+  # Ce que l’application garde hors de la base, comme la clé des liens visiteurs.
+  canevif-data:
+  postgres-data:
+  sauvegardes:
+  postgres-cles:
+  schema-cles:
+  canevif-cles:

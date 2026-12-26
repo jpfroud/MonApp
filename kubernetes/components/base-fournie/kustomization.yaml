@@ -1,0 +1,68 @@
+# Une base PostgreSQL que l’organisation fournit : aucun PostgreSQL ici. Une surcouche en donne l’adresse, dans deux variables ; l’autorité qui signe
+# son certificat est la ConfigMap autorite-base, clé ca.crt, et les deux mots de passe sont dans le Secret canevif-base.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components: [../sans-sauvegarde]
+patches:
+  - { target: { kind: ConfigMap, name: canevif-postgres$ }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres }, $patch: delete }' }
+  - { target: { kind: ConfigMap, name: canevif-postgres-ca }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres-ca }, $patch: delete }' }
+  - patch: |
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: { name: canevif-postgres }
+      $patch: delete
+  - patch: |
+      apiVersion: v1
+      kind: Service
+      metadata: { name: canevif-postgres }
+      $patch: delete
+  - patch: |
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: canevif-postgres }
+      $patch: delete
+  - patch: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: { name: canevif-postgres }
+      $patch: delete
+  - patch: |
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-cles }
+      $patch: delete
+  - patch: |
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata: { name: canevif-cles }
+      $patch: delete
+  - patch: |
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata: { name: canevif-cles }
+      $patch: delete
+  - patch: |
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata: { name: canevif-cles }
+      $patch: delete
+  - patch: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: { name: canevif-cles }
+      $patch: delete
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: canevif }
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: schema
+                env: [{ name: CANEVIF_POSTGRES_OWNER, value: 'postgres://canevif_proprietaire@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' }]
+            containers:
+              - name: canevif
+                env: [{ name: CANEVIF_DB, value: 'postgres://canevif@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif' }]
+            volumes:
+              - { name: canevif-postgres-ca, secret: null, configMap: { name: autorite-base, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }

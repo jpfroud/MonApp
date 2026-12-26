@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const options = view => view.getByRole('button', { name: 'Options du tableau', exact: true });
-const stage = view => view.locator('#board-app .monapp-canvas');
+const stage = view => view.locator('#board-app .canevif-canvas');
 const night = view => view.getByRole('button', { name: 'Nuit', exact: true });
 const grid = view => view.getByRole('combobox', { name: 'Motif de la grille', exact: true });
 const snap = view => view.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true });
@@ -12,6 +12,7 @@ const nightColor = 'rgb(23, 27, 35)';
 
 async function appearance(view) {
   await options(view).click();
+  await showBoardOptionsGroup(view, 'Affichage');
   await view.getByRole('button', { name: 'Apparence du tableau', exact: true }).click();
   const dialog = view.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await expect(grid(dialog)).toBeVisible();
@@ -56,7 +57,9 @@ test('the shared board surface updates live and round-trips while grid settings 
     await expect(readerDialog.getByRole('button', { name: 'Brume', exact: true })).toBeDisabled();
     await expect(grid(readerDialog)).toHaveValue('dots');
     await grid(readerDialog).selectOption('none');
-    await expect(snap(readerDialog)).toBeDisabled();
+    // Masquer la grille n’empêche pas de s’y aligner.
+    await expect(snap(readerDialog)).not.toBeChecked();
+    await snap(readerDialog).check();
 
     const editorDialog = await appearance(editor);
     await expect(grid(editorDialog)).toHaveValue('dots');
@@ -72,6 +75,7 @@ test('the shared board surface updates live and round-trips while grid settings 
     await expect(stage(reader)).toHaveCSS('background-color', nightColor);
     await appearance(reader);
     await expect(grid(readerDialog)).toHaveValue('none');
+    await expect(snap(readerDialog)).toBeChecked();
     await expect(grid(editorDialog)).toHaveValue('dots');
     const after = await snapshot(page, id);
     expect(after.board.background).toBe('night');
@@ -79,6 +83,7 @@ test('the shared board surface updates live and round-trips while grid settings 
     expect(after.objects).toEqual(before.objects);
 
     await options(page).click();
+    await openExport(page, 'Exporter le tableau (JSON)');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);
@@ -122,7 +127,7 @@ test('line-grid snapping aligns new shapes and whole-object moves at 100 percent
     await page.mouse.up();
   }
 
-  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await armTool(page, 'r');
   await drag({ x: 139, y: -90 }, { x: 211, y: -22 });
   const drawn = async () => (await snapshot(page, id)).objects.find(object => object.id !== anchor.id);
   await expect.poll(drawn).toMatchObject({ type: 'rect', x: 144, y: -96, w: 72, h: 72 });

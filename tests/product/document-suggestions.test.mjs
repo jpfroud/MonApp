@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
 const title = { kind: 'title' };
@@ -30,7 +30,7 @@ async function expectJson(pending, expectedStatus, code) {
 
 async function fixture(t) {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, staticDir: null, secureCookies: false, authRateLimit: false });
   const sockets = [];
   t.after(async () => {
     try {
@@ -77,8 +77,8 @@ async function fixture(t) {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(actor && { Cookie: actor.cookie }),
-        ...(pin && { 'X-MonApp-Account': pin }),
-        ...(body === undefined && scope !== undefined && { 'X-MonApp-Draft-Scope': scope }),
+        ...(pin && { 'X-Canevif-Account': pin }),
+        ...(body === undefined && scope !== undefined && { 'X-Canevif-Draft-Scope': scope }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify({ ...body, draftScope: scope }) }),
@@ -233,6 +233,24 @@ test('pending suggestions stay outside snapshots and an accepted field keeps con
   const originalVersion = await f.call(f.owner, versionPath);
   assert.equal(originalVersion.status, 200);
   assert.deepEqual(originalVersion.data.objects, [f.document]);
+});
+
+test('a suggestion waits for the end of a private round, while a pending one can still be withdrawn', { timeout: 14_000 }, async t => {
+  const f = await fixture(t);
+  const socket = await f.open();
+  const { generation } = await expectJson(f.send(f.write), 200);
+  const known = propose(generation, title, initial.title, 'Titre proposé avant');
+  await expectJson(f.send(f.write, known), 201);
+  await socket.next(event => event.type === 'document-suggestions-changed');
+  const round = body => f.call(f.owner, `${f.path}/private-workshop`, 'POST', body);
+  const started = await round({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  const hidden = propose(generation, paragraph, initial.blocks[0].text, 'Avis gardé pour soi');
+  await expectJson(f.send(f.write, hidden), 409, 'text_private_workshop');
+  assert.deepEqual((await expectJson(f.send(f.review), 200)).suggestions.map(({ id }) => id), [known.id]);
+  await expectJson(f.send(f.write, decide('withdraw', known)), 200);
+  assert.equal((await round({ action: 'close', roundId: started.data.round.id })).status, 200);
+  await expectJson(f.send(f.write, hidden), 201);
 });
 
 test('suggestions enforce editor scope and object generation, and resolve without editing when rejected or withdrawn', { timeout: 14_000 }, async t => {

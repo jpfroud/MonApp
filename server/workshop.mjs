@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { timerSoundInput } from './facilitation.mjs';
+import { createMutationRate } from './mutation-rate.mjs';
 import { identifier, invalid, RequestError, requiredText } from './validation.mjs';
 
 export const workshopSchema = `
@@ -43,9 +45,24 @@ export const workshopSchema = `
   CREATE INDEX IF NOT EXISTS workshop_ballots_by_option ON workshop_ballots(poll_id, option_id);
 `;
 
-const isOwner = (role) => role === 'owner';
 const timerExtensionSeconds = 60;
 const timerMaximumSeconds = 7200;
+
+/** Phase du minuteur vue par la page, `null` si aucune ne courait. Une page ancienne ne la donne pas. */
+function expectedPhase({ expectedPhaseToken }) {
+  if (expectedPhaseToken === undefined) return {};
+  return { expectedPhaseToken: expectedPhaseToken === null ? null : identifier(expectedPhaseToken) };
+}
+
+/** Minuteur en marche que la page voit, désigné par son échéance. */
+function timerPhase(input) {
+  const { action, expectedEndsAt, expectedTimerToken } = input;
+  if (!Number.isSafeInteger(expectedEndsAt) || expectedEndsAt < 1) {
+    throw invalid('Indiquez l’échéance actuelle du minuteur.');
+  }
+  return { action, expectedEndsAt,
+    ...((action === 'timer-pause' || expectedTimerToken !== undefined) && { expectedTimerToken: identifier(expectedTimerToken) }) };
+}
 
 export function workshopAction(input) {
   switch (input.action) {
@@ -54,18 +71,16 @@ export function workshopAction(input) {
       if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > timerMaximumSeconds) {
         throw invalid('Le minuteur doit durer entre 1 et 7 200 secondes.');
       }
-      return { action: input.action, durationSeconds };
+      return { action: input.action, durationSeconds, ...expectedPhase(input) };
     }
-    case 'timer-extend':
-    case 'timer-pause': {
-      const { expectedEndsAt } = input;
-      if (!Number.isSafeInteger(expectedEndsAt) || expectedEndsAt < 1) {
-        throw invalid('Indiquez l’échéance actuelle du minuteur.');
-      }
-      return { action: input.action, expectedEndsAt,
-        ...((input.action === 'timer-pause' || input.expectedTimerToken !== undefined)
-          && { expectedTimerToken: identifier(input.expectedTimerToken) }) };
+    case 'timer-extend': {
+      const { seconds = timerExtensionSeconds, expectedPauseToken } = input;
+      if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds >= timerMaximumSeconds) throw invalid('Ajoutez de 1 seconde à moins de deux heures.');
+      if (expectedPauseToken === undefined) return { ...timerPhase(input), seconds };
+      return { action: input.action, seconds, expectedPauseToken: identifier(expectedPauseToken) };
     }
+    case 'timer-pause':
+      return timerPhase(input);
     case 'timer-resume':
       return { action: input.action, expectedPauseToken: identifier(input.expectedPauseToken) };
     case 'vote-start': {
@@ -80,9 +95,12 @@ export function workshopAction(input) {
     }
     case 'vote-cast':
       return { action: input.action, optionId: identifier(input.optionId) };
+    case 'timer-sound':
+      return { action: input.action, sound: timerSoundInput(input.sound) };
     case 'timer-stop':
+      return { action: input.action, ...expectedPhase(input) };
     case 'vote-close':
-      return { action: input.action };
+      return { action: input.action, ...(input.expectedVoteId !== undefined && { expectedVoteId: identifier(input.expectedVoteId) }) };
     default:
       throw invalid('Action d’atelier inconnue.');
   }
@@ -90,12 +108,14 @@ export function workshopAction(input) {
 
 const timerChanged = () => new RequestError(409, 'workshop_timer_changed', 'Le minuteur a changé. Vérifiez son état avant de réessayer.');
 
-export function liveWorkshopTimer({ endsAt, durationSeconds, pausedRemainingMs }, serverNow = Date.now()) {
+export function liveWorkshopTimer({ endsAt, durationSeconds, pausedRemainingMs, sound }, serverNow = Date.now()) {
   return { endsAt: endsAt > serverNow ? endsAt : null, durationSeconds, serverNow,
-    ...(endsAt === null && pausedRemainingMs && { pausedRemainingMs }) };
+    ...(endsAt === null && pausedRemainingMs && { pausedRemainingMs }), ...(sound && { sound }) };
 }
 
-export function createWorkshop(db, requireBoard, transaction) {
+const ownerOnly = { canFacilitate: board => board.role === 'owner', timerSound: () => undefined };
+
+export function createWorkshop(db, requireBoard, transaction, facilitation = ownerOnly) {
   const statement = Object.fromEntries(Object.entries({
     timer: `SELECT t.ends_at, t.duration_seconds, p.token, p.remaining_ms
       FROM workshop_timers t LEFT JOIN workshop_timer_phases p ON t.board_id = p.board_id
@@ -116,24 +136,28 @@ export function createWorkshop(db, requireBoard, transaction) {
       ON CONFLICT(poll_id, user_id) DO UPDATE SET option_id = excluded.option_id`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
+  // Chaque commande du minuteur part à toutes les pages ouvertes.
+  const rateLimit = createMutationRate({ db, limit: 60, window: 10_000, maxUsers: 10_000,
+    message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
+
   function readTimer(boardId) {
     const row = statement.timer.get(boardId);
-    return { endsAt: row?.ends_at ?? null, durationSeconds: row?.duration_seconds ?? 0,
+    return { endsAt: row?.ends_at ?? null, durationSeconds: row?.duration_seconds ?? 0, sound: facilitation.timerSound(boardId),
       ...(row?.token && (row.ends_at === null
         ? { pauseToken: row.token, pausedRemainingMs: row.remaining_ms }
         : { timerToken: row.token })) };
   }
 
-  function state(boardId, userId, pauseSupported, owner) {
+  function state(boardId, userId, pauseSupported, facilitates) {
     const stored = readTimer(boardId);
-    const { endsAt, durationSeconds, serverNow, pausedRemainingMs } = liveWorkshopTimer(stored);
-    const timer = { endsAt, durationSeconds,
+    const { endsAt, durationSeconds, serverNow, pausedRemainingMs, sound } = liveWorkshopTimer(stored);
+    const timer = { endsAt, durationSeconds, ...(pauseSupported && sound && { sound }),
       ...(pausedRemainingMs && { pausedRemainingMs }),
       ...(pauseSupported && { serverNow }),
-      ...(pauseSupported && owner && stored.pauseToken && { pauseToken: stored.pauseToken }),
-      ...(pauseSupported && owner && endsAt !== null && stored.timerToken && { timerToken: stored.timerToken }) };
+      ...(pauseSupported && facilitates && stored.pauseToken && { pauseToken: stored.pauseToken }),
+      ...(pauseSupported && facilitates && endsAt !== null && stored.timerToken && { timerToken: stored.timerToken }) };
     const poll = statement.latestPoll.get(boardId);
-    const workshop = { timer, ...(pauseSupported && { timerPauseSupported: true }) };
+    const workshop = { timer, ...(pauseSupported && { timerPauseSupported: true, timerExtensionSupported: true }) };
     if (!poll) return { ...workshop, vote: null };
 
     const active = poll.closed_at === null;
@@ -145,22 +169,37 @@ export function createWorkshop(db, requireBoard, transaction) {
     };
   }
 
+  /** Deux personnes peuvent animer : la seconde n’écrase pas le minuteur que l’autre vient de lancer ou de reprendre. */
+  function requireSeenPhase(boardId, { expectedPhaseToken }, time) {
+    const { endsAt, timerToken, pauseToken } = readTimer(boardId);
+    const token = endsAt === null ? pauseToken : endsAt > time ? timerToken : undefined;
+    if (expectedPhaseToken !== undefined && token && token !== expectedPhaseToken) throw timerChanged();
+  }
+
   function apply(boardId, userId, input) {
     const time = Date.now();
     switch (input.action) {
       case 'timer-start':
+        requireSeenPhase(boardId, input, time);
         statement.startTimer.run(boardId, time + input.durationSeconds * 1000, input.durationSeconds);
         break;
       case 'timer-extend': {
         const timer = readTimer(boardId);
-        if (timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time
+        const { seconds = timerExtensionSeconds, expectedPauseToken } = input;
+        if (expectedPauseToken !== undefined ? timer.pauseToken !== expectedPauseToken : timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time
             || (input.expectedTimerToken !== undefined && timer.timerToken !== input.expectedTimerToken)) {
           throw timerChanged();
         }
-        const duration = timer.durationSeconds + timerExtensionSeconds;
-        const endsAt = timer.endsAt + timerExtensionSeconds * 1000;
-        if (duration > timerMaximumSeconds || endsAt > time + timerMaximumSeconds * 1000) {
-          throw new RequestError(409, 'workshop_timer_limit', 'L’ajout d’une minute dépasserait la durée maximale de deux heures.');
+        const duration = timer.durationSeconds + seconds;
+        const endsAt = timer.endsAt + seconds * 1000;
+        if (duration > timerMaximumSeconds || expectedPauseToken === undefined && endsAt > time + timerMaximumSeconds * 1000) {
+          throw new RequestError(409, 'workshop_timer_limit', 'Cet ajout dépasserait la durée maximale de deux heures.');
+        }
+        if (expectedPauseToken !== undefined) {
+          // La durée totale change avec le temps qui reste ; la pause continue sous un nouveau jeton.
+          statement.startTimer.run(boardId, null, duration);
+          statement.pauseTimer.run(boardId, randomUUID(), timer.pausedRemainingMs + seconds * 1000);
+          break;
         }
         statement.startTimer.run(boardId, endsAt, duration);
         break;
@@ -183,7 +222,11 @@ export function createWorkshop(db, requireBoard, transaction) {
         break;
       }
       case 'timer-stop':
+        requireSeenPhase(boardId, input, time);
         statement.stopTimer.run(boardId);
+        break;
+      case 'timer-sound':
+        facilitation.saveTimerSound(boardId, input.sound);
         break;
       case 'vote-start': {
         const previous = statement.latestPoll.get(boardId);
@@ -202,6 +245,9 @@ export function createWorkshop(db, requireBoard, transaction) {
       }
       case 'vote-close': {
         const poll = statement.latestPoll.get(boardId);
+        if (input.expectedVoteId !== undefined && poll?.id !== input.expectedVoteId) {
+          throw new RequestError(409, 'vote_changed', 'Une autre question a été lancée. Vérifiez-la avant de la fermer.');
+        }
         if (poll) statement.closePoll.run(time, poll.id);
         break;
       }
@@ -215,14 +261,19 @@ export function createWorkshop(db, requireBoard, transaction) {
     read(boardId, userId, principal, pauseSupported) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, undefined, principal);
-        return state(boardId, userId, pauseSupported, isOwner(board.role));
+        return state(boardId, userId, pauseSupported, facilitation.canFacilitate(board, userId));
       }, 'DEFERRED');
     },
     change(boardId, userId, input, principal, pauseSupported) {
       return transaction(() => {
-        const board = requireBoard(boardId, userId, input.action === 'vote-cast' ? undefined : isOwner, principal);
+        const board = requireBoard(boardId, userId, undefined, principal);
+        rateLimit(userId);
+        const facilitates = facilitation.canFacilitate(board, userId);
+        if (!facilitates && input.action !== 'vote-cast') {
+          throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau peuvent faire cela.');
+        }
         apply(boardId, userId, input);
-        return state(boardId, userId, pauseSupported, isOwner(board.role));
+        return state(boardId, userId, pauseSupported, facilitates);
       });
     },
   };

@@ -65,7 +65,7 @@ function seed(path) {
       const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       store.replaceSession(null, digest(token), actor.id, now, now + 3_600_000);
-      actor.cookie = `monapp_session=${token}`;
+      actor.cookie = `canevif_session=${token}`;
     }
     return { owner, foreignOwner, organization, foreignSpace, source, destination, board, ownedByEditor,
       retained, firstEntrant, secondEntrant, lost, alsoLost, demoted, promoted };
@@ -101,7 +101,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   async function call(user, path, { method = 'GET', body, status = 200, pin = user.id, code } = {}) {
     const response = await fetch(app.url + path, {
       method, signal: AbortSignal.timeout(5_000),
-      headers: { Cookie: user.cookie, ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { Cookie: user.cookie, ...(pin && { 'X-Canevif-Account': pin }),
         ...(method !== 'GET' && { Origin: app.url }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
@@ -149,7 +149,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   ];
   let sceneRevision;
   for (const [index, { frameId }] of rooms.entries()) {
-    sceneRevision = await place({ id: frameId, type: 'frame', x: index * 840, y: 200, w: 700, h: 400, text: `Cadre ${index + 1}` });
+    sceneRevision = await place({ id: frameId, type: 'frame', x: index * 840, y: 200, w: 700, h: 400, text: `Zone ${index + 1}` });
   }
 
   const path = boardPath(board);
@@ -269,7 +269,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   for (const [tab, user, role] of [[ownerTab, owner, 'owner'], [retainedTab, retained, 'editor'],
     [demotedTab, demoted, 'viewer'], [promotedTab, promoted, 'editor']]) {
     const event = await tab.live.next(message => message.type === 'board-space-changed');
-    assert.deepEqual(event, { type: 'board-space-changed', spaceId: destination.id });
+    assert.deepEqual(event, { type: 'board-space-changed', spaceId: destination.id, organizationId: organization.id });
     const current = await call(user, path);
     assert.equal(current.board.role, role);
     assert.deepEqual(current.objects, before.objects);

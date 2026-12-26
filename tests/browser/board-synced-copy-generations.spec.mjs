@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
-const originalLabel = 'Quartz secret';
-const delayedLabel = 'Quartz retenu';
-const ordinaryLabel = 'Repère local';
+const originalLabel = 'Quartz';
+const delayedLabel = 'Ambre';
+const ordinaryLabel = 'Agate';
 const names = [originalLabel, delayedLabel, ordinaryLabel];
 
 function observeReader({ path, names }) {
@@ -71,12 +71,12 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     await Promise.all([grantByApi(owner, source.id, readerEmail, 'viewer'), grantByApi(owner, targetId, readerEmail, 'viewer')]);
     const { draftScope } = await json(await owner.request.get(targetPath));
     const { copyId, revision } = await json(await owner.request.post(copiesPath, {
-      headers: { 'X-MonApp-Account': ownerUser.id }, data: {
+      headers: { 'X-Canevif-Account': ownerUser.id }, data: {
         id: randomUUID(), sourceBoardId: source.id, sourceObjectId: original.id, draftScope, x: original.x, y: original.y,
       },
     }), 201);
 
-    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+    const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
     expect(Boolean(session)).toBe(true);
     async function writer(boardId) {
       const live = connectBoard(baseURL, boardId, `${session.name}=${session.value}`);
@@ -117,7 +117,7 @@ test('a late linked projection cannot repaint an ordinary object recreated under
       await sourceCommitted.promise;
       try {
         const response = await route.fetch({ timeout: 5_000 });
-        heldPayload = { status: response.status(), format: await route.request().headerValue('x-monapp-projection'), body: await response.json() };
+        heldPayload = { status: response.status(), format: await route.request().headerValue('x-canevif-projection'), body: await response.json() };
         await releaseOld.promise;
         try { await route.fulfill({ response }); }
         catch (error) { deliveryFailure = error; }
@@ -133,12 +133,12 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     await reader.goto(`/?board=${targetId}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect.poll(() => reader.evaluate(() => document.visibilityState)).toBe('visible');
-    const plan = reader.getByRole('group', { name: 'Vues du tableau' }).getByRole('button', { name: 'Plan du tableau', exact: true });
-    await plan.click();
+    await openBoardSearch(reader);
     const outline = reader.locator('.outline-list');
-    await outline.getByText('Copie liée', { exact: true }).click();
+    await outline.getByText(originalLabel, { exact: true }).click();
     const canvas = reader.getByTestId('board-canvas');
     await expect(canvas).toHaveAttribute('data-generation-labels', '1');
+    await showObjectProperties(reader);
     await reader.getByRole('button', { name: 'Voir les copies liées', exact: true }).click();
     const navigation = reader.getByRole('dialog', { name: 'Copies liées', exact: true });
     await expect(navigation.getByRole('region', { name: 'Original', exact: true })
@@ -179,13 +179,13 @@ test('a late linked projection cannot repaint an ordinary object recreated under
     await reader.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(canvas).toHaveAttribute('data-generation-labels', '4');
     expect(await canvas.getAttribute('data-delayed-paints')).toBeNull();
-    await plan.click();
+    await openBoardSearch(reader);
     await expect(outline.getByText(ordinaryLabel, { exact: true })).toBeVisible();
     await expect(outline.getByText('Copie liée', { exact: true })).toHaveCount(0);
     expect(await canvas.getAttribute('data-delayed-paints')).toBeNull();
 
     releaseNew.resolve();
-    expect(await json(await reader.request.get(copiesPath, { headers: { 'X-MonApp-Account': readerUser.id } }))).toEqual({ copies: [] });
+    expect(await json(await reader.request.get(copiesPath, { headers: { 'X-Canevif-Account': readerUser.id } }))).toEqual({ copies: [] });
   } finally {
     sourceCommitted.resolve();
     releaseOld.resolve();

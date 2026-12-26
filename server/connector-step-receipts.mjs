@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
@@ -29,7 +30,7 @@ export function connectorStepInput(value) {
 export const connectorStepConflict = () => new RequestError(409, 'connector_step_changed',
   'La liaison, une de ses formes ou une référence a changé. Vérifiez le diagramme avant de reprendre.');
 
-export const connectorStepDigest = value => createHash('sha256').update('monapp:connector-step:v1\0').update(signature(value)).digest('hex');
+export const connectorStepDigest = value => createHash('sha256').update(`${sealedName}:connector-step:v1\0`).update(signature(value)).digest('hex');
 
 export function createConnectorStepReceipts(db) {
   const find = db.prepare('SELECT request_digest, state FROM board_connector_step_receipts WHERE board_id = ? AND actor_id = ? AND request_id = ?');

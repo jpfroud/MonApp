@@ -1,0 +1,18 @@
+# Plusieurs pods sur une même base : un choix de l’exploitation, un seul pod reste la règle. À lire avant : ../../../docs/operations/plusieurs-pods.md.
+# L’ordre d’une mise à jour compte. Pas avec les appels de groupe, qui vivent dans un seul pod : Canevif refuse alors de démarrer.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [schema.yaml, reseau.yaml, dimensionnement.yaml]
+patches:
+  - patch: | # Plus rien ne se partage par un volume : la clé des liens visiteurs vient du Secret canevif-cles.
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: canevif-data }
+      $patch: delete
+  - path: canevif.yaml
+  - target: { kind: StatefulSet, name: canevif-postgres }
+    patch: | # 16 connexions par pod au pire, 10 pods et 5 de passage, 10 gardées pour l’exploitation.
+      - { op: add, path: /spec/template/spec/containers/0/env, value: [{ name: POSTGRESQL_MAX_CONNECTIONS, value: '250' }] }
+  - target: { kind: NetworkPolicy, name: canevif-postgres }
+    patch: |
+      - { op: add, path: /spec/ingress/0/from/-, value: { podSelector: { matchLabels: { app.kubernetes.io/name: canevif-schema } } } }

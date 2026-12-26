@@ -22,7 +22,7 @@ test('the inbox clears stale excerpts when paging or updating finds access chang
     const req = route.request();
     const url = new URL(req.url());
     if (url.pathname === '/api/notifications/preferences') return route.continue();
-    pins.push(req.headers()['x-monapp-account']);
+    pins.push(req.headers()['x-canevif-account']);
     if (url.searchParams.has('cursor')) {
       cursorDenied = true;
       phase = 'second';
@@ -40,7 +40,7 @@ test('the inbox clears stale excerpts when paging or updating finds access chang
 
   await page.goto('/');
   const activity = page.getByRole('button', { name: /^Activité/ });
-  await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
+  await expect(activity).toHaveAccessibleName('Activité : 1 notification non lue');
   await activity.click();
   const inbox = page.getByRole('dialog', { name: 'Activité' });
   await expect(inbox.getByText(first.snippet)).toBeVisible();

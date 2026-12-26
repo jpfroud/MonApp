@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { manageOrganization } from './home-support.mjs';
 
 const adminTitle = 'Classification des tableaux';
 const publishTitle = 'Confirmer la publication';
@@ -21,7 +22,7 @@ test('publication review keeps the same draft until board and space references a
   test.setTimeout(110_000);
   await registerByApi(page, 'Nora Revue');
   const { user } = await json(await page.request.get('/api/auth/me'));
-  const headers = { 'X-MonApp-Account': user.id };
+  const headers = { 'X-Canevif-Account': user.id };
   const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Organisation pour la revue' } }), 201);
   const organizationPath = `/api/organizations/${organization.id}`;
   const catalogPath = `${organizationPath}/classification`;
@@ -44,9 +45,8 @@ test('publication review keeps the same draft until board and space references a
   const draft = await saveCatalog(published.version, nextCatalog);
 
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-  await page.getByText(adminTitle, { exact: true }).click();
-  const admin = page.locator('details.organization-classification');
+  await manageOrganization(page, organization.id, 'Données et classification');
+  const admin = page.getByRole('region', { name: adminTitle, exact: true });
   await expect(admin.getByText('Brouillon enregistré', { exact: true })).toBeVisible();
   const review = admin.getByRole('group', { name: publishTitle, exact: true });
   const confirm = button(review, publishTitle);

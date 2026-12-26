@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openBoardSearch, showObjectProperties, openVersionDetails, versionActions } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const compareLabel = 'Comparer au tableau actuel';
@@ -46,17 +46,16 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     });
     await page.goto('/?board=' + board.id);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Dernier titre enregistré/u }).click();
     const input = page.getByRole('textbox', { name: 'Texte', exact: true });
+    await showObjectProperties(page);
     await input.fill(literal);
     await input.blur();
     await expect.poll(() => Boolean(releaseEdit)).toBe(true);
     await expect(page.locator('#connection-status')).toContainText('Synchronisation');
 
-    await button(page, 'Historique').click();
-    const open = button(page, 'Aperçu de la version ' + name);
-    await open.click();
-    const preview = page.getByRole('dialog', { name, exact: true });
+    const preview = await openVersionDetails(page, name);
     const panel = preview.getByRole('region', { name: 'Comparaison avec le tableau actuel', exact: true });
     await expect(panel.getByText(literal, { exact: true })).toHaveCount(0);
     await button(panel, compareLabel).click();
@@ -66,7 +65,7 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     releaseEdit();
     await expect(panel.getByText(/Le tableau a changé depuis cette comparaison/u)).toBeVisible();
     await expect(panel.getByText(literal, { exact: true })).toHaveCount(0);
-    const cookie = (await successorContext.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await successorContext.cookies(baseURL)).find(item => item.name === 'canevif_session');
     expect(cookie).toBeTruthy();
     peer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
     await peer.open;
@@ -102,8 +101,8 @@ test('the owner compares only the confirmed revision, pages changes and loses th
     await button(panel, 'Retirés (1)').click();
     await expect(list.getByText('Retrait confirmé', { exact: true })).toBeVisible();
     await button(preview, 'Fermer').click();
-    await expect(open).toBeFocused();
-    await open.click();
+    await expect(versionActions(page, name)).toBeFocused();
+    await openVersionDetails(page, name);
     await expect(button(panel, compareLabel)).toBeVisible();
     await expect(list).toHaveCount(0);
     await button(panel, compareLabel).click();
@@ -140,7 +139,7 @@ test('an expired organization proof removes an open comparison before a socket c
       }
       if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
         const { purpose, draftScope } = JSON.parse(init.body);
-        if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+        if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
           return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
             keyId: 'clock-test-comparison-key', key, leaseMs: budget }));
         }
@@ -158,9 +157,7 @@ test('an expired organization proof removes an open comparison before a socket c
   await page.clock.install();
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Historique').click();
-  await button(page, 'Aperçu de la version ' + name).click();
-  const preview = page.getByRole('dialog', { name, exact: true });
+  const preview = await openVersionDetails(page, name);
   const panel = preview.getByRole('region', { name: 'Comparaison avec le tableau actuel', exact: true });
   await button(panel, compareLabel).click();
   await expect(panel.getByText('Aucun changement d’objet.', { exact: true })).toBeVisible();
@@ -185,14 +182,13 @@ test('the owner confirms restoring just the saved text of an existing note', asy
   await page.goto('/?board=' + board.id + '#object=' + first.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const note = page.getByRole('textbox', { name: 'Texte', exact: true });
+  await showObjectProperties(page);
   await note.fill('Version courante de la note');
   await note.blur();
   const scene = async () => await (await page.request.get(path)).json();
   await expect.poll(async () => (await scene()).revision).toBe(1);
 
-  await button(page, 'Historique').click();
-  await button(page, 'Aperçu de la version Texte sauvegardé').click();
-  const preview = page.getByRole('dialog', { name: 'Texte sauvegardé', exact: true });
+  const preview = await openVersionDetails(page, 'Texte sauvegardé');
   const comparison = preview.getByRole('region', { name: 'Comparaison avec le tableau actuel', exact: true });
   await button(comparison, compareLabel).click();
   const restore = button(comparison, 'Rétablir le texte');

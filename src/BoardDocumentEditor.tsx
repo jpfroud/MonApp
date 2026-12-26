@@ -7,6 +7,7 @@ import { downloadFile } from './board-files';
 import DocumentSuggestions, { type DocumentSuggestionTransport } from './DocumentSuggestions';
 import { mergeBoardDocumentEdits } from './document-edit-merge';
 import './board-document-editor.css';
+import { t } from './i18n/text.ts';
 
 interface Completion { accept: () => void; reject: (message?: string) => void }
 export interface DocumentMergeAnchor { text: string; revision: number; incarnation: object; connection: WebSocket; draftScope: string }
@@ -28,7 +29,7 @@ function sameDocument(a: DocumentMergeAnchor | undefined, b: DocumentMergeAnchor
 }
 
 const blockKinds: Record<BoardDocumentBlockKind, string> = {
-  paragraph: 'Paragraphe', heading: 'Intertitre', bullet: 'Puce', checklist: 'Tâche à cocher',
+  paragraph: t('Paragraphe'), heading: t('Intertitre'), bullet: t('Puce'), checklist: t('Tâche à cocher'),
 };
 
 function changeKind(block: BoardDocumentBlock, kind: BoardDocumentBlockKind): BoardDocumentBlock {
@@ -37,9 +38,9 @@ function changeKind(block: BoardDocumentBlock, kind: BoardDocumentBlockKind): Bo
 }
 
 function serialization(document: BoardDocument | null): { encoded: string | null; error: string } {
-  if (!document) return { encoded: null, error: 'Ce document ne peut pas être lu.' };
+  if (!document) return { encoded: null, error: t('Ce document ne peut pas être lu.') };
   try { return { encoded: encodeBoardDocument(document), error: '' }; }
-  catch (error) { return { encoded: null, error: error instanceof Error ? error.message : 'Ce document ne peut pas être enregistré.' }; }
+  catch (error) { return { encoded: null, error: error instanceof Error ? error.message : t('Ce document ne peut pas être enregistré.') }; }
 }
 
 export function DocumentReading({ document }: { document: BoardDocument }) {
@@ -56,15 +57,15 @@ export function DocumentReading({ document }: { document: BoardDocument }) {
     while (document.blocks[end]?.kind === block.kind) end += 1;
     content.push(<ul key={block.id} role="list" className={block.kind === 'checklist' ? 'document-checklist' : undefined}>
       {document.blocks.slice(index, end).map(entry => <li key={entry.id}>
-        {entry.kind === 'checklist' && <input type="checkbox" checked={entry.checked} disabled aria-label={entry.text || 'Tâche sans texte'}/>}
+        {entry.kind === 'checklist' && <input type="checkbox" checked={entry.checked} disabled aria-label={entry.text || t('Tâche sans texte')}/>}
         <span>{entry.text}</span>
       </li>)}
     </ul>);
     index = end;
   }
   return <article className="document-page" aria-labelledby={titleId}>
-    <h3 id={titleId}>{document.title.trim() ? document.title : 'Document sans titre'}</h3>
-    {content.length ? content : <p className="document-hint">Aucun bloc dans ce document.</p>}
+    <h3 id={titleId}>{document.title.trim() ? document.title : t('Document sans titre')}</h3>
+    {content.length ? content : <p className="document-hint">{t('Aucun bloc dans ce document.')}</p>}
   </article>;
 }
 
@@ -81,21 +82,21 @@ function BlockEditor({ block, index, count, update, move, remove }: BlockEditorP
   const number = index + 1;
   return <li className="document-block" data-kind={block.kind}>
     <div className="document-block-tools">
-      <label>Type du bloc {number}<select value={block.kind} onChange={event => update(changeKind(block, event.currentTarget.value as BoardDocumentBlockKind))}>
+      <label>{t('Type du bloc {number}', { number })}<select value={block.kind} onChange={event => update(changeKind(block, event.currentTarget.value as BoardDocumentBlockKind))}>
         {Object.entries(blockKinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
       </select></label>
-      <div className="document-block-actions" role="group" aria-label={`Position du bloc ${number}`}>
-        <button type="button" className="button button-secondary" aria-label={`Monter le bloc ${number}`} aria-disabled={index === 0}
+      <div className="document-block-actions" role="group" aria-label={t('Position du bloc {number}', { number })}>
+        <button type="button" className="button button-secondary" aria-label={t('Monter le bloc {number}', { number })} aria-disabled={index === 0}
           data-document-focus={`up-${block.id}`} onClick={() => move(index, -1)}>↑</button>
-        <button type="button" className="button button-secondary" aria-label={`Descendre le bloc ${number}`} aria-disabled={index === count - 1}
+        <button type="button" className="button button-secondary" aria-label={t('Descendre le bloc {number}', { number })} aria-disabled={index === count - 1}
           data-document-focus={`down-${block.id}`} onClick={() => move(index, 1)}>↓</button>
-        <button type="button" className="text-button" aria-label={`Supprimer le bloc ${number}`} onClick={() => remove(index)}>Supprimer</button>
+        <button type="button" className="text-button" aria-label={t('Supprimer le bloc {number}', { number })} onClick={() => remove(index)}>{t('Supprimer')}</button>
       </div>
     </div>
-    <label>Texte du bloc {number}<textarea rows={block.kind === 'paragraph' ? 3 : 2} maxLength={boardDocumentLimits.block}
+    <label>{t('Texte du bloc {number}', { number })}<textarea rows={block.kind === 'paragraph' ? 3 : 2} maxLength={boardDocumentLimits.block}
       data-document-focus={`text-${block.id}`} value={block.text} onChange={event => update({ ...block, text: event.currentTarget.value })}/></label>
     {block.kind === 'checklist' && <label className="document-check"><input type="checkbox" checked={block.checked}
-      onChange={event => update({ ...block, checked: event.currentTarget.checked })}/> Bloc {number} terminé</label>}
+      onChange={event => update({ ...block, checked: event.currentTarget.checked })}/>{' '}{t('Bloc {number} terminé', { number })}</label>}
   </li>;
 }
 
@@ -129,8 +130,12 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
 
   useEffect(() => {
     mounted.current = true;
+    const currentForm = form.current;
+    const modal = readOnly ? currentForm?.closest('dialog[open]') : null;
     const button = exportButton.current;
-    (title.current ?? (button?.disabled ? form.current : button))?.focus({ preventScroll: true });
+    if (!modal?.contains(currentForm?.ownerDocument.activeElement ?? null)) {
+      (title.current ?? (button?.disabled ? currentForm : button))?.focus({ preventScroll: true });
+    }
     return () => { mounted.current = false; };
   }, []);
 
@@ -159,13 +164,13 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     if (!merge || !mergeAnchor || pending || readOnly) return;
     const current = getMergeAnchor?.();
     if (!current || !sameDocument(mergeAnchor, current) || mergeAnchor.text !== current.text) {
-      setFailure('Le document a changé pendant la fusion. Vérifiez le brouillon puis réessayez.');
+      setFailure(t('Le document a changé pendant la fusion. Vérifiez le brouillon puis réessayez.'));
       return;
     }
     nextFocus.current = merge.focus ?? 'title';
     setDraft(merge.focus ? { document: merge.document, base: current.text, anchor: current, merged: true } : null);
     setFailure('');
-    setMergeNotice(merge.focus ? 'Les modifications ont été réunies dans le brouillon.' : 'Vos modifications sont déjà enregistrées.');
+    setMergeNotice(merge.focus ? t('Les modifications ont été réunies dans le brouillon.') : t('Vos modifications sont déjà enregistrées.'));
   }
 
   function addBlock() {
@@ -202,7 +207,7 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     if (draft.merged) {
       const current = getMergeAnchor?.();
       if (!current || !draft.anchor || current.text !== draft.base || !sameDocument(draft.anchor, current)) {
-        setFailure('Le document a changé. Vérifiez le brouillon avant de l’enregistrer.');
+        setFailure(t('Le document a changé. Vérifiez le brouillon avant de l’enregistrer.'));
         return;
       }
       expectedDocumentRevision = draft.anchor.revision;
@@ -218,12 +223,12 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
         if (!mounted.current || saveAttempt.current !== attempt) return;
         saveAttempt.current = null;
         setPending(false);
-        setFailure(message ?? 'Le document n’a pas pu être enregistré.');
+        setFailure(message ?? t('Le document n’a pas pu être enregistré.'));
       },
     }, expectedDocumentRevision)) {
       saveAttempt.current = null;
       setPending(false);
-      setFailure('Attendez la synchronisation du tableau, puis réessayez.');
+      setFailure(t('Attendez la synchronisation du tableau, puis réessayez.'));
     }
   }
 
@@ -231,18 +236,18 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     if (!canReplicateContent || !document || encoded === null) return;
     setFailure('');
     try {
-      downloadFile(new Blob([boardDocumentMarkdown(document)], { type: 'text/markdown;charset=utf-8' }), `${document.title.trim() || 'Document'}.md`);
+      downloadFile(new Blob([boardDocumentMarkdown(document)], { type: 'text/markdown;charset=utf-8' }), `${document.title.trim() || t('Document')}.md`);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : 'L’export du document a échoué.');
+      setFailure(error instanceof Error ? error.message : t('L’export du document a échoué.'));
     }
   }
 
   if (!document) return <p className="form-error" role="alert">{error}</p>;
 
   return <>
-    {suggestions && suggestionsAvailable && <div className="document-modes" role="group" aria-label="Mode du document">
-      <button type="button" className="button button-secondary" aria-pressed={!showSuggestions} disabled={suggestions.busy} onClick={() => setSuggestionsOpen(false)}>Modifier</button>
-      <button type="button" className="button button-secondary" aria-pressed={showSuggestions} disabled={pending} onClick={() => { setSuggestionsVisited(true); setSuggestionsOpen(true); }}>Suggestions</button>
+    {suggestions && suggestionsAvailable && <div className="document-modes" role="group" aria-label={t('Mode du document')}>
+      <button type="button" className="button button-secondary" aria-pressed={!showSuggestions} disabled={suggestions.busy} onClick={() => setSuggestionsOpen(false)}>{t('Modifier')}</button>
+      <button type="button" className="button button-secondary" aria-pressed={showSuggestions} disabled={pending} onClick={() => { setSuggestionsVisited(true); setSuggestionsOpen(true); }}>{t('Suggestions')}</button>
     </div>}
     {suggestionsVisited && suggestionsAvailable && suggestions && <div hidden={!showSuggestions}>
       <DocumentSuggestions text={suggestions.text} transport={suggestions.transport} active={showSuggestions} setBusy={suggestions.setBusy}/>
@@ -254,39 +259,39 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     }
   }}>
     {readOnly ? <DocumentReading document={document}/> : <fieldset className="document-fields" disabled={pending}>
-      <label>Titre du document<textarea rows={1} className="document-title-input" data-document-focus="title" ref={title} maxLength={boardDocumentLimits.title} value={document.title}
+      <label>{t('Titre du document')}<textarea rows={1} className="document-title-input" data-document-focus="title" ref={title} maxLength={boardDocumentLimits.title} value={document.title}
         onChange={event => edit({ ...document, title: event.currentTarget.value })}/></label>
-      {!!document.blocks.length && <ol className="document-blocks" role="list" aria-label="Blocs du document">
+      {!!document.blocks.length && <ol className="document-blocks" role="list" aria-label={t('Blocs du document')}>
         {document.blocks.map((block, index) => <BlockEditor key={block.id} block={block} index={index} count={document.blocks.length}
           update={next => edit({ ...document, blocks: document.blocks.map(entry => entry.id === next.id ? next : entry) })}
           move={moveBlock} remove={removeBlock}/>)}
       </ol>}
       <div className="document-add">
-        <label>Type de bloc<select value={kind} onChange={event => setKind(event.currentTarget.value as BoardDocumentBlockKind)}>
+        <label>{t('Type de bloc')}<select value={kind} onChange={event => setKind(event.currentTarget.value as BoardDocumentBlockKind)}>
           {Object.entries(blockKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <button type="button" className="button button-secondary" data-document-focus="add" disabled={document.blocks.length >= boardDocumentLimits.blocks}
-          onClick={addBlock}>Ajouter un bloc</button>
+          onClick={addBlock}>{t('Ajouter un bloc')}</button>
       </div>
-      {document.blocks.length >= boardDocumentLimits.blocks && <p className="document-hint">Ce document contient le maximum de {boardDocumentLimits.blocks} blocs.</p>}
+      {document.blocks.length >= boardDocumentLimits.blocks && <p className="document-hint">{t('Ce document contient le maximum de {count} blocs.', { count: boardDocumentLimits.blocks })}</p>}
     </fieldset>}
     {stale && !pending && <div className="document-conflict" role="status">
-      <p>Le document a changé sur le tableau. Votre brouillon est encore dans l’éditeur.</p>
+      <p>{t('Le document a changé sur le tableau. Votre brouillon est encore dans l’éditeur.')}</p>
       <div className="document-conflict-actions">
-        {merge && <button type="button" className="button button-secondary" onClick={mergeChanges}>Fusionner les modifications</button>}
+        {merge && <button type="button" className="button button-secondary" onClick={mergeChanges}>{t('Fusionner les modifications')}</button>}
         <button type="button" className="button button-secondary" onClick={() => {
           nextFocus.current = 'title';
           setDraft(null);
           setFailure('');
           setMergeNotice('');
-        }}>Charger le document actuel</button>
+        }}>{t('Charger le document actuel')}</button>
         <button type="button" className="button button-secondary" onClick={() => {
           const anchor = getMergeAnchor?.();
           nextFocus.current = 'title';
           setDraft({ document, base: text, ...(anchor?.text === text && { anchor }) });
           setFailure('');
           setMergeNotice('');
-        }}>Conserver mon document</button>
+        }}>{t('Conserver mon document')}</button>
       </div>
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -294,14 +299,14 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     {pdfExport?.failure && <p className="form-error" role="alert">{pdfExport.failure}</p>}
     {mergeNotice && <p className="document-hint" role="status">{mergeNotice}</p>}
     <div className="dialog-actions">
-      {pending && <span className="document-progress" role="status">Enregistrement…</span>}
-      <button ref={exportButton} type="button" className="button button-secondary" disabled={!canReplicateContent || encoded === null} onClick={exportMarkdown}>Exporter en Markdown</button>
-      {pdfExport?.busy && <span className="document-progress" role="status">Préparation du PDF…</span>}
+      {pending && <span className="document-progress" role="status">{t('Enregistrement…')}</span>}
+      <button ref={exportButton} type="button" className="button button-secondary" disabled={!canReplicateContent || encoded === null} onClick={exportMarkdown}>{t('Exporter en Markdown')}</button>
+      {pdfExport?.busy && <span className="document-progress" role="status">{t('Préparation du PDF…')}</span>}
       {pdfExport && <button type="button" className="button button-secondary" disabled={!pdfExport.available}
         aria-disabled={pdfExport.busy} onClick={() => { if (!pdfExport.busy) pdfExport.start(); }}>
-        Exporter le document publié en PDF
+        {t('Exporter le document publié en PDF')}
       </button>}
-      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || encoded === null || encoded === text}>Enregistrer le document</button>}
+      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || encoded === null || encoded === text}>{t('Enregistrer le document')}</button>}
     </div>
     </form></div>
   </>;

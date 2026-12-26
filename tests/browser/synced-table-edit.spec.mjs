@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const gridText = (points = '3') => serializeTableText([['Sujet', 'Points'], ['Essai', points], ['Relecture', '9']]);
 
@@ -39,7 +39,7 @@ async function fixture(page, participant, sourceRole, destinationRole = 'editor'
   const marker = randomUUID();
   const { draftScope } = await (await page.request.get(destinationPath)).json();
   const linked = await page.request.post(`${destinationPath}/synced-copies`, {
-    headers: { 'X-MonApp-Account': owner.id },
+    headers: { 'X-Canevif-Account': owner.id },
     data: { id: marker, sourceBoardId: source.id, sourceObjectId: grid.id, draftScope, x: 10, y: 25 },
   });
   expect(linked.status()).toBe(201);
@@ -55,6 +55,7 @@ async function fixture(page, participant, sourceRole, destinationRole = 'editor'
   await participant.goto(`/?board=${destination}#object=${marker}`);
   await participant.bringToFront();
   await expect(participant.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(participant);
   const open = participant.getByText('Lire la grille synchronisée', { exact: true });
   await expect(open).toBeVisible({ timeout: 16_000 });
   await open.click();
@@ -65,7 +66,7 @@ async function fixture(page, participant, sourceRole, destinationRole = 'editor'
     save: participant.getByRole('button', { name: 'Enregistrer les cellules', exact: true }),
     points: panel.getByRole('textbox', { name: 'Cellule B2', exact: true }),
     columnFields: async () => (await page.request.get(`${sourcePath}/table-fields/${grid.id}`,
-      { headers: { 'X-MonApp-Table-Relations': '1' } })).json() };
+      { headers: { 'X-Canevif-Table-Relations': '1' } })).json() };
 }
 
 test('linked cell edits require both edit roles and publish only to the original board', async ({ page, browser, baseURL }) => {
@@ -80,7 +81,7 @@ test('linked cell edits require both edit roles and publish only to the original
     await expect(f.edit).toBeVisible({ timeout: 16_000 });
     const [sourceBefore, destinationBefore, columnFields, cookie] = await Promise.all([
       f.snapshot(f.sourcePath), f.snapshot(f.destinationPath), f.columnFields(),
-      page.context().cookies(baseURL).then(cookies => cookies.find(item => item.name === 'monapp_session')),
+      page.context().cookies(baseURL).then(cookies => cookies.find(item => item.name === 'canevif_session')),
     ]);
     watcher = connectBoard(baseURL, f.source.id, `${cookie.name}=${cookie.value}`);
     await watcher.open;
@@ -106,7 +107,7 @@ test('linked cell edits require both edit roles and publish only to the original
     await expect(participant.getByText('Cellules enregistrées.', { exact: true })).toBeVisible();
     expect(writes).toHaveLength(1);
     const submitted = writes[0].postDataJSON();
-    expect(await writes[0].headerValue('X-MonApp-Account')).toBe(f.actor.id);
+    expect(await writes[0].headerValue('X-Canevif-Account')).toBe(f.actor.id);
     expect(submitted).toEqual({ id: expect.any(String), draftScope: expect.any(String), expectedText: gridText(),
       expectedTableFields: columnFields, text: gridText('12,5') });
     const published = await watcher.next(event => event.type === 'op' && event.op.id === submitted.id);
@@ -130,7 +131,7 @@ test('linked cell edits require both edit roles and publish only to the original
 
 test('an original change during submission refreshes the comparison before a second linked edit', async ({ browser }) => {
   const database = await temporaryDatabase();
-  const app = createMonAppServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
+  const app = createCanevifServer({ dbPath: database.path, secureCookies: false, authRateLimit: false });
   const held = Promise.withResolvers();
   const paused = Promise.withResolvers();
   let holdPath;
@@ -161,7 +162,7 @@ test('an original change during submission refreshes the comparison before a sec
     participant.on('request', request => { if (f.isWrite(request)) writes.push(request.postDataJSON()); });
     holdPath = f.endpoint;
     const initialFields = await f.columnFields();
-    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -218,6 +219,26 @@ test('permission to edit only the original leaves the destination panel in read-
   }
 });
 
+test('during a private round, a linked cell says why it waits and keeps what was typed', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const participant = await context.newPage();
+    const f = await fixture(page, participant, 'editor');
+    await f.edit.click();
+    await f.points.fill('5');
+    const started = await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    const { round } = await started.json();
+    await f.save.click();
+    await expect(participant.getByText('Le mode privé est en cours : ce texte n’a pas été montré aux autres.', { exact: false })).toBeVisible();
+    await expect(f.points).toHaveValue('5');
+    expect((await f.snapshot(f.sourcePath)).objects[0].text).toBe(gridText());
+    expect((await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    await f.save.click();
+    await expect.poll(async () => (await f.snapshot(f.sourcePath)).objects[0].text).toBe(gridText('5'));
+  } finally { await context.close(); }
+});
+
 test('linked Kanban stages one guarded cell with drag and keyboard on the original row', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   let watcher;
@@ -230,7 +251,7 @@ test('linked Kanban stages one guarded cell with drag and keyboard on the origin
     const task = name => lane(name).getByRole('article', { name: 'Essai (ligne 2)', exact: true });
     const [beforeSource, beforeDestination, fields, cookie] = await Promise.all([
       f.snapshot(f.sourcePath), f.snapshot(f.destinationPath), f.columnFields(),
-      page.context().cookies(baseURL).then(cookies => cookies.find(item => item.name === 'monapp_session')),
+      page.context().cookies(baseURL).then(cookies => cookies.find(item => item.name === 'canevif_session')),
     ]);
     expect(fields.rowLayout).toEqual(f.rowLayout);
     watcher = connectBoard(baseURL, f.source.id, `${cookie.name}=${cookie.value}`);
@@ -312,7 +333,7 @@ test('linked timeline keeps its period and saves both dates in one source revisi
       f.snapshot(f.sourcePath), f.snapshot(f.destinationPath), f.columnFields(), page.context().cookies(baseURL),
     ]);
     expect(fields.rowLayout).toEqual(f.rowLayout);
-    const cookie = cookies.find(item => item.name === 'monapp_session');
+    const cookie = cookies.find(item => item.name === 'canevif_session');
     watcher = connectBoard(baseURL, f.source.id, `${cookie.name}=${cookie.value}`);
     await watcher.open;
     await watcher.next(event => event.type === 'snapshot');
@@ -410,7 +431,7 @@ test('a concurrent original change rejects linked timeline dates without writing
       await held.promise;
       await route.continue();
     });
-    const cookie = cookies.find(item => item.name === 'monapp_session');
+    const cookie = cookies.find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.source.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
     const { draftScope, revision } = await writer.next(message => message.type === 'snapshot');
@@ -469,7 +490,7 @@ test('replacing a linked grid marker discards its pending date draft', async ({ 
     const actorBoard = await participant.request.get(f.destinationPath);
     expect(actorBoard.ok()).toBe(true);
     const { draftScope: actorScope } = await actorBoard.json();
-    const cookie = cookies.find(item => item.name === 'monapp_session');
+    const cookie = cookies.find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.destination, `${cookie.name}=${cookie.value}`);
     await writer.open;
     const { draftScope, revision } = await writer.next(message => message.type === 'snapshot');
@@ -496,7 +517,7 @@ test('replacing a linked grid marker discards its pending date draft', async ({ 
     expect(writes).toHaveLength(0);
 
     const rejected = await participant.request.patch(f.endpoint, {
-      headers: { 'X-MonApp-Account': f.actor.id },
+      headers: { 'X-Canevif-Account': f.actor.id },
       data: { id: randomUUID(), draftScope: actorScope, expectedText: f.grid.text,
         expectedTableFields: fields, text: timelineText('2032-03-16', '2032-03-31') },
     });

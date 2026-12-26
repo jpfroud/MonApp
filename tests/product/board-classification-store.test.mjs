@@ -16,7 +16,7 @@ const catalog = { labels: [publicLabel, internal, secret], defaultId: internal.i
 const restrictedFloor = { ...internal, restrictReplication: true };
 const floorCatalog = { labels: [publicLabel, restrictedFloor, { ...secret, restrictReplication: false }], defaultId: restrictedFloor.id };
 
-function fixture(t, path = ':memory:') {
+function fixture(t, path = ':memory:', options = {}) {
   const archivedAt = Date.UTC(2026, 3, 1);
   let archiveTime = archivedAt;
   const db = new DatabaseSync(path);
@@ -35,7 +35,7 @@ function fixture(t, path = ':memory:') {
     ${boardClassificationSchema}
     ${boardArchiveSchema}
     INSERT INTO board_archive_dates VALUES ('archived', 'owner', ${archivedAt});`);
-  const service = createBoardClassification(db, { archiveNow: () => archiveTime });
+  const service = createBoardClassification(db, { archiveNow: () => archiveTime, ...options });
   function transaction(action) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -168,7 +168,7 @@ test('protects labels used by recoverable boards until the shared cutoff and enf
 });
 
 test('reopens persisted draft and classifications while preserving rollback of an uncommitted assignment', t => {
-  const directory = mkdtempSync(join(tmpdir(), 'monapp-classification-'));
+  const directory = mkdtempSync(join(tmpdir(), 'canevif-classification-'));
   const path = join(directory, 'classification.sqlite');
   const f = fixture(t, path);
   t.after(() => {
@@ -321,4 +321,24 @@ test('manually retaining an automatic label while lifting its inherited restrict
   assert.equal(committed.classification.automatic, undefined);
   assert.deepEqual(f.service.label('new', 'org-a'), secret);
   assert.equal(f.db.prepare('SELECT COUNT(*) AS count FROM board_classification_manual_overrides').get().count, 0);
+});
+
+test('with several administrators, neither a detection change nor a new order of levels lifts a copy restriction', t => {
+  const f = fixture(t, ':memory:', { keepsRestriction: () => true });
+  const guarded = { ...secret, restrictReplication: true };
+  f.save(0, { labels: [publicLabel, internal, guarded], defaultId: internal.id });
+  f.publish(1);
+  f.init('new');
+  const auto = input => f.transaction(() => f.service.applyAutomatic('new', 'org-a', input));
+  assert.equal(auto({ catalogVersion: 1, classificationVersion: 0, suggestedId: guarded.id }).changed, true);
+  for (const suggestedId of [null, publicLabel.id]) {
+    assert.deepEqual(auto({ catalogVersion: 1, classificationVersion: 1, suggestedId }), { changed: false });
+  }
+  f.save(f.service.admin('org-a').version, { labels: [guarded, publicLabel, internal], defaultId: internal.id });
+  f.publish(f.service.admin('org-a').version);
+  const { catalogVersion } = f.service.read('new', 'org-a');
+  assert.deepEqual(auto({ catalogVersion, classificationVersion: 1, suggestedId: guarded.id }), { changed: false });
+  assert.equal(f.service.label('new', 'org-a').restrictReplication, true);
+  // Le propriétaire du tableau garde la main, avec un motif.
+  assert.equal(f.assign('new', 1, catalogVersion, internal.id, 'Relu').changed, true);
 });

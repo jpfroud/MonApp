@@ -1,6 +1,10 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { drawingLookFields } from './drawing-looks.mjs';
+import { shownFrame } from './frame-appearance.mjs';
 import { boardObjectInput, invalid, RequestError, requireRecord } from './validation.mjs';
 import { embedParentOrigin, versionEmbedId } from './version-embeds.mjs';
+import { concealCovered } from './outline-covered-view.mjs';
 
 const dayMs = 86_400_000;
 const leaseLimitMs = 8_000;
@@ -9,13 +13,13 @@ const maximumObjectBytes = 128 * 1024;
 const maximumBytes = 2 * 1024 * 1024;
 const maximumInspectedBytes = 4 * 1024 * 1024;
 const timestamp = "CAST(round(unixepoch('subsec') * 1000) AS INTEGER)";
-const domain = 'monapp-live-board-embed\0';
+const domain = `${sealedName}-live-board-embed\0`;
 const digestFormat = /^[0-9a-f]{64}$/u;
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);
 const renderFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text', 'color', 'fill', 'stroke', 'shape', 'strokeWidth',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'opacity', 'fontSize', 'textColor',
-  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'layer', 'points'];
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'opacity', 'fontSize', 'textColor',
+  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'turned', 'layer', 'points', 'frameTitleHidden', ...drawingLookFields];
 
 export const liveBoardEmbedSchema = `
   CREATE TABLE IF NOT EXISTS board_live_embeds (
@@ -67,9 +71,9 @@ export const liveBoardEmbedSchema = `
 `;
 
 export function liveBoardEmbedOrigin(env, secureCookies) {
-  if (env.MONAPP_LIVE_BOARD_EMBEDS !== '1') return null;
-  const origin = embedParentOrigin(env.MONAPP_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('MONAPP_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin');
+  if (env.CANEVIF_LIVE_BOARD_EMBEDS !== '1') return null;
+  const origin = embedParentOrigin(env.CANEVIF_PUBLIC_ORIGIN);
+  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin');
   return origin;
 }
 
@@ -90,8 +94,13 @@ function summary(row) {
     createdAt: iso(row.created_at), expiresAt: iso(row.expires_at) };
 }
 
+// Ce qu’il faut d’un objet trop lourd pour savoir ce qu’il cache. Une seule lecture par objet : le reste de son contenu ne sort pas.
+const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'shape', 'frameParentId', 'fromId', 'toId', 'gridArea', 'fontSize', 'frameTitleHidden'];
+const placed = ({ place }) => Object.fromEntries(JSON.parse(place).map((value, index) => [placeFields[index], value]));
+
 function publicObjects(rows) {
   const candidates = new Map();
+  const scene = [];
   let bytes = 0;
   let counted = 0;
   for (const { payload } of rows) {
@@ -100,21 +109,28 @@ function publicObjects(rows) {
     bytes += Buffer.byteLength(payload);
     if (bytes > maximumInspectedBytes) throw projectionLimit();
     const source = JSON.parse(payload);
+    scene.push(source);
     if (!publiclyRenderable.has(source?.type) || source.cardDependency) continue;
-    const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
+    const shown = shownFrame(source);
+    const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(shown, key)).map(key => [key, shown[key]]));
+    if (fields.frameTitleHidden) delete fields.text;
     const { frameParentId, fromId, toId, mindMapParentId } = source;
-    candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId });
+    candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId, branchLabel: source.mindMapBranchLabel });
   }
-  return [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId }) => {
+  const objects = [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId, branchLabel }) => {
     if (candidates.get(frameParentId)?.fields.type === 'frame') fields.frameParentId = frameParentId;
     if (candidates.has(fromId)) fields.fromId = fromId;
     if (candidates.has(toId)) fields.toId = toId;
-    if (candidates.has(mindMapParentId)) fields.mindMapParentId = mindMapParentId;
+    if (candidates.has(mindMapParentId)) {
+      fields.mindMapParentId = mindMapParentId;
+      if (branchLabel) fields.mindMapBranchLabel = branchLabel;
+    }
     return boardObjectInput(fields);
   });
+  return { objects, scene };
 }
 
-export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCurrentSession, readBackground, appOrigin = null, now = Date.now }) {
+export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCurrentSession, readBackground, readOutlineCovers = () => [], appOrigin = null, now = Date.now }) {
   const personal = `b.archived = 0
     AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM board_classifications c WHERE c.board_id = b.id)
@@ -129,6 +145,8 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
       AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = e.owner_id AND s.active = 0)`);
   const objectRows = db.prepare(`SELECT CASE WHEN length(CAST(payload AS BLOB)) <= ? THEN payload END AS payload
     FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id LIMIT ?`);
+  const heavyPlaces = db.prepare(`SELECT json_extract(payload, ${placeFields.map(field => `'$.${field}'`).join(', ')}) AS place
+    FROM board_objects WHERE board_id = ? AND deleted = 0 AND length(CAST(payload AS BLOB)) > ?`);
   const insert = db.prepare(`INSERT INTO board_live_embeds (id, board_id, owner_id, parent_origin, days, created_at, expires_at, digest)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const remove = db.prepare(`UPDATE board_live_embeds SET digest = NULL, retired_at = ?, reason = 'revoked'
@@ -157,9 +175,12 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
   }
 
   function payload(boardId, name, expiresAt) {
-    const objects = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
+    const { objects: source, scene } = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
+    const covers = readOutlineCovers(boardId);
+    if (covers.length) scene.push(...heavyPlaces.all(boardId, maximumObjectBytes).map(placed));
+    const { objects, hidden, names } = concealCovered(source, covers, scene);
     const body = JSON.stringify({ title: name, objects,
-      frameIds: objects.filter(object => object.type === 'frame' && !object.frameParentId).map(object => object.id),
+      frameIds: source.filter(object => object.type === 'frame' && !object.frameParentId).flatMap(({ id }) => hidden.has(id) ? names.get(id) ?? [] : id),
       background: readBackground(boardId), expiresAt: iso(expiresAt) });
     if (Buffer.byteLength(body) > maximumBytes) throw projectionLimit();
     return body;

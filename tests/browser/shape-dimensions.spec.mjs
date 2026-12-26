@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dimensions = view => view.getByTestId('shape-dimensions');
-const toggle = view => button(view, 'Afficher les dimensions des formes');
-
 test('shape dimensions follow drawing and resizing without changing collaborative state before commit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
@@ -46,21 +44,17 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
       return { w, h };
     };
 
-    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-    await expect(dimensions(page)).toHaveCount(0);
-    await expect(toggle(reader)).toHaveCount(0);
-    await toggle(page).press('Enter');
-    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(dimensions(page)).toBeHidden();
     await expect(dimensions(page)).toBeHidden();
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Affichage');
     await button(page, 'Apparence du tableau').click();
     const appearance = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
     await appearance.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true }).check();
     await button(appearance, 'Fermer').click();
-    await button(page, 'Choisir une forme').click();
-    const picker = page.getByRole('dialog', { name: 'Choisir une forme', exact: true });
-    await button(picker, 'Parallélogramme').click();
+    // Le panneau pose une forme toute faite ; c’est l’outil armé par sa touche qui la dessine.
+    await armTool(page, 'r');
 
     await startDrag(await screen(-58, -45), { x: 161, y: 93 });
     await expect(dimensions(page)).toHaveText('144 × 96');
@@ -68,11 +62,12 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     expect(drawn.w).toBeGreaterThan(30);
     expect(drawn.h).toBeGreaterThan(30);
     expect(await snapshot()).toEqual(before);
-    await expect(dimensions(reader)).toHaveCount(0);
+    await expect(dimensions(reader)).toBeHidden();
     await page.mouse.up();
     await expect(dimensions(page)).toBeHidden();
     await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 1);
-    const created = (await snapshot()).objects.find(object => object.shape === 'parallelogram');
+    const created = (await snapshot()).objects.find(object => object.id !== locked.id);
+    expect(created).toMatchObject({ type: 'rect' });
     expect(created.w).toBeCloseTo(drawn.w, 1);
     expect(created.h).toBeCloseTo(drawn.h, 1);
 
@@ -107,12 +102,36 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     await expect(dimensions(page)).toBeHidden();
     await page.mouse.up();
     expect(await snapshot()).toEqual(state);
-    await expect(dimensions(reader)).toHaveCount(0);
+    await expect(dimensions(reader)).toBeHidden();
 
-    await toggle(page).press('Space');
-    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-    await expect(dimensions(page)).toHaveCount(0);
+    await expect(dimensions(page)).toBeHidden();
   } finally { await context.close(); }
+});
+
+test('une forme de la palette affiche aussi ses dimensions pendant son redimensionnement', async ({ page }) => {
+  await registerByApi(page, 'Sacha Parallélogramme');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const form = { id: randomUUID(), type: 'rect', shape: 'parallelogram', x: -72, y: -48, w: 144, h: 96 };
+  const made = await page.request.post('/api/boards/import', { data: { name: 'Mesures d’une forme', objects: [form] } });
+  expect(made.status()).toBe(201);
+  const { board } = await made.json();
+  const path = '/api/boards/' + board.id;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => (await (await page.request.get(path)).json()).objects[0];
+  await page.goto('/?board=' + board.id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('.zoom-percent')).toHaveText('100%');
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.click(middle.x, middle.y);
+  await page.mouse.move(middle.x + 72, middle.y + 48);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 112, middle.y + 78, { steps: 6 });
+  await expect(dimensions(page)).toHaveText('184 × 126');
+  expect(await read()).toMatchObject(form);
+  await page.mouse.up();
+  await expect(dimensions(page)).toBeHidden();
+  await expect.poll(read).toMatchObject({ ...form, w: 184, h: 126 });
 });
 
 test('drawing dimensions and persisted rectangles use the same raw threshold with grid snapping', async ({ page }) => {
@@ -133,8 +152,8 @@ test('drawing dimensions and persisted rectangles use the same raw threshold wit
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
 
-  await toggle(page).click();
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, 'Apparence du tableau').click();
   const appearance = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
   await appearance.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true }).check();
@@ -142,8 +161,7 @@ test('drawing dimensions and persisted rectangles use the same raw threshold wit
 
   const canvas = page.getByTestId('board-canvas');
   const startDrag = async (x, y, dx) => {
-    await button(page, 'Choisir une forme').click();
-    await button(page.getByRole('dialog', { name: 'Choisir une forme', exact: true }), 'Rectangle').click();
+    await armTool(page, 'r');
     const bounds = await canvas.boundingBox();
     const screenX = bounds.x + bounds.width / 2 + x;
     const screenY = bounds.y + bounds.height / 2 + y;

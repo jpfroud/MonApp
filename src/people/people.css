@@ -1,0 +1,26 @@
+.people-page { display: grid; min-width: 0; gap: 16px; }
+.people-back { justify-self: start; }
+.people-page .home-chips { margin-bottom: 0; }
+.people-scroll { min-width: 0; overflow-x: auto; }
+.people-table input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-strong); }
+.people-table tbody th { font-weight: 400; }
+.people-table small { display: block; color: #5f6e7c; font-size: 13px; overflow-wrap: anywhere; }
+.people-table select { min-height: 36px; padding: 0 8px; border: 1px solid #d3dbe2; border-radius: 9px; background: #fff; color: var(--ink); font-size: 13.5px; }
+.people-name a { color: inherit; }
+.people-name { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.people-name > span:last-child { min-width: 0; }
+@media (max-width: 839px) {
+  .people-table, .people-table tbody { display: block; }
+  .people-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .people-table tr { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 0; padding: 12px 14px; border-top: 1px solid var(--home-line); }
+  .people-table tbody > tr:first-child { border-top: 0; }
+  .people-table tbody > tr > :is(th, td), .people-table tbody > tr > td:first-child { padding: 2px 0; border: 0; }
+  .people-table td[data-label] { display: flex; grid-column: 2; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+  .people-table td[data-label]::before { color: #5f6e7c; content: attr(data-label); }
+}
+@media (min-width: 840px) {
+  .people-page .people-table:not([data-compact]) thead th:first-child { width: 48px; min-width: 0; }
+  .people-table tbody th { min-width: 230px; }
+  .people-page .admin-toolbar > .button-secondary { margin-left: auto; }
+  .people-page .admin-toolbar > .button-secondary + .button { margin-left: 0; }
+}

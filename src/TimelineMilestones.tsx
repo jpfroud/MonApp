@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { calendarDate, formatTimelineDate, parseCalendarDay, type TimelineColumn, type TimelineRange } from './timeline';
 import { timelineMilestoneColorLabels, timelineMilestoneColors, timelineMilestoneLimit, timelineMilestoneTitleLimit,
   type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneColor, type TimelineMilestoneState } from './timeline-milestone';
+import { t } from './i18n/text.ts';
 
 type Draft = { kind: 'create'; value: TimelineMilestone }
   | { kind: 'edit'; value: TimelineMilestone; original: TimelineMilestone }
@@ -41,7 +42,7 @@ export function useTimelineMilestoneState(access?: TimelineMilestoneAccess) {
     }).catch(cause => {
       if (controller.signal.aborted) return;
       if ([401, 403, 404].some(status => status === errorStatus(cause))) setSnapshot(undefined);
-      setReadError(errorMessage(cause, 'Les jalons sont indisponibles. Réessayez.'));
+      setReadError(errorMessage(cause, t('Les jalons sont indisponibles. Réessayez.')));
     });
     return () => controller.abort();
   }, [accept, read, request, version]);
@@ -65,7 +66,7 @@ export function TimelineMilestoneRail({ milestones, columns, range }: {
     else visible.set(day, [milestone]);
   }
   return <div className="timeline-milestone-rail" aria-hidden="true">
-    <strong>Jalons</strong>
+    <strong>{t('Jalons')}</strong>
     <div className="timeline-milestone-track">
       {columns.map(column => <i key={column.startDay} style={{ insetInlineStart: `${column.leftPercent}%` }}/>)}
       {Array.from(visible, ([day, entries]) => <span key={day} className="timeline-milestone-mark"
@@ -162,11 +163,11 @@ export default function TimelineMilestones({ access, state, anchor, range, navig
     if (draft.kind !== 'remove') {
       const title = normalizedTitle(draft.value.title);
       if (parseCalendarDay(draft.value.date) === null || !title || !timelineMilestoneColors.includes(draft.value.color)) {
-        setFailure('Saisissez une date valide et un titre de 1 à 120 caractères sur une ligne.');
+        setFailure(t('Saisissez une date valide et un titre de 1 à 120 caractères sur une ligne.'));
         return;
       }
       if (next.length >= timelineMilestoneLimit) {
-        setFailure(`La chronologie accepte jusqu’à ${timelineMilestoneLimit} jalons.`);
+        setFailure(t('La chronologie accepte jusqu’à {count} jalons.', { count: timelineMilestoneLimit }));
         return;
       }
       next = [...next, { ...draft.value, title }];
@@ -183,14 +184,14 @@ export default function TimelineMilestones({ access, state, anchor, range, navig
       accept(result);
       setWaitingVersion(null);
       close();
-      setNotice(draft.kind === 'remove' ? 'Jalon supprimé.' : 'Jalon enregistré.');
+      setNotice(draft.kind === 'remove' ? t('Jalon supprimé.') : t('Jalon enregistré.'));
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (isConflict(cause)) {
         setWaitingVersion(snapshot.version);
-        setFailure('Les jalons ont changé. Votre brouillon est conservé.');
+        setFailure(t('Les jalons ont changé. Votre brouillon est conservé.'));
         refresh();
-      } else setFailure(errorMessage(cause, 'Le jalon n’a pas pu être enregistré. Réessayez.'));
+      } else setFailure(errorMessage(cause, t('Le jalon n’a pas pu être enregistré. Réessayez.')));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -201,63 +202,63 @@ export default function TimelineMilestones({ access, state, anchor, range, navig
 
   return <section className="timeline-milestones" aria-labelledby={headingId}>
     <div className="timeline-edit-heading">
-      <h3 id={headingId} ref={heading} tabIndex={-1}>Jalons</h3>
+      <h3 id={headingId} ref={heading} tabIndex={-1}>{t('Jalons')}</h3>
       {access.canEdit && <button type="button" className="button button-secondary" disabled={!writable || !!draft || !hasCapacity}
-        onClick={event => open({ kind: 'create', value: { id: crypto.randomUUID(), date: calendarDate(anchor) ?? '', title: '', color: 'teal' } }, event.currentTarget)}>Ajouter un jalon</button>}
+        onClick={event => open({ kind: 'create', value: { id: crypto.randomUUID(), date: calendarDate(anchor) ?? '', title: '', color: 'teal' } }, event.currentTarget)}>{t('Ajouter un jalon')}</button>}
     </div>
     {readError && <div className="timeline-milestone-feedback"><p className="form-error" role="alert">{readError}</p>
-      <button type="button" className="text-button" onClick={refresh}>Actualiser les jalons</button></div>}
-    {!snapshot && !readError && <p className="timeline-milestone-hint" role="status">Chargement des jalons…</p>}
-    {snapshot && !milestones.length && <p className="timeline-milestone-hint">Aucun jalon.</p>}
-    {snapshot && access.canEdit && !hasCapacity && <p className="timeline-milestone-hint">Limite de {timelineMilestoneLimit} jalons atteinte.</p>}
+      <button type="button" className="text-button" onClick={refresh}>{t('Actualiser les jalons')}</button></div>}
+    {!snapshot && !readError && <p className="timeline-milestone-hint" role="status">{t('Chargement des jalons…')}</p>}
+    {snapshot && !milestones.length && <p className="timeline-milestone-hint">{t('Aucun jalon.')}</p>}
+    {snapshot && access.canEdit && !hasCapacity && <p className="timeline-milestone-hint">{t('Limite de {count} jalons atteinte.', { count: timelineMilestoneLimit })}</p>}
     {!!milestones.length && <ul className="timeline-milestone-list">
       {milestones.map(({ milestone, day }) => <li key={milestone.id}>
         <div className="timeline-milestone-name">
           <span className="timeline-milestone-color" data-color={milestone.color} aria-hidden="true"/>
           <div><strong>{milestone.title}</strong><p><time dateTime={milestone.date}>{formatTimelineDate(day)}</time>
-            {(day < range.startDay || day > range.endDay) && ' · Hors période'}</p></div>
+            {(day < range.startDay || day > range.endDay) && t(' · Hors période')}</p></div>
         </div>
         <div className="timeline-nav">
-          <button type="button" className="text-button" aria-label={`Aller à ce jalon · ${milestone.title}`} onClick={() => navigate(day)}>Aller à ce jalon</button>
+          <button type="button" className="text-button" aria-label={t('Aller à ce jalon · {title}', { title: milestone.title })} onClick={() => navigate(day)}>{t('Aller à ce jalon')}</button>
           {access.canEdit && <>
-            <button type="button" className="text-button" aria-label={`Modifier le jalon · ${milestone.title}`} disabled={!writable || !!draft}
-              onClick={event => open({ kind: 'edit', value: milestone, original: milestone }, event.currentTarget)}>Modifier</button>
-            <button type="button" className="text-button" aria-label={`Supprimer le jalon · ${milestone.title}`} disabled={!writable || !!draft}
-              onClick={event => open({ kind: 'remove', original: milestone }, event.currentTarget)}>Supprimer</button>
+            <button type="button" className="text-button" aria-label={t('Modifier le jalon · {title}', { title: milestone.title })} disabled={!writable || !!draft}
+              onClick={event => open({ kind: 'edit', value: milestone, original: milestone }, event.currentTarget)}>{t('Modifier')}</button>
+            <button type="button" className="text-button" aria-label={t('Supprimer le jalon · {title}', { title: milestone.title })} disabled={!writable || !!draft}
+              onClick={event => open({ kind: 'remove', original: milestone }, event.currentTarget)}>{t('Supprimer')}</button>
           </>}
         </div>
       </li>)}
     </ul>}
     {draft && <form className="timeline-edit timeline-milestone-edit" onSubmit={event => void submit(event)}>
-      <h4 ref={editorHeading} tabIndex={-1}>{draft.kind === 'remove' ? `Supprimer « ${draft.original.title} »` : draft.kind === 'edit' ? 'Modifier le jalon' : 'Nouveau jalon'}</h4>
+      <h4 ref={editorHeading} tabIndex={-1}>{draft.kind === 'remove' ? t('Supprimer « {title} »', { title: draft.original.title }) : draft.kind === 'edit' ? t('Modifier le jalon') : t('Nouveau jalon')}</h4>
       {editable && <div className="timeline-milestone-fields">
-        <label>Titre du jalon<input value={editable.title} required maxLength={timelineMilestoneTitleLimit} readOnly={!writable}
+        <label>{t('Titre du jalon')}<input value={editable.title} required maxLength={timelineMilestoneTitleLimit} readOnly={!writable}
           onChange={event => change({ title: event.currentTarget.value })}/></label>
-        <label>Date du jalon<input type="date" value={editable.date} required min="0001-01-01" max="9999-12-31" readOnly={!writable}
+        <label>{t('Date du jalon')}<input type="date" value={editable.date} required min="0001-01-01" max="9999-12-31" readOnly={!writable}
           onChange={event => change({ date: event.currentTarget.value })}/></label>
-        <label>Couleur du jalon<select value={editable.color} disabled={!writable}
+        <label>{t('Couleur du jalon')}<select value={editable.color} disabled={!writable}
           onChange={event => change({ color: event.currentTarget.value as TimelineMilestoneColor })}>
           {timelineMilestoneColors.map(color => <option key={color} value={color}>{timelineMilestoneColorLabels[color]}</option>)}
         </select></label>
       </div>}
       {conflict && <div className="timeline-conflict" role="alert">
-        <p>{registered ? 'Ce jalon a changé pendant votre saisie.' : 'Ce jalon a été supprimé.'}</p>
+        <p>{registered ? t('Ce jalon a changé pendant votre saisie.') : t('Ce jalon a été supprimé.')}</p>
         {draft.kind === 'edit' && registered && <div className="timeline-nav">
           <button type="button" className="text-button" disabled={saving} onClick={() => {
             setDraft({ kind: 'edit', original: registered, value: registered }); setFailure('');
-          }}>Reprendre le jalon enregistré</button>
-          <button type="button" className="text-button" disabled={!writable} onClick={keepDraft}>Garder mon brouillon</button>
+          }}>{t('Reprendre le jalon enregistré')}</button>
+          <button type="button" className="text-button" disabled={!writable} onClick={keepDraft}>{t('Garder mon brouillon')}</button>
         </div>}
         {draft.kind !== 'remove' && (!registered || draft.kind === 'create') && writable && hasCapacity && <button type="button" className="text-button" onClick={() => {
           setDraft({ kind: 'create', value: { ...draft.value, id: crypto.randomUUID() } }); setFailure('');
-        }}>Créer un nouveau jalon avec ce brouillon</button>}
+        }}>{t('Créer un nouveau jalon avec ce brouillon')}</button>}
       </div>}
       <div className="timeline-nav">
-        <button type="button" className="text-button" disabled={saving} onClick={close}>Annuler</button>
-        {awaitingRefresh && !readError && <button type="button" className="text-button" disabled={saving} onClick={refresh}>Actualiser les jalons</button>}
+        <button type="button" className="text-button" disabled={saving} onClick={close}>{t('Annuler')}</button>
+        {awaitingRefresh && !readError && <button type="button" className="text-button" disabled={saving} onClick={refresh}>{t('Actualiser les jalons')}</button>}
         {access.canEdit && <button type="submit" className="button button-primary" disabled={!writable || conflict || awaitingRefresh
           || (draft.kind === 'create' && !hasCapacity && !registered) || Boolean(editable && (!normalizedTitle(editable.title) || !editable.date))}>
-          {saving ? 'Enregistrement…' : draft.kind === 'remove' ? 'Confirmer la suppression' : 'Enregistrer le jalon'}
+          {saving ? t('Enregistrement…') : draft.kind === 'remove' ? t('Confirmer la suppression') : t('Enregistrer le jalon')}
         </button>}
       </div>
     </form>}

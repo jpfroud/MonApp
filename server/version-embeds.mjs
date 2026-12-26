@@ -1,6 +1,9 @@
+import { sealedName } from './former-name.mjs';
+import { boardWord } from './board-words.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { detachVideoAttachment, identifier, invalid, RequestError, requireRecord, stripCardAssignee } from './validation.mjs';
 import { projectVersionEmbedFrame } from './version-embed-scene.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
 
 const dayMs = 86_400_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -80,9 +83,9 @@ function httpsOrigin(value) {
 export { httpsOrigin as embedParentOrigin };
 
 export function versionEmbedOrigin(env, secureCookies) {
-  if (env.MONAPP_VERSION_EMBEDS !== '1') return null;
-  const origin = httpsOrigin(env.MONAPP_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('MONAPP_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
+  if (env.CANEVIF_VERSION_EMBEDS !== '1') return null;
+  const origin = httpsOrigin(env.CANEVIF_PUBLIC_ORIGIN);
+  if (!secureCookies || !origin) throw new Error('CANEVIF_VERSION_EMBEDS requires secure cookies and a canonical HTTPS public origin with a DNS or loopback host');
   return origin;
 }
 
@@ -113,13 +116,13 @@ export function versionEmbedBearer(request) {
 }
 
 function tokenDigest(token) {
-  return createHash('sha256').update('monapp-version-embed\0').update(token).digest();
+  return createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest();
 }
 
 function digestForScope(digest, frameId) {
   // The historical server can only derive the whole-board digest from the token.
   // It must never accept a frame token and serve the entire snapshot after rollback.
-  return frameId ? createHash('sha256').update('monapp-version-embed-frame\0').update(frameId).update('\0').update(digest).digest() : digest;
+  return frameId ? createHash('sha256').update(`${sealedName}-version-embed-frame\0`).update(frameId).update('\0').update(digest).digest() : digest;
 }
 
 function portableObject(source) {
@@ -136,7 +139,7 @@ function summary(row) {
     createdAt: iso(row.created_at), expiresAt: iso(row.expires_at), ...(row.frame_id && { frameId: row.frame_id }) };
 }
 
-export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin = null, now = Date.now }) {
+export function createVersionEmbeds(db, { transaction, requireOwner, readTags = () => [], appOrigin = null, now = Date.now }) {
   const personal = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
   const metadata = `SELECT e.*, v.name, s.frame_id FROM board_version_embeds e
     JOIN board_versions v ON v.id = e.version_id AND v.board_id = e.board_id
@@ -178,6 +181,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
 
   return {
     eligible,
+    isPublished: boardId => Boolean(current.get(boardId, now())),
     current(boardId, userId) {
       return transaction(() => {
         authorizeOwner(boardId, userId);
@@ -205,7 +209,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
         const version = publishable.get(boardId, versionId);
         if (!version) throw unavailable();
         if (frameId && !projectVersionEmbedFrame(JSON.parse(content.get(boardId, versionId).snapshot), frameId)) {
-          throw invalid('Choisissez un cadre de cette version.');
+          throw invalid('Choisissez une zone de cette version.');
         }
         const expiresAt = time + days * dayMs;
         expireBoard.run(boardId, time);
@@ -239,16 +243,20 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
         const version = content.get(row.board_id, row.version_id);
         if (!version) throw unavailable();
         const objects = JSON.parse(version.snapshot);
+        const colors = visible => {
+          const tagColors = carriedTagColors(readTags(row.board_id), visible);
+          return tagColors.length ? { tagColors } : {};
+        };
         if (row.frame_id) {
           const scoped = projectVersionEmbedFrame(objects, row.frame_id);
           if (!scoped) throw unavailable();
           const frame = scoped.find(object => object.id === row.frame_id);
-          const title = Array.from(frame.text?.trim() || 'Cadre publié').slice(0, 120).join('');
-          return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], expiresAt };
+          const title = Array.from(frame.text?.trim() || boardWord('publishedArea')).slice(0, 120).join('');
+          return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], ...colors(scoped), expiresAt };
         }
         const presentation = version.presentation ? JSON.parse(version.presentation) : null;
         return { title: row.name, objects: objects.map(portableObject), frameIds: presentation?.frameIds ?? [],
-          ...(presentation?.background !== undefined && { background: presentation.background }), expiresAt };
+          ...(presentation?.background !== undefined && { background: presentation.background }), ...colors(objects), expiresAt };
       }, 'DEFERRED');
     },
     pruneExpired() { return expireBatch.run(now()).changes; },

@@ -38,7 +38,7 @@ async function fixture(t, transcriptionTest) {
   function raw(actor, path, options = {}) {
     return fetch(`${app.url}${path}`, {
       signal: AbortSignal.timeout(6_000), ...options, headers: {
-        Cookie: actor.cookie, 'X-MonApp-Account': actor.id, ...options.headers,
+        Cookie: actor.cookie, 'X-Canevif-Account': actor.id, ...options.headers,
       },
     });
   }
@@ -96,7 +96,7 @@ async function drain(...views) {
 
 async function upload(f, actor, scope, path, name, bytes) {
   const { file } = await expectJson(f.raw(actor, path, { method: 'PUT', headers: {
-    'X-MonApp-Draft-Scope': scope, 'X-MonApp-File-Name': encodeURIComponent(name),
+    'X-Canevif-Draft-Scope': scope, 'X-Canevif-File-Name': encodeURIComponent(name),
     'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
   }, body: bytes }), 201);
   return file;
@@ -122,7 +122,7 @@ test('published replication limits protect attachment bytes and follow live boar
   const captionsPath = `${f.path}/attachment-transcripts/${video.id}`;
   const cues = [{ startMs: 0, endMs: 350, text: 'Sous-titres synthétiques de la vidéo.' }];
   const mutateCaptions = (method, body) => f.raw(editor, captionsPath, { method, headers: {
-    'X-MonApp-Draft-Scope': scope, 'If-Match': `"${video.version}"`, 'Content-Type': 'application/json',
+    'X-Canevif-Draft-Scope': scope, 'If-Match': `"${video.version}"`, 'Content-Type': 'application/json',
   }, body: JSON.stringify(body) });
   const saved = await expectJson(mutateCaptions('PUT', { expectedVersion: null, cues }), 200);
   assert.equal(saved.changed, true);
@@ -179,7 +179,7 @@ test('published replication limits protect attachment bytes and follow live boar
   await Promise.all([captions(owner), captionsDenied(editor), captionsDenied(reader), captionsDenied(outsider, 404, 'board_not_found')]);
   await expectJson(mutateCaptions('PUT', { expectedVersion: null, cues }), 403, 'board_replication_restricted');
   await expectJson(mutateCaptions('DELETE', { expectedVersion: saved.transcript.version }), 403, 'board_replication_restricted');
-  await expectJson(f.raw(editor, f.filePath, { headers: { 'X-MonApp-Account': owner.id } }), 403, 'attachment_account_changed');
+  await expectJson(f.raw(editor, f.filePath, { headers: { 'X-Canevif-Account': owner.id } }), 403, 'attachment_account_changed');
   for (const actor of [editor, reader]) {
     assert.deepEqual(new Set((await expectJson(f.raw(actor, f.attachments), 200)).files), new Set([file, video]));
   }
@@ -265,7 +265,7 @@ test('publication revokes a transcription already admitted for an editor and wit
   const video = await readFile(videoFixture);
   const { version } = await upload(f, owner, ownerScope, f.filePath, 'Vidéo à transcrire.webm', video);
   const transcribe = (actor, scope) => f.raw(actor, f.filePath, { method: 'POST', headers: {
-    'X-MonApp-Draft-Scope': scope, 'If-Match': `"${version}"`, 'Content-Type': 'application/json',
+    'X-Canevif-Draft-Scope': scope, 'If-Match': `"${version}"`, 'Content-Type': 'application/json',
   }, body: '{}' });
   const started = once(jobs, 'started', { signal: AbortSignal.timeout(4000) });
   const pending = transcribe(editor, editorScope);

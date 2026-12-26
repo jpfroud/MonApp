@@ -1,0 +1,68 @@
+**Canevif est un tableau blanc collaboratif que votre équipe héberge elle-même.** Voici sa première version numérotée : [ce que l’on y fait, en images](https://github.com/jpfroud/MonApp#readme).
+
+*In English: a self-hosted collaborative whiteboard. On Windows with Docker Desktop, paste the line below in PowerShell. The interface is in English too. [README in English](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/README.en.md).*
+
+## Installer, ou mettre à jour
+
+**Sous Windows, avec Docker Desktop démarré.** Ouvrir PowerShell, coller cette ligne, puis Entrée :
+
+```text
+irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+```
+
+Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qui est sur ce PC :
+
+- **Canevif y est déjà**, avec Docker ou Kubernetes, à un ou plusieurs pods : elle le met à jour. Comptes, tableaux, liens visiteurs et réglages sont gardés depuis `aa058e7`, `4b48470` et `17b1daa` ;
+- **il n’y est pas** : elle demande comment l’installer. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop.
+
+**Sous Linux, ou sur OpenShift**, et pour chaque commande pas à pas : le [guide d’installation](https://github.com/jpfroud/MonApp/releases/download/v1.0.0/GUIDE.md).
+
+**Pour revenir** à la version d’avant : la commande de votre installation suivie de `-Retour`, dans le dossier `Canevif\canevif-1.0.0`. Vos données d’aujourd’hui sont gardées.
+
+## À savoir avant de mettre à jour
+
+- **Prendre la ligne ci-dessus** : `-MettreAJour`, dans les versions d’avant, ne voit pas la 1.0.0. À partir de la 1.0.0, il suit les versions numérotées.
+- **Il faut un processeur récent** : Intel Core depuis 2013, AMD depuis 2015 (x86-64-v3, avec AVX2). Le script le vérifie avant d’arrêter la version en place.
+- **Un court arrêt**, le temps de changer PostgreSQL. Mesuré depuis `17b1daa` : environ 15 secondes avec Docker, 20 à 40 à un pod, 8 à plusieurs pods.
+- **Ne jamais supprimer** les volumes Docker `canevif-app_…`, ni l’espace Kubernetes `canevif` ou `canevif-pods` : vos données y sont.
+
+## Nouveau depuis `17b1daa`
+
+- **PostgreSQL 16.16** et **Node.js 24.24.0**, qui corrigent leurs failles connues au 26 décembre 2026, d’après OSV.
+- **Une seule ligne** pour installer comme pour mettre à jour.
+- **Les restes de l’ancien nom partent seuls** après une mise à jour. `-EffacerAncienNom` efface aussi, sur demande, les anciens volumes.
+- **Un guide d’utilisation** en français et en anglais, et une documentation rangée par public.
+- **Canevif est dans le domaine public**, par The Unlicense.
+
+[Toutes les nouveautés](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/CHANGELOG.md)
+
+## Limites connues
+
+- **Avant un usage réel, une personne doit relire la sécurité** et accepter les [risques qui restent](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/docs/security/threat-model.md). Les relectures faites jusqu’ici l’ont été par des agents d’IA.
+- **Une faille connue, haute, sans correctif** : CVE-2026-146838, dans la bibliothèque C de l’image. Les fichiers où elle se trouve sont retirés. Le propriétaire du projet l’accepte pour les versions 1.0.x, jusqu’au 24 mars 2027.
+- **Le système de l’image de PostgreSQL**, CentOS Stream 10, garde 17 failles, 16 hautes et une critique (CVE-2026-144304), que son éditeur n’a pas encore corrigées. Un agent les a lues une par une, sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe. La base n’est pas ouverte hors de Docker ou du cluster ; sur Kubernetes, vérifier que vos règles réseau sont appliquées.
+- **Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, un vrai Safari, un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA. Cette version n’a pas été essayée sur un vrai Docker Desktop.
+- **Appels de groupe** : avec un seul pod. **Courriels** : aucun n’est envoyé. **Virus** : les fichiers déposés ne sont pas analysés.
+- **Les liens visiteurs sont permis par défaut.** Rien ne s’ouvre avant qu’un propriétaire crée un lien ; le guide dit comment les refuser.
+
+Le guide donne les défauts connus et la taille d’installation mesurée.
+
+## Vérifications
+
+@RESULTATS@
+
+## Fichiers
+
+| Fichier | Contenu |
+|---|---|
+| `canevif-1.0.0.zip` | L’image Linux x86-64, les scripts Windows, les fichiers Compose et Kubernetes, le guide, la licence et celles des composants |
+| `installer.ps1` | Le script que lit la ligne à coller |
+| `GUIDE.md` | Installer, mettre à jour, revenir, défauts connus |
+| `SBOM-CANEVIF.cdx.json` | Les composants de l’image, au format CycloneDX |
+| `SHA256SUMS.txt` | Les sommes SHA-256 des quatre autres |
+
+Vérifier soi-même, dans le dossier des fichiers : `sha256sum --strict -c SHA256SUMS.txt`.
+
+[Licence](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/LICENSE) · [Composants tiers](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/THIRD-PARTY-NOTICES.txt) · [Signaler une faille](https://github.com/jpfroud/MonApp/blob/2521c7e5115111e9ec1c616823ca493fd100f34e/SECURITY.md)
+
+Commit 2521c7e5115111e9ec1c616823ca493fd100f34e

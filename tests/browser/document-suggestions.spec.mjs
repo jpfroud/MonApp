@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const titleField = scope => scope.getByRole('textbox', { name: 'Titre du document', exact: true });
@@ -10,7 +10,7 @@ const paragraphField = scope => scope.getByRole('textbox', { name: 'Texte du blo
 async function openDocument(page, url, readOnly = false) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await button(properties, readOnly ? 'Lire le document' : 'Modifier le document').click();
   const dialog = page.getByRole('dialog', { name: 'Document', exact: true });
   await expect(dialog).toBeVisible();
@@ -103,7 +103,7 @@ test('an editor accepts a live suggestion and retries a lost receipt without pub
         if (new URL(url, location.href).pathname !== path || init?.method !== 'POST') return response;
         const body = JSON.parse(init.body);
         if (body.action !== 'accept') return response;
-        const account = new Headers(init.headers).get('X-MonApp-Account');
+        const account = new Headers(init.headers).get('X-Canevif-Account');
         window.suggestionReceipts.push({ body, account, status: response.status, data: await response.clone().json() });
         if (window.suggestionReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette.');
         return response;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, openExport, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -15,6 +15,7 @@ const boardPath = id => '/api/boards/' + id;
 async function openBoard(page, boardId, objectId) {
   await page.goto('/?board=' + boardId + (objectId ? '#object=' + objectId : ''));
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (objectId) await showObjectProperties(page);
 }
 
 async function openGrid(page, boardId, objectId) {
@@ -38,19 +39,20 @@ async function readFields(page, boardId, objectId) {
 
 async function downloadArchive(page) {
   await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter le tableau (JSON)');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     button(page, 'Exporter le tableau (JSON)').click(),
   ]);
   const filename = download.suggestedFilename();
-  expect(filename).toMatch(/\.monapp\.json$/u);
+  expect(filename).toMatch(/\.canevif\.json$/u);
   const bytes = await readFile(await download.path());
   return { filename, bytes, json: JSON.parse(bytes.toString('utf8')) };
 }
 
 async function importFile(page, file, userId) {
   await page.goto('/');
-  await button(page, 'Importer un tableau').click();
+  await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
   const dialog = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
   await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({
     name: file.filename, mimeType: 'application/json', buffer: file.bytes,
@@ -61,7 +63,7 @@ async function importFile(page, file, userId) {
   ]);
   expect(response.status()).toBe(201);
   const request = response.request();
-  expect((await request.allHeaders())['x-monapp-account']).toBe(userId);
+  expect((await request.allHeaders())['x-canevif-account']).toBe(userId);
   const submitted = request.postDataJSON();
   expect(submitted.importId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
   const { board } = await response.json();

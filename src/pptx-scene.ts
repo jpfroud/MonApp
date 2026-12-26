@@ -1,4 +1,5 @@
 import { readOfficeArchive, type OfficePackageReader } from './office-package-xml';
+import { t } from './i18n/text.ts';
 
 interface Bounds { x: number; y: number; w: number; h: number }
 interface TextStyle { fontSize?: number; textColor?: string }
@@ -44,7 +45,7 @@ const textLimit = 8_192;
 const emuLimit = 100_000_000;
 const maxSlideMultiple = 16;
 
-function invalid(message = 'La structure de cette présentation PowerPoint est invalide.'): never {
+function invalid(message = t('La structure de cette présentation PowerPoint est invalide.')): never {
   throw new Error(message);
 }
 
@@ -57,7 +58,7 @@ type Archive = ReturnType<typeof readOfficeArchive>;
 function integer(node: Element, name: string, minimum: number, maximum = emuLimit) {
   const value = node.getAttribute(name)?.trim() ?? '';
   const number = /^[+-]?\d{1,12}$/u.test(value) ? Number(value) : NaN;
-  if (!Number.isSafeInteger(number) || number < minimum || number > maximum) invalid('Une position ou une dimension PowerPoint est invalide.');
+  if (!Number.isSafeInteger(number) || number < minimum || number > maximum) invalid(t('Une position ou une dimension PowerPoint est invalide.'));
   return number;
 }
 
@@ -68,7 +69,7 @@ function transform(shape: Element, { presentation: p, drawing: a }: Edition) {
     || ![null, '0'].includes(xfrm.getAttribute('rot'))) return null;
   const off = child(xfrm, a, 'off');
   const ext = child(xfrm, a, 'ext');
-  if (!off || !ext) invalid('Une transformation PowerPoint est incomplète.');
+  if (!off || !ext) invalid(t('Une transformation PowerPoint est incomplète.'));
   return { x: integer(off, 'x', -emuLimit), y: integer(off, 'y', -emuLimit), w: integer(ext, 'cx', 1), h: integer(ext, 'cy', 1) };
 }
 
@@ -107,7 +108,7 @@ function textRuns(shape: Element, { presentation: p, drawing: a }: Edition) {
     paragraphs.push(content.join(''));
   }
   const text = paragraphs.join('\n');
-  if (text.length > textLimit) invalid('Un bloc de texte PowerPoint dépasse la taille disponible.');
+  if (text.length > textLimit) invalid(t('Un bloc de texte PowerPoint dépasse la taille disponible.'));
   return { text, ...(fontSize !== undefined && { fontSize }), ...(textColor !== undefined && { textColor }) };
 }
 
@@ -127,11 +128,11 @@ function embeddedImage(shape: Element, part: string, archive: Archive, { present
   const id = child(fill, a, 'blip')?.getAttributeNS(r, 'embed');
   const image = id ? archive.relationsFor(part).get(id) : undefined;
   if (!image || image.kind !== 'image' || !archive.names.has(archive.partKey(image.target))) {
-    return invalid('Une image embarquée de la présentation est manquante.');
+    return invalid(t('Une image embarquée de la présentation est manquante.'));
   }
   const type = archive.contentType(image.target) ?? '';
   const extension = /\.png$/iu.test(image.target) ? 'image/png' : /\.jpe?g$/iu.test(image.target) ? 'image/jpeg' : '';
-  if (!imageTypes.has(type) || extension !== type) invalid('Seules les images PowerPoint PNG et JPEG embarquées sont prises en charge.');
+  if (!imageTypes.has(type) || extension !== type) invalid(t('Seules les images PowerPoint PNG et JPEG embarquées sont prises en charge.'));
   const crop = child(fill, a, 'srcRect');
   return { path: image.target, cropped: !!crop && Array.from(crop.attributes).some(attribute => Number(attribute.value) !== 0) };
 }
@@ -148,21 +149,26 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
   let title = scene?.getAttribute('name')?.trim() || '';
   let omitted = 0;
   let fallbackCount = 0;
-  let layoutShapes: Element[] | undefined;
+  let layoutShapes: Map<string, Element> | undefined;
+  const layoutPlaces = new Map<Element, ReturnType<typeof transform>>();
   function inherited(ph: NonNullable<ReturnType<typeof placeholder>>) {
     if (!layoutShapes) {
       const layout = Array.from(archive.relationsFor(part).values()).find(({ kind }) => kind === 'slideLayout');
       if (layout && archive.contentType(layout.target) !== layoutType) invalid();
-      layoutShapes = layout ? Array.from(child(child(archive.read(layout.target), p, 'cSld'), p, 'spTree')?.children ?? [])
-        .filter(shape => shape.namespaceURI === p && shape.localName === 'sp') : [];
+      // Une seule lecture de la mise en page ; la première forme d’un numéro ou d’un type l’emporte.
+      layoutShapes = new Map();
+      for (const shape of layout ? child(child(archive.read(layout.target), p, 'cSld'), p, 'spTree')?.children ?? [] : []) {
+        const candidate = shape.namespaceURI === p && shape.localName === 'sp' && placeholder(shape, p);
+        if (!candidate) continue;
+        for (const key of [`type:${candidate.type}`, ...(candidate.index === null ? [] : [`index:${candidate.index}`])]) {
+          if (!layoutShapes.has(key)) layoutShapes.set(key, shape);
+        }
+      }
     }
-    const match = layoutShapes.find(shape => {
-      const candidate = placeholder(shape, p);
-      if (!candidate) return false;
-      return ph.index !== null ? candidate.index === ph.index : candidate.type === ph.type;
-    });
+    const match = layoutShapes.get(ph.index !== null ? `index:${ph.index}` : `type:${ph.type}`);
     if (match) {
-      const geometry = transform(match, edition);
+      if (!layoutPlaces.has(match)) layoutPlaces.set(match, transform(match, edition));
+      const geometry = layoutPlaces.get(match);
       if (geometry) return geometry;
     }
     const isTitle = ph.type === 'title' || ph.type === 'ctrTitle';
@@ -195,7 +201,7 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
     } else omitted++;
   }
   const normalized = Array.from(title.replace(/\s+/gu, ' ').trim()).slice(0, 160).join('');
-  return { slide: { title: normalized || `Diapositive ${index + 1}`, items }, omitted };
+  return { slide: { title: normalized || t('Diapositive {number}', { number: index + 1 }), items }, omitted };
 }
 
 export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene {
@@ -208,7 +214,7 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
   const roots = Array.from(archive.relationsFor('').values()).filter(({ kind }) => kind === 'officeDocument');
   const part = roots[0]?.target;
   if (roots.length !== 1 || !part || archive.contentType(part) !== mainType) {
-    invalid('Choisissez une présentation PowerPoint .pptx sans macros.');
+    invalid(t('Choisissez une présentation PowerPoint .pptx sans macros.'));
   }
   const presentation = archive.read(part);
   const edition = editions.find(({ presentation: p }) => presentation.namespaceURI === p);
@@ -216,11 +222,11 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
   const { presentation: p, relation: r } = edition;
   const size = child(presentation, p, 'sldSz');
   const list = child(presentation, p, 'sldIdLst');
-  if (!size || !list) invalid('La taille ou l’ordre des diapositives est manquant.');
+  if (!size || !list) invalid(t('La taille ou l’ordre des diapositives est manquant.'));
   const width = integer(size, 'cx', 1);
   const height = integer(size, 'cy', 1);
   const slides = Array.from(list.children);
-  if (!slides.length || slides.length > slideLimit) invalid(`Importez entre 1 et ${slideLimit} diapositives.`);
+  if (!slides.length || slides.length > slideLimit) invalid(t('Importez entre 1 et {slideLimit} diapositives.', { slideLimit }));
   const resolved = new Set<string>();
   const order = archive.relationsFor(part);
   let omitted = 0;
@@ -232,7 +238,7 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
     resolved.add(archive.partKey(item.target));
     const result = parseSlide(item.target, archive, edition, width, height, index);
     objects += result.slide.items.length + result.omitted;
-    if (objects > itemLimit) invalid(`Réduisez la présentation à ${itemLimit} éléments au maximum.`);
+    if (objects > itemLimit) invalid(t('Réduisez la présentation à {itemLimit} éléments au maximum.', { itemLimit }));
     omitted += result.omitted;
     return result.slide;
   });

@@ -9,6 +9,9 @@
 - [x] T007 Relire le changement et consigner les limites et les preuves de recette.
 - [x] T008 Vérifier le centrage, les liens directs soumis aux droits du tableau et la persistance des styles des formes.
 - [ ] T009 Atteindre les objectifs de rendu de la recette de référence à 120 éditeurs et qualifier une installation partagée.
+  - [x] Permettre l’affectation des 120 comptes à 120 pages Chromium de sondes. Vérifier la répartition à froid sans ouvrir de connexion, les plafonds et le refus des déclarations incohérentes, puis la synchronisation, les acquittements et la convergence sur un passage entièrement navigateur en boucle locale. [Protocole des sondes](../../docs/interne/sondes-navigateur.md#lancer-la-charge-et-lire-la-preuve) · [Reçu du conducteur](../../.local/preuve-charge-distribuee/RECU-FINAL.json)
+  - [x] Exécuter un diagnostic à 60 éditeurs dans Chromium sur un seul poste, avec 5 000 objets. Conserver les preuves d’écriture et de convergence, les seuils dépassés par page et la capacité du poste générateur. [Diagnostic à 60 pages](https://github.com/jpfroud/monapp/blob/70040ccd/docs/plans/current.md#recette-distribuée-à-120-sessions-navigateur)
+  - [ ] Mesurer les 120 sessions navigateur sur plusieurs postes physiques vérifiés, avec la charge et les seuils de la recette de référence. Rapprocher les preuves de placement, les créneaux émis, la mesure graphique, les écritures confirmées et la convergence. Conserver la recette de l’installation partagée et la qualification distincte des appels de groupe sur sa cible. [Recette de référence](../../docs/interne/journal-des-essais.md#charge-du-serveur-et-rendu)
 - [x] T010 Copier, couper, coller et dupliquer la sélection. Vérifier les relations, l’annulation et la lecture seule.
 - [x] T011 Enregistrer une version nommée et la restaurer dans un tableau privé. Vérifier les droits, l’intégrité et la compatibilité des données.
 - [x] T012 Comparer le rendu avant et après optimisation à charge identique et conserver les mesures sur l’artefact testé.
@@ -80,7 +83,7 @@
 - [x] T078 Provisionner des groupes SCIM et leurs membres directs. Vérifier la découverte, les mises à jour, le cloisonnement d’annuaire et l’absence de modification partielle après une référence invalide.
 - [x] T079 Attribuer un accès de tableau d’organisation à un groupe d’annuaire. Vérifier les droits directs simultanés, la révocation en cours d’édition, les portées de brouillon et la remise en service d’un tableau archivé.
 - [x] T080 Filtrer le journal d’audit par dates UTC, acteur, action et objet concerné. Exporter le même périmètre en CSV et vérifier les droits, le cloisonnement, la pagination et les octets téléchargés.
-- [x] Lecture incrémentale de l’audit d’organisation. La page bornée, les refus à chaque lecture, la purge réelle, l’ancienne sauvegarde et l’aller-retour local avec T269 ont passé la [recette Linux R4](../../docs/quality/product-recipe.md#reprise-de-la-lecture-du-journal).
+- [x] Lecture incrémentale de l’audit d’organisation. La page bornée, les refus à chaque lecture, la purge réelle, l’ancienne sauvegarde et l’aller-retour local avec T269 ont passé la [recette Linux R4](../../docs/interne/journal-des-essais.md#reprise-de-la-lecture-du-journal).
 - [x] T081 Exporter le texte du tableau ou d’une sélection en CSV, y compris le contenu des cadres sélectionnés. Vérifier la lisibilité des formats riches et la protection des cellules tableur.
 - [x] T082 Exiger une phrase secrète sur un lien visiteur choisi par le propriétaire. Vérifier le défi, le stockage, la révocation, la reprise et le comportement d’un paquet antérieur.
 - [x] T083 Insérer les résultats agrégés d’une activité clôturée sous forme de grilles ou de notes. Vérifier les droits, l’absence d’insertion partielle, le rejeu et la reprise du lot.
@@ -101,10 +104,12 @@
 - [x] T098 Présenter les cadres d’un tableau en direct à ses membres. Vérifier l’invitation, la sortie, l’arrivée en cours, l’autorité de l’animateur et l’arrêt lors d’un retrait d’accès.
 - [x] T099 Passer le pilotage d’une présentation commune à un éditeur qui accepte. Vérifier l’échéance, les droits, la continuité du cadre et la nouvelle autorité de pilotage.
 - [x] T100 Alterner entre les cadres présentés et le canevas vivant. Vérifier les droits pendant l’interlude, le retour au cadre courant et la sortie volontaire.
+- [x] T100a Diffuser le cadrage d’un post-it du plan pendant l’interlude de la présentation commune. Vérifier le pas, l’incarnation, la révocation, l’atelier, le passage de main et le repli historique. [Contrat et critères](contracts/shared-presentation-outline.md)
 - [x] T101 Importer un organigramme Mermaid en formes et connecteurs de tableau. Vérifier les cycles, les directives refusées, la conservation des liens, le compte actif et le rejeu après perte de réponse.
 - [x] T102 Proposer une modification de titre ou de texte dans un document, puis l’accepter, la rejeter ou la retirer selon les droits. Vérifier les modifications concurrentes, la durée de vie de la proposition et l’absence de contenu dans les projections publiques.
 - [x] T103 Poser plusieurs représentations de la même carte sur un tableau. Vérifier la mise à jour commune, l’unicité dans les vues de planification et le devenir des références lors d’une copie ou d’une restauration.
 - [x] T104 Exporter les cadres d’une présentation dans un fichier PowerPoint et vérifier l’ordre, les cadres omis, le rendu et la confidentialité des notes.
+- [x] Ajouter un post-it natif au plan de présentation, le cadrer en lecture seule et retirer indépendamment le repère. Vérifier la révision, l’incarnation, les droits et la suspension en atelier. [Contrat](contracts/presentation-outline.md) · [Produit](../../tests/product/presentation-outline.test.mjs) · [Navigateur](../../tests/browser/presentation-outline.spec.mjs)
 - [x] T105 Importer les diapositives PowerPoint en cadres, textes et images natifs. Vérifier l’ordre, l’aperçu, les limites d’archive, la confidentialité et le rejeu après perte de réponse.
 - [x] T106 Publier une version figée dans un site HTTPS choisi par le propriétaire. Vérifier l’origine parente, les droits de création, la révocation, l’expiration et les données de la version.
 - [x] T107 Dessiner des événements, tâches et passerelles BPMN. Vérifier leurs symboles, la position du libellé, l’ancrage des connecteurs et la conservation lors des exports et copies.
@@ -114,7 +119,7 @@
 - [x] T111 Préparer plusieurs cadres de groupe à partir d’un cadre existant. Vérifier la copie du contenu, les liens entre objets, l’édition indépendante et l’annulation de la création groupée.
 - [x] T112 Afficher dans la bibliothèque une couverture choisie à partir d’une vue, d’un cadre ou d’une image locale. Vérifier le recadrage, la confidentialité, les écritures simultanées et la reprise.
 - [x] T113 Tracer la zone de couverture directement sur le canevas. Vérifier le cadrage, le clavier, le redimensionnement et le retour au brouillon après annulation.
-- [x] T114 Choisir une illustration de couverture originale dans la bibliothèque de MonApp. Vérifier l’aperçu, la saisie clavier, la publication et le rechargement du tableau.
+- [x] T114 Choisir une illustration de couverture originale dans la bibliothèque de Canevif. Vérifier l’aperçu, la saisie clavier, la publication et le rechargement du tableau.
 - [x] T115 Configurer et publier le catalogue de classification d’une organisation. Vérifier la reprise du brouillon par l’administrateur, le niveau par défaut des nouveaux tableaux, les changements concurrents, la copie dans l’organisation et la justification auditée lors d’une baisse de niveau.
 - [x] T116 Remplacer le défaut de classification de l’organisation pour les nouvelles créations dans un espace privé. Vérifier l’héritage, l’application à deux espaces, les droits et conflits du réglage, la préservation des niveaux existants et le journal des modifications.
 - [x] T117 Examiner l’impact d’un brouillon de classification avant sa publication. Vérifier les changements de niveaux, le nombre de tableaux concernés, les défauts d’espace, les retraits bloqués et le cloisonnement des statistiques.
@@ -192,7 +197,7 @@
 - [x] T189 Permettre à un membre de vérifier sa connexion auprès de son fournisseur OIDC lié. Vérifier le même compte, la fraîcheur de la preuve et la rotation de la seule session concernée.
 - [x] T190 Écarter les tuiles entièrement hors du canevas en vue d’ensemble. Vérifier l’égalité visuelle, la diminution des dessins et l’édition sous charge.
 - [x] T191 Donner au propriétaire un bilan de préparation SSO. Vérifier la preuve récente, les droits, les compteurs d’accès et leur isolation entre organisations.
-- [x] T192 Vérifier un paquet de retour avec un registre opérateur et la base MonApp en lecture seule. Tester le refus d’un paquet inconnu, altéré ou incompatible avec une politique active.
+- [x] T192 Vérifier un paquet de retour avec un registre opérateur et la base Canevif en lecture seule. Tester le refus d’un paquet inconnu, altéré ou incompatible avec une politique active.
 - [x] T193 Évaluer les textures de tuiles transférées en ImageBitmap sur des distributions figées. Comparer les pixels et le coût de rendu. Conserver la représentation actuelle au vu des mesures de cadence.
 - [x] T194 Insérer des écrans et des composants de maquette éditables. Vérifier le rattachement aux cadres, la publication atomique, l’annulation et la navigation du lecteur dans un prototype.
 - [x] T195 Lier la preuve SSO au profil OIDC, au compte et à la session, avec vérification après redémarrage et retour sur le paquet précédent.
@@ -247,13 +252,13 @@
 
 - [x] Ajouter les oracles Node de syntaxe, limites, ordre topologique et géométrie ainsi que les parcours navigateur bibliothèque et tableau.
 - [x] Utiliser le même répartiteur pour les deux entrées Mermaid et produire des nœuds natifs. Vérifier sans nouveau stockage ni nouvelle route.
-- [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/quality/product-recipe.md#import-de-cartes-mentales-mermaid)
+- [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/interne/journal-des-essais.md#import-de-cartes-mentales-mermaid)
 
 ## Import en lot de fichiers Mermaid
 
 - [x] Ajouter les oracles de lecture UTF-8, de limite et d’annulation. Préparer la recette d’un lot mixte avec des fichiers refusés et une réponse perdue.
 - [x] Relier les extensions Mermaid au lecteur et au répartiteur communs dans le lot. Garder les aperçus, l’ordre, les plafonds et le contrat serveur en vigueur.
-- [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/quality/product-recipe.md#import-en-lot-de-fichiers-mermaid)
+- [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/interne/journal-des-essais.md#import-en-lot-de-fichiers-mermaid)
 - [ ] Rejouer ces parcours et ceux des JPEG Visio sur les ressources de l’image R5 complète.
 
 ## Bornes des barres de la chronologie de grille
@@ -264,3 +269,173 @@
 - [x] Vérifier les trois moteurs et relire le diff séparément.
 
 Le typage, le build et les sept tests Node de chronologie passent. Les 36 cas navigateur passent à raison de douze sur chaque moteur, suivis par les artefacts du second build. Le premier passage a interrompu un geste Chromium après une perte de capture précédente. La correction conserve la géométrie du rail pendant le geste et maintient l’annulation quand un défilement la modifie. Le cas a ensuite passé trois rejeux ciblés et la recette complète. Le témoin préserve aussi la valeur textuelle brute de la borne opposée. [Parcours](../../tests/browser/table-timeline-edit.spec.mjs) · [Rapport local](../../.local/recette-bornes-9448f56-r2/navigateurs.json)
+
+## Prise en main du tableau
+
+- [x] Reproduire sur les deux aperçus publiés les problèmes du parcours qui enchaîne zoom, création au double-clic et déplacement. Vérifier le cadrage au chargement, l’ancrage pendant l’animation et le dépôt au dessin suivant sur l’image Linux corrigée.
+- [x] Qualifier le clic droit court, le déplacement au bouton droit, la protection des mutations et le retour du focus après un changement de droits. Rejouer le collage Windows de notes et d’images et la lecture différée du presse-papiers après changement de contexte.
+- [x] Grouper les options du tableau et les formats d’import de la bibliothèque. Vérifier le retour au niveau précédent, les contrôles selon le rôle et la position des panneaux sur écran large et compact.
+- [x] Exposer les cartes, grilles et documents dans **Ajouter**. Vérifier l’ancrage du menu, le point de placement de l’objet et les droits en lecture seule.
+- [x] Clarifier le partage avec les personnes déjà autorisées, l’octroi par e-mail, les invitations et les options avancées. Vérifier le rôle actif dans le dialogue de partage.
+- [x] Rejouer création du compte et du tableau, ajout de contenu, partage et lecture à 390 et 1280 pixels.
+- [x] Mettre la couleur, le gras et l’italique près de la sélection. Vérifier l’annulation au clavier, les droits et la reprise du focus, le zoom et la position par rapport aux commandes du canevas.
+- [x] Prioriser les actions courantes du menu d’objet et réemployer le groupement de Propriétés. Vérifier l’ordre clavier et tactile, le retour de focus, la lecture, les exclusions et l’annulation du groupement. [Recette](../../tests/browser/canvas-context-menu.spec.mjs)
+- [x] Donner accès au menu contextuel par **Plus d’actions pour la sélection** au toucher. Vérifier sur écran de 390 pixels et après passage en paysage le texte, la forme et plusieurs post-it sélectionnés au lasso. Comparer les actions d’un éditeur et d’un lecteur à celles du clic droit. Vérifier le retour du focus et une révision stable tant qu’aucune action d’édition n’est déclenchée. [Recette](../../tests/browser/touch-object-context-menu.spec.mjs)
+- [x] Rendre le résultat de recherche accessible depuis le Plan compact. Vérifier le retour au canevas, la conservation de la recherche et les limites en atelier.
+- [x] Rendre le mode Lecture seule ou Commentaire visible dans le bandeau. Donner accès à la copie de l’adresse et au renommage selon le rôle dans la bibliothèque.
+
+## Enchaîner la saisie de post-it
+
+Réutiliser le composeur et la création native d’un post-it. Associer l’action à la sauvegarde en cours, au post-it qui l’a déclenchée et à la portée d’édition. Après confirmation, relire la note dans ce contexte pour placer le post-it suivant et lui donner le focus. Dédupliquer les activations et reprendre les mêmes identifiants en cas de réponse perdue.
+
+- [x] Ajouter et qualifier **Enregistrer et ajouter le suivant** et le raccourci **Tab** contextuel. Enchaîner trois notes, vérifier le focus et la géométrie chez un second membre, puis couvrir le rejet concurrent, la réponse perdue, la perte d’accès, la composition de texte et la sortie au clavier d’une note vide ou d’une liste. Vérifier aussi l’activation du bouton au toucher et à la souris. [Recette](../../tests/browser/canvas-sticky-tab.spec.mjs) · [Entrées, lecture et droits](../../tests/browser/canvas-sticky-sequence-input.spec.mjs)
+
+## Redimensionnement de plusieurs post-it
+
+- [x] Afficher les prises et le curseur sur la sélection homogène. Borne commune, ancrages opposés, aperçu et préférence individuelle.
+- [x] Confirmer position, taille, accès et incarnation du lot en une transaction. Vérifier ancien protocole, rejeu, verrouillage et refus concurrent sans sous-ensemble.
+- [x] Vérifier annulation et rétablissement, propagation à un second navigateur et rechargement. [Preuves Chromium, Firefox et WebKit](../../.local/RECU-918a1d4.json)
+
+## Proportions des formes libres
+
+- [x] Vérifier le redimensionnement d’un rectangle et d’une ellipse avec Maj, la stabilité du coin opposé, le changement de l’aperçu pendant le geste, Échap, le dépôt, l’annulation, le rétablissement et la relecture. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
+- [x] Vérifier le redimensionnement proportionnel d’une zone libre et son annulation. Le contenu garde son rattachement et sa position même si la bordure se resserre autour de lui. [Recette](../../tests/browser/canvas-shape-proportions.spec.mjs)
+- [ ] Étudier si les zones en grille ont un geste proportionnel compatible avec leur disposition automatique.
+
+## Rotation des rectangles et ellipses
+
+- [x] Adopter l’angle visuel par commande numérique pour un rectangle ou une ellipse autonome. Vérifier le pointage, le redimensionnement, l’annulation, le rétablissement, le lecteur, l’archive, la version, les sorties SVG et PNG, la concurrence et les droits. [Produit](../../tests/product/shape-rotation.test.mjs) · [Navigateur](../../tests/browser/shape-rotation.spec.mjs)
+- [x] Ajouter la poignée de rotation et son aperçu avec centre fixe. Vérifier la continuité d’affichage jusqu’à la confirmation, Échap, la perte du droit d’édition et l’annulation. [Navigateur](../../tests/browser/shape-rotation-pointer.spec.mjs)
+- [ ] Étendre la rotation aux groupes, aux cadres et aux copies liées avec leur repère et leur contrat de projection. [Plan](plan.md#rotation-des-rectangles-et-ellipses)
+
+## Apparence des post-it
+
+- [x] [Mettre en forme plusieurs post-it](sticky-typography.md) · Afficher les états mixtes, appliquer le gras, l’italique et l’alignement du texte en un lot, restaurer chaque valeur avec l’historique et contrôler le repli sur le serveur antérieur.
+
+- [x] Changer le fond d’une sélection de post-it depuis la palette flottante et restaurer chaque fond à l’annulation. Vérifier la concurrence, les verrous, le rejeu, la compatibilité serveur précédente et la conservation du texte et du croquis. [Produit](../../tests/product/sticky-selection-fill.test.mjs) · [Navigateur](../../tests/browser/sticky-selection-fill.spec.mjs)
+
+- [x] Ajouter l’action **Apparence du post-it** et vérifier la bordure, les tailles, les trois formats, le retour aux dimensions d’origine et la préférence individuelle après confirmation. Vérifier la lisibilité du texte, l’annulation face à une modification concurrente et la conservation du post-it dans sa zone avec les commandes compatibles. [Critères](spec.md) · [Recette navigateur](../../tests/browser/canvas-sticky-appearance.spec.mjs) · [Concurrence et rejeu](../../tests/product/sticky-selection-resize.test.mjs) · [Zone en grille](../../tests/product/grid-area-runtime.test.mjs)
+
+## Croquis des post-it
+
+- [x] Confirmer des traits bornés sur un post-it à la souris, au toucher et au clavier, avec gomme, conservation du texte, annulation et refus de modification concurrente ou de cible remplacée. Vérifier déplacement, taille, relecture, SVG, duplication et transport JSON natif. Exercer le retour au binaire précédent et le refus explicite du PowerPoint modifiable. [Recette navigateur](../../tests/browser/canvas-sticky-sketch.spec.mjs) · [Données, droits et portabilité](../../tests/product/sticky-selection-resize.test.mjs)
+- [x] Porter ensemble la rotation du corps, des libellés, du croquis, des ancres et des poignées d’un post-it autonome. Vérifier la saisie après rotation, un bord pendant le redimensionnement, l’annulation, le SVG et le retour au binaire précédent. [Navigateur](../../tests/browser/shape-rotation.spec.mjs) · [Produit](../../tests/product/shape-rotation.test.mjs)
+- [x] Vérifier copie, collage intertableaux, duplication, coupe et compensation d’un post-it avec croquis, et compatibilité du presse-papiers V2/V3. Exercer le refus ancien du format et les gardes de coupe concurrente et de réplication. [Post-it](../../tests/browser/canvas-sticky-sketch.spec.mjs) · [Grille](../../tests/browser/auto-grid-clipboard.spec.mjs) · [Droits et récupération](../../tests/product/board-rich-copy-runtime.test.mjs)
+- [x] Vérifier l’aperçu propriétaire et la restauration en copie privée avec croquis pour les versions nommées et automatiques. Exercer l’édition indépendante des copies, le refus lecteur et une version sans croquis. [Produit](../../tests/product/sticky-sketch-versions.test.mjs) · [Aperçu peint](../../tests/browser/version-preview.spec.mjs)
+- [x] Projeter les croquis des post-it visibles d’un cadre lié avec la négociation V5, les droits des deux tableaux et le budget de l’aperçu. Vérifier le tracé, son retrait et le repli historique.
+- [x] Afficher le croquis d’un post-it lié directement grâce à la négociation V8. Vérifier le budget restant, la mise à jour du dessin seul, la révocation en session et le marqueur neutre dans les exports. [Produit](../../tests/product/board-synced-frame-drawings-runtime.test.mjs) · [Navigateur](../../tests/browser/board-synced-direct-sketch.spec.mjs)
+- [x] Dessiner et gommer directement sur un post-it du canevas après cadrage. Vérifier le repère tourné, le clic de sortie, Échap, le verrouillage concurrent, la persistance du texte, l’annulation et l’éditeur clavier. [Navigateur](../../tests/browser/canvas-sticky-sketch-inline.spec.mjs)
+- [x] Coller les liens Markdown pris en charge dans un titre ou un paragraphe existant. Vérifier les destinations refusées, la mise en forme du libellé, la priorité du fragment Canevif et le retour arrière. [Navigateur](../../tests/browser/canvas-rich-text.spec.mjs) · [Parseur](../../tests/product/board-rich-text-markdown.test.mjs)
+
+## Rattachement des objets par dépôt dans un cadre libre
+
+- [x] Confirmer le parent et la position dans une action d’historique. Qualifier le post-it et le rectangle, la contenance complète, le passage entre cadres imbriqués, l’égalité de surface, le maintien volontaire du parent, le cadre verrouillé, le geste interrompu, le second compte, les conflits concurrents et l’annulation/rétablissement. [Critères](spec.md#entrer-dans-un-cadre-libre-ou-en-sortir-par-glisser-déposer) · [Recette](../../../.local/RECU-23e6715.json)
+- [ ] Étendre la recette par type d’objet, vérifier le dépôt tactile et les interactions exclues dans les différents modes d’atelier.
+
+## Dépôt de groupes et de sélections dans des cadres libres
+
+- [x] Confirmer le déplacement et le rattachement dans un lot atomique de 200 objets au plus. Garder les groupes entiers, choisir le parent par unité, vérifier la capacité nette et conserver les parents avec **Ctrl** ou **⌘**.
+- [x] Qualifier le dépôt avec deux membres, le groupe à plusieurs parents, la sélection qui rejoint plusieurs cadres, la contenance partielle, le cadre plein, le conflit concurrent, le rejeu après coupure et l’annulation/rétablissement complète. [Critères](spec.md#déposer-des-groupes-et-des-sélections-dans-des-cadres-libres) · [Recette](../../.local/RECU-52b577b.json)
+- [ ] Étendre la recette des sélections aux familles d’objets exclues, aux gestes tactiles, aux modes d’atelier et aux parcours par lien de contribution.
+
+## Zones en grille
+
+- [x] Qualifier la création vide sur le canevas et la création depuis des post-it libres par le contrat serveur. Vérifier deux largeurs, le bord droit et le clavier, la contraction jusqu’à 80 et la lecture à deux comptes. [Critères](spec.md#créer-et-organiser-une-zone-en-grille)
+- [x] Éprouver l’entrée, l’ordre, la sortie, le transfert et leur annulation. Vérifier l’aperçu pendant la confirmation, le refus concurrent, le rejeu, les droits et la lecture via un lien sans compte. [Recette](../../.local/RECU-f78fa5c.json)
+- [x] Vérifier le rechargement, le réimport statique des archives V1 et V2 et la protection des écritures de géométrie avec le moteur précédent sur une copie SQLite synthétique.
+- [x] Vérifier sur le candidat local l’archive JSON V3, la duplication de tableau et la restauration des versions nommées et automatiques. Réordonner la copie, confirmer son indépendance et conserver la lecture des formats historiques. [Recette](../../.local/RECU-grilles-87bbaa3.json)
+- [ ] Recetter le paquet sur l’installation partagée, avec conservation du volume et retour par l’image précédente.
+- [x] Conserver le mode grille, les rattachements, l’ordre et les styles dans le presse-papiers et la duplication de sélection. Vérifier la copie vers un autre tableau, les droits aux deux extrémités, l’annulation, le rétablissement et le refus d’un lot incomplet ou envoyé à une version incompatible. [Produit](../../tests/product/grid-area-clipboard-runtime.test.mjs) · [Navigateur](../../tests/browser/auto-grid-clipboard.spec.mjs)
+- [x] Couper une grille complète au clavier et par le menu. Vérifier le refus de presse-papiers, le collage, les dépendances et l’annulation isolée des notes privées. [Contrat](spec.md#créer-et-organiser-une-zone-en-grille) · [Essais ciblés](../../.local/RECU-coupe-pptx-c34daa0.json)
+- [ ] Qualifier **Couper** puis **Coller** pour une zone complète, ainsi que l’annulation après un collage refusé et la reprise avec une confirmation perdue. Vérifier la rétention des notes privées et la séparation des comptes sur l’image retenue.
+- [ ] Préserver les données de présentation et de document qui empêchent encore la coupe de certaines sélections. Vérifier les rangs, propositions, champs de table et dépendances que le presse-papiers seul ne peut pas restaurer.
+- [x] Vérifier les formats de texte enrichi d’un post-it en grille après restauration d’une version nommée ou automatique. [Test produit](../../tests/product/grid-area-versions.test.mjs) · [Tâche T014](../014-texte-enrichi/tasks.md)
+- [x] Qualifier la création par double-clic dans une zone en grille. Vérifier la saisie focalisée, la seconde vue, l’historique de création et de texte, les droits et le refus lorsque la zone est pleine. [Recette](../../.local/RECU-082dabf.json)
+- [x] Qualifier **Tab** et **Suivant** dans une grille, le retour à la ligne, le refus concurrent et le rejeu de la même création après modification du texte source. Vérifier la conservation de la saisie quand la zone est pleine. [Recette](../../.local/RECU-04b2538.json)
+- [ ] Étendre la recette de création depuis la sélection aux petits écrans et au tactile. Couvrir les gestes équivalents de contribution par lien.
+
+## Choisir le format d’un collage externe
+
+- [x] TCE01 Préparer les modes et leurs limites à partir du texte externe, puis produire les objets natifs sans interpréter le contenu. Couvrir les données tabulées citées, les cellules vides, les formules littérales et le cadre d’atelier. [Tests produit](../../tests/product/external-board-paste.test.mjs)
+- [x] TCE02 Ajouter le choix près du point de collage, préserver les éditeurs et formats existants, puis confirmer dans une création atomique liée au contexte courant. Vérifier Échap, le rechargement, une seconde session et l’annulation groupée. [Tests Chromium, Firefox et WebKit](../../tests/browser/external-board-paste.spec.mjs)
+
+## Navigation clavier dans un cadre ou un groupe
+
+- [x] Entrer et sortir avec les raccourcis et le menu. Vérifier le cadrage d’un cadre imbriqué, la boucle des membres visibles d’un groupe, les limites du canevas et le retour au parent sans modifier la scène. [Navigateur](../../tests/browser/canvas-container-navigation.spec.mjs)
+
+## Retrouver les post-it selon leur couleur et leur dernier éditeur
+
+- [x] TRN01 Ajouter le filtre de couleur au Plan. Comparer les fonds visibles et combiner le filtre avec le texte et les étiquettes. [Recette avec un lecteur et une recoloration en direct](../../tests/browser/sticky-search-color.spec.mjs)
+- [x] TRN02 Confirmer la dernière modification attribuable à l’incarnation courante, en distinguant membre autorisé, visiteur, note anonyme et édition inconnue. Vérifier le retour sur une version historique et le retrait d’accès. [Recette privée HTTP, WebSocket et SQLite](../../tests/product/note-last-editor.test.mjs)
+- [x] TRN03 Ajouter le filtre auteur et la commande d’affichage sur un ou plusieurs post-it. Vérifier le parcours clavier, les modifications distantes, le rechargement et la persistance du réglage à la même révision. [Recette du Plan et du badge sur trois moteurs](../../tests/browser/sticky-search-editor.spec.mjs)
+
+## Déposer une image locale sur le canevas
+
+- [x] Déposer un fichier image au pointeur à différentes échelles, puis annuler et rétablir l’insertion. Vérifier le survol sans lecture, les limites, le cadre attribué, le rôle et la perte d’autorisation en cours de décodage. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
+- [x] Déposer un lot de deux à six images, centrer son enveloppe sur le pointeur et vérifier un seul **Annuler** et **Rétablir**. Vérifier les refus atomiques pour un fichier corrompu, un mélange de formats image et non image, le dépassement de taille, les limites du canevas et le groupe d’atelier. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-image-drop.spec.mjs)
+- [x] Ajuster les images à la largeur ou à la hauteur de la référence annoncée dans la sélection ou au clic droit. Vérifier le ratio, le fichier, le rejeu, la compatibilité des lecteurs et le refus intégral en cas de concurrence ou de dépassement des limites du canevas. [Produit](../../tests/product/image-size-batch.test.mjs) · [Navigateurs](../../tests/browser/canvas-image-size-batch.spec.mjs)
+
+## Reconnecter une extrémité d’un connecteur
+
+- [x] Confirmer, annuler et rétablir le rebranchement au serveur et publier la géométrie existante. Vérifier la concurrence, les droits et l’historique de deux rebranchements successifs. [Contrat](contracts/connector-attachments.md) · [Produit](../../tests/product/connector-attachments.test.mjs)
+- [x] Raccorder les poignées, le clavier, l’aperçu en attente et l’historique du canevas. Vérifier l’abandon, la forme transparente, la livraison différée de la confirmation et les contrôles de droits du serveur. [Navigateurs](../../tests/browser/canvas-connector-attachments.spec.mjs) · [Produit](../../tests/product/connector-attachments.test.mjs).
+
+## Sauvegarder plusieurs tableaux depuis la bibliothèque
+
+- [x] Télécharger un ZIP de sauvegardes natives avec contrôle des droits sur la sélection entière. Vérifier les noms, le réimport, la classification, la révocation, l’atelier privé, la taille et l’annulation suivie de la reprise. [Produit](../../tests/product/library-native-archive-batch.test.mjs) · [Navigateurs](../../tests/browser/library-native-archive-batch.spec.mjs)
+- [x] Sélectionner des cartes avec Ctrl/⌘ et Maj puis quitter avec Échap. Vérifier le point de départ, le filtrage, le focus et les actions groupées en cours. [Navigateurs](../../tests/browser/library-selection-shortcuts.spec.mjs)
+
+## Dupliquer une grille indépendante
+
+- [x] Dupliquer une grille autonome au menu ou au clavier, puis annuler et rétablir après une édition de la source par un deuxième compte. Vérifier la mise en forme, les formules, les identifiants stables, les droits et le rejeu sous les capacités anciennes. [Témoins produit](../../tests/product/table-independent-duplicate.test.mjs) · [Tests Chromium, Firefox et WebKit](../../tests/browser/table-independent-duplicate.spec.mjs)
+
+## Déposer un PDF local sur le canevas
+
+- [x] Présélectionner le PDF dans Fichiers et placer la première des pages choisies au pointeur après les confirmations existantes. Vérifier l’abandon sans envoi, le cadrage, les rôles et les dépôts refusés. [Tests Chromium, Firefox et WebKit](../../tests/browser/board-pdf-drop.spec.mjs)
+
+## Accéder directement aux étiquettes d’un post-it
+
+- [x] Ouvrir le contrôle d’étiquettes depuis la barre du post-it et réutiliser la confirmation et les droits des propriétés. Vérifier ajout, retrait, réemploi, lecture distante et retour du focus. [Navigateur](../../tests/browser/sticky-tags-quick.spec.mjs)
+
+## Verrouiller sans quitter le canevas
+
+- [x] Depuis le clic droit ou le menu de la sélection, proposer au propriétaire le verrou d’animation d’un post-it, d’un paragraphe ou d’une ellipse autonome. Accepter Ctrl/⌘ + Maj + S depuis le canevas. Relire le verrou et confirmer une seule transition sur l’objet observé, sans écriture sur annulation, changement de cible ou perte de droit.
+- [x] Utiliser Ctrl/⌘ + Maj + L pour verrouiller les post-it libres. Conserver la levée des verrous ordinaires pour une sélection incluant déjà un post-it verrouillé. Vérifier les deux sens, le menu d’un éditeur, le focus et la concurrence.
+
+[Commandes de la sélection](../../tests/browser/sticky-quick-actions.spec.mjs) · [Verrous et historique](../../tests/browser/facilitator-lock.spec.mjs)
+
+## Sélection et déplacement à la souris
+
+- [x] Glisser un post-it depuis sa barre à la souris ou au toucher. Vérifier l’aperçu, le dépôt dans un cadre, le placement au clavier, Échap, l’annulation tactile et la perte des droits. [Commandes de la sélection](../../tests/browser/sticky-quick-actions.spec.mjs)
+- [x] Ctrl ou ⌘ et un clic ajoutent ou retirent un objet ou son groupe. Depuis le fond du tableau, Ctrl, ⌘ ou Maj étendent la sélection. Le rectangle ordinaire exclut les éléments verrouillés et les groupes incomplets. Ctrl/⌘ + Maj inclut les verrous pour un membre, dans les limites du canevas et de la visibilité.
+- [x] Ctrl ou ⌘ maintenu pendant un déplacement suspend les guides d’alignement sur les autres objets. Tester le changement en cours de glissement, le retour aux repères, la position partagée et l’annulation sans modifier les préférences ni les règles de rattachement.
+
+[Gestes et groupes](../../tests/browser/canvas-select-locks.spec.mjs) · [Guides en mouvement](../../tests/browser/alignment-guides.spec.mjs) · [Changement de groupe pendant le dépôt](../../tests/browser/sticky-frame-drop.spec.mjs)
+
+## Commandes du Plan
+
+- [x] Séparer Filtres, Remplacer et la vérification d’accessibilité en trois boutons alignés sous la recherche. Vérifier la lisibilité à 350 et 1280 pixels, les états actifs, le retour au clavier et les droits en lecture. [Plan](../../tests/browser/board-outline-focus.spec.mjs) · [Remplacement](../../tests/browser/find-replace.spec.mjs)
+
+## Cadrage et repères du canevas
+
+- [x] CV1 à CV3 · Relier la barre du post-it, les niveaux de zoom et les commandes de grille aux comportements existants. Vérifier édition, lecture membre, clavier, toucher, vue bornée et révision partagée. [Critères](canvas-view-controls.md)
+
+## Actions sur les repères du plan
+
+- [x] Garder le Plan de présentation dans le volet desktop pendant les cadrages. Vérifier la priorité d’une navigation récente, les menus, le focus au retrait, les raccourcis du canevas et le dialogue compact et partagé. [Critères](board-side-panel.md) · [Navigation des repères](../../tests/browser/outline-navigation.spec.mjs)
+- [x] Cadrer depuis le titre ou la tuile. Regrouper les autres actions autorisées dans un menu par repère et conserver la poignée ainsi que l’expansion des branches.
+- [x] Vérifier le retour du focus, la copie directe et de secours, les rôles, la lecture de consigne, les déplacements, le retrait, le cadrage partagé et un écran de 340 px sur Chromium, Firefox et WebKit.
+
+[Critères](outline-row-actions.md) · [Navigation et accès](../../tests/browser/outline-navigation.spec.mjs) · [Droits, titres et consignes](../../tests/browser/presentation-outline.spec.mjs)
+
+## Palette Zones
+
+- [x] Créer au centre ou déposer une zone libre ou en grille. Vérifier la prévisualisation, le toucher, le clavier, les droits et les limites du canevas.
+- [x] Vérifier le zoom, le dock à 701 et 839 px et l’annulation du glisser après un changement de vue. Attendre la confirmation de la création et de la grille avant de vérifier l’annulation.
+
+[Critères](zone-palette.md) · [Recette](../../tests/browser/zone-palette.spec.mjs)
+
+## Formatage direct du texte d’un post-it
+
+- [x] Proposer les choix sur le texte entier dans la barre flottante, conserver l’éditeur de passages et reprendre l’écriture de texte enrichi avec ses contrôles et son historique. [Critères](sticky-selection-text-format.md)
+- [x] Vérifier le formatage, les liens, l’annulation, la concurrence et les droits sur les trois navigateurs de référence.

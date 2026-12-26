@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const records = [
   ['Projet', 'Début', 'Fin', 'Équipe'],
@@ -62,13 +62,14 @@ async function fixture(page, peer, role, { ordinary = false, spacedStart = false
     return { revision, objects };
   }
   async function readFields() {
-    const response = await peer.request.get(path + '/table-fields/' + object.id, { headers: { 'X-MonApp-Table-Relations': '1' } });
+    const response = await peer.request.get(path + '/table-fields/' + object.id, { headers: { 'X-Canevif-Table-Relations': '1' } });
     expect(response.status()).toBe(200);
     return response.json();
   }
   async function open(where) {
     await where.goto('/?board=' + board.id + '#object=' + object.id);
     await expect(where.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(where);
     await expect(panel(where).getByRole('table', { name: 'Cellules du tableau', exact: true })).toBeVisible();
   }
   return { boardId: board.id, object, fields, rowLayout, sent, received, snapshot, readFields, open };
@@ -212,7 +213,7 @@ test('replacing a stable row identity without changing cell text requires a new 
     const calendar = form(page).getByRole('combobox', { name: 'Ligne à planifier', exact: true });
     await expect(calendar).toHaveValue('1');
 
-    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.boardId, cookie.name + '=' + cookie.value);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -389,6 +390,7 @@ test('an ordinary table with its first column typed as Date can resize after the
 });
 
 test('a same-text row replacement cancels a held resize while an unrelated edit does not', async ({ browser, baseURL, page }) => {
+  await page.setViewportSize({ width: 312, height: 720 });
   const context = await browser.newContext({ baseURL });
   let writer;
   try {
@@ -397,8 +399,9 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
     const before = await f.readFields();
     await f.open(page);
     await button(panel(page), 'Chronologie').click();
+    await page.bringToFront();
 
-    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+    const cookie = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
     writer = connectBoard(baseURL, f.boardId, cookie.name + '=' + cookie.value);
     await writer.open;
     const { draftScope } = await writer.next(message => message.type === 'snapshot');
@@ -411,6 +414,10 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
       object: { id: randomUUID(), type: 'sticky', text: 'Autre objet', x: 0, y: 0, w: 70, h: 60 } };
     writer.send({ type: 'op', op: unrelated, draftScope });
     await expect.poll(() => f.received.some(operation => operation.id === unrelated.id)).toBe(true);
+    // La scène reçue se publie à l’image suivante ; le geste tenu doit y survivre.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect((await (await page.request.get('/api/boards/' + f.boardId)).json()).objects.map(({ id }) => id)).toContain(unrelated.object.id);
+    await expect(shownDates(page)).toHaveText(preview);
     await page.mouse.up();
     await expect(shownDates(page)).toHaveText(preview);
     await expect(save(page)).toBeEnabled();

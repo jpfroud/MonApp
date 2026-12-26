@@ -16,7 +16,7 @@ test('shared table view belongs to the confirmed original grid and its current a
   const [owner, editor, viewer, outsider] = await Promise.all(['Lou', 'Ari', 'Noa', 'Sam'].map(name => account(app.url, name)));
   async function call(actor, path, { method = 'GET', body, status = 200, code, pin = actor.id } = {}) {
     const response = await fetch(app.url + path, { method, signal: AbortSignal.timeout(5000), headers: {
-      Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-MonApp-Account': pin }),
+      Cookie: actor.cookie, Origin: app.url, ...(pin && { 'X-Canevif-Account': pin }),
       ...(body && { 'Content-Type': 'application/json' }),
     }, ...(body && { body: JSON.stringify(body) }) });
     const data = await response.json();

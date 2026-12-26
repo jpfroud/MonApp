@@ -1,3 +1,4 @@
+import { sealedName } from './former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
@@ -45,7 +46,7 @@ const atCapacity = () => new RequestError(429, 'activity_audience_limit', 'La ca
 const inviteChanged = () => new RequestError(409, 'activity_audience_changed', 'L’invitation a changé. Actualisez son état avant de continuer.');
 
 function digest(domain, value) {
-  return createHash('sha256').update(`monapp:activity-audience:${domain}:`).update(value).digest('hex');
+  return createHash('sha256').update(`${sealedName}:activity-audience:${domain}:`).update(value).digest('hex');
 }
 
 export function audienceSessionHash(rawToken) {
@@ -69,7 +70,7 @@ const expiresAt = row => new Date(row.expires_at).toISOString();
 const summary = row => ({ id: row.id, activityId: row.activity_id, expiresAt: expiresAt(row) });
 const remainingSeconds = (row, time) => Math.floor((row.expires_at - time) / 1000);
 
-export function createActivityAudience(db, { transaction, requireBoard, organization, activities, recordBoardEvent, now = Date.now }) {
+export function createActivityAudience(db, { transaction, requireBoard, organization, activities, recordBoardEvent, now = Date.now, ranking }) {
   const activeOwner = 'NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = b.owner_id AND d.active = 0)';
   const scopeColumns = 'b.id AS board_id, b.owner_id, placement.organization_id, placement.space_id';
   const grantColumns = `a.id, a.activity_id, a.expires_at, ${scopeColumns},
@@ -128,8 +129,21 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
     return active?.scope === scope ? active : undefined;
   }
 
+  function requirePinned(sessionHash, scope, time) {
+    const active = pinned(sessionHash, scope, time);
+    if (!active) throw accessUnavailable();
+    return active;
+  }
+
+  function guestActivity(active, activity) {
+    const mode = ranking?.modeFor(active);
+    if (mode === undefined) return { activity };
+    return { activity: activity?.active ? { ...activity, speedBonus: mode } : activity, quizRankingEnabled: true };
+  }
+
   function guestResult(sessionRow, result, time) {
-    return { scope: sessionRow.scope, expiresAt: expiresAt(sessionRow), expiresInMs: sessionRow.expires_at - time, activity: result.activity };
+    return { scope: sessionRow.scope, expiresAt: expiresAt(sessionRow), expiresInMs: sessionRow.expires_at - time,
+      ...guestActivity(sessionRow, result.activity) };
   }
 
   return {
@@ -223,7 +237,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         const previous = session(previousSessionHash, time);
         if (previous?.id === audience.id) {
           const { activity } = activities.readAudience(audience.board_id, audience.activity_id, previous.participant_id);
-          return { scope: previous.scope, maxAgeSeconds, activity };
+          return { scope: previous.scope, maxAgeSeconds, ...guestActivity(audience, activity) };
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
@@ -238,14 +252,13 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         if (replacesSeat) statement.deleteSession.run(previousSessionHash);
         statement.insertSession.run(audienceSessionHash(token), audience.id, scope, participantId);
         const { activity } = activities.readAudience(audience.board_id, audience.activity_id, participantId);
-        return { scope, token, maxAgeSeconds, activity };
+        return { scope, token, maxAgeSeconds, ...guestActivity(audience, activity) };
       });
     },
     read(sessionHash, scope, ifNoneMatch) {
       return transaction(() => {
         const time = now();
-        const active = pinned(sessionHash, scope, time);
-        if (!active) throw accessUnavailable();
+        const active = requirePinned(sessionHash, scope, time);
         const tag = `"${active.scope}.${active.activity_id}"`;
         if (ifNoneMatch === tag && activities.audienceClosed(active.board_id, active.activity_id)) {
           return { tag, notModified: true };
@@ -257,9 +270,8 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
     answer(sessionHash, scope, input) {
       return transaction(() => {
         const time = now();
-        const active = pinned(sessionHash, scope, time);
-        if (!active) throw accessUnavailable();
-        return guestResult(active, activities.answerAudience(active.board_id, active.activity_id, active.participant_id, input), time);
+        const active = requirePinned(sessionHash, scope, time);
+        return guestResult(active, activities.answerAudience(active.board_id, active.activity_id, active.participant_id, input, active.id), time);
       });
     },
     leave(sessionHash, scope) {
@@ -268,6 +280,20 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         return statement.deleteSession.run(sessionHash).changes > 0;
       });
     },
+    ...(ranking && {
+      // The presentation service uses this guard inside the same transaction as the ranking write.
+      rankingGrant(boardId, ownerId, principal) {
+        const time = now();
+        const context = ownerContext(boardId, ownerId, principal, time);
+        return context.available ? allowed(statement.current.get(boardId, time), time) ?? null : null;
+      },
+      readQuizRanking(sessionHash, scope, cursor) {
+        return transaction(() => ranking.readGuest(requirePinned(sessionHash, scope, now()), cursor), 'DEFERRED');
+      },
+      enrollQuizRanking(sessionHash, scope) {
+        return transaction(() => ranking.enrollGuest(requirePinned(sessionHash, scope, now())));
+      },
+    }),
     revokeBoard(boardId) { return statement.deleteBoard.run(boardId).changes > 0; },
     revokeOwner(ownerId) { return statement.deleteOwner.run(ownerId).changes; },
     prune() { return transaction(() => statement.prune.run(now()).changes); },

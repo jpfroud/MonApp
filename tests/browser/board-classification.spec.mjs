@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
 
 const classificationTitle = 'Classification du tableau';
 const administrationTitle = 'Classification des tableaux';
@@ -21,6 +22,7 @@ async function openBoard(page, id) {
 
 async function openClassification(page) {
   await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Accès et collaboration');
   await button(page, classificationTitle).click();
   return page.getByRole('dialog', { name: classificationTitle, exact: true });
 }
@@ -58,22 +60,21 @@ test('the organization publishes a draft, future boards get its default, and a d
     }
     const legacy = await makeBoard('Tableau avant le catalogue');
     const readClassification = async id => (await json(await reader.request.get(classificationPath(id), {
-      headers: { 'X-MonApp-Account': viewer.id },
+      headers: { 'X-Canevif-Account': viewer.id },
     }))).classification;
-    const catalogState = async () => (await json(await page.request.get(adminPath, { headers: { 'X-MonApp-Account': owner.id } }))).state;
+    const catalogState = async () => (await json(await page.request.get(adminPath, { headers: { 'X-Canevif-Account': owner.id } }))).state;
     const changes = watchClassification(reader);
     const networkPaths = [];
     reader.on('request', request => networkPaths.push(new URL(request.url()).pathname));
     await reader.goto('/');
-    await reader.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await expect(reader.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await chooseOrganization(reader, organization.id);
+    await showHome(reader, 'Salons');
     await expect(reader.getByText(administrationTitle, { exact: true })).toHaveCount(0);
     await openBoard(reader, legacy.id);
 
     await page.goto('/');
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await page.getByText(administrationTitle, { exact: true }).click();
-    const admin = page.locator('details.organization-classification');
+    await manageOrganization(page, organization.id, 'Données et classification');
+    const admin = page.getByRole('region', { name: administrationTitle, exact: true });
     await expect(admin.getByText('Aucun catalogue publié.', { exact: true })).toBeVisible();
     await admin.getByRole('button', { name: /^Interne\b/u }).click();
     const name = admin.getByRole('textbox', { name: 'Nom du niveau', exact: true });
@@ -118,7 +119,9 @@ test('the organization publishes a draft, future boards get its default, and a d
     await button(first, 'Enregistrer le niveau').click();
     await expect(first).toHaveCount(0);
     await expect(badge(reader)).toHaveText('Restreint');
-    const readOnly = await openClassification(reader);
+    // Un clic sur l’étiquette mène au même réglage.
+    await badge(reader).click();
+    const readOnly = reader.getByRole('dialog', { name: classificationTitle, exact: true });
     const displayed = readOnly.getByRole('combobox', { name: 'Niveau', exact: true });
     await expect(displayed).toHaveValue('restricted');
     await expect(displayed).toBeDisabled();

@@ -1,0 +1,11 @@
+# À la place de ../openshift, pour servir à plusieurs pods : ../../../docs/operations/plusieurs-pods.md. Jamais essayé sur un vrai OpenShift.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../openshift]
+components: [../../components/plusieurs-pods]
+patches:
+  - patch: |
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-schema }
+      spec: { template: { spec: { volumes: [{ name: canevif-postgres-ca, secret: null, configMap: { name: canevif-postgres-ca, optional: false, defaultMode: 0444, items: [{ key: service-ca.crt, path: ca.crt }] } }] } } }

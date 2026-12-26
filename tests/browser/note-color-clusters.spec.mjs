@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const outline = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const turquoise = '#bde9e1';
 const yellow = '#fff1a5';
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 function observeCommits(page, path) {
   const events = [];
@@ -33,7 +41,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     const owner = { request };
     const viewer = await viewerContext.newPage();
     const [, editorEmail, viewerEmail] = await Promise.all([
-      registerByApi(owner, 'Lou Responsable'), registerByApi(editor, 'Alix Édition'), registerByApi(viewer, 'Sam Lecture'),
+      registerApiOnly(owner, 'Lou Responsable'), registerByApi(editor, 'Alix Édition'), registerByApi(viewer, 'Sam Lecture'),
     ]);
     const notes = [
       { id: randomUUID(), type: 'sticky', x: -250, y: -130, w: 146, h: 90, color: yellow, fill: turquoise, text: 'Préparer la séance', tags: ['Atelier'] },
@@ -64,31 +72,31 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
       await action();
       const response = await responsePromise;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(user.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(user.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 
     await Promise.all([editor.emulateMedia({ reducedMotion: 'reduce' }), viewer.goto(open)]);
     await editor.goto(open);
     for (const page of [editor, viewer]) await expect(page.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     await expect(outline(viewer).getByText(notes[0].text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await editor.getByTestId('board-canvas').press('Control+a');
-    await button(editor.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
-    await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(editor), 'Regrouper dans une zone').click();
     const dialog = editor.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
     const previewButton = button(dialog, 'Prévisualiser le regroupement');
-    const apply = button(dialog, 'Créer les cadres');
+    const apply = button(dialog, 'Créer les zones');
     await expect(mode).toHaveValue('manual');
     await mode.selectOption({ label: 'Par couleur' });
     const initial = await submit('/preview', 200, () => previewButton.click());
     expect(initial.input.titles).toBeNull();
     expect(new Set(initial.input.noteIds)).toEqual(new Set(notes.map(note => note.id)));
     expect(new Map(initial.data.preview.groups.map(group => [group.color, group.noteCount]))).toEqual(new Map([[turquoise, 2], [yellow, 1]]));
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres', exact: true });
-    await expect(preview.getByRole('heading', { name: 'Aperçu des cadres', exact: true })).toBeFocused();
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones', exact: true });
+    await expect(preview.getByRole('heading', { name: 'Aperçu des zones', exact: true })).toBeFocused();
     await expect(preview.getByText('2 notes', { exact: true })).toBeVisible();
     await expect(preview.getByText('1 note', { exact: true })).toBeVisible();
     const names = new Map([[turquoise, 'Préparation et idées'], [yellow, 'Retours à réunir']]);
@@ -153,6 +161,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     })));
     await viewer.reload();
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     for (const title of names.values()) await expect(outline(viewer).getByText(title, { exact: true })).toBeVisible();
     expect(await scene()).toEqual(restored);
   } finally {

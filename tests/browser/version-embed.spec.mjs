@@ -5,29 +5,29 @@ import { createServer, get } from 'node:https';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties, openVersionDetails, sharingView } from './support.mjs';
 
-const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_EMBED_BROWSER_CERTS ?? process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
-const markerCookie = 'monapp_embed_recipe_cookie';
+const markerCookie = 'canevif_embed_recipe_cookie';
 const unavailable = 'Cette publication n’est plus accessible.';
-const historical = 'Cadre publié · Améthyste';
-const privateLive = 'Cadre courant · Silex';
+const historical = 'Zone publiée · Améthyste';
+const privateLive = 'Zone courante · Silex';
 const privateNote = 'Note personnelle · AigretteViolette';
 const externalLink = 'https://example.test/adresse-privee-recette';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const frame = page => page.frameLocator('iframe[title="Tableau MonApp"]');
+const frame = page => page.frameLocator('iframe[title="Tableau Canevif"]');
 
 function startEmbedApp(dbPath, publicOrigin, live = false) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
-  const settings = { MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_VERSION_EMBEDS: '1',
-    ...(live && { MONAPP_LIVE_BOARD_EMBEDS: '1' }) };
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
+  const settings = { CANEVIF_PUBLIC_ORIGIN: publicOrigin, CANEVIF_VERSION_EMBEDS: '1',
+    ...(live && { CANEVIF_LIVE_BOARD_EMBEDS: '1' }) };
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false });
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false });
   } finally {
     for (const key of Object.keys(settings)) delete process.env[key];
     Object.assign(process.env, previous);
@@ -73,11 +73,11 @@ function verifyTls(url, ca) {
 
 function observeEmbedFetch() {
   const fetch = window.fetch;
-  window.monappEmbedRecipeFetches = [];
+  window.canevifEmbedRecipeFetches = [];
   window.fetch = function (input, init) {
     const request = new Request(input, init);
     if (new URL(request.url).pathname.startsWith('/api/embeds/')) {
-      window.monappEmbedRecipeFetches.push({ method: request.method, omit: request.credentials === 'omit' });
+      window.canevifEmbedRecipeFetches.push({ method: request.method, omit: request.credentials === 'omit' });
     }
     return fetch.call(this, input, init);
   };
@@ -90,18 +90,23 @@ async function issue(preview, owner, origin, appOrigin, live = false) {
   const output = preview.getByRole('textbox', { name: 'Code d’intégration', exact: true });
   await expect(output).toBeVisible();
   const snippet = await output.inputValue();
-  const embedded = await owner.evaluate(source => {
+  const embedded = await owner.evaluate(({ source, live }) => {
     const template = document.createElement('template');
     template.innerHTML = source;
     const nodes = template.content.children;
     const entry = nodes.item(0);
-    if (nodes.length !== 1 || entry?.tagName !== 'IFRAME') return null;
+    if (nodes.length !== (live ? 2 : 1) || entry?.tagName !== 'IFRAME') return null;
+    if (live) {
+      // Sous le cadre, l’adresse du tableau et rien d’autre : ni jeton, ni fragment.
+      const link = new URL(nodes.item(1).querySelector('a').getAttribute('href'));
+      if (link.origin !== location.origin || link.pathname !== '/' || link.hash || [...link.searchParams.keys()].join() !== 'board') return null;
+    }
     const attributes = entry.getAttributeNames().sort();
     if (attributes.join(',') !== 'height,loading,referrerpolicy,sandbox,src,title,width') return null;
-    if (entry.title !== 'Tableau MonApp' || entry.getAttribute('sandbox') !== 'allow-scripts allow-same-origin'
+    if (entry.title !== 'Tableau Canevif' || entry.getAttribute('sandbox') !== 'allow-scripts allow-same-origin'
       || entry.getAttribute('referrerpolicy') !== 'no-referrer' || entry.getAttribute('loading') !== 'lazy') return null;
     return entry.getAttribute('src');
-  }, snippet);
+  }, { source: snippet, live });
   expect(typeof embedded === 'string').toBe(true);
   const target = new URL(embedded);
   const prefix = live ? '/embed/live/' : '/embed/';
@@ -111,7 +116,7 @@ async function issue(preview, owner, origin, appOrigin, live = false) {
   const tokens = new URLSearchParams(target.hash.slice(1));
   expect(tokens.size === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens.get('publication') ?? '')).toBe(true);
   // The only HTML inserted in either local site has the exact attributes and the loopback URL above.
-  const safe = `<iframe src="${target.href}" title="Tableau MonApp" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
+  const safe = `<iframe src="${target.href}" title="Tableau Canevif" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
   return { id: target.pathname.split('/').at(-1), htmlPath: target.pathname, readPath: target.pathname.replace('/embed/', '/api/embeds/'),
     token: tokens.get('publication'), snippet: safe };
 }
@@ -132,7 +137,8 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
   let markerContext;
   const appTls = createServer(tls, (request, response) => {
     const url = new URL(request.url, 'https://fixture.invalid');
-    if (url.pathname.startsWith('/embed/')) response.once('finish', () => {
+    // Un navigateur peut couper la réponse dès l’en-tête qui interdit le cadre : elle se ferme alors sans être finie.
+    if (url.pathname.startsWith('/embed/')) response.once('close', () => {
       documentRequests.push({ path: url.pathname, carriesQueryOrFragment: Boolean(url.search || url.hash),
         hasBearer: Boolean(request.headers.authorization), hasReferrer: Boolean(request.headers.referer),
         status: response.statusCode, policy: String(response.getHeader('Content-Security-Policy') ?? ''),
@@ -172,7 +178,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
     const { board } = await seeded.json();
     const boardPath = `/api/boards/${board.id}`;
     const name = 'Version publique de recette';
-    const pin = { 'X-MonApp-Account': board.ownerId };
+    const pin = { 'X-Canevif-Account': board.ownerId };
     const notePath = `${boardPath}/presenter-notes/${shape.id}`;
     const proofNote = await owner.request.get(notePath, { headers: pin });
     expect(proofNote.status()).toBe(200);
@@ -188,16 +194,14 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
     await owner.bringToFront();
     await owner.goto(`/?board=${board.id}#object=${shape.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    const properties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(owner);
     const field = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await field.fill(privateLive);
     await field.blur();
     await expect.poll(async () => (await (await owner.request.get(boardPath)).json()).objects.find(object => object.id === shape.id)?.text).toBe(privateLive);
     const before = await (await owner.request.get(boardPath)).json();
 
-    await button(owner, 'Historique').click();
-    await button(owner, `Aperçu de la version ${name}`).click();
-    const preview = owner.getByRole('dialog', { name, exact: true });
+    const preview = await openVersionDetails(owner, name);
     await preview.getByText('Intégrer sur un site', { exact: true }).click();
     const first = await issue(preview, owner, originA, appOrigin);
     const management = await owner.request.get(`${boardPath}/version-embed`, { headers: pin });
@@ -210,7 +214,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
 
     async function verifyTransport(publication, element, method, status, withMarkerCookie) {
       const actual = readRequests.find(item => item.path === publication.readPath && item.method === method && item.status === status);
-      const nativeFetch = await element.evaluate(() => window.monappEmbedRecipeFetches);
+      const nativeFetch = await element.evaluate(() => window.canevifEmbedRecipeFetches);
       const { path: _path, ...wire } = actual ?? {};
       transportChecks.push({ method, status, withMarkerCookie, nativeFetch, wire });
       expect(nativeFetch).toContainEqual({ method, omit: true });
@@ -319,7 +323,8 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
   let viewerContext;
   const appTls = createServer(tls, (request, response) => {
     const path = new URL(request.url, 'https://fixture.invalid').pathname;
-    if (path.startsWith('/embed/live/')) response.once('finish', () => shells.push({ path, status: response.statusCode }));
+    // WebKit coupe parfois la réponse dès qu’il lit l’interdiction de cadre : elle compte dès sa fermeture, envoyée en entier ou non.
+    if (path.startsWith('/embed/live/')) response.once('close', () => shells.push({ path, status: response.statusCode }));
     if (path.startsWith('/api/embeds/live/')) response.once('finish', () => {
       const cookies = (request.headers.cookie ?? '').split(';').map(value => value.trimStart()).filter(Boolean);
       reads.push({ status: response.statusCode, method: request.method, conditional: Boolean(request.headers['if-none-match']),
@@ -341,8 +346,8 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     expect((await viewerContext.cookies(appOrigin)).some(cookie => cookie.name === markerCookie)).toBe(true);
     const [owner, viewer] = await Promise.all([ownerContext.newPage(), viewerContext.newPage()]);
     await registerByApi(owner, 'Propriétaire de recette en direct');
-    const original = 'Cadre actuel';
-    const amended = 'Cadre édité en direct';
+    const original = 'Zone actuel';
+    const amended = 'Zone édité en direct';
     const shape = { id: randomUUID(), type: 'frame', x: 20, y: 20, w: 520, h: 365, text: original };
     const seeded = await owner.request.post('/api/boards/import', { data: { name: 'Tableau publié en direct', objects: [shape] } });
     expect(seeded.status()).toBe(201);
@@ -353,10 +358,16 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
 
     async function manage() {
       await button(owner, 'Options du tableau').click();
+      await showBoardOptionsGroup(owner, 'Accès et collaboration');
       await button(owner, 'Intégrer le tableau en direct').click();
       return owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     }
-    const dialog = await manage();
+    // Le même réglage s’ouvre depuis Partager.
+    await owner.locator('#share-board').click();
+    const sharing = owner.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(sharing, 'board');
+    await button(sharing, 'Intégrer le tableau').click();
+    const dialog = owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     const publication = await issue(dialog, owner, allowedOrigin, appOrigin, true);
     allowedSite.setEmbed(publication.snippet);
     otherSite.setEmbed(publication.snippet);
@@ -385,7 +396,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     await viewer.bringToFront();
 
     await button(dialog, 'Fermer').click();
-    const props = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const props = await showObjectProperties(owner);
     const text = props.getByRole('textbox', { name: 'Texte', exact: true });
     await text.fill(amended);
     await text.blur();
@@ -401,7 +412,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     await expect(embedded.getByRole('alert')).toHaveText(unavailable);
     await expect(embedded.getByTestId('board-canvas')).toHaveCount(0);
     expect(reads.some(entry => entry.status === 404)).toBe(true);
-    const nativeFetch = await embedded.getByRole('alert').evaluate(() => window.monappEmbedRecipeFetches);
+    const nativeFetch = await embedded.getByRole('alert').evaluate(() => window.canevifEmbedRecipeFetches);
     expect(nativeFetch.length).toBeGreaterThan(0);
     expect(nativeFetch.every(entry => entry.method === 'GET' && entry.omit)).toBe(true);
     expect(reads.every(entry => entry.method === 'GET' && entry.hasBearer && !entry.otherCookie && !entry.setsCookie)).toBe(true);

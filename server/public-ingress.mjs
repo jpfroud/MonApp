@@ -8,12 +8,19 @@ export function requireCanonicalOrigin(request, configuredOrigin) {
   }
 }
 
+/**
+ * Une demande portée par un autre pod (pod-relay.mjs) : { client, encrypted }, ce que ce pod-là a vu de la page. Seul le port interne pose cette marque,
+ * qu’aucun en-tête reçu de l’extérieur ne peut donner.
+ */
+export const relayedFrom = Symbol('demande relayée');
+export const encryptedOf = request => request[relayedFrom] ? request[relayedFrom].encrypted : Boolean(request.socket.encrypted);
+
 function publicOrigin(value) {
   if (value === undefined || value === '') return null;
   let url;
   try { url = new URL(value); } catch {}
   if (url?.protocol !== 'https:' || (value !== url.origin && value !== `${url.origin}/`)) {
-    throw new Error('MONAPP_PUBLIC_ORIGIN must be a canonical HTTPS origin without a path, query, or fragment');
+    throw new Error('CANEVIF_PUBLIC_ORIGIN must be a canonical HTTPS origin without a path, query, or fragment');
   }
   return url;
 }
@@ -34,7 +41,7 @@ function ipAddress(value) {
 function trustedProxyAddresses(value) {
   if (value === undefined || value === '') return new Set();
   const addresses = value.split(',').map(raw => ipAddress(raw.trim()));
-  if (addresses.includes(null)) throw new Error('MONAPP_TRUSTED_PROXY_IPS must be a comma-separated list of exact IP addresses');
+  if (addresses.includes(null)) throw new Error('CANEVIF_TRUSTED_PROXY_IPS must be a comma-separated list of exact IP addresses');
   return new Set(addresses);
 }
 
@@ -50,8 +57,8 @@ function legacyOriginAllowed(request) {
 }
 
 export function createPublicIngress(env) {
-  const origin = publicOrigin(env.MONAPP_PUBLIC_ORIGIN);
-  const trustedProxies = trustedProxyAddresses(env.MONAPP_TRUSTED_PROXY_IPS);
+  const origin = publicOrigin(env.CANEVIF_PUBLIC_ORIGIN);
+  const trustedProxies = trustedProxyAddresses(env.CANEVIF_TRUSTED_PROXY_IPS);
 
   function allowsHost(request) {
     if (!origin) return true;
@@ -69,6 +76,7 @@ export function createPublicIngress(env) {
   }
 
   function allowsLoopback(request) {
+    if (request[relayedFrom]) return false;
     const hosts = request.headersDistinct.host;
     const peer = ipAddress(request.socket.remoteAddress);
     return (peer === '127.0.0.1' || peer === '::1') && hosts?.length === 1
@@ -76,6 +84,7 @@ export function createPublicIngress(env) {
   }
 
   function clientAddress(request) {
+    if (request[relayedFrom]) return request[relayedFrom].client;
     const peer = ipAddress(request.socket.remoteAddress) ?? 'unknown';
     if (!trustedProxies.has(peer)) return peer;
     const headers = request.headersDistinct;

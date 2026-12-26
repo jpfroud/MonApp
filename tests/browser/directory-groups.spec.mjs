@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
+import { chooseOrganization, manageOrganization, openAdminSection, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -34,7 +35,7 @@ test('an owner opens the directory catalog for the selected organization', async
     await page.route(url => url.pathname === firstPath || url.pathname === secondPath, async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      calls.push({ path, method: request.method(), account: request.headers()['x-monapp-account'] });
+      calls.push({ path, method: request.method(), account: request.headers()['x-canevif-account'] });
       if (path === secondPath) {
         await emptyCatalog.promise;
         return route.fulfill({ json: { groups: [] } });
@@ -44,14 +45,12 @@ test('an owner opens the directory catalog for the selected organization', async
     });
 
     await page.goto('/');
-    const organizations = page.getByRole('combobox', { name: 'Organisation', exact: true });
-    const opener = page.locator('details > summary').filter({ hasText: /^Groupes d’annuaire$/u });
     const catalog = page.getByRole('region', { name: 'Groupes d’annuaire', exact: true });
-    await organizations.selectOption(first.id);
-    await expect(opener).toBeVisible();
+    await manageOrganization(page, first.id);
+    await expect(page.getByRole('list', { name: 'Chiffres de l’espace', exact: true })).toBeVisible();
     await expect(catalog).toHaveCount(0);
     expect(calls).toEqual([]);
-    await opener.click();
+    await openAdminSection(page, 'Groupes et connexion');
     await expect(catalog.getByRole('alert')).toHaveText('Le catalogue des groupes est indisponible.');
     await catalog.getByRole('button', { name: 'Réessayer', exact: true }).click();
     const groups = catalog.getByRole('list', { name: 'Groupes d’annuaire', exact: true });
@@ -62,9 +61,9 @@ test('an owner opens the directory catalog for the selected organization', async
     await expect(item.locator('time')).toHaveAttribute('datetime', group.lastModified);
     await expect(item).not.toContainText(group.id);
 
-    await organizations.selectOption(second.id);
+    await manageOrganization(page, second.id);
     await expect(catalog).toHaveCount(0);
-    await opener.click();
+    await openAdminSection(page, 'Groupes et connexion');
     await expect(catalog.getByRole('status')).toHaveText('Chargement des groupes…');
     await expect(catalog.getByText(group.displayName, { exact: true })).toHaveCount(0);
     emptyCatalog.resolve();
@@ -77,8 +76,8 @@ test('an owner opens the directory catalog for the selected organization', async
     ]);
 
     await member.goto('/');
-    await member.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(first.id);
-    await expect(member.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await chooseOrganization(member, first.id);
+    await showHome(member, 'Salons');
     await expect(member.getByText('Groupes d’annuaire', { exact: true })).toHaveCount(0);
   } finally {
     emptyCatalog.resolve();

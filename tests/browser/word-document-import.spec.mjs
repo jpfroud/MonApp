@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
 import { wordFixture, wordSample } from './fixtures/word.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const label = 'Importer un document Word';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -23,6 +23,7 @@ async function snapshot(view, boardId) {
 
 async function showImport(view) {
   await button(view, 'Options du tableau').click();
+  await showBoardOptionsGroup(view, 'Insérer et importer');
   await button(view, label).click();
   await expect(dialog(view).getByLabel('Fichier Word', { exact: true })).toBeVisible();
 }
@@ -33,7 +34,7 @@ test('Word import previews literal editable text before an undoable insertion in
     const editor = await editorContext.newPage();
     const editorName = 'Nora Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Propriétaire de recette'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 520, h: 380, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 520, h: 380, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Documents en groupes', objects: [assigned, other] },
@@ -43,17 +44,18 @@ test('Word import previews literal editable text before an undoable insertion in
     await grantByApi(page, board.id, email, 'viewer');
     await open(editor, board.id);
     await button(editor, 'Options du tableau').click();
+    await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);
 
     await grantByApi(page, board.id, email, 'editor');
     await Promise.all([open(page, board.id), open(editor, board.id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showImport(editor);
     const form = dialog(editor);
@@ -116,6 +118,7 @@ test('Word import previews literal editable text before an undoable insertion in
     await grantByApi(page, board.id, email, 'viewer');
     await editor.goto('/?board=' + board.id + '#object=' + restored.id);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
     await button(properties, 'Lire le document').click();
     const reader = editor.getByRole('dialog', { name: 'Document', exact: true });

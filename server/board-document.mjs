@@ -1,4 +1,6 @@
-const prefix = 'monapp-document/1\n';
+import { prefixOf, writtenPrefix } from './former-name.mjs';
+import { named, phrase, spokenError } from './phrase.mjs';
+
 const blockId = /^[A-Za-z0-9_-]{1,64}$/u;
 const blockKinds = new Set(['paragraph', 'heading', 'bullet', 'checklist']);
 const blockKeys = ['id', 'kind', 'text'];
@@ -24,48 +26,54 @@ function normalizeLines(text) {
 }
 
 function boundedText(value, limit, label) {
-  if (typeof value !== 'string') throw new TypeError(`${label} doit être du texte.`);
+  if (typeof value !== 'string') throw spokenError(phrase('{label} doit être du texte.', { label: named(label) }), TypeError);
   const text = normalizeLines(value);
-  if (text.length > limit) throw new RangeError(`${label} accepte jusqu’à ${limit} caractères.`);
+  if (text.length > limit) throw spokenError(phrase('{label} accepte jusqu’à {max} caractères.', { label: named(label), max: limit }), RangeError);
   return text;
 }
 
-export function encodeBoardDocument(document) {
+function normalizeDocument(document) {
   if (!isRecord(document) || !hasExactKeys(document, ['title', 'blocks']) || !Array.isArray(document.blocks)) {
-    throw new TypeError('Le format du document est invalide.');
+    throw spokenError('Le format du document est invalide.', TypeError);
   }
   const title = boundedText(document.title, boardDocumentLimits.title, 'Le titre du document');
   if (document.blocks.length > boardDocumentLimits.blocks) {
-    throw new RangeError(`Le document accepte jusqu’à ${boardDocumentLimits.blocks} blocs.`);
+    throw spokenError(phrase('Le document accepte jusqu’à {max} blocs.', { max: boardDocumentLimits.blocks }), RangeError);
   }
   const blocks = [];
   const ids = new Set();
   for (const block of document.blocks) {
     if (!isRecord(block) || !blockKinds.has(block.kind) || typeof block.id !== 'string' || !blockId.test(block.id)) {
-      throw new TypeError('Un bloc du document est invalide.');
+      throw spokenError('Un bloc du document est invalide.', TypeError);
     }
     const { id, kind } = block;
     const isChecklist = kind === 'checklist';
     if (!hasExactKeys(block, isChecklist ? checklistKeys : blockKeys) || (isChecklist && typeof block.checked !== 'boolean')) {
-      throw new TypeError('Les propriétés d’un bloc du document sont invalides.');
+      throw spokenError('Les propriétés d’un bloc du document sont invalides.', TypeError);
     }
-    if (ids.has(id)) throw new TypeError('Deux blocs du document utilisent le même identifiant.');
+    if (ids.has(id)) throw spokenError('Deux blocs du document utilisent le même identifiant.', TypeError);
     ids.add(id);
     const text = boundedText(block.text, boardDocumentLimits.block, 'Le texte d’un bloc');
     blocks.push(isChecklist ? { id, kind, text, checked: block.checked } : { id, kind, text });
   }
-  const encoded = prefix + JSON.stringify({ title, blocks });
+  return { title, blocks };
+}
+
+export function encodeBoardDocument(document) {
+  const encoded = writtenPrefix('document') + JSON.stringify(normalizeDocument(document));
   if (encoded.length > boardDocumentLimits.encoded) {
-    throw new RangeError('Le contenu total du document dépasse la taille disponible. Raccourcissez quelques blocs.');
+    throw spokenError('Le contenu total du document dépasse la taille disponible. Raccourcissez quelques blocs.', RangeError);
   }
   return encoded;
 }
 
 export function decodeBoardDocument(value) {
-  if (typeof value !== 'string' || value.length > boardDocumentLimits.encoded || !value.startsWith(prefix)) return null;
+  const prefix = prefixOf('document', value);
+  if (!prefix || value.length > boardDocumentLimits.encoded) return null;
   try {
-    const document = JSON.parse(value.slice(prefix.length));
-    return encodeBoardDocument(document) === value ? document : null;
+    const written = value.slice(prefix.length);
+    const document = JSON.parse(written);
+    return JSON.stringify(normalizeDocument(document)) === written ? document : null;
   } catch {
     return null;
   }

@@ -1,29 +1,32 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
+import { oidcOptions } from '../../server/oidc.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const origin = 'https://monapp.recette.example.test:8443';
+const origin = 'https://canevif.recette.example.test:8443';
 const issuer = 'https://identite.recette.example.test/oidc';
-const clientId = 'monapp-fixture';
+const clientId = 'canevif-fixture';
 const secret = 'fixture-client-secret';
 const subject = 'fixture-owner-subject';
-const runtimeFlag = 'MONAPP_ORGANIZATION_SSO_RUNTIME';
+const runtimeFlag = 'CANEVIF_ORGANIZATION_SSO_RUNTIME';
 const common = {
-  MONAPP_SECURE_COOKIES: '1', MONAPP_PUBLIC_ORIGIN: origin,
-  MONAPP_OIDC_ISSUER: issuer, MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: secret,
+  CANEVIF_SECURE_COOKIES: '1', CANEVIF_PUBLIC_ORIGIN: origin,
+  CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: secret,
 };
 const code = suffix => ({ code: 'organization_sso_' + suffix });
 const fileHash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function productionStart(path, overrides = {}) {
-  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('MONAPP_')), ...Object.keys(common), runtimeFlag, 'NODE_ENV']);
+  const keys = new Set([...Object.keys(process.env).filter(key => key.startsWith('CANEVIF_')),
+    ...Object.keys(common), ...Object.keys(overrides), 'NODE_ENV']);
   const previous = new Map([...keys].map(key => [key, process.env[key]]));
   try {
     for (const key of keys) delete process.env[key];
@@ -32,7 +35,7 @@ function productionStart(path, overrides = {}) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    return createMonAppServer({ dbPath: path, staticDir: null });
+    return createCanevifServer({ dbPath: path, staticDir: null });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -71,6 +74,46 @@ function bind(db, identityIssuer, accountId, identitySubject) {
     .run(identityIssuer, identitySubject, accountId, new Date().toISOString());
 }
 
+test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening SQLite without disclosing details', async t => {
+  const { path, close } = await temporaryDatabase();
+  t.after(close);
+  const file = join(dirname(path), 'private-test-file');
+  const mounted = { CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file };
+  const refused = error => {
+    assert.match(error.message, /^OIDC /);
+    assert.equal(error.stack.includes('private-test-file'), false);
+    assert.equal(error.stack.includes(secret), false);
+    assert.equal(error.cause, undefined);
+    assert.equal(error.path, undefined);
+    return true;
+  };
+  assert.throws(() => oidcOptions({ CANEVIF_OIDC_CLIENT_SECRET_FILE: file }, false), refused);
+  assert.throws(() => productionStart(path, mounted), refused);
+  writeFileSync(file, secret);
+  assert.throws(() => productionStart(path, { CANEVIF_OIDC_CLIENT_SECRET_FILE: file }), refused);
+  assert.throws(() => productionStart(path, { ...mounted, CANEVIF_OIDC_CLIENT_SECRET: '' }), refused);
+  const fromCwd = relative(process.cwd(), file);
+  const localFile = join(import.meta.dirname, '..', '..', 'starter.project.json');
+  for (const invalid of ['', dirname(file), isAbsolute(fromCwd) ? 'private-test-file' : fromCwd, localFile]) {
+    assert.throws(() => productionStart(path, { ...mounted, CANEVIF_OIDC_CLIENT_SECRET_FILE: invalid }), refused);
+  }
+  for (const value of ['', '\n', '   ', secret + ' ', '\ufeff' + secret, secret + '\0', secret + '\r',
+    secret + '\n\n', secret + '\nsecond', Buffer.from([0xff]), 'a'.repeat(4096) + '\n']) {
+    writeFileSync(file, value);
+    assert.throws(() => productionStart(path, mounted), refused);
+  }
+  assert.equal(existsSync(path), false);
+  for (const value of [secret, 'a'.repeat(4096), 'test:foo+bar=/']) {
+    writeFileSync(file, value);
+    assert.equal(oidcOptions({ ...common, ...mounted }, true).secret, value);
+  }
+  seeded(path);
+  const initialHash = fileHash(path);
+  assert.throws(() => productionStart(path, mounted), code('policy_activation_unavailable'));
+  assert.equal(fileHash(path), initialHash);
+  await productionStart(path, { ...mounted, [runtimeFlag]: '1' }).close();
+});
+
 test('explicit organization SSO startup uses the exact production profile before changing an existing database', async t => {
   const { path, close } = await temporaryDatabase();
   t.after(close);
@@ -80,11 +123,11 @@ test('explicit organization SSO startup uses the exact production profile before
     [{}, code('policy_activation_unavailable')],
     [{ [runtimeFlag]: '0' }, code('policy_activation_unavailable')],
     [{ [runtimeFlag]: 'true' }, code('runtime_config_invalid')],
-    [{ [runtimeFlag]: '1', MONAPP_PUBLIC_ORIGIN: 'https://autre.recette.example.test' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer + '-unexpected' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_CLIENT_ID: 'other-fixture-client' }, code('runtime_profile_mismatch')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: issuer.replace('identite', 'IDENTITE') }, code('runtime_config_invalid')],
-    [{ [runtimeFlag]: '1', MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined },
+    [{ [runtimeFlag]: '1', CANEVIF_PUBLIC_ORIGIN: 'https://autre.recette.example.test' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: issuer + '-unexpected' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_CLIENT_ID: 'other-fixture-client' }, code('runtime_profile_mismatch')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: issuer.replace('identite', 'IDENTITE') }, code('runtime_config_invalid')],
+    [{ [runtimeFlag]: '1', CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined },
       code('runtime_config_invalid')],
   ]) {
     assert.throws(() => productionStart(path, settings), expected);
@@ -96,19 +139,27 @@ test('explicit organization SSO startup uses the exact production profile before
   assert.equal(change(path, db => db.prepare('SELECT count(*) AS total FROM sessions').get().total), 0);
 });
 
-test('explicit organization SSO startup requires an active provisioned registry and an active current linked owner', async t => {
+test('explicit organization SSO startup requires an active provisioned registry, and closes a space whose owner is not active and linked', async t => {
   const { path, close } = await temporaryDatabase();
   t.after(close);
   const start = () => productionStart(path, { [runtimeFlag]: '1' });
   assert.throws(start, code('active_registry_required'));
-  assert.equal(existsSync(path), false);
   const { owner, other, organization } = seeded(path, 'https://autre-idp.recette.example.test');
   function failUnchanged(expected) {
     const original = fileHash(path);
     assert.throws(start, code(expected));
     assert.equal(fileHash(path), original);
   }
-  failUnchanged('runtime_owner_unavailable');
+  // Le serveur sert les autres espaces ; le journal nomme celui qui reste fermé, et pourquoi.
+  async function startsClosed(reason) {
+    const lines = t.mock.method(console, 'error', () => {});
+    await start().close();
+    const logged = lines.mock.calls.map(({ arguments: [line] }) => line);
+    lines.mock.restore();
+    assert.equal(logged.length, reason ? 1 : 0, logged.join('\n'));
+    if (reason) assert.ok(logged[0].includes(`organization_sso_${reason} · espace ${organization.id} fermé`), logged[0]);
+  }
+  await startsClosed('owner_unlinked');
   change(path, db => db.prepare('UPDATE organization_sso_policies SET enforced = 0').run());
   failUnchanged('active_registry_required');
   change(path, db => {
@@ -117,7 +168,7 @@ test('explicit organization SSO startup requires an active provisioned registry 
     db.prepare("DELETE FROM organization_members WHERE organization_id = ? AND role = 'owner'").run(organization.id);
     db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'owner')").run(organization.id, other.id);
   });
-  failUnchanged('runtime_owner_unavailable');
+  await startsClosed('owner_unlinked');
 
   const directoryId = randomUUID();
   change(path, db => {
@@ -129,7 +180,7 @@ test('explicit organization SSO startup requires an active provisioned registry 
       VALUES (?, ?, 0, ?, ?)
     `).run(other.id, directoryId, time, time);
   });
-  failUnchanged('runtime_owner_unavailable');
+  await startsClosed('owner_suspended');
   change(path, db => db.prepare('UPDATE scim_directory_users SET active = 1 WHERE user_id = ?').run(other.id));
-  await start().close();
+  await startsClosed(null);
 });

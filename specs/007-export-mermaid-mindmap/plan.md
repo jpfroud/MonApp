@@ -37,6 +37,6 @@ Faire reconnaître une sélection de nœuds de carte mentale natifs par la comma
 | --- | --- |
 | Sélection et confidentialité | Sélection explicite seulement. Une lecture de la topologie confirme la complétude sans récupérer d’autres données. Cas carte, sous-arbre, feuille, repli, morceau, plusieurs racines et mélange. |
 | Ordre et intégrité | Haut vers bas pour une fratrie, égalité départagée par l’ordre courant de scène. Parents, ordre, forme, repli et descendants comparés au réimport. |
-| Langage et portabilité | Trois silhouettes documentées et libellé simple avec guillemets délimiteurs sur une seule ligne. Refus des libellés nécessitant un encodage que le lexer et l’import MonApp ne partagent pas. |
+| Langage et portabilité | Trois silhouettes documentées et libellé simple avec guillemets délimiteurs sur une seule ligne. Refus des libellés nécessitant un encodage que le lexer et l’import Canevif ne partagent pas. |
 | Régression d’accès | Exécuter un parcours avec un lecteur autorisé, puis classification, retrait de droits et propriétaire. Couvrir les protections déjà validées en plus de la commande nouvelle. |
 | Complexité et performance | Scan synchrone et borné par la scène déjà chargée et la sélection limitée. Aucun changement de canal serveur ni de dépendance. Préserver le fichier Flowchart de référence à l’octet près. |

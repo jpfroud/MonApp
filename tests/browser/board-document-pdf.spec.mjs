@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { inspectDocumentPdf } from '../support/document-pdf.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
 
 const exportLabel = 'Exporter le document publié en PDF';
 const titleField = dialog => dialog.getByRole('textbox', { name: 'Titre du document', exact: true });
@@ -23,7 +23,7 @@ async function seed(owner, title, source) {
 async function documentDialog(page, mode, url) {
   if (url) await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await properties.getByRole('button', { name: mode + ' le document', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Document', exact: true });
   await expect(dialog).toBeVisible();
@@ -72,15 +72,16 @@ async function releaseResponse(page) {
   });
 }
 
-test('the published PDF is selectable for two accounts and excludes the editor draft', async ({ page: owner, browser, baseURL }, testInfo) => {
+test('the published PDF is selectable for two accounts and excludes the editor draft', async ({ browserName, page: owner, browser, baseURL }, testInfo) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Édition'), registerByApi(reader, 'Camille Lecture')]);
     const title = 'Œuvre publiée — Česky και Київ';
     const beginning = 'Échéance à 23 € — compte rendu «\u00a0accepté\u202f». Άλφα µ μ Σ σ ς. е\u0308 Ё.';
+    const typography = 'Relevé A‑3 · −12 ℃ · 8 ‰ · № 18 · 30 ₴, 45 ₺, 55 ₽.';
     const lines = Array.from({ length: 49 }, (_, index) => (index + 1) + '. Καλημέρα — український текст.');
-    const source = [beginning, ...lines].join('\n');
+    const source = [beginning, typography, ...lines].join('\n');
     const board = await seed(owner, title, source);
     await grantByApi(owner, board.boardId, email, 'viewer');
     const requests = [];
@@ -103,8 +104,8 @@ test('the published PDF is selectable for two accounts and excludes the editor d
     const fromOwner = await transferPdf(owner, editor);
     const fromReader = await transferPdf(reader, reading);
     for (const result of [fromOwner, fromReader]) {
-      expect(result.download.suggestedFilename()).toBe(title + '.pdf');
-      const expected = [title, '[x]', beginning.replace(/\s+/gu, ' '), ...lines, 'Fin du document'].join(' ').normalize('NFC');
+      expect(result.download.suggestedFilename()).toBe(expectedDownloadFilename(title + '.pdf', browserName));
+      const expected = [title, '[x]', beginning.replace(/\s+/gu, ' '), typography, ...lines, 'Fin du document'].join(' ').normalize('NFC');
       expect(result.text).toBe(expected);
       expect(result.pages.length).toBeGreaterThan(1);
     }
@@ -119,7 +120,7 @@ test('the published PDF is selectable for two accounts and excludes the editor d
     await expect(editor).toHaveCount(0);
     await expect(reading.getByText('Texte non publié', { exact: true })).toBeVisible();
     const committed = await transferPdf(reader, reading);
-    expect(committed.download.suggestedFilename()).toBe('Titre non publié.pdf');
+    expect(committed.download.suggestedFilename()).toBe(expectedDownloadFilename('Titre non publié.pdf', browserName));
     expect(committed.text).toContain('Titre non publié [x] Texte non publié');
     expect(committed.text).not.toContain('Œuvre publiée');
   } finally { await context.close(); }

@@ -1,7 +1,8 @@
 {
-  "name": "monapp",
-  "version": "0.1.0",
+  "name": "canevif",
+  "version": "1.0.0",
   "private": true,
+  "license": "Unlicense",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -11,33 +12,36 @@
     "dev": "node scripts/dev.mjs",
     "start": "node server/index.mjs",
     "check": "tsc --noEmit",
+    "check:texts": "node scripts/texts.mjs check",
     "build": "tsc --noEmit && vite build",
-    "backup": "node scripts/backup.mjs",
-    "test": "node --test tests/product/*.test.mjs",
-    "test:e2e": "playwright test",
-    "test:load": "node scripts/load.mjs",
-    "test:browser-load": "node scripts/browser-load.mjs"
+    "test": "tests/postgres/run.sh",
+    "test:e2e": "tests/postgres/with.sh playwright test",
+    "test:load": "tests/postgres/with.sh node scripts/load.mjs",
+    "test:browser-load": "tests/postgres/with.sh node scripts/browser-load.mjs"
   },
   "dependencies": {
-    "fflate": "0.8.3",
+    "@peculiar/x509": "3.1.0",
+    "fflate": "0.8.4",
     "jose": "6.2.18",
     "jspdf": "4.2.1",
     "livekit-client": "2.26.2",
     "lucide-react": "1.83.0",
     "openid-client": "6.9.1",
     "pdfjs-dist": "6.5.438",
+    "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "reflect-metadata": "0.2.2",
     "uqr": "0.1.3",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.0",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "typescript": "7.0.2",
-    "vite": "8.4.0"
+    "vite": "8.4.4"
   }
 }

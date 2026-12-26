@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, openWorkshopEntry, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const activityResults = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -8,7 +8,7 @@ async function accountHeaders(view) {
   const response = await view.request.get('/api/auth/me');
   expect(response.status()).toBe(200);
   const { user } = await response.json();
-  return { 'X-MonApp-Account': user.id };
+  return { 'X-Canevif-Account': user.id };
 }
 
 async function readActivity(view, path, headers) {
@@ -17,10 +17,10 @@ async function readActivity(view, path, headers) {
   return (await response.json()).activity;
 }
 
-async function openActivities(view, boardId) {
+async function openActivities(view, boardId, open = openFacilitation) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await button(view, 'Atelier').click();
+  await open(view, 'Activités');
   const panel = view.getByRole('region', { name: 'Activités', exact: true });
   await expect(panel).toBeVisible();
   return panel;
@@ -68,7 +68,7 @@ test('a board reader can revise a private ballot and see anonymous ratings and a
     ]);
     await grantByApi(page, boardId, readerEmail, 'viewer');
     const path = `/api/boards/${boardId}/activities`;
-    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId)]);
+    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId, openWorkshopEntry)]);
     await expect(button(readerPanel, 'Créer une activité')).toHaveCount(0);
 
     const ratingPrompt = 'Le prochain jalon est-il clair ?';
@@ -146,7 +146,7 @@ test('participants answer a matrix with the keyboard and learn the quiz solution
     ]);
     await grantByApi(page, boardId, readerEmail, 'viewer');
     const path = `/api/boards/${boardId}/activities`;
-    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId)]);
+    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId, openWorkshopEntry)]);
 
     const matrixPrompt = 'Où faut-il investir le prochain effort ?';
     await startActivity(ownerPanel, 'matrix', matrixPrompt, async panel => {
@@ -192,7 +192,7 @@ test('participants answer a matrix with the keyboard and learn the quiz solution
     await expect(activityResults(readerPanel).getByText(/Bonne réponse · Bruxelles \(1\/2\)/u)).toBeVisible();
     expect((await readActivity(reader, path, readerHeaders)).results).toEqual({ responseCount: 2,
       entries: [{ label: 'Bruges', count: 1 }, { label: 'Bruxelles', count: 1 }], correctOption: 2, correctCount: 1 });
-    const reopened = await openActivities(reader, boardId);
+    const reopened = await openActivities(reader, boardId, openWorkshopEntry);
     await expect(activityResults(reopened).getByText(/Bonne réponse · Bruxelles \(1\/2\)/u)).toBeVisible();
   } finally {
     await context.close();

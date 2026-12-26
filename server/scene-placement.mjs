@@ -1,0 +1,312 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { orderGridCutObjects } from './board-grid-cut-order.mjs';
+import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
+import { drawingLookFields } from './drawing-looks.mjs';
+import { portableScene, portableSceneLimits } from './portable-scene.mjs';
+import { shapeRotationDegrees } from './shape-rotation.mjs';
+import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
+
+// Pose d’un contenu entier dans un tableau, en une écriture et une annulation : zones, grilles, textes mis en forme,
+// colonnes typées et images arrivent ensemble. Les opérations habituelles ne transportent ni les colonnes d’un tableau
+// posé ailleurs, ni un lot de plusieurs images. Le journal garde chaque objet tel qu’il a été posé : l’annulation ne
+// désigne que la pose et ne retire que ce qui n’a pas changé.
+/** Les positions et les identifiants d’une copie prennent un peu plus de place que ceux du contenu enregistré. */
+export const scenePlacementBodyLimit = portableSceneLimits.bytes + 256 * 1024;
+/** Un envoi aux participants reste loin de la file au-delà de laquelle une connexion lente est coupée. */
+const runBytes = 1024 * 1024;
+/**
+ * Un tableau que sa page recevrait en plus de 8 Mio ne s’ouvrirait plus. Un contenu léger, de la taille d’un collage ordinaire,
+ * se pose encore un peu au-delà de la limite des contenus lourds.
+ */
+const lightScene = Object.freeze({ bytes: 512 * 1024, boardLimit: 7 * 1024 * 1024 });
+
+const hash = text => createHash('sha256').update(text).digest('hex');
+const digest = value => hash(signature(value));
+/** Seule la première opération porte le numéro de la demande. Celui des autres reste imprévisible : réservé d’avance, il ferait échouer l’écriture. */
+const operationId = (id, index) => index ? randomUUID() : id;
+const conflict = () => new RequestError(409, 'scene_placement_conflict', 'Cette tentative désigne une autre pose. Recommencez depuis la bibliothèque.');
+const changed = () => new RequestError(409, 'scene_placement_changed', 'Ce contenu a changé depuis sa pose. Il reste sur le tableau.');
+const referenced = () => new RequestError(409, 'scene_placement_referenced',
+  'Quelqu’un a commenté, relié ou complété ce contenu depuis sa pose. Il reste sur le tableau.');
+const votedOn = () => new RequestError(409, 'scene_placement_referenced', 'Ce contenu fait partie du vote en cours. Terminez le vote avant de le retirer.');
+const invalidRemoval = () => invalid('La demande de retrait est invalide.');
+
+/** Ce que la page peut déclarer remis à sa valeur par défaut : une apparence ou une place, jamais ce que quelqu’un a écrit. */
+const looks = new Set(['color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation', 'turned',
+  'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', ...drawingLookFields]);
+/** État d’une carte qui n’en porte pas. */
+const cardDefaults = { cardStatus: 'todo', cardPriority: 'normal' };
+
+const blank = value => value == null || value === '' || value === false || (Array.isArray(value) && !value.length);
+
+// Un tracé ou une image pèse des centaines de kilo-octets : le texte brut, bien plus vite comparé, suffit presque toujours.
+const same = (before, after) => before === after || blank(before) && blank(after)
+  || typeof before === 'number' && typeof after === 'number' && Math.abs(before - after) < 0.01
+  || JSON.stringify(before) === JSON.stringify(after) || signature(before ?? null) === signature(after ?? null);
+
+/** La hauteur d’un texte s’ajuste toute seule à son contenu ; pivoté, il garde son bord supérieur en place et se décale d’autant. */
+function fitted(text, h) {
+  const radians = shapeRotationDegrees(text) * Math.PI / 180;
+  const shift = (h - text.h) / 2;
+  return { ...text, h, x: text.x - Math.sin(radians) * shift, y: text.y + (Math.cos(radians) - 1) * shift };
+}
+
+/**
+ * Un réglage changé puis annulé revient vide, ou à sa valeur par défaut, au lieu d’absent. La page nomme ces valeurs (`restored`),
+ * que seule elle connaît : elles ne comptent que pour un champ absent à la pose, et si le tableau les porte encore.
+ */
+function unchanged(source, current, declared) {
+  const placed = source.type === 'text' ? fitted(source, current.h) : source;
+  const restored = { ...cardDefaults, ...declared };
+  return Object.keys({ ...placed, ...current }).every(field => same(placed[field], current[field])
+    || placed[field] === undefined && Object.hasOwn(restored, field) && same(restored[field], current[field]));
+}
+
+/** Ce qui accompagne un objet hors de lui : mise en forme, colonnes et cellules, fond d’un texte. */
+const sidecars = ({ format, table, background }) => digest([format ?? null, table?.fields ?? null, table?.rowLayout ?? null, table?.format ?? null, background ?? null]);
+
+function restoredInput(value = []) {
+  if (!Array.isArray(value) || value.length > portableSceneLimits.objects || JSON.stringify(value).length > 256 * 1024) throw invalidRemoval();
+  return new Map(value.map(entry => {
+    const { objectId, fields, ...rest } = requireRecord(entry);
+    if (Object.keys(rest).length) throw invalidRemoval();
+    return [identifier(objectId), Object.fromEntries(Object.entries(requireRecord(fields)).filter(([field]) => looks.has(field)))];
+  }));
+}
+
+export function scenePlacementInput(value) {
+  const { action, id, draftScope, previousId, restored, scene, ...rest } = requireRecord(value);
+  if (Object.keys(rest).length) throw invalid('La demande de pose est invalide.');
+  const command = { action, id: identifier(id), draftScope: identifier(draftScope) };
+  if (action === 'undo' && scene === undefined) return { ...command, previousId: identifier(previousId), restored: restoredInput(restored) };
+  if (action !== 'place' || previousId !== undefined || restored !== undefined) throw invalid('La demande de pose est invalide.');
+
+  const { objects: received, ...extras } = requireRecord(scene);
+  if (!Array.isArray(received)) throw invalid('Un contenu réunit au moins un objet.');
+  const ids = new Set(received.map(object => object?.id));
+  // Seul lien admis avec le tableau d’arrivée : la zone où le contenu est déposé.
+  const areas = new Map();
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene({ ...extras, objects: received.map(object => {
+    if (object?.frameParentId == null || ids.has(object.frameParentId)) return object;
+    const { frameParentId, ...free } = object;
+    areas.set(object.id, identifier(frameParentId));
+    return free;
+  }) });
+  if (gridAreas.some(({ objectId }) => areas.has(objectId))) throw invalid('Une zone en grille ne se place pas dans une autre zone.');
+  const tables = new Map(tableFields.map(({ objectId, fields, rowLayout }) => [objectId, { fields, ...(rowLayout && { rowLayout }) }]));
+  for (const { objectId, format } of tableTextFormats) tables.get(objectId).format = format;
+  return {
+    ...command, areas, tables, stickyTags,
+    objects: attachNativeGridAreas(orderGridCutObjects(objects), gridAreas),
+    formats: new Map(textFormats.map(({ objectId, format }) => [objectId, format])),
+    backgrounds: new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color])),
+    gridIds: gridAreaIds(gridAreas, objects),
+    // La page renvoie la même demande telle quelle, y compris pour rétablir : l’ordre des champs ne change pas.
+    digest: hash(JSON.stringify([scene, draftScope])),
+  };
+}
+
+export function createScenePlacements({
+  db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard,
+}) {
+  /**
+   * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
+   * classement de quiz en cours, vue partagée d’un tableau.
+   */
+  const attached = db.prepare(`SELECT 1 FROM board_card_assignees WHERE board_id = :boardId AND object_id IN (SELECT value FROM json_each(:targets))
+    UNION ALL SELECT 1 FROM board_presenter_notes WHERE board_id = :boardId AND frame_id IN (SELECT value FROM json_each(:targets)) AND text IS NOT NULL
+    UNION ALL SELECT 1 FROM board_presentation_quizzes quiz LEFT JOIN board_presentation_quiz_rounds round
+      ON round.board_id = quiz.board_id AND round.run_id = quiz.id
+      WHERE quiz.board_id = :boardId AND quiz.status = 'draft'
+        AND (quiz.final_frame_id IN (SELECT value FROM json_each(:targets)) OR round.frame_id IN (SELECT value FROM json_each(:targets)))
+    UNION ALL SELECT 1 FROM board_table_shared_views shared JOIN board_objects object
+      ON object.board_id = shared.board_id AND object.id = shared.object_id AND object.created_revision = shared.generation
+      WHERE shared.board_id = :boardId AND shared.object_id IN (SELECT value FROM json_each(:targets)) AND shared.payload IS NOT NULL LIMIT 1`);
+
+  /** Ce qu’un retrait relit : toute la pose, même pour une demande de quelques octets. */
+  const weight = db.prepare('SELECT SUM(octet_length(payload)) AS bytes FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ?');
+
+  /** L’opération écrite sous ce numéro. Une demande déjà refusée n’a pas de contenu : elle ne désigne aucune pose. */
+  function written(row, id, action) {
+    const { scenePlacement: proof, object } = row?.payload ? JSON.parse(row.payload) : {};
+    if (proof?.id !== id || proof.action !== action) throw conflict();
+    return { proof, object };
+  }
+
+  /** Révision où la même personne a posé ici ce contenu exact, retiré depuis ; cet objet en était le premier. */
+  function formerPlacement(boardId, userId, objectId, request) {
+    const object = statement.objectById.get(boardId, objectId);
+    const origin = object?.deleted ? statement.operationAtRevision.get(boardId, object.created_revision) : undefined;
+    return origin?.user_id === userId && JSON.parse(origin.payload).scenePlacement?.request === request ? object.created_revision : undefined;
+  }
+
+  const receipt = (id, action, revision) => ({ id, action, revision });
+
+  const currentSidecars = (boardId, object, generation) => sidecars({
+    format: textFormats.read(boardId, object.id, generation),
+    table: object.type === 'table' ? tables.read(boardId, object, generation) : undefined,
+    background: statement.textBackgroundById.get(boardId, object.id, generation)?.color,
+  });
+
+  /** Les textes mis en forme et les colonnes voyagent avec les objets : ils comptent autant qu’eux. */
+  function requireSpace(boardId, parts) {
+    const bytes = parts.reduce((total, part) => total + Buffer.byteLength(JSON.stringify(part)) + 1, 0);
+    if (boardBytes(boardId) + bytes > (bytes > lightScene.bytes ? sceneLimit : lightScene.boardLimit)) {
+      throw new RequestError(413, 'scene_placement_board_full', 'Ce contenu est trop lourd pour ce tableau, déjà bien rempli. Posez-le sur un autre tableau.');
+    }
+  }
+
+  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. */
+  function writeAll(board, userId, gridIds, items) {
+    const time = revisionTime();
+    const areaMembers = new Map();
+    const restoredFrameParents = new Set();
+    // Retirer un contenu est un seul geste : le rideau d’une étape masquée se vérifie une fois, à la fin.
+    const curtain = coverGuard(board.id, userId);
+    const write = () => items.map(({ op, proof, permit, verifiedRecovery = false, before, after }, index) => {
+      const revision = board.revision + index + 1;
+      const apply = () => {
+        before?.();
+        // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
+        writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
+          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain });
+        if (op.object?.type === 'frame') restoredFrameParents.add(op.object.id);
+        return after?.(revision);
+      };
+      const extra = permit ? textFormats.withPermit(board.id, op.object.id, apply) : apply();
+      const { prototypeBranchVersion, ...published } = op;
+      return { op: published, revision, userId, ...extra };
+    });
+    const commits = gridIds.length ? withGridPermits(board.id, gridIds, write) : write();
+    curtain?.check();
+    if (commits.length) statement.updateRevision.run(commits.at(-1).revision, time, board.id);
+    return commits;
+  }
+
+  function place(board, userId, { id, draftScope, objects, areas, formats, backgrounds, tables: layouts, stickyTags, gridIds, digest: requestDigest }) {
+    const previous = statement.operationById.get(board.id, userId, id, draftScope, id);
+    if (previous) {
+      const { proof } = written(previous, id, 'place');
+      if (proof.request !== requestDigest) throw conflict();
+      return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
+    }
+    // Rétablir une pose annulée remet le même contenu : comme après une suppression, aucun outil n’est demandé.
+    const former = formerPlacement(board.id, userId, objects[0].id, requestDigest);
+    if (former === undefined) requireTool(board.id, userId);
+    requireSpace(board.id, [...objects, ...formats.values(), ...layouts.values()]);
+    const tagged = boardTags.adopt(board.id, stickyTags);
+    const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
+      // La zone visée peut avoir bougé, disparu ou être verrouillée depuis : le contenu se pose alors à sa place, sans elle.
+      const area = areas.get(source.id);
+      const object = area && areaHolds(board.id, area, source) ? { ...source, frameParentId: area } : source;
+      const format = formats.get(object.id);
+      const table = layouts.get(object.id);
+      const background = backgrounds.get(object.id);
+      // Un objet reposé sous son identifiant remplace aussi ce que sa première version laisse dans la base.
+      const previous = statement.objectById.get(board.id, object.id);
+      const permit = Boolean(format || previous);
+      return {
+        op: { id: operationId(id, index), kind: 'create', object,
+          ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
+        proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
+        permit,
+        // Ses cartes synchronisées peuvent revenir après elle si c’est bien cette carte, et non une autre arrivée depuis sous son identifiant.
+        verifiedRecovery: object.type === 'card' && previous?.created_revision === former + index,
+        // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
+        ...(previous && object.type === 'table' && { before: () => tables.remove(board.id, object.id, previous.created_revision) }),
+        after: revision => {
+          if (permit) textFormats.write(board.id, object.id, revision, format ?? null);
+          const tableFields = table && tables.write(board.id, object, revision, table);
+          if (background) statement.setTextBackground.run(board.id, object.id, revision, revision, background);
+          return { ...(format && { textFormat: format }), ...(background && { textBackground: background }), ...(tableFields && { tableFields }), ...(table?.format && { tableTextFormat: table.format }) };
+        },
+      };
+    }));
+    return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
+  }
+
+  function undo(board, userId, { id, draftScope, previousId, restored }, charge) {
+    const repeated = statement.operationById.get(board.id, userId, id, draftScope, id);
+    if (repeated) {
+      const { proof } = written(repeated, id, 'undo');
+      if (proof.placementId !== previousId) throw conflict();
+      return { receipt: receipt(id, 'undo', repeated.revision + proof.size - 1), commits: [] };
+    }
+    const first = statement.operationById.get(board.id, userId, previousId, draftScope, previousId);
+    const { proof: { size, tags = [] } } = written(first, previousId, 'place');
+    charge(weight.get(board.id, first.revision, first.revision + size - 1).bytes);
+    const targets = [];
+    for (let index = 0; index < size; index++) {
+      const row = statement.operationAtRevision.get(board.id, first.revision + index);
+      const { proof: placed, object: source } = written(row, previousId, 'place');
+      if (row.user_id !== userId || placed.index !== index) throw conflict();
+      const objectId = source.id;
+      const current = statement.objectById.get(board.id, objectId);
+      // Déjà supprimé à la main : il ne reste rien à retirer.
+      if (!current || current.deleted) continue;
+      const object = JSON.parse(current.payload);
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de ce contenu est verrouillé.');
+      const generation = current.created_revision;
+      // Supprimé puis rendu par quelqu’un d’autre, il n’appartient plus à cette pose.
+      const returned = generation !== first.revision + index && statement.operationAtRevision.get(board.id, generation)?.user_id !== userId;
+      if (returned || !unchanged(source, object, restored.get(objectId)) || currentSidecars(board.id, object, generation) !== placed.sidecars) throw changed();
+      targets.push({ object, generation });
+    }
+    if (attached.get({ boardId: board.id, targets: JSON.stringify(targets.map(({ object }) => object.id)) })) throw referenced();
+    requireUnreferenced(board.id, targets, referenced);
+    // Un bulletin est secret : tout objet du vote en cours est refusé de même, qu’il ait reçu des voix ou non.
+    if (inVote(board.id, targets.map(({ object }) => object.id))) throw votedOn();
+    const present = targets.map(({ object }) => object);
+    const gridIds = gridAreaIds(present.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), present);
+    const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
+      // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
+      if (object.type === 'table') tables.remove(board.id, object.id, generation);
+      else textFormats.write(board.id, object.id, generation, null);
+      if (object.type === 'text') statement.clearTextBackground.run(board.id, object.id);
+      return {
+        op: { id: operationId(id, index), kind: 'delete', objectId: object.id, expectedCreatedRevision: generation },
+        proof: { id, action: 'undo', index, size: targets.length, placementId: previousId },
+      };
+    }));
+    // Une couleur arrivée avec ce contenu repart avec lui, sauf si un autre post-it la porte ou si quelqu’un l’a changée.
+    const registry = boardTags.apply(board.id, { expected: tags, next: [] });
+    return { receipt: receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), commits, boardTags: registry };
+  }
+
+  return {
+    /** Le droit d’écrire se vérifie avant de lire une demande de plusieurs mégaoctets, puis de nouveau pour l’appliquer. */
+    authorize(boardId, userId, principal) {
+      transaction(() => requireBoard(boardId, userId, principal), 'DEFERRED');
+    },
+    /** `charge` compte ce que la demande fait relire, et refuse au-delà du volume admis. */
+    change(boardId, userId, command, principal, charge = () => {}) {
+      return transaction(() => {
+        const board = requireWriteBoard(boardId, userId, command.draftScope, principal);
+        if (privateRound(boardId)) {
+          throw new RequestError(409, 'scene_placement_private_round', 'Attendez la fin du mode privé pour poser ou retirer un contenu.');
+        }
+        return command.action === 'place' ? place(board, userId, command) : undo(board, userId, command, charge);
+      });
+    },
+  };
+}
+
+/** Découpe une pose en envois successifs ; un tableau aux cellules mises en forme part seul, avec ses formats. */
+export function scenePlacementRuns(commits) {
+  const runs = [];
+  let open;
+  for (const { textFormat, tableTextFormat, ...commit } of commits) {
+    if (tableTextFormat) {
+      runs.push({ commits: [commit], tableTextFormat });
+      open = undefined;
+      continue;
+    }
+    const bytes = JSON.stringify(commit).length;
+    if (!open || open.bytes + bytes > runBytes) runs.push(open = { commits: [], formats: [], bytes: 0 });
+    open.commits.push(commit);
+    open.bytes += bytes;
+    if (textFormat) open.formats.push({ objectId: commit.op.object.id, format: textFormat });
+  }
+  return runs;
+}

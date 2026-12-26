@@ -30,7 +30,7 @@ test('Group creation canonicalizes core fields and derives membership only from 
 
 test('Group creation caps names and member records and refuses nested or malformed references', () => {
   const largest = Array.from({ length: scimGroupMemberLimit }, (_, index) => ({ value: uuid(index) }));
-  assert.equal(scimCreateGroup(group({ members: largest })).members.length, 200);
+  assert.equal(scimCreateGroup(group({ members: largest })).members.length, scimGroupMemberLimit);
   for (const fields of [
     { displayName: '' }, { displayName: '  ' }, { displayName: 7 }, { displayName: 'x'.repeat(101) },
     { displayName: 'Nom\u202e' }, { displayName: '\ud800' }, { externalId: 'contains spaces' }, { externalId: 'x'.repeat(256) },
@@ -114,7 +114,7 @@ test('Group projection builds same-service User references and does not echo ext
   const row = { id: uuid(120), displayName: 'Équipe de documentation', externalId: 'Provider/group', members: [one, two],
     createdAt: '2026-02-01T12:00:00.000Z', lastModified: '2026-02-02T13:00:00.000Z', organizationId: uuid(50),
     memberNames: ['Donnée locale'], memberReferences: ['https://elsewhere.example.test/Users/example'] };
-  const base = 'https://monapp.example.test/scim/v2';
+  const base = 'https://canevif.example.test/scim/v2';
   const resource = scimGroupResource(row, `${base}/`);
   assert.deepEqual(resource, {
     schemas: [scimGroupSchema], id: row.id, displayName: row.displayName, externalId: row.externalId,

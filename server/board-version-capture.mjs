@@ -1,8 +1,11 @@
-import { resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { boardBackgroundInput, defaultBoardBackground } from './board-appearance.mjs';
+import { prepareActiveRichTextRows } from './board-rich-text-store.mjs';
+import { prepareActiveHighlights, versionHighlights } from './board-text-highlights.mjs';
+import { prepareActiveTableTextFormatRows } from './board-rich-table-cells.mjs';
 import { prepareActiveTableFields } from './board-table-fields.mjs';
 import { tableFieldLayoutWithoutFormulas, tableFormulaDefinitions } from './table-field-data.mjs';
+import { plannerColumnFields, plannerFrame } from './planner.mjs';
 import { frameRootFrames } from './frame-hierarchy.mjs';
 import { authoritativeOrder } from './presentation-sequence.mjs';
 import { timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
@@ -12,8 +15,9 @@ export const maximumVersionObjects = 10_000;
 export const maximumVersionSnapshotBytes = 16 * 1024 * 1024;
 export const maximumVersionPresentationBytes = 2 * 1024 * 1024;
 export const maximumVersionTableFieldBytes = 8 * 1024 * 1024;
+export const maximumVersionRichTextBytes = maximumVersionSnapshotBytes;
 const maximumCaptureBytes = maximumVersionSnapshotBytes + maximumVersionPresentationBytes
-  + maximumVersionTableFieldBytes + timelineMilestoneBodyLimit;
+  + maximumVersionTableFieldBytes + maximumVersionRichTextBytes + timelineMilestoneBodyLimit;
 const maximumWaiting = 2;
 const captureDeadline = 5_000;
 
@@ -66,6 +70,37 @@ export function captureVersionTableFields(layouts) {
   return fields;
 }
 
+function captureVersionFormats(rows, byteBudget, formatBudget) {
+  let bytes = 2;
+  const entries = [];
+  for (const { object_id: objectId, format } of rows) {
+    const entry = `{"objectId":${JSON.stringify(objectId)},"format":${format}}`;
+    bytes += Buffer.byteLength(entry) + (entries.length ? 1 : 0);
+    if (bytes > formatBudget) throw captureTooLarge();
+    if (bytes > byteBudget) throw versionQuotaExceeded();
+    entries.push(entry);
+  }
+  return entries.length ? `[${entries.join(',')}]` : null;
+}
+
+export function createVersionTextFormatsReader(db) {
+  const labels = prepareActiveRichTextRows(db);
+  const cells = prepareActiveTableTextFormatRows(db);
+  const marked = prepareActiveHighlights(db);
+  return (boardId, byteBudget) => {
+    const richText = captureVersionFormats(labels.iterate(boardId), byteBudget, maximumVersionRichTextBytes);
+    const labelBytes = Buffer.byteLength(richText ?? '');
+    const tableTextFormats = captureVersionFormats(cells.iterate(boardId), byteBudget - labelBytes, maximumVersionRichTextBytes - labelBytes);
+    const cellBytes = Buffer.byteLength(tableTextFormats ?? '');
+    const highlights = versionHighlights(marked.iterate(boardId), bytes => {
+      if (labelBytes + cellBytes + bytes > maximumVersionRichTextBytes) throw captureTooLarge();
+      if (labelBytes + cellBytes + bytes > byteBudget) throw versionQuotaExceeded();
+    });
+    const highlightedBytes = Buffer.byteLength(highlights ?? '');
+    return { richText, tableTextFormats, highlights, formatBytes: labelBytes + cellBytes + highlightedBytes };
+  };
+}
+
 export function prepareVersionOwnershipGeneration(db) {
   return db.prepare('SELECT COALESCE((SELECT id FROM board_ownership_transfers WHERE board_id = ? ORDER BY id DESC LIMIT 1), 0) AS generation');
 }
@@ -97,7 +132,7 @@ export function sameAutomaticVersionClaim(current, expected) {
 }
 
 function presentationSnapshot(frames, manifest, background, objectCount) {
-  const roots = frameRootFrames(frames);
+  const roots = frameRootFrames(frames.map(plannerFrame)).map(({ id, generation }) => ({ id, generation }));
   const frameIds = authoritativeOrder(roots, manifest).filter(frame => !frame.omitted).map(frame => frame.id);
   return captureVersionPresentation({ frameIds, background }, objectCount);
 }
@@ -105,12 +140,14 @@ function presentationSnapshot(frames, manifest, background, objectCount) {
 function createVersionSceneReader(db) {
   const objects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id');
   const activeTableFields = prepareActiveTableFields(db);
+  const readFormats = createVersionTextFormatsReader(db);
   return (boardId, byteBudget) => {
     const content = captureVersionObjects(objects.iterate(boardId), byteBudget);
     const tableFields = captureVersionTableFields(activeTableFields(boardId));
     const tableFieldBytes = Buffer.byteLength(tableFields ?? '');
     if (content.bytes + tableFieldBytes > byteBudget) throw versionQuotaExceeded();
-    return { content, tableFields, tableFieldBytes };
+    const { richText, tableTextFormats, highlights, formatBytes } = readFormats(boardId, byteBudget - content.bytes - tableFieldBytes);
+    return { content, tableFields, richText, tableTextFormats, highlights, sidecarBytes: tableFieldBytes + formatBytes };
   };
 }
 
@@ -118,7 +155,7 @@ function createVersionSceneReader(db) {
 export function createBoardVersionReader(db) {
   const anchor = prepareBoardVersionAnchor(db);
   const readScene = createVersionSceneReader(db);
-  const frames = db.prepare(`SELECT id, 'frame' AS type, created_revision AS generation, json_extract(payload, '$.frameParentId') AS frameParentId
+  const frames = db.prepare(`SELECT id, 'frame' AS type, created_revision AS generation, json_extract(payload, '$.frameParentId') AS frameParentId, ${plannerColumnFields}
     FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame' ORDER BY created_revision, id`);
   const sequence = db.prepare('SELECT frames FROM board_presentation_sequences WHERE board_id = ?');
   const appearance = db.prepare('SELECT background FROM board_appearance WHERE board_id = ?');
@@ -133,14 +170,14 @@ export function createBoardVersionReader(db) {
     const milestones = timeline.get(boardId)?.milestones ?? '[]';
     const timelineBytes = Buffer.byteLength(milestones);
     if (timelineBytes > timelineMilestoneBodyLimit) throw unavailable();
-    const { content: captured, tableFields, tableFieldBytes } = readScene(boardId, byteBudget - timelineBytes);
-    const remaining = byteBudget - timelineBytes - tableFieldBytes;
+    const { content: captured, tableFields, richText, tableTextFormats, highlights, sidecarBytes } = readScene(boardId, byteBudget - timelineBytes);
+    const remaining = byteBudget - timelineBytes - sidecarBytes;
     const liveFrames = frames.all(boardId);
     const presentation = liveFrames.length ? presentationSnapshot(liveFrames,
       JSON.parse(sequence.get(boardId)?.frames ?? '[]'), appearance.get(boardId)?.background ?? defaultBoardBackground,
       captured.objectCount) : null;
     if (presentation && captured.bytes + Buffer.byteLength(presentation) > remaining) throw versionQuotaExceeded();
-    return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...captured, presentation, milestones, tableFields };
+    return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...captured, presentation, milestones, tableFields, richText, tableTextFormats, highlights };
   };
 }
 
@@ -152,8 +189,8 @@ export function createAutomaticBoardVersionReader(db) {
     const board = basis.get(boardId);
     if (!sameAutomaticVersionClaim(board, expected)) throw captureChanged();
     try {
-      const { content, tableFields } = readScene(boardId, byteBudget);
-      return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...content, tableFields };
+      const { content, tableFields, richText, tableTextFormats, highlights } = readScene(boardId, byteBudget);
+      return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...content, tableFields, richText, tableTextFormats, highlights };
     } catch (error) {
       if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) {
         return { revision: board.revision, oversized: true };
@@ -184,7 +221,12 @@ function validCapture(result, automatic) {
     || !Number.isSafeInteger(result.objectCount) || result.objectCount < 0 || result.objectCount > maximumVersionObjects
     || typeof result.snapshot !== 'string' || !Number.isSafeInteger(result.bytes) || result.bytes < 2
     || result.snapshot.length > result.bytes || result.bytes > maximumVersionSnapshotBytes
-    || result.tableFields !== null && (typeof result.tableFields !== 'string' || Buffer.byteLength(result.tableFields) > maximumVersionTableFieldBytes)) return false;
+    || result.tableFields !== null && (typeof result.tableFields !== 'string' || Buffer.byteLength(result.tableFields) > maximumVersionTableFieldBytes)
+    || result.richText !== null && typeof result.richText !== 'string'
+    || result.tableTextFormats !== null && typeof result.tableTextFormats !== 'string'
+    || result.highlights !== null && typeof result.highlights !== 'string'
+    || Buffer.byteLength(result.richText ?? '') + Buffer.byteLength(result.tableTextFormats ?? '')
+      + Buffer.byteLength(result.highlights ?? '') > maximumVersionRichTextBytes) return false;
   return automatic || (result.presentation === null || (typeof result.presentation === 'string'
     && result.presentation.length <= maximumVersionPresentationBytes))
     && typeof result.milestones === 'string' && result.milestones.length <= timelineMilestoneBodyLimit;
@@ -192,9 +234,8 @@ function validCapture(result, automatic) {
 
 export function createBoardVersionCaptureExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
-    throw new TypeError('La capture de version en parallèle exige une base SQLite persistante.');
+    throw new TypeError('La capture de version en parallèle exige une base persistante.');
   }
-  const absolutePath = resolve(databasePath);
   const queue = [];
   let reader;
   let closing;
@@ -266,7 +307,7 @@ export function createBoardVersionCaptureExecutor(databasePath) {
     let worker;
     try {
       worker = new Worker(new URL('./board-version-capture-worker.mjs', import.meta.url), {
-        workerData: { databasePath: absolutePath },
+        workerData: { databasePath },
       });
     } catch {
       return undefined;

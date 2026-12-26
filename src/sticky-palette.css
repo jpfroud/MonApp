@@ -1,0 +1,17 @@
+.sticky-palette { width: 268px; }
+.sticky-palette-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sticky-palette-colors button { display: grid; place-items: center; padding: 3px; border: 1px solid transparent; border-radius: 10px; background: transparent; cursor: grab; touch-action: none; -webkit-touch-callout: none; }
+.sticky-palette-colors button:is(:hover, :focus-visible) { border-color: var(--selection); background: #f1f6ff; }
+.sticky-palette-colors button:active { cursor: grabbing; }
+.sticky-palette-colors span { position: relative; width: 100%; aspect-ratio: 1; border-radius: 3px; box-shadow: 0 0 0 1px #2a3a4a1f, 0 3px 6px #1c344524; }
+.sticky-palette-colors span::after { position: absolute; right: 0; bottom: 0; width: 26%; aspect-ratio: 1; border-radius: 3px 0 3px 0; background: linear-gradient(135deg, #1c34452b, #ffffff52 60%); content: ''; }
+.sticky-palette-colors[data-format='rectangle'] span { aspect-ratio: 1.6; }
+.sticky-palette-colors[data-format='round'] span { border-radius: 50%; }
+.sticky-palette-colors[data-format='round'] span::after { display: none; }
+.sticky-palette-colors--small { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding-block: 6px; }
+@media (pointer: coarse) {
+  .sticky-palette-colors--small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sticky-palette-colors--small button { min-height: 44px; }
+}
+.sticky-palette-personal { padding-block-start: 14px; font-size: 13px; }
+.sticky-palette-preview { border: 1px solid #26344052; box-shadow: 0 8px 18px #26344024; }

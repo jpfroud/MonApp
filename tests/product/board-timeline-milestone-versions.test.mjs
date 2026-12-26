@@ -22,7 +22,7 @@ async function fixture(t) {
   async function call(path, { actor = owner, method = 'GET', body, pin = actor?.id, status = 200, code } = {}) {
     const response = await fetch(`${app.url}${path}`, {
       method, signal: AbortSignal.timeout(5000),
-      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+      headers: { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -34,7 +34,7 @@ async function fixture(t) {
   }
 
   async function create(name) {
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de recette', x: 0, y: 0, w: 320, h: 240 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de recette', x: 0, y: 0, w: 320, h: 240 };
     const { board } = await call('/api/boards/import', { method: 'POST', status: 201,
       body: { name, objects: [frame], presentationSequence: [{ id: frame.id, omitted: false }] } });
     return { id: board.id, frame, draftScope: (await call(boardPath(board.id))).draftScope };
@@ -135,7 +135,7 @@ test('named milestone sidecars roll back atomically and add their UTF-8 bytes to
   f.inspect(db => db.exec(`CREATE TRIGGER test_abort_timeline_capture AFTER INSERT ON board_version_timeline_milestones
     BEGIN SELECT RAISE(ABORT, 'Synthetic timeline capture failure'); END`));
   await f.save(id, 'Capture interrompue', { status: 500 });
-  assert.deepEqual(await f.call(versionPath(id)), { versions: [] });
+  assert.deepEqual(await f.call(versionPath(id)), { versions: [], manage: true });
   f.inspect(db => {
     assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_timeline_milestones').get().count, 0);
     db.exec('DROP TRIGGER test_abort_timeline_capture');

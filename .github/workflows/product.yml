@@ -1,11 +1,21 @@
-name: MonApp product checks
+name: Canevif product checks
 on:
   pull_request:
   push:
     branches: [main]
+  # Passe complète du samedi, pour voir ce qui casse sans commit. GitHub ne la lance que depuis la branche par défaut.
+  # Son résultat est repris par le ticket de surveillance.yml.
+  schedule:
+    - cron: '23 1 * * 6'
   workflow_dispatch:
 permissions:
   contents: read
+# Une seule passe à la fois par PR : celle en cours va au bout, et une nouvelle remplace celle qui attend.
+# GitHub ne garantit pas l’ordre de deux push très rapprochés : le dernier commit doit avoir sa propre passe, à vérifier avant de conclure.
+# Hors PR, chaque passe a son propre groupe : `main` et les préversions candidates, lancées à la main, n’attendent personne.
+concurrency:
+  group: product-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
 jobs:
   quality:
     runs-on: ubuntu-24.04
@@ -13,20 +23,43 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Le contrôle des textes relit l’historique : la liste des fichiers pas encore traduits ne peut que rétrécir.
+          fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm check
+      - run: pnpm check:texts
       - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
   unit-integration:
+    # La suite du produit sur un vrai PostgreSQL (ADR 0007), par le pont d’essai, puis les essais du service lui-même.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Un essai de droits relit d’anciennes versions dans l’historique ; sans elles, il serait ignoré.
+          fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
-      - run: node --experimental-test-coverage --test tests/product/*.test.mjs
-      - run: node scripts/load.mjs --clients 12 --objects 250 --seconds 8
+      - uses: ./.github/actions/setup-canevif
+      - run: tests/postgres/run.sh
+        env:
+          SHARD: ${{ matrix.shard }}/6
+          PARTS: 2 # Chaque fichier occupe trois processus : à quatre, la machine de GitHub dépasse des délais.
+          FILE_SECONDS: 420 # Sous Node 24.22.3, attachment-transcription dure 310 s.
+          COVERAGE: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: couverture-${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: .local/logs/postgres/*.lcov
+          retention-days: 7
+      - if: ${{ matrix.shard == 1 }}
+        run: pnpm test:load --clients 12 --objects 250 --seconds 8
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -34,21 +67,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm build
       - run: pnpm list --prod --depth Infinity --json | node scripts/build-record.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: monapp-production
+          name: canevif-production
           include-hidden-files: true
           if-no-files-found: error
           path: |
             dist/
             server/
-            scripts/backup.mjs
-            scripts/check-classification-rollback.mjs
-            scripts/managed-release-preflight.mjs
-            scripts/prepare-facilitator-lock-return.mjs
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -62,45 +91,50 @@ jobs:
         working-directory: runtime-package
         shell: bash
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: outils
+          sparse-checkout: tests/postgres
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: monapp-production
+          name: canevif-production
           path: runtime-package
       - name: Vérifier le contenu de livraison
         run: |
           manifest=.local/build-record/sha256.txt
-          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+          for file in dist/index.html server/index.mjs server/postgres/manage.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
             test -f "$file"
             awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
           done
           sha256sum --check --strict "$manifest"
           diff -u <({ cut -c67- "$manifest"; echo "$manifest"; } | LC_ALL=C sort) <(find . -type f -printf '%P\n' | LC_ALL=C sort)
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.0.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: runtime-package/package.json
       - run: pnpm install --prod --frozen-lockfile --ignore-scripts
-      - name: Lancer le paquet et vérifier sa sauvegarde
+      - name: Lancer le paquet sur une base neuve
         run: |
+          export folder="$RUNNER_TEMP/postgres" files="$RUNNER_TEMP/fichiers"
+          mkdir "$files"
+          ../outils/tests/postgres/start.sh "$folder"
+          ../outils/tests/postgres/service.sh "$folder" paquet
+          address() { echo "postgres://$1@localhost/paquet?socket=$folder&files=$files"; }
+          node server/postgres/manage.mjs migrate --database "$(address service_proprietaire)" --account service_canevif
+          export CANEVIF_DB; CANEVIF_DB=$(address service_canevif)
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import { execFile, spawn } from 'node:child_process';
-          import { createHash, randomUUID } from 'node:crypto';
+          import { spawn } from 'node:child_process';
+          import { randomUUID } from 'node:crypto';
           import { once } from 'node:events';
-          import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-          import { tmpdir } from 'node:os';
-          import { join } from 'node:path';
+          import { readFile } from 'node:fs/promises';
           import { createInterface } from 'node:readline';
-          import { DatabaseSync } from 'node:sqlite';
-          import { promisify } from 'node:util';
 
-          const temporary = await mkdtemp(join(tmpdir(), 'monapp-runtime-'));
-          const dbPath = join(temporary, 'application.sqlite');
-          const backupPath = join(temporary, 'backup.sqlite');
           const service = spawn(process.execPath, ['server/index.mjs'], {
-            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', MONAPP_DB: dbPath, MONAPP_SECURE_COOKIES: '1' },
+            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', CANEVIF_SECURE_COOKIES: '1' },
             stdio: ['ignore', 'pipe', 'inherit'],
           });
           const exited = once(service, 'exit');
@@ -108,7 +142,7 @@ jobs:
           try {
             const started = await Promise.race([
               once(output, 'line', { signal: AbortSignal.timeout(10000) }).then(([line]) => line),
-              exited.then(([code, signal]) => { throw new Error(`MonApp stopped before listening (${code ?? signal})`); }),
+              exited.then(([code, signal]) => { throw new Error(`Canevif stopped before listening (${code ?? signal})`); }),
             ]);
             const origin = /http:\/\/127\.0\.0\.1:[1-9]\d*$/.exec(started)?.[0];
             assert.ok(origin, 'The runtime CLI must announce its loopback address');
@@ -126,75 +160,65 @@ jobs:
             assert.equal(account.status, 201);
             assert.match(account.headers.get('set-cookie'), /; Secure(?:;|$)/);
             await account.arrayBuffer();
-
-            await promisify(execFile)(process.execPath, ['scripts/backup.mjs', '--db', dbPath, '--out', backupPath], { timeout: 10000 });
-            const { stdout: rollback } = await promisify(execFile)(process.execPath, ['scripts/check-classification-rollback.mjs', '--db', backupPath], { timeout: 10000 });
-            assert.deepEqual(JSON.parse(rollback), { scope: 'release-before-automatic-classification', safe: true,
-              counts: { enabledAutomationPolicies: 0, activeOrRecoverableAutomaticAssignments: 0 } });
-            const manifest = await readFile('.local/build-record/sha256.txt');
-            const releaseDigest = createHash('sha256').update(manifest).digest('hex');
-            const registry = join(temporary, 'approved.json');
-            await writeFile(registry, JSON.stringify({ [releaseDigest]: { sso: 'pre-sso', facilitatorLock: 'sqlite-v2' } }), { flag: 'wx' });
-            const backupDigest = createHash('sha256').update(await readFile(backupPath)).digest('hex');
-            const { stdout: managed } = await promisify(execFile)(process.execPath, [
-              'scripts/managed-release-preflight.mjs', '--release', process.cwd(), '--registry', registry, '--db', backupPath,
-              '--stopped-db-sha256', backupDigest,
-            ], { timeout: 10000 });
-            assert.deepEqual(JSON.parse(managed), { scope: 'managed-release-preflight', safe: true, installedDependenciesVerified: false,
-              manifestSha256: releaseDigest, contract: 'pre-sso', policyState: 'absent', databaseSha256: backupDigest,
-              databaseInspection: 'stopped-immutable', facilitatorLockState: 'empty',
-              facilitatorLockContract: 'sqlite-v2', facilitatorLockSchema: 'sqlite-v2' });
-            const backup = new DatabaseSync(backupPath, { readOnly: true });
-            try {
-              assert.equal(backup.prepare('PRAGMA quick_check').get().quick_check, 'ok');
-              assert.deepEqual(backup.prepare('PRAGMA foreign_key_check').all(), []);
-              assert.equal(backup.prepare('SELECT COUNT(*) AS total FROM users').get().total, 1);
-            } finally { backup.close(); }
           } finally {
             output.close();
             if (service.exitCode === null && service.signalCode === null) service.kill('SIGTERM');
             const deadline = setTimeout(() => service.kill('SIGKILL'), 5000).unref();
             try {
               assert.deepEqual(await exited, [0, null]);
-            } finally {
-              clearTimeout(deadline);
-              await rm(temporary, { recursive: true, force: true });
-            }
+            } finally { clearTimeout(deadline); }
           }
           NODE
   e2e:
     needs: [build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Un travail coupé perd ses derniers essais : la plus longue partie dure 20 minutes sous Chromium, 30 sous Firefox.
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
-      MONAPP_ALL_BROWSERS: '1'
-      MONAPP_BROWSER: ${{ matrix.browser }}
+      CANEVIF_ALL_BROWSERS: '1'
+      CANEVIF_BROWSER: ${{ matrix.browser }}
+      CANEVIF_BROWSER_SHARD: ${{ matrix.shard }}/6
+      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : la plus longue passe de 59 à 40 minutes (mesuré le 25 décembre 2026).
+      # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
+      # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
+      PWTEST_SHARD_WEIGHTS: '534:616:449:496:449:311'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: monapp-production
+          name: canevif-production
       - run: sha256sum --check .local/build-record/sha256.txt
       - name: Certificats HTTPS de test
         shell: pwsh
         run: |
-          $fixture = Join-Path $env:RUNNER_TEMP ('monapp-browser-tls-' + [guid]::NewGuid().ToString('N'))
+          $fixture = Join-Path $env:RUNNER_TEMP ('canevif-browser-tls-' + [guid]::NewGuid().ToString('N'))
           $null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $fixture
-          "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
+          "CANEVIF_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
-      - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
-      - run: pnpm test:e2e --project "$MONAPP_BROWSER"
+      # Le premier miroir Ubuntu des runners descend parfois à 100 ko/s : les 221 Mo de WebKit prendraient 40 minutes.
+      # Téléchargement borné, puis passage au miroir suivant. L’installation reprend les paquets déjà reçus.
+      - name: Bibliothèques du navigateur, sans attendre un miroir trop lent
+        run: |
+          receive() {
+            sudo timeout 60 apt-get update -q || return
+            packages=$(pnpm exec playwright install-deps --dry-run "$CANEVIF_BROWSER" | sed -n 's/^  //p')
+            sudo timeout 120 apt-get install -yq --download-only --no-install-recommends $packages
+          }
+          receive || sudo sed -i 1d /etc/apt/apt-mirrors.txt
+      - run: pnpm exec playwright install --with-deps "$CANEVIF_BROWSER"
+      - run: pnpm test:e2e --project "$CANEVIF_BROWSER" --shard "$CANEVIF_BROWSER_SHARD"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: monapp-browser-failures-${{ matrix.browser }}
+          name: canevif-browser-failures-${{ matrix.browser }}-${{ matrix.shard }}
           path: test-results/
   security:
     runs-on: ubuntu-24.04
@@ -204,73 +228,77 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-monapp
+      - uses: ./.github/actions/setup-canevif
       - run: pnpm audit --audit-level high
       - name: Analyse statique
-        run: |
-          python3 -m venv "$RUNNER_TEMP/semgrep"
-          "$RUNNER_TEMP/semgrep/bin/pip" install 'semgrep==1.187.0'
-          report="$RUNNER_TEMP/semgrep-monapp.json"
-          status=0
-          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
-            --strict --error --timeout 30 --json --output "$report" server src || status=$?
-          python3 - "$report" "$status" <<'PY'
-          import json
-          from pathlib import Path, PurePosixPath
-          import sys
-
-          try:
-              report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          except (OSError, UnicodeError, json.JSONDecodeError):
-              sys.exit("Rapport Semgrep illisible ou absent.")
-          if not isinstance(report, dict) or report.get("version") != "1.187.0":
-              sys.exit("Format ou version du rapport Semgrep inattendu.")
-          findings, errors = report.get("results"), report.get("errors")
-          paths = report.get("paths")
-          scanned = paths.get("scanned") if isinstance(paths, dict) else None
-          if not all(isinstance(value, list) for value in (findings, errors, scanned)):
-              sys.exit("Rapport Semgrep incomplet.")
-          if not all(isinstance(path, str) for path in scanned):
-              sys.exit("Cibles Semgrep invalides.")
-          roots = set()
-          for target in scanned:
-              path = PurePosixPath(target)
-              if path.is_absolute():
-                  try:
-                      path = path.relative_to(Path.cwd().as_posix())
-                  except ValueError:
-                      sys.exit("Une cible Semgrep sort du projet.")
-              if len(path.parts) < 2 or ".." in path.parts:
-                  sys.exit("Une cible Semgrep ne désigne pas un fichier du projet.")
-              roots.add(path.parts[0])
-          print(f"Semgrep : {len(scanned)} fichiers analysés, {len(findings)} alertes, {len(errors)} erreurs.")
-          for error in errors[:5]:
-              if isinstance(error, dict):
-                  print(f"Erreur de scan {error.get('type')!r} dans {error.get('path')!r}.")
-          if not {"server", "src"}.issubset(roots) or int(sys.argv[2]) or findings or errors:
-              sys.exit("Analyse Semgrep incomplète ou signalement bloquant.")
-          PY
+        run: scripts/ci/semgrep.sh
       - name: Détection de secrets avec résultats masqués
-        shell: bash
-        run: |
-          scanner="$RUNNER_TEMP/gitleaks"
-          mkdir -p "$scanner"
-          curl --fail --silent --show-error --location 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' --output "$scanner/archive.tar.gz"
-          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$scanner/archive.tar.gz" | sha256sum -c
-          tar -xzf "$scanner/archive.tar.gz" -C "$scanner" gitleaks
-          "$scanner/gitleaks" git --redact --no-banner .
+        run: scripts/agent/secrets.sh --ci
   linux-container:
     uses: ./.github/workflows/container.yml
+  kubernetes:
+    # Chaque surcouche rendue, comparée à l’ancien rendu, puis validée par une vraie API. kubectl et kind sont ceux de l’image du runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-canevif
+      - run: kubectl version --client && kind version && python3 -c 'import yaml'
+      - run: node --test tests/kubernetes/*.test.mjs
+      - run: kind create cluster --name canevif --wait 120s
+      - run: tests/kubernetes/api.sh
+  kubernetes-windows:
+    # Le script pour Docker Desktop, sous Windows PowerShell 5.1 puis PowerShell 7. kubectl et docker sont imités : le runner n’a pas Docker Desktop.
+    # Un travail par PowerShell : l’un après l’autre, ils approchaient de la durée permise.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-canevif
+      - run: node --test tests/kubernetes/windows/script.mjs
+        env:
+          POWERSHELL: ${{ matrix.shell }}
+  docker-windows:
+    # canevif.ps1, de la même façon. À part : les deux suites à la suite dépassaient la durée permise.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-canevif
+      - run: node --test tests/windows/canevif.mjs
+        env:
+          POWERSHELL: powershell
+      - run: node --test tests/windows/canevif.mjs
+        env:
+          POWERSHELL: pwsh
   gate:
     name: CI Success
     if: ${{ always() }}
-    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container]
+    needs: [quality, unit-integration, build, runtime-package, e2e, security, linux-container, kubernetes, kubernetes-windows, docker-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container
+      - run: python3 scripts/check_ci_gate.py --required quality unit-integration build runtime-package e2e security linux-container kubernetes kubernetes-windows docker-windows
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: couverture-*
+          path: .local/couverture
+        continue-on-error: true # Le verdict est rendu au-dessus ; une mesure perdue ne le change pas.
+      - name: Couverture mesurée, sans seuil
+        run: node tests/postgres/coverage.mjs .local/couverture
+        continue-on-error: true

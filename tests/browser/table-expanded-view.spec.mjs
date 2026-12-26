@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText, tableRowLimit } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'État', 'Décision'],
@@ -27,6 +27,7 @@ const rowSelection = (scope, name) => grid(scope).getByRole('checkbox', { name, 
 async function openBoard(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(grid(page)).toBeVisible();
 }
 
@@ -135,6 +136,7 @@ test('expanded table shares the local draft, returns focus, and closes after liv
     const otherTab = await page.context().newPage();
     try {
       await openBoard(otherTab, board.id, object.id);
+      await showObjectProperties(otherTab, 'Liens et actions');
       await button(otherTab, 'Supprimer').click();
       await expectScene(2, null);
       await expect(editorDialog).toHaveCount(0);
@@ -149,8 +151,8 @@ test('expanded table shares the local draft, returns focus, and closes after liv
     expect(ownerAfter.board.role).toBe('owner');
     expect(readerAfter.board.role).toBe('viewer');
     expect(readerAfter.draftScope).toBeUndefined();
-    await button(reader, 'Plan du tableau').click();
-    await expect(reader.getByRole('heading', { name: 'Plan du tableau', exact: true })).toBeVisible();
+    await openBoardSearch(reader);
+    await expect(reader.getByRole('heading', { name: 'Rechercher', exact: true })).toBeVisible();
   } finally {
     await readerContext.close();
   }

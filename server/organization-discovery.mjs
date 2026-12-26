@@ -1,4 +1,5 @@
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { named, phrase } from './phrase.mjs';
 
 const maximumRules = 100;
 const maximumRulePhrases = 20;
@@ -26,16 +27,16 @@ function exactFields(input, keys, optional = []) {
 }
 
 function discoveryText(value, label) {
-  if (typeof value !== 'string' || !value.isWellFormed() || prohibitedText.test(value)) throw invalid(`${label} invalide.`);
+  if (typeof value !== 'string' || !value.isWellFormed() || prohibitedText.test(value)) throw invalid(phrase('{name} invalide.', { name: named(label) }));
   const normalized = value.normalize('NFC').trim().replace(/\s+/gu, ' ');
   if (!normalized.length || normalized.length > maximumTextLength) {
-    throw invalid(`${label} doit contenir de 1 à ${maximumTextLength} caractères.`);
+    throw invalid(phrase('{label} doit contenir de 1 à {max} caractères.', { label: named(label), max: maximumTextLength }));
   }
   return normalized;
 }
 
 function normalizeRules(input) {
-  if (!Array.isArray(input) || input.length > maximumRules) throw invalid(`La détection accepte au plus ${maximumRules} règles.`);
+  if (!Array.isArray(input) || input.length > maximumRules) throw invalid(phrase('La détection accepte au plus {max} règles.', { max: maximumRules }));
   const ids = new Set();
   let totalPhrases = 0;
   return Array.from(input, candidate => {
@@ -46,10 +47,10 @@ function normalizeRules(input) {
       throw invalid('L’identifiant du niveau conseillé est invalide.');
     }
     if (!Array.isArray(phrases) || phrases.length < 1 || phrases.length > maximumRulePhrases) {
-      throw invalid(`Chaque règle doit contenir de 1 à ${maximumRulePhrases} expressions.`);
+      throw invalid(phrase('Chaque règle doit contenir de 1 à {max} expressions.', { max: maximumRulePhrases }));
     }
     totalPhrases += phrases.length;
-    if (totalPhrases > maximumTotalPhrases) throw invalid(`La détection accepte au plus ${maximumTotalPhrases} expressions.`);
+    if (totalPhrases > maximumTotalPhrases) throw invalid(phrase('La détection accepte au plus {max} expressions.', { max: maximumTotalPhrases }));
     if (!Array.isArray(objectTypes) || objectTypes.length > discoveryObjectTypes.size ||
       Array.from(objectTypes).some(type => !discoveryObjectTypes.has(type)) || new Set(objectTypes).size !== objectTypes.length) {
       throw invalid('Les types d’objets de la règle sont invalides.');

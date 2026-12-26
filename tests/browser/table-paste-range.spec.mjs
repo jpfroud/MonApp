@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'Code', 'Rang', 'Synthèse'],
@@ -32,6 +32,7 @@ const save = view => button(view, 'Enregistrer les cellules');
 async function openGrid(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(grid(view)).toBeVisible();
   return view;
@@ -59,7 +60,8 @@ test('pasting a table block follows the displayed rows and columns and saves one
   try {
     const reader = await context.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Alix Colle'), registerByApi(reader, 'Noa Consulte')]);
-    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 520, h: 310, text: originalText };
+    // Assez haut pour ce qui est collé : la taille des cellules suit leur texte, ce n’est pas l’objet de cet essai.
+    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 520, h: 480, text: originalText };
     const response = await page.request.post('/api/boards/import', { data: { name: 'Collage suivi', objects: [object] } });
     expect(response.status()).toBe(201);
     const { board } = await response.json();

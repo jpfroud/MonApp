@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseLibraryImport, grantByApi, openBoardSearch, registerByApi, selectFromSearch, openExport } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const plan = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const plan = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
 const position = view => view.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const boardWrite = request => request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/boards');
 const diagram = `flowchart LR
@@ -13,6 +13,7 @@ B-->|Reprendre|B`;
 
 async function connectorLabels(page) {
   await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([
     page.waitForEvent('download'), button(page, 'Exporter en SVG').click(),
   ]);
@@ -37,7 +38,7 @@ test('a Mermaid preview imports one private editable board and keeps its links a
     await page.goto('/');
     const creates = [];
     page.on('request', request => { if (boardWrite(request)) creates.push(new URL(request.url()).pathname); });
-    await button(page, 'Importer un diagramme').click();
+    await chooseLibraryImport(page, 'Mermaid');
     const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
     const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });
     const name = 'Circuit des décisions';
@@ -90,19 +91,21 @@ test('a Mermaid preview imports one private editable board and keeps its links a
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await reader.goto(relative);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(button(reader, 'Note (N)')).toBeDisabled();
+    await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeVisible();
+    await expect(button(reader, 'Post-it (N)')).toHaveCount(0);
     const shape = view => plan(view).getByRole('button', { name: /^Décision prête/u });
+    await openBoardSearch(reader);
     await expect(shape(reader)).toBeVisible();
     const before = await connectorLabels(reader);
     expect(before.arrow).not.toBeNull();
     expect(before.loop).not.toBeNull();
 
-    await shape(page).click();
+    await selectFromSearch(page, /^Décision prête/u, { properties: true });
     const nextX = decision.x + 96;
     await position(page).fill(String(nextX));
     await position(page).blur();
     await expect.poll(async () => (await (await reader.request.get(path)).json()).revision).toBe(1);
-    await shape(reader).click();
+    await selectFromSearch(reader, /^Décision prête/u, { properties: true });
     await expect(position(reader)).toHaveValue(String(nextX));
     await expect(position(reader)).toBeDisabled();
     const after = await connectorLabels(reader);
@@ -120,7 +123,7 @@ test('a Mermaid preview imports one private editable board and keeps its links a
 test('retrying a Mermaid file import after a lost response opens the single committed board', async ({ page }) => {
   await registerByApi(page, 'Alix');
   await page.goto('/');
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   const title = dialog.getByLabel('Nom du tableau', { exact: true });
   const source = dialog.getByRole('textbox', { name: 'Source Mermaid', exact: true });

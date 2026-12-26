@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { shapeVertices } from '../../src/shape-geometry.ts';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 test('diagram shapes are drawn and retargeted on the canvas, then exported as the same polygon', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -15,33 +15,34 @@ test('diagram shapes are drawn and retargeted on the canvas, then exported as th
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
 
-    await page.getByRole('button', { name: 'Choisir une forme', exact: true }).click();
-    const picker = page.getByRole('dialog', { name: 'Choisir une forme', exact: true });
-    const choices = picker.getByRole('group', { name: 'Diagrammes', exact: true });
-    await choices.getByRole('button', { name: 'Parallélogramme', exact: true }).click();
+    await page.getByRole('button', { name: 'Formes et connecteurs', exact: true }).click();
+    const choices = page.getByRole('group', { name: 'Formes et connecteurs', exact: true });
+    const shape = await choices.getByRole('button', { name: 'Parallélogramme', exact: true }).first().boundingBox();
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
-    const x = bounds.x + bounds.width / 2 - 90;
-    const y = bounds.y + bounds.height / 2;
-    await page.mouse.move(x, y);
+    await page.mouse.move(shape.x + shape.width / 2, shape.y + shape.height / 2);
     await page.mouse.down();
-    await page.mouse.move(x + 180, y + 90, { steps: 7 });
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 7 });
     await page.mouse.up();
     const snapshot = async () => (await page.request.get(`/api/boards/${id}`)).json();
     await expect.poll(async () => (await snapshot()).objects[0]?.shape).toBe('parallelogram');
+    await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
     const original = (await snapshot()).objects[0];
-    await expect(reader.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+    expect(original).toMatchObject({ w: 176, h: 104 });
+    await openBoardSearch(reader);
+    await expect(reader.getByRole('complementary', { name: 'Rechercher', exact: true })
       .getByRole('button', { name: /^Parallélogramme/u })).toBeVisible();
 
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-    if (!await properties.isVisible()) await page.getByRole('group', { name: 'Vues du tableau', exact: true })
-      .getByRole('button', { name: 'Propriétés', exact: true }).click();
+    if (!await properties.isVisible()) await showObjectProperties(page);
+    await properties.locator('summary').filter({ hasText: 'Apparence et format du texte' }).press('Enter');
     await properties.getByRole('combobox', { name: 'Forme', exact: true }).selectOption('block-arrow');
     await expect.poll(async () => (await snapshot()).objects[0]).toMatchObject({ id: original.id, shape: 'block-arrow', x: original.x, y: original.y, w: original.w, h: original.h });
-    await expect(reader.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+    await expect(reader.getByRole('complementary', { name: 'Rechercher', exact: true })
       .getByRole('button', { name: /^Flèche pleine/u })).toBeVisible();
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
     ]);

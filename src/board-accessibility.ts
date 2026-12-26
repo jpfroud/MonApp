@@ -1,11 +1,13 @@
 import { boardBackgrounds, type BoardBackground } from './board-background.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
-import { objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style.ts';
+import { colorContrast, objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style.ts';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import type { GridStyle } from './grid-settings';
 import type { BoardObject } from './model';
+import { shownShape } from './figure-shapes.ts';
 import { shapeTextAreas } from './shape-geometry.ts';
 import { stickyTagBadge } from './sticky-tag-badge.ts';
+import { t } from './i18n/text.ts';
 
 export type BoardAccessibilityKind = 'image-alt' | 'frame-title' | 'text-contrast';
 export interface BoardAccessibilityFinding {
@@ -33,7 +35,6 @@ const maximumCellsPerObject = 12;
 const maximumCandidates = 96;
 const maximumPenPoints = 80_000;
 const penPointLimit = 1e8;
-const solidHex = /^#(?:[\da-f]{3}|[\da-f]{6})$/iu;
 const hasTextInk = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 
 function visibleText(value: string | undefined): value is string {
@@ -41,24 +42,9 @@ function visibleText(value: string | undefined): value is string {
 }
 
 function textLabel(text: string) {
-  const firstLine = text.split('\n').find(visibleText)?.trim() ?? 'Texte';
+  const firstLine = text.split('\n').find(visibleText)?.trim() ?? t('Texte');
   const snippet = firstLine.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '');
   return firstLine.length > 80 ? `${snippet}…` : snippet;
-}
-
-function luminance(hex: string) {
-  if (!solidHex.test(hex)) return;
-  const canonical = hex.length === 4 ? hex.replace(/([\da-f])/giu, '$1$1') : hex;
-  const component = (offset: number) => {
-    const value = Number.parseInt(canonical.slice(offset, offset + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * component(1) + 0.7152 * component(3) + 0.0722 * component(5);
-}
-
-function contrast(foreground: string, background: string) {
-  const a = luminance(foreground), b = luminance(background);
-  return a === undefined || b === undefined ? undefined : (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 function intersects(a: Box, b: Box) {
@@ -83,7 +69,8 @@ function cellKeys(box: Box) {
 // Linked content has its own access lease. Inspect only the canonical board, and
 // treat each neutral placeholder as potentially painting a projected frame title.
 function linkedPlaceholder(object: BoardObject) {
-  return object.type === 'rect' && object.text === 'Copie liée' && object.fill === '#e6e2f2' && object.stroke === '#7157a6';
+  // hors traduction : écrit tel quel par `server/board-words.mjs`, dans la langue de qui a créé la copie
+  return object.type === 'rect' && (object.text === 'Copie liée' || object.text === 'Linked copy') && object.fill === '#e6e2f2' && object.stroke === '#7157a6';
 }
 
 function penBounds(object: BoardObject, checkPoints: boolean): Box {
@@ -153,7 +140,7 @@ function overlapIndex(ordered: BoardObject[]): Occlusion {
 function opaqueLabelBox(object: BoardObject, padding: number): Box | undefined {
   if (object.type !== 'sticky' && object.type !== 'rect' && object.type !== 'ellipse' && object.type !== 'card') return;
   if (linkedPlaceholder(object) || object.cardMirrorOf) return;
-  const shape = object.type === 'rect' || object.type === 'ellipse' ? object.shape : undefined;
+  const shape = object.type === 'rect' || object.type === 'ellipse' ? shownShape(object) : undefined;
   if (isBpmnShape(shape)) return;
   const area = shape && shapeTextAreas[shape];
   const base = area ? { x: object.x + area[0] * object.w, y: object.y + area[1] * object.h,
@@ -167,7 +154,7 @@ function opaqueLabelBox(object: BoardObject, padding: number): Box | undefined {
     if (x * x + y * y >= 1) return;
   } else if (!area && shape !== 'rectangle' && distance <= 10 + edge) return;
   const tag = stickyTagBadge(object);
-  if (tag) box.h = tag.y - box.y - 3;
+  if (tag) box.h = tag.y - box.y - 3 * tag.scale;
   return box;
 }
 
@@ -183,7 +170,7 @@ function textContrast(object: BoardObject, appearance: typeof boardBackgrounds[B
   if (!label || label.w <= 0 || label.h <= 0 || isCovered(label, order, !onSurface)) return;
   const surfaceInk = onSurface && 'ink' in appearance ? appearance.ink : undefined;
   const ink = renderedLabelColor(object, textColor, surfaceInk);
-  const ratio = contrast(ink, onSurface ? appearance.surface : objectBodyFill(object));
+  const ratio = colorContrast(ink, onSurface ? appearance.surface : objectBodyFill(object));
   if (ratio === undefined) return;
   const threshold = fontSize >= 24 || fontWeight === 700 && fontSize * 3 >= 56 ? 3 : 4.5;
   return { ratio, threshold };
@@ -191,14 +178,14 @@ function textContrast(object: BoardObject, appearance: typeof boardBackgrounds[B
 
 export function inspectBoardAccessibility(objects: readonly BoardObject[], background: BoardBackground, grid: GridStyle): BoardAccessibilityReport {
   const report: BoardAccessibilityReport = { findings: [], objects: objects.length, measuredText: 0, unmeasuredText: 0 };
-  const ordered = [...objects].sort(orderObjects);
+  const ordered = orderObjects(objects);
   const isCovered = overlapIndex(ordered);
   const hasMindMap = ordered.some(object => object.mindMapParentId != null);
   const appearance = boardBackgrounds[background];
   for (const [order, object] of ordered.entries()) {
     const objectId = object.id;
-    if (object.type === 'image' && object.imageAlt == null) report.findings.push({ kind: 'image-alt', objectId, label: 'Image sans description' });
-    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: 'Cadre sans titre' });
+    if (object.type === 'image' && object.imageAlt == null) report.findings.push({ kind: 'image-alt', objectId, label: t('Image sans description') });
+    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: t('Zone sans titre') });
     if (!visibleText(object.text)) continue;
     const check = textContrast(object, appearance, grid, hasMindMap, isCovered, order);
     if (!check) report.unmeasuredText++;

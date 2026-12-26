@@ -1,8 +1,8 @@
-export type BrushTool = 'pen' | 'highlight';
+export type BrushTool = 'pen' | 'marker' | 'highlight';
 
 export interface BrushPreset {
   strokeWidth: number;
-  color: string | null;
+  color: string;
 }
 
 export type BrushPresets = Record<BrushTool, BrushPreset>;
@@ -16,12 +16,13 @@ export interface ResolvedBrushPreset {
 export const brushWidth = { min: 0.5, max: 32, step: 0.5 } as const;
 
 export const defaultBrushPresets: BrushPresets = {
-  pen: { strokeWidth: 2.5, color: null },
-  highlight: { strokeWidth: 16, color: null },
+  pen: { strokeWidth: 2.5, color: '#33404b' },
+  marker: { strokeWidth: 8, color: '#33404b' },
+  highlight: { strokeWidth: 16, color: '#ffc21a' },
 };
 
-export function resolveBrushPreset(tool: BrushTool, preset: BrushPreset, paletteColor: string): ResolvedBrushPreset {
-  return { strokeWidth: preset.strokeWidth, color: preset.color ?? paletteColor, opacity: tool === 'highlight' ? 0.38 : 1 };
+export function resolveBrushPreset(tool: BrushTool, { strokeWidth, color }: BrushPreset): ResolvedBrushPreset {
+  return { strokeWidth, color, opacity: tool === 'highlight' ? 0.38 : 1 };
 }
 
 function normalizeBrushPreset(value: unknown, fallback: BrushPreset): BrushPreset {
@@ -29,19 +30,20 @@ function normalizeBrushPreset(value: unknown, fallback: BrushPreset): BrushPrese
   const { strokeWidth, color } = value as { strokeWidth?: unknown; color?: unknown };
   if (typeof strokeWidth !== 'number' || !Number.isFinite(strokeWidth) || strokeWidth < brushWidth.min || strokeWidth > brushWidth.max
     || (color != null && (typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color)))) return { ...fallback };
-  return { strokeWidth: Math.round(strokeWidth / brushWidth.step) * brushWidth.step, color: typeof color === 'string' ? color.toLowerCase() : null };
+  return { strokeWidth: Math.round(strokeWidth / brushWidth.step) * brushWidth.step, color: typeof color === 'string' ? color.toLowerCase() : fallback.color };
 }
 
 function normalizedBrushPresets(value: unknown): BrushPresets {
   const stored = value && typeof value === 'object' ? value as Partial<Record<BrushTool, unknown>> : {};
   return {
     pen: normalizeBrushPreset(stored.pen, defaultBrushPresets.pen),
+    marker: normalizeBrushPreset(stored.marker, defaultBrushPresets.marker),
     highlight: normalizeBrushPreset(stored.highlight, defaultBrushPresets.highlight),
   };
 }
 
 function brushStorageKey(userId: string) {
-  return `monapp.brush-presets.v1:${userId}`;
+  return `canevif.brush-presets.v1:${userId}`;
 }
 
 export function readBrushPresets(userId: string): BrushPresets {
@@ -53,11 +55,19 @@ export function readBrushPresets(userId: string): BrushPresets {
   }
 }
 
-export function saveBrushPresets(userId: string, presets: BrushPresets): void {
+/** Dernière pointe utilisée, gardée avec les réglages. */
+export function readLastBrush(userId: string): BrushTool {
   try {
-    const { pen, highlight } = normalizedBrushPresets(presets);
-    const pack = ({ strokeWidth, color }: BrushPreset) => ({ strokeWidth, ...(color ? { color } : {}) });
-    window.localStorage.setItem(brushStorageKey(userId), JSON.stringify({ pen: pack(pen), highlight: pack(highlight) }));
+    const last = JSON.parse(window.localStorage.getItem(brushStorageKey(userId)) ?? 'null')?.last;
+    return last === 'marker' || last === 'highlight' ? last : 'pen';
+  } catch {
+    return 'pen';
+  }
+}
+
+export function saveBrushPresets(userId: string, presets: BrushPresets, last: BrushTool): void {
+  try {
+    window.localStorage.setItem(brushStorageKey(userId), JSON.stringify({ ...normalizedBrushPresets(presets), last }));
   } catch {
     // The board can still use the current session's brush settings.
   }

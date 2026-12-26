@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties, openVersionHistory, automaticVersionName, openVersionDetails } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -20,6 +20,7 @@ async function readJson(page, path) {
 async function openGrid(page, boardId, gridId) {
   await page.goto('/?board=' + boardId + '#object=' + gridId);
   await expect(live(page)).toContainText('En direct');
+  await showObjectProperties(page);
   const panel = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(table(panel)).toBeVisible();
   return panel;
@@ -68,7 +69,7 @@ test('the last editor leaving captures a typed grid in an automatic version and 
   expect(await versions()).toEqual([]);
 
   await page.locator('.home-mark').click();
-  await expect(page.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
   await expect.poll(async () => (await versions()).filter(version => version.kind === 'automatic'),
     { timeout: 15_000 }).toMatchObject([{ revision: capturedScene.revision, objectCount: 1 }]);
   const [automatic] = await versions();
@@ -86,10 +87,8 @@ test('the last editor leaving captures a typed grid in an automatic version and 
   expect(current.revision).toBe(capturedScene.revision + 1);
   expect(current.objects[0].text).toBe(serializeTableText(liveRows));
 
-  await button(page, 'Historique').click();
-  await combo(page, 'Afficher').selectOption('automatic');
-  await button(page, 'Aperçu de la version ' + automatic.name).click();
-  const preview = page.getByRole('dialog', { name: automatic.name, exact: true });
+  await combo(await openVersionHistory(page), 'Afficher').selectOption('automatic');
+  const preview = await openVersionDetails(page, await automaticVersionName(page, automatic));
   const outline = preview.getByRole('region', { name: 'Objets de la version', exact: true });
   const types = preview.getByRole('region', { name: 'Types des colonnes enregistrés', exact: true });
   await outline.getByRole('button', { name: /Montant de la revue/u }).click();

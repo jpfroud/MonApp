@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { openBoardSearch, register, searchChoice, selectFromSearch, share } from './support.mjs';
 
 test('word and type filters support atomic text replacement and keep a concurrent edit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -35,31 +35,32 @@ test('word and type filters support atomic text replacement and keep a concurren
     await peer.goto(boardUrl);
     await expect(peer.locator('#connection-status')).toContainText('En direct');
 
-    const outline = page.getByRole('complementary', { name: 'Plan du tableau' });
+    const outline = page.getByRole('complementary', { name: 'Rechercher' });
     await page.keyboard.press('Control+f');
     await outline.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('Plan');
-    await outline.getByRole('button', { name: 'Filtres', exact: true }).click();
-    await outline.getByRole('combobox', { name: 'Type d’objet', exact: true }).selectOption('sticky');
-    await outline.getByRole('checkbox', { name: 'Respecter la casse' }).check();
-    await outline.getByRole('checkbox', { name: 'Mot entier' }).check();
+    await searchChoice(outline, 'Type', 'Post-it').click();
+    const matchCase = outline.getByRole('button', { name: 'Respecter la casse', exact: true });
+    await matchCase.click();
+    await outline.getByRole('button', { name: 'Mot entier', exact: true }).click();
     await expect(outline.locator('.outline-list li')).toHaveCount(2);
     await outline.getByRole('button', { name: 'Remplacer du texte', exact: true }).click();
     const replacement = outline.getByRole('textbox', { name: 'Remplacer par', exact: true });
     await replacement.fill('Révision $&');
     await outline.locator('.outline-list').getByRole('button', { name: /^Plan plan PLAN/ }).click();
-    await outline.getByRole('button', { name: 'Remplacer une fois', exact: true }).click();
+    await outline.getByRole('button', { name: 'Remplacer', exact: true }).click();
     await expect.poll(texts).toEqual({ ...expected, [first.id]: 'Révision $& plan PLAN planifier' });
     const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
     await undo.click();
     await expect.poll(texts).toEqual(expected);
 
-    await outline.getByRole('checkbox', { name: 'Respecter la casse' }).uncheck();
+    await matchCase.click();
+    await expect(matchCase).toHaveAttribute('aria-pressed', 'false');
     await replacement.fill('Synthèse');
     hold = true;
     const replaceAll = outline.getByRole('button', { name: 'Tout remplacer', exact: true });
     await replaceAll.click();
     await expect.poll(() => Boolean(sendHeld)).toBe(true);
-    await peer.locator('.outline-list').getByRole('button', { name: /^Un plan de secours/ }).click();
+    await selectFromSearch(peer, /^Un plan de secours/, { properties: true });
     const peerText = peer.getByRole('textbox', { name: 'Texte', exact: true });
     await peerText.fill('Un plan urgent');
     await peerText.blur();
@@ -89,7 +90,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     await expect(undo).toBeDisabled();
     await expect.poll(texts).toEqual(afterRedo);
     await share(page, peerEmail, 'viewer');
-    await peer.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+    await openBoardSearch(peer);
     await expect(peer.getByRole('button', { name: 'Remplacer du texte', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });

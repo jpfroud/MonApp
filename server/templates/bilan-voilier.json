@@ -1,0 +1,888 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Bilan en voilier",
+ "description": "Le vent qui pousse l’équipe, l’ancre qui la retient, les récifs à éviter et l’île à atteindre.",
+ "category": "reviewing",
+ "also": [
+  "agile",
+  "project"
+ ],
+ "keywords": "rétrospective bateau voilier ancre vent île récif rétro projet",
+ "scene": {
+  "objects": [
+   {
+    "id": "57ecdbd3-b1b9-5d50-a1d4-a4a2ae647496",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1880,
+    "h": 80,
+    "text": "Bilan en voilier",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "a8eb8b9f-9589-5fd2-a8e2-1c4f44dbf495",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1880,
+    "h": 37,
+    "text": "Votre équipe est le bateau. Commencez par l’île, puis le vent, l’ancre et les récifs. Un post-it par idée.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 1880,
+    "h": 1160,
+    "text": "Notre traversée",
+    "fill": "#eaf5fd",
+    "stroke": "#a9cdea",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "2fb4561a-5ce6-584b-ab1d-91a74a191c5b",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1704,
+    "y": 60,
+    "w": 112,
+    "h": 112,
+    "text": "",
+    "fill": "#ffd23f",
+    "stroke": "#e8a400",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "f4b73ea1-ef02-5223-a4ac-d95cb390edfe",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 1240,
+    "y": 470,
+    "w": 580,
+    "h": 260,
+    "text": "",
+    "fill": "#9bd3a0",
+    "stroke": "#5fa868",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "2dd70fc1-e60b-5052-a793-8a6405105ca0",
+    "type": "line",
+    "x": 1660,
+    "y": 414,
+    "w": 14,
+    "h": 86,
+    "points": [
+     {
+      "x": 0,
+      "y": 86
+     },
+     {
+      "x": 14,
+      "y": 0
+     }
+    ],
+    "stroke": "#8a5a33",
+    "strokeWidth": 12,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.12
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "14161e5c-64d8-52e6-a0ca-656da499b433",
+    "type": "line",
+    "x": 1600,
+    "y": 412,
+    "w": 74,
+    "h": 24,
+    "points": [
+     {
+      "x": 74,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 24
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.3
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "8df23900-d773-5e6a-a6d2-f701e39212b5",
+    "type": "line",
+    "x": 1616,
+    "y": 390,
+    "w": 58,
+    "h": 22,
+    "points": [
+     {
+      "x": 58,
+      "y": 22
+     },
+     {
+      "x": 0,
+      "y": 0
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.3
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "6496a4a8-3a09-5dd0-abc2-c8b162859cca",
+    "type": "line",
+    "x": 1674,
+    "y": 384,
+    "w": 48,
+    "h": 28,
+    "points": [
+     {
+      "x": 0,
+      "y": 28
+     },
+     {
+      "x": 48,
+      "y": 0
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.3
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "50693413-25d4-5cd8-a29d-6ed3c7c8189f",
+    "type": "line",
+    "x": 1674,
+    "y": 412,
+    "w": 70,
+    "h": 18,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 70,
+      "y": 18
+     }
+    ],
+    "stroke": "#2a7f3f",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": -0.3
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "7756570e-002a-520b-af6c-51626051897d",
+    "type": "rect",
+    "shape": "rectangle",
+    "x": 8,
+    "y": 600,
+    "w": 1864,
+    "h": 552,
+    "text": "",
+    "fill": "#b9dcf2",
+    "stroke": "#b9dcf2",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "fe77c347-9ddb-5f3d-aa51-89a5e75ff9a7",
+    "type": "line",
+    "x": 938,
+    "y": 180,
+    "w": 0,
+    "h": 380,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 380
+     }
+    ],
+    "stroke": "#6b4a2b",
+    "strokeWidth": 10,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "c6c0af26-1ff2-56bd-a1dd-88b497ea14b3",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 956,
+    "y": 200,
+    "w": 190,
+    "h": 320,
+    "text": "",
+    "fill": "#ffffff",
+    "stroke": "#7d95a8",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "49dfaddf-c89b-504a-a4b3-c28ba6adea8b",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 780,
+    "y": 270,
+    "w": 144,
+    "h": 250,
+    "text": "",
+    "fill": "#ffdcb8",
+    "stroke": "#c25700",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "2995a7de-6b54-5e42-aa16-f82900806caf",
+    "type": "rect",
+    "shape": "trapezoid",
+    "x": 730,
+    "y": 540,
+    "w": 440,
+    "h": 110,
+    "text": "Notre équipe",
+    "fill": "#8a4b20",
+    "stroke": "#6b3814",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1,
+    "figure": "manual-operation"
+   },
+   {
+    "id": "7541520f-edf8-5e44-ad16-71fdd6bda0e4",
+    "type": "line",
+    "x": 632,
+    "y": 646,
+    "w": 174,
+    "h": 30,
+    "points": [
+     {
+      "x": 174,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 30
+     }
+    ],
+    "stroke": "#33475a",
+    "strokeWidth": 4,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "linePattern": "dashed",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.12
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e1ba715f-9a1f-5d4a-a202-3f7c84139084",
+    "type": "ellipse",
+    "shape": "ellipse",
+    "x": 608,
+    "y": 664,
+    "w": 28,
+    "h": 28,
+    "text": "",
+    "fill": "#b9dcf2",
+    "stroke": "#33475a",
+    "strokeWidth": 6,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "165cdbdd-d5d1-599b-a3d5-8430fd59d20f",
+    "type": "line",
+    "x": 622,
+    "y": 692,
+    "w": 0,
+    "h": 108,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 0,
+      "y": 108
+     }
+    ],
+    "stroke": "#33475a",
+    "strokeWidth": 9,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "73860769-f309-5ffc-a8f9-bb56ea465adb",
+    "type": "line",
+    "x": 594,
+    "y": 712,
+    "w": 56,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 56,
+      "y": 0
+     }
+    ],
+    "stroke": "#33475a",
+    "strokeWidth": 9,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "6ab14b93-440d-5828-a762-186e51dce1b0",
+    "type": "line",
+    "x": 574,
+    "y": 758,
+    "w": 96,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 96,
+      "y": 0
+     }
+    ],
+    "stroke": "#33475a",
+    "strokeWidth": 9,
+    "lineStartArrow": "none",
+    "lineEndArrow": "none",
+    "lineRoute": "curve",
+    "bend": {
+     "x": 0,
+     "y": 0.42
+    },
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e24e4c3c-3efc-500a-a264-dd98b7b6d526",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 40,
+    "y": 92,
+    "w": 520,
+    "h": 52,
+    "text": "Le vent : ce qui nous pousse",
+    "fill": "#0e7a6f",
+    "stroke": "#0e7a6f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "c5b1a60c-6735-542e-a222-393535c7f0b6",
+    "type": "sticky",
+    "x": 40,
+    "y": 164,
+    "w": 168,
+    "h": 168,
+    "text": "Une aide, un outil, une habitude",
+    "fill": "#c2ece6",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "27ac2d57-bcab-54ac-a6e3-bb7c4c4ac304",
+    "type": "sticky",
+    "x": 232,
+    "y": 164,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e740fed6-4044-5473-a4a8-b90c0da97665",
+    "type": "sticky",
+    "x": 424,
+    "y": 164,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c2ece6",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "8240d3c5-0864-5084-acf2-741fe6e3d875",
+    "type": "line",
+    "x": 620,
+    "y": 200,
+    "w": 120,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 120,
+      "y": 0
+     }
+    ],
+    "stroke": "#0e7a6f",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "2fac4e89-bfbe-536a-a70a-9a7fd6bb07b5",
+    "type": "line",
+    "x": 620,
+    "y": 250,
+    "w": 90,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 90,
+      "y": 0
+     }
+    ],
+    "stroke": "#0e7a6f",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "27da43f2-e107-5ce7-a60b-5cd55bbc1a0b",
+    "type": "line",
+    "x": 620,
+    "y": 300,
+    "w": 120,
+    "h": 0,
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 120,
+      "y": 0
+     }
+    ],
+    "stroke": "#0e7a6f",
+    "strokeWidth": 5,
+    "lineStartArrow": "none",
+    "lineEndArrow": "arrow",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "710c0da2-f35f-5126-a1df-668d3bf84361",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1240,
+    "y": 92,
+    "w": 420,
+    "h": 52,
+    "text": "L’île : notre but",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "d9b913e0-bc38-5daf-a6da-e79d3077735e",
+    "type": "sticky",
+    "x": 1240,
+    "y": 180,
+    "w": 168,
+    "h": 168,
+    "text": "Ce que nous voulons atteindre",
+    "fill": "#c9edcf",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e3851ae9-7c3a-55bb-af48-e55aeb2a63ce",
+    "type": "sticky",
+    "x": 1432,
+    "y": 180,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "666c9e10-c97b-577e-a122-b0a7557839ce",
+    "type": "sticky",
+    "x": 1624,
+    "y": 180,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "94844faf-b8d8-5af0-a34d-84b9bdea6808",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 120,
+    "y": 820,
+    "w": 570,
+    "h": 52,
+    "text": "L’ancre : ce qui nous retient",
+    "fill": "#c2255c",
+    "stroke": "#c2255c",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "2082b3cd-57d1-58cc-aa0f-a12b2130f84d",
+    "type": "sticky",
+    "x": 120,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "Un frein, une attente",
+    "fill": "#f9d3e0",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "ad0d0911-123b-56c5-af2e-67402cdc6c5c",
+    "type": "sticky",
+    "x": 312,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "ba0221c9-a370-545a-afd1-02da4b7dd686",
+    "type": "sticky",
+    "x": 504,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#f9d3e0",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e6d55aae-40da-586f-a197-36c9a75eb489",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1190,
+    "y": 716,
+    "w": 130,
+    "h": 96,
+    "text": "",
+    "fill": "#8b9aa6",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "c32d9a9b-7b43-585b-a114-dd404eb380b2",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1290,
+    "y": 690,
+    "w": 160,
+    "h": 122,
+    "text": "",
+    "fill": "#8b9aa6",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "437be656-6d59-5ef2-a955-39955916a05d",
+    "type": "rect",
+    "shape": "triangle",
+    "x": 1420,
+    "y": 736,
+    "w": 120,
+    "h": 76,
+    "text": "",
+    "fill": "#8b9aa6",
+    "stroke": "#5b7083",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "b90958a1-c7b0-5fe4-abd7-2dcdd0c40eb9",
+    "type": "rect",
+    "shape": "rounded-rectangle",
+    "x": 1190,
+    "y": 820,
+    "w": 560,
+    "h": 52,
+    "text": "Les récifs : les risques devant nous",
+    "fill": "#6f45c9",
+    "stroke": "#6f45c9",
+    "strokeWidth": 2,
+    "textColor": "#ffffff",
+    "fontSize": 24,
+    "fontWeight": "bold",
+    "textAlign": "center",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "31d4e082-62a2-5091-a23d-acafec952d16",
+    "type": "sticky",
+    "x": 1190,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "Ce qui pourrait mal tourner",
+    "fill": "#e2d6f9",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e47c45df-f71a-536f-a63c-1fcb3f7ec459",
+    "type": "sticky",
+    "x": 1382,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "593fad52-2430-5caf-abf1-98631afa90c6",
+    "type": "sticky",
+    "x": 1574,
+    "y": 892,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#e2d6f9",
+    "frameParentId": "b963516f-587d-5953-ad47-0c62cf83e424",
+    "layer": 1
+   },
+   {
+    "id": "e08d3812-cdc8-5d42-a46d-c2105f6c29ce",
+    "type": "table",
+    "x": 0,
+    "y": 1200,
+    "w": 1880,
+    "h": 272,
+    "text": "canevif/table\n[[\"Ce que nous décidons\",\"Qui s’en charge\",\"On en reparle le\"],[\"Une action, pas une intention\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 1080
+     },
+     {
+      "x": 2304257,
+      "y": 400
+     },
+     {
+      "x": 2304513,
+      "y": 400
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 72
+     },
+     {
+      "x": 2330113,
+      "y": 72
+     },
+     {
+      "x": 2330369,
+      "y": 72
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   }
+  ]
+ }
+}

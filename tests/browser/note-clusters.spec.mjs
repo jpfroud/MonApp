@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { alwaysFirstVisit, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, withoutGuides } from './support.mjs';
 
-const actionLabel = 'Regrouper dans un cadre';
+test.beforeEach(({ page }) => withoutGuides(page));
+
+const actionLabel = 'Regrouper dans une zone';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogOf = page => page.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre du cadre', exact: true });
-const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu du cadre', exact: true });
-const confirmOf = dialog => button(dialog, 'Créer le cadre');
+const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true });
+const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu de la zone', exact: true });
+const confirmOf = dialog => button(dialog, 'Créer la zone');
 const canvasOf = page => page.getByTestId('board-canvas');
-const outlineOf = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+const outlineOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const undoOf = page => button(page, 'Annuler (Ctrl+Z)');
 const redoOf = page => button(page, 'Rétablir (Ctrl+Maj+Z)');
 
@@ -17,6 +19,14 @@ const sceneNotes = () => [
   { id: randomUUID(), type: 'sticky', x: -240, y: -110, w: 150, h: 90, text: 'Écouter les retours', color: '#fff1a5', tags: ['Atelier'] },
   { id: randomUUID(), type: 'sticky', x: 35, y: -44, w: 165, h: 112, text: 'Comparer les idées', color: '#bde9e1' },
 ];
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 async function seedBoard(owner, peers) {
   const notes = sceneNotes();
@@ -37,6 +47,7 @@ async function ready(page) {
 async function enter(page, board) {
   await page.goto(`/?board=${board.id}`);
   await ready(page);
+  await openBoardSearch(page);
   await expect(outlineOf(page).getByText(board.notes[0].text, { exact: true })).toBeVisible();
 }
 
@@ -70,7 +81,7 @@ async function postFrom(page, board, suffix, accountId, status, action) {
   await action();
   const response = await received;
   expect(response.status()).toBe(status);
-  expect(response.request().headers()['x-monapp-account']).toBe(accountId);
+  expect(response.request().headers()['x-canevif-account']).toBe(accountId);
   return { request: response.request().postDataJSON(), body: await response.json() };
 }
 
@@ -112,26 +123,25 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     const owner = { request };
     const reader = await readerContext.newPage();
     const [, editorEmail, readerEmail] = await Promise.all([
-      registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
+      registerApiOnly(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition'), registerByApi(reader, 'Mina Lecture'),
     ]);
     const board = await seedBoard(owner, [[editorEmail, 'editor'], [readerEmail, 'viewer']]);
     const { user } = await (await editor.request.get('/api/auth/me')).json();
     const events = observe(reader, board);
     await editor.emulateMedia({ reducedMotion: 'reduce' });
+    await alwaysFirstVisit(editor);
     await Promise.all([enter(editor, board), enter(reader, board)]);
     const original = await read(reader, board);
     expect(original.objects).toEqual(board.notes);
 
     await canvasOf(reader).press('Control+a');
-    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
-    const readerProperties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const readerProperties = await showSelectionProperties(reader);
     await expect(readerProperties.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(readerProperties, actionLabel)).toHaveCount(0);
-    await button(reader.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Plan du tableau').click();
+    await openBoardSearch(reader);
 
     await canvasOf(editor).press('Control+a');
-    await button(editor.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
-    await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), actionLabel).click();
+    await button(await showSelectionProperties(editor), actionLabel).click();
     const dialog = dialogOf(editor);
     const title = titleOf(dialog);
     await expect(title).toHaveValue('Notes regroupées');
@@ -146,7 +156,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     expect(preview).toMatchObject({ noteCount: 2, frame: { type: 'frame', text: name.trim() } });
     expect(preview.frame.id).toBe(preparation.request.requestId);
     await expect(previewOf(dialog).getByText(name.trim(), { exact: true })).toBeVisible();
-    await expect(previewOf(dialog).getByRole('heading', { name: 'Aperçu du cadre', exact: true })).toBeFocused();
+    await expect(previewOf(dialog).getByRole('heading', { name: 'Aperçu de la zone', exact: true })).toBeFocused();
     expect(await read(reader, board)).toEqual(original);
     expect(events).toEqual([]);
     await expect(outlineOf(reader).getByText(name.trim(), { exact: true })).toHaveCount(0);
@@ -183,6 +193,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     // Reload restores the pinned view without moving any objects.
     await editor.reload();
     await ready(editor);
+    await openBoardSearch(editor);
     await expect(outlineOf(editor).getByText(name.trim(), { exact: true })).toBeVisible();
     const delta = { x: 76, y: 48 };
     await dragAtFixedView(editor, { x: frame.x + frame.w / 2, y: frame.y + 2 }, delta);
@@ -200,15 +211,16 @@ test('a remote move invalidates the preview while preserving the entered title f
   const editorContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
     const editor = await editorContext.newPage();
+    await withoutGuides(editor);
     const [, editorEmail] = await Promise.all([registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition')]);
     const board = await seedBoard(owner, [[editorEmail, 'editor']]);
     const { user } = await (await owner.request.get('/api/auth/me')).json();
     await Promise.all([enter(owner, board), enter(editor, board)]);
     const original = await read(owner, board);
     await canvasOf(owner).press('Control+a');
-    await button(owner, 'Palette de commandes (Ctrl+K)').click();
-    const palette = owner.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(actionLabel);
+    await openCommandPalette(owner);
+    const palette = owner.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill(actionLabel);
     await button(palette, actionLabel).click();
     const dialog = dialogOf(owner);
     const title = titleOf(dialog);

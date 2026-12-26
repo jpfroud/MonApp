@@ -1,0 +1,20 @@
+.facilitator-selection { font-size: .9rem; line-height: 1.45; }
+.facilitator-selection dl {
+  margin: 0;
+  border-radius: 10px;
+  padding: 6px 12px;
+  background: #f3f7f9;
+}
+.facilitator-selection dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+}
+.facilitator-selection dl div + div { border-top: 1px solid #dfe9ed; }
+.facilitator-selection dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 650; color: #155e60; }
+.facilitator-selection .field-hint { margin: 0; }
+.facilitator-selection .dialog-actions { flex-wrap: wrap; }
+@media (max-width: 460px) {
+  .facilitator-selection .dialog-actions { flex-direction: column-reverse; }
+}

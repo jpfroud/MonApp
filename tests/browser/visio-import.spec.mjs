@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioProgressiveColorScansFixture, visioProgressiveGrayFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, openExport, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const importPath = '/api/boards/import';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -17,7 +17,7 @@ async function json(response, status = 200) {
 }
 
 async function openImporter(page) {
-  await button(page, 'Importer un dessin').click();
+  await chooseLibraryImport(page, 'Visio');
   return page.getByRole('dialog', { name: 'Importer un dessin Visio', exact: true });
 }
 
@@ -58,6 +58,7 @@ function bitmapSources(dialog) {
 
 async function svgConnectionStart(view) {
   await button(view, 'Options du tableau').click();
+  await openExport(view, 'Exporter en SVG');
   const [download] = await Promise.all([view.waitForEvent('download'), button(view, 'Exporter en SVG').click()]);
   const xml = await readFile(await download.path(), 'utf8');
   return view.evaluate(source => {
@@ -95,7 +96,7 @@ test('Visio imports foreground pages in order with metric positions, editable sh
         if (init?.method !== 'POST' || new URL(url, location.href).pathname !== path) return response;
         const { name, importId } = JSON.parse(init.body);
         window.visioReceipts.push({ name, importId, status: response.status, result: await response.clone().json(),
-          account: new Headers(init.headers).get('X-MonApp-Account') });
+          account: new Headers(init.headers).get('X-Canevif-Account') });
         if (window.visioReceipts.length === 1) throw new TypeError('Réponse perdue dans la recette.');
         return response;
       };
@@ -151,12 +152,14 @@ test('Visio imports foreground pages in order with metric positions, editable sh
     await grantByApi(page, id, email, 'viewer');
     await reader.goto(`${relative}#object=${source.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader);
     await expect(label(reader)).toHaveValue('Dossier reçu');
     await expect(xPosition(reader)).toBeDisabled();
     const original = await svgConnectionStart(reader);
     expect(original).not.toBeNull();
     await page.goto(`${relative}#object=${source.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page);
     await expect(label(page)).toHaveValue('Dossier reçu');
     await expect(label(page)).toBeEditable();
     const nextX = Math.round(source.x) + 64;
@@ -168,6 +171,7 @@ test('Visio imports foreground pages in order with metric positions, editable sh
     expect(moved.x - original.x).toBeCloseTo(nextX - source.x, 2);
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page);
     await expect(xPosition(page)).toHaveValue(String(nextX));
     const latest = await json(await reader.request.get(path));
     expect(latest.revision).toBe(1);

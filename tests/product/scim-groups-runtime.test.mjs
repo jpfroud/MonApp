@@ -15,16 +15,16 @@ const groupsPath = `${base}/Groups`;
 const bearer = () => randomBytes(32).toString('base64url');
 
 const directoryConfig = (organizationId, token) => ({
-  MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: organizationId,
-  MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(token).digest('hex'),
-  MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
+  CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: organizationId,
+  CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(token).digest('hex'),
+  CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
 async function fixture(t) {
   const database = await temporaryDatabase();
   const env = {
-    MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: 'https://127.0.0.1:4498/fixture',
-    MONAPP_OIDC_CLIENT_ID: 'monapp-scim-group-fixture', MONAPP_OIDC_CLIENT_SECRET: randomUUID(),
+    CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: 'https://127.0.0.1:4498/fixture',
+    CANEVIF_OIDC_CLIENT_ID: 'canevif-scim-group-fixture', CANEVIF_OIDC_CLIENT_SECRET: randomUUID(),
   };
   let app;
   t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
@@ -156,7 +156,7 @@ test('SCIM Groups provision direct members through HTTP and preserve isolation, 
 
   const organizationPath = `/api/organizations/${primary.organization.id}`;
   const catalogPath = `${organizationPath}/directory-groups`;
-  const catalog = account => app.call(catalogPath, { cookie: account.cookie, headers: { 'X-MonApp-Account': account.user.id } });
+  const catalog = account => app.call(catalogPath, { cookie: account.cookie, headers: { 'X-Canevif-Account': account.user.id } });
   async function expectCatalog(groups) {
     const response = await catalog(primary);
     assert.equal(response.status, 200);
@@ -166,7 +166,7 @@ test('SCIM Groups provision direct members through HTTP and preserve isolation, 
   const catalogRow = resource => ({ id: resource.id, displayName: resource.displayName,
     memberCount: resource.members.length, lastModified: resource.meta.lastModified });
   await expectCatalog([catalogRow(withMember)]);
-  for (const headers of [{}, { 'X-MonApp-Account': secondary.user.id }, { 'X-MonApp-Account': [primary.user.id, primary.user.id] }]) {
+  for (const headers of [{}, { 'X-Canevif-Account': secondary.user.id }, { 'X-Canevif-Account': [primary.user.id, primary.user.id] }]) {
     const response = await app.call(catalogPath, { cookie: primary.cookie, headers });
     assert.equal(response.status, 403);
     assert.equal(response.data.code, 'directory_group_account_changed');
@@ -220,7 +220,7 @@ test('SCIM Groups provision direct members through HTTP and preserve isolation, 
   const db = new DatabaseSync(app.database, { readOnly: true });
   try {
     const audit = db.prepare(`SELECT group_id, type, created_at FROM scim_group_audit WHERE directory_id = ? ORDER BY ordinal`)
-      .all(primaryConfig.MONAPP_SCIM_DIRECTORY_ID);
+      .all(primaryConfig.CANEVIF_SCIM_DIRECTORY_ID);
     assert.deepEqual(audit.map(event => event.type), ['scim.group.created', 'scim.group.updated', 'scim.group.updated', 'scim.group.updated', 'scim.group.deleted']);
     assert.ok(audit.every(event => event.group_id === first.id && Number.isFinite(Date.parse(event.created_at))));
     assert.ok(!JSON.stringify(audit).includes(local.id));

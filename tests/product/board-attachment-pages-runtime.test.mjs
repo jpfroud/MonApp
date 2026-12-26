@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { request as streamRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { visioProgressiveColorScansFixture } from '../browser/fixtures/visio.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
@@ -58,7 +58,7 @@ async function fixture(t, names) {
   const sockets = [];
   let app;
   async function start() {
-    const runtime = createMonAppServer({ dbPath: db.path, secureCookies: false, authRateLimit: false });
+    const runtime = createCanevifServer({ dbPath: db.path, secureCookies: false, authRateLimit: false });
     runtime.server.listen(0, '127.0.0.1');
     await once(runtime.server, 'listening');
     app = { ...runtime, url: `http://127.0.0.1:${runtime.server.address().port}` };
@@ -85,8 +85,8 @@ async function fixture(t, names) {
   const insertionPath = attachmentId => `${board}/attachment-pages/${attachmentId}`;
 
   function writeHeaders(actor, draftScope, version, pin = actor?.id) {
-    return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
-      ...(draftScope && { 'X-MonApp-Draft-Scope': draftScope }), ...(version != null && { 'If-Match': `"${version}"` }) };
+    return { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
+      ...(draftScope && { 'X-Canevif-Draft-Scope': draftScope }), ...(version != null && { 'If-Match': `"${version}"` }) };
   }
 
   async function fetchJson(endpoint, method, headers, body) {
@@ -98,7 +98,7 @@ async function fixture(t, names) {
   async function upload(name = 'Recette.pdf', bytes = pdfFixture(), path = board) {
     const attachmentId = randomUUID();
     const headers = { ...writeHeaders(owner, await scope(owner, path)), 'Content-Type': 'application/octet-stream',
-      'Content-Length': String(bytes.byteLength), 'X-MonApp-File-Name': encodeURIComponent(name) };
+      'Content-Length': String(bytes.byteLength), 'X-Canevif-File-Name': encodeURIComponent(name) };
     return result(await fetchJson(`${path}/attachments/${attachmentId}`, 'PUT', headers, bytes), 201).file;
   }
 
@@ -410,4 +410,27 @@ test('PDF publication caps active scene bytes for new receipts and permits exact
     const accepted = result(await submit(next), 201);
     assert.equal(accepted.firstRevision, receipt.lastRevision + 1);
   } finally { database.close(); }
+});
+
+test('placing pages depends on the import tool alone', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['editor']);
+  const { owner, editor } = f.users;
+  assert.equal((await f.share(editor, 'editor')).status, 200);
+  const { id: attachmentId, version } = await f.upload();
+  const [ownerScope, editorScope] = [await f.scope(), await f.scope(editor)];
+  let expectedVersion = 0;
+  async function hide(hidden) {
+    const response = await fetch(`${f.runtime().url}${f.board}/workshop/tools?participantTools=1`, { method: 'PATCH',
+      headers: { ...f.writeHeaders(owner), 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedVersion, draftScope: ownerScope, active: true, hidden }) });
+    const { workshopTools } = result({ status: response.status, data: await response.json() }, 200);
+    expectedVersion = workshopTools.version;
+  }
+  const submit = () => f.insert(editor, attachmentId, editorScope, version, placement());
+  await hide(['tables', 'images', 'icons']);
+  result(await submit(), 201);
+  const { objects } = await f.snapshot();
+  assert.deepEqual(objects.map(({ type }) => type).sort(), ['frame', 'frame', 'image', 'image'], 'ni « Images » ni « Tableaux et zones » ne bloquent un import');
+  await hide(['import']);
+  result(await submit(), 403, 'workshop_tool_restricted');
+  assert.equal((await f.snapshot()).objects.length, 4, 'un refus ne pose aucune page');
 });

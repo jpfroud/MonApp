@@ -1,11 +1,19 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, chooseContextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const authorName = 'Camille Rivière';
 
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
+
 async function addNote(page, position, text) {
-  await button(page, 'Note (N)').click();
+  await armTool(page, 'n');
   await page.getByTestId('board-canvas').click({ position });
   const input = page.getByTestId('canvas-text-editor');
   await input.fill(text);
@@ -43,16 +51,16 @@ test('separates two active homonyms and publishes neutral author titles unless t
       await action();
       const response = await observed;
       expect(response.status()).toBe(status);
-      expect(response.request().headers()['x-monapp-account']).toBe(ownerAccount.id);
+      expect(response.request().headers()['x-canevif-account']).toBe(ownerAccount.id);
       return { input: response.request().postDataJSON(), data: await response.json() };
     }
 
     await owner.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([owner.goto(open), peer.goto(open)]);
     for (const page of [owner, peer]) await expect(page.locator('#connection-status')).toContainText('En direct');
-    await addNote(owner, { x: 180, y: 155 }, 'Préparer les exemples');
+    await addNote(owner, { x: 600, y: 155 }, 'Préparer les exemples');
     await expect.poll(async () => (await scene()).objects.map(note => note.text)).toEqual(['Préparer les exemples']);
-    await addNote(peer, { x: 485, y: 265 }, 'Relire la synthèse');
+    await addNote(peer, { x: 905, y: 265 }, 'Relire la synthèse');
     await expect.poll(async () => (await scene()).objects.map(note => note.text)).toEqual(['Préparer les exemples', 'Relire la synthèse']);
     const original = await scene();
 
@@ -68,13 +76,12 @@ test('separates two active homonyms and publishes neutral author titles unless t
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(owner.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
-    await button(owner.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par auteur' });
     const publish = dialog.getByRole('checkbox', { name: 'Inscrire les noms dans les titres', exact: true });
-    const confirm = button(dialog, 'Créer les cadres');
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres par auteur', exact: true });
+    const confirm = button(dialog, 'Créer les zones');
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones par auteur', exact: true });
     const prepare = () => submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
     await expect(publish).not.toBeChecked();
     await expect(publish).toHaveAccessibleDescription(/visibles dans les exports et les vues de lecture/u);
@@ -136,7 +143,8 @@ test('separates two active homonyms and publishes neutral author titles unless t
     expect(restored.objects.filter(object => object.type === 'frame').map(frame => frame.text)).toEqual(['Auteur 1', 'Auteur 2']);
     await viewer.reload();
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
-    const outline = viewer.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+    await openBoardSearch(viewer);
+    const outline = viewer.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
     await expect(outline.getByText('Auteur 1', { exact: true })).toBeVisible();
     await expect(outline.getByText('Auteur 2', { exact: true })).toBeVisible();
     expect(await scene()).toEqual(restored);

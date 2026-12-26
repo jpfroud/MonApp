@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { BoardObject, Presence } from './model';
 import './breakout-frames.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 type Group = { frameId: string; name: string };
 type Assignment = { userId: string; frameId: string };
@@ -24,6 +25,8 @@ export type BreakoutAction =
 interface Props {
   session: BreakoutSession | null;
   canManage: boolean;
+  /** Le propriétaire peut aussi fermer les groupes ouverts par une autre personne. */
+  canStop: boolean;
   ready: boolean;
   blocked: string;
   error: string;
@@ -43,7 +46,7 @@ export default function BreakoutFrames(props: Props) {
     {props.session
       ? <ActiveGroups key={props.session.id} {...props} session={props.session}/>
       : props.canManage ? <PrepareGroups {...props}/>
-        : <p role="status" className="field-hint">Aucun groupe d’atelier en cours.</p>}
+        : <p role="status" className="field-hint">{t('Aucun groupe d’atelier en cours.')}</p>}
   </div>;
 }
 
@@ -59,7 +62,7 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
   const [copyMessage, setCopyMessage] = useState('');
   const rooms = frames.filter(frame => names.has(frame.id))
     .map(frame => ({ frameId: frame.id, name: names.get(frame.id) ?? '' }));
-  const visibleFrames = frames.filter(frame => !query || frame.text?.toLocaleLowerCase('fr').includes(query.toLocaleLowerCase('fr')));
+  const visibleFrames = frames.filter(frame => !query || frame.text?.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale)));
   const canStart = ready && !copying && !blocked && rooms.length >= 2 && rooms.every(({ name }) => name.trim().length > 0);
   const availableCopies = maximumRooms - rooms.length;
   const copies = Number(copyCount);
@@ -73,9 +76,9 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
     try {
       const created = await copyFrames(sourceId, copies);
       setNames(current => new Map([...current, ...created.map(({ frameId, name }) => [frameId, name] as const)]));
-      setCopyMessage(`${created.length} cadres créés et sélectionnés.`);
+      setCopyMessage(t('{count} zones créées et sélectionnées.', { count: created.length }));
     } catch (error) {
-      setCopyError(error instanceof Error ? error.message : 'Les cadres n’ont pas pu être créés.');
+      setCopyError(error instanceof Error ? error.message : t('Les zones n’ont pas pu être créées.'));
     } finally { setCopying(false); }
   }
 
@@ -89,17 +92,17 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
         return frameId && validFrames.has(frameId) ? [{ userId, frameId }] : [];
       }) });
   }}>
-    <p className="dialog-subtitle">Choisissez les cadres dans lesquels les éditeurs travailleront en groupe. Chacun peut changer de groupe pendant l’atelier.</p>
+    <p className="dialog-subtitle">{t('Choisissez les zones dans lesquelles les éditeurs travailleront en groupe. Chacun peut changer de groupe pendant l’atelier.')}</p>
     {blocked && <p className="field-hint" role="status">{blocked}</p>}
-    {!ready && <p className="field-hint" role="status">La connexion au tableau est nécessaire.</p>}
-    {frames.length < 2 && <p className="field-hint">Sélectionnez deux cadres visibles ou créez des copies d’un cadre pour démarrer.</p>}
+    {!ready && <p className="field-hint" role="status">{t('La connexion au tableau est nécessaire.')}</p>}
+    {frames.length < 2 && <p className="field-hint">{t('Sélectionnez deux zones visibles ou créez des copies d’une zone pour démarrer.')}</p>}
     {frames.length > 0 && <details className="breakout-copies">
-      <summary>Créer des copies d’un cadre</summary>
+      <summary>{t('Créer des copies d’une zone')}</summary>
       <div className="breakout-control">
-        <label>Cadre à copier<select value={sourceId} disabled={copying} onChange={event => setSourceId(event.currentTarget.value)}>
-          <option value="">Choisir un cadre</option>{frames.map(frame => <option key={frame.id} value={frame.id}>{frame.text?.trim() || 'Cadre sans titre'}</option>)}
+        <label>{t('Zone à copier')}<select value={sourceId} disabled={copying} onChange={event => setSourceId(event.currentTarget.value)}>
+          <option value="">{t('Choisir une zone')}</option>{frames.map(frame => <option key={frame.id} value={frame.id}>{frame.text?.trim() || t('Zone sans titre')}</option>)}
         </select></label>
-        <label>Nombre de copies<input type="number" min={2} max={Math.max(2, availableCopies)} step={1}
+        <label>{t('Nombre de copies')}<input type="number" min={2} max={Math.max(2, availableCopies)} step={1}
           value={copyCount} disabled={copying || availableCopies < 2} onChange={event => setCopyCount(event.currentTarget.value)}
           onKeyDown={event => {
             if (event.key !== 'Enter') return;
@@ -107,20 +110,20 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
             void duplicateFrames();
           }}/></label>
         <button type="button" className="button button-secondary" disabled={!canCopy} onClick={() => void duplicateFrames()}>
-          {copying ? 'Création des copies…' : 'Créer les copies'}
+          {copying ? t('Création des copies…') : t('Créer les copies')}
         </button>
       </div>
-      <p className="field-hint">Un lot peut créer jusqu’à 200 objets, cadres inclus.</p>
+      <p className="field-hint">{t('Un lot peut créer jusqu’à 200 objets, zones incluses.')}</p>
       {copyError && <p className="form-error" role="alert">{copyError}</p>}
       {copyMessage && <p className="field-hint" role="status">{copyMessage}</p>}
     </details>}
     {frames.length >= 2 && <>
-      {frames.length > 8 && <label>Filtrer les cadres<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>}
+      {frames.length > 8 && <label>{t('Filtrer les zones')}<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>}
       <fieldset className="breakout-fieldset">
-        <legend>Cadres des groupes</legend>
+        <legend>{t('Zones des groupes')}</legend>
         <div className="breakout-list">
           {visibleFrames.map(frame => {
-            const label = frame.text?.trim() || 'Cadre sans titre';
+            const label = frame.text?.trim() || t('Zone sans titre');
             const selected = names.has(frame.id);
             return <div key={frame.id} className="breakout-frame-option">
               <label className="breakout-frame-check"><input type="checkbox" checked={selected}
@@ -130,72 +133,72 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
                   else next.delete(frame.id);
                   setNames(next);
                 }}/><span>{label}</span></label>
-              {selected && <input type="text" aria-label={`Nom du groupe pour « ${label} »`} value={names.get(frame.id) ?? ''}
+              {selected && <input type="text" aria-label={t('Nom du groupe pour « {label} »', { label })} value={names.get(frame.id) ?? ''}
                 maxLength={roomNameLimit} required onChange={event => setNames(new Map(names).set(frame.id, event.currentTarget.value))}/>}
             </div>;
           })}
-          {visibleFrames.length === 0 && <p className="field-hint">Aucun cadre correspondant.</p>}
+          {visibleFrames.length === 0 && <p className="field-hint">{t('Aucune zone correspondante.')}</p>}
         </div>
       </fieldset>
     </>}
     {rooms.length > 0 && editors.length > 0 && <fieldset className="breakout-fieldset">
-      <legend>Affectation facultative</legend>
+      <legend>{t('Affectation facultative')}</legend>
       <div className="breakout-list breakout-assignments">
         {editors.map(editor => <label key={editor.userId}>{editor.name}<select
-          aria-label={`Groupe de ${editor.name}`} value={rooms.some(room => room.frameId === assignments.get(editor.userId)) ? assignments.get(editor.userId) : ''}
+          aria-label={t('Groupe de {name}', { name: editor.name })} value={rooms.some(room => room.frameId === assignments.get(editor.userId)) ? assignments.get(editor.userId) : ''}
           onChange={event => setAssignments(new Map(assignments).set(editor.userId, event.currentTarget.value))}>
-          <option value="">Choisit son groupe</option>{rooms.map((room, index) => <option key={room.frameId} value={room.frameId}>{room.name || `Groupe ${index + 1}`}</option>)}
+          <option value="">{t('Choisit son groupe')}</option>{rooms.map((room, index) => <option key={room.frameId} value={room.frameId}>{room.name || t('Groupe {number}', { number: index + 1 })}</option>)}
         </select></label>)}
       </div>
     </fieldset>}
     {frames.length >= 2 && <>
       <label className="breakout-frame-check"><input type="checkbox" checked={lockNavigation} aria-describedby="breakout-navigation-help"
-        onChange={event => setLockNavigation(event.currentTarget.checked)}/>Limiter la navigation au cadre du groupe</label>
-      <p className="field-hint" id="breakout-navigation-help">Les participants peuvent quitter leur groupe pour naviguer sur tout le tableau. Le partage du tableau régit les droits d’accès.</p>
+        onChange={event => setLockNavigation(event.currentTarget.checked)}/>{t('Limiter la navigation à la zone du groupe')}</label>
+      <p className="field-hint" id="breakout-navigation-help">{t('Les participants peuvent quitter leur groupe pour naviguer sur tout le tableau. Le partage du tableau régit les droits d’accès.')}</p>
     </>}
-    <div className="dialog-actions"><button className="button button-primary" disabled={!canStart}>Démarrer les groupes</button></div>
+    <div className="dialog-actions"><button className="button button-primary" disabled={!canStart}>{t('Démarrer les groupes')}</button></div>
   </form>;
 }
 
-function ActiveGroups({ session, ready, editors, send, refocus }: Props & { session: BreakoutSession }) {
+function ActiveGroups({ session, canStop, ready, editors, send, refocus }: Props & { session: BreakoutSession }) {
   const [target, setTarget] = useState('');
   const [destination, setDestination] = useState('');
   const current = session.rooms.find(room => room.frameId === session.frameId);
   const canAssign = ready && editors.some(person => person.userId === target)
     && (destination === '' || session.rooms.some(room => room.frameId === destination));
   return <>
-    <p className="dialog-subtitle" role="status">{current ? `Vous êtes dans « ${current.name} ».` : `${session.host.name} a ouvert les groupes.`}</p>
-    {session.lockNavigation && <p className="field-hint">La navigation reste dans le cadre du groupe jusqu’au départ du participant.</p>}
-    <ul className="breakout-list breakout-room-list" aria-label="Groupes ouverts">
+    <p className="dialog-subtitle" role="status">{current ? t('Vous êtes dans « {name} ».', { name: current.name }) : t('{name} a ouvert les groupes.', { name: session.host.name })}</p>
+    {session.lockNavigation && <p className="field-hint">{t('La navigation reste dans la zone du groupe jusqu’au départ du participant.')}</p>}
+    <ul className="breakout-list breakout-room-list" aria-label={t('Groupes ouverts')}>
       {session.rooms.map(room => <li key={room.frameId}>
-        <div><strong>{room.name}</strong><span className="field-hint">{room.count} {room.count === 1 ? 'personne affectée' : 'personnes affectées'}</span></div>
+        <div><strong>{room.name}</strong><span className="field-hint">{plural(room.count, '1 personne affectée', '{count} personnes affectées', { count: room.count })}</span></div>
         {room.frameId === session.frameId
-          ? <button type="button" className="button button-secondary" onClick={() => refocus(room.frameId)}>Revenir au cadre</button>
-          : <button type="button" className="button button-secondary" aria-label={`Rejoindre ${room.name}`} disabled={!ready}
-            onClick={() => send({ type: 'breakout-join', id: session.id, frameId: room.frameId })}>Rejoindre</button>}
+          ? <button type="button" className="button button-secondary" onClick={() => refocus(room.frameId)}>{t('Revenir à la zone')}</button>
+          : <button type="button" className="button button-secondary" aria-label={t('Rejoindre {name}', { name: room.name })} disabled={!ready}
+            onClick={() => send({ type: 'breakout-join', id: session.id, frameId: room.frameId })}>{t('Rejoindre')}</button>}
       </li>)}
     </ul>
     {session.canControl && editors.length > 0 && <form className="stack-form breakout-control" onSubmit={event => {
       event.preventDefault();
       if (canAssign) send({ type: 'breakout-assign', id: session.id, userId: target, frameId: destination || null });
     }}>
-      <label>Éditeur connecté<select value={target} onChange={event => {
+      <label>{t('Éditeur connecté')}<select value={target} onChange={event => {
         const id = event.currentTarget.value;
         setTarget(id);
         setDestination(session.assignments?.find(item => item.userId === id)?.frameId ?? '');
       }}>
-        <option value="">Choisir une personne</option>{editors.map(person => <option value={person.userId} key={person.userId}>{person.name}</option>)}
+        <option value="">{t('Choisir une personne')}</option>{editors.map(person => <option value={person.userId} key={person.userId}>{person.name}</option>)}
       </select></label>
-      <label>Groupe<select value={destination} onChange={event => setDestination(event.currentTarget.value)}>
-        <option value="">Sans groupe</option>{session.rooms.map(room => <option value={room.frameId} key={room.frameId}>{room.name}</option>)}
+      <label>{t('Groupe')}<select value={destination} onChange={event => setDestination(event.currentTarget.value)}>
+        <option value="">{t('Sans groupe')}</option>{session.rooms.map(room => <option value={room.frameId} key={room.frameId}>{room.name}</option>)}
       </select></label>
-      <button className="button button-secondary" disabled={!canAssign}>Appliquer</button>
+      <button className="button button-secondary" disabled={!canAssign}>{t('Appliquer')}</button>
     </form>}
     <div className="dialog-actions">
       {current && <button type="button" className="button button-secondary" disabled={!ready}
-        onClick={() => send({ type: 'breakout-leave', id: session.id })}>Quitter mon groupe</button>}
-      {session.canControl && <button type="button" className="button button-primary" disabled={!ready}
-        onClick={() => send({ type: 'breakout-stop', id: session.id })}>Terminer les groupes</button>}
+        onClick={() => send({ type: 'breakout-leave', id: session.id })}>{t('Quitter mon groupe')}</button>}
+      {(session.canControl || canStop) && <button type="button" className="button button-primary" disabled={!ready}
+        onClick={() => send({ type: 'breakout-stop', id: session.id })}>{t('Terminer les groupes')}</button>}
     </div>
   </>;
 }

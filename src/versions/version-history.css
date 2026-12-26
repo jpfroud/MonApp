@@ -1,0 +1,151 @@
+/* Historique plein écran : bandeau, canevas en lecture seule, frise. */
+.version-history {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  color: var(--ink);
+  background: var(--board-surface, #f7f8fc);
+}
+.version-history[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.version-history::backdrop { background: transparent; }
+
+.version-history-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 14px;
+  border-block-end: 1px solid var(--border);
+  background: var(--panel);
+}
+.version-history-banner h2 { display: flex; min-width: 0; align-items: center; gap: 8px; margin: 0; font-size: .95rem; }
+.version-history-banner h2 svg { flex: none; color: var(--accent-strong); }
+.version-history-banner > .button { justify-self: end; white-space: nowrap; }
+.version-history-current { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.version-history-current p { display: grid; min-width: 0; margin: 0; text-align: center; }
+.version-history-current strong { overflow: hidden; font-size: .95rem; text-overflow: ellipsis; white-space: nowrap; }
+.version-history-current p > span { color: var(--muted); font-size: .8rem; }
+
+.version-history-icon {
+  display: inline-grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  color: var(--ink);
+  background: transparent;
+}
+.version-history-icon:enabled:hover, .version-history-icon[aria-expanded=true] { background: #edf3f7; }
+.version-history-icon:disabled { opacity: .35; }
+
+.version-history-canvas { position: relative; min-width: 0; min-height: 0; }
+.version-history-canvas .board-navigation-area { position: absolute; z-index: 3; inset: auto 14px 14px auto; }
+/* Un cadre bleu dit qu’on regarde une version passée, et non le tableau d’aujourd’hui. */
+.version-history-canvas[data-past]::after { position: absolute; z-index: 2; inset: 0; border: 3px solid var(--selection); content: ''; pointer-events: none; }
+.version-history-message {
+  position: absolute;
+  z-index: 3;
+  inset: 14px auto auto 50%;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: .85rem;
+  transform: translateX(-50%);
+}
+
+.version-history-canvas[aria-busy=true] > .canevif-canvas { opacity: .45; }
+
+.version-history-bar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 18px; padding: 8px 14px; border-block-start: 1px solid var(--border); background: var(--panel); }
+.version-history-commands { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.version-history-note { grid-column: 1 / -1; grid-row: 2; margin: 0; padding-inline: 48px; color: var(--muted); font-size: .85rem; }
+.version-history-note.form-error { color: #a13643; }
+.version-history-tools { display: grid; justify-items: end; gap: 6px; }
+.version-history-tools label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; }
+.version-history-tools select { min-height: 32px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); background: var(--panel); font: inherit; }
+.version-history-selection {
+  position: absolute;
+  z-index: 4;
+  inset: auto auto calc(100% + 14px) 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px #20324414, 0 8px 22px #2032442b;
+  font-size: .88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.version-timeline { position: relative; display: grid; grid-template-rows: 30px 26px 18px; min-width: 0; }
+.version-timeline > * { grid-column: 1; min-width: 0; }
+.version-timeline-names, .version-timeline-days { position: relative; }
+.version-timeline-names { grid-row: 1; }
+.version-timeline-activity { grid-row: 1 / 3; width: 100%; height: 43px; fill: #dcebfb; stroke: #8fb8e6; stroke-width: 1.5; pointer-events: none; }
+.version-timeline-days { grid-row: 3; color: var(--muted); font-size: .72rem; }
+.version-timeline-days span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.version-timeline-days strong { position: absolute; inset-inline-end: 0; font-weight: 600; white-space: nowrap; }
+.version-timeline-days strong[data-current] { color: var(--ink); }
+.version-timeline-flag {
+  position: absolute;
+  inset-block: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: -9px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--accent-strong);
+  background: transparent;
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.version-timeline-flag svg { flex: none; }
+.version-timeline-flag span { overflow: hidden; text-overflow: ellipsis; }
+.version-timeline-flag:hover { background: #edf3f7; }
+.version-timeline-flag[data-current] { color: #073e40; background: var(--accent); }
+
+.version-timeline-track { position: relative; grid-row: 2; align-self: center; height: 4px; border-radius: 2px; background: #cfd9e2; pointer-events: none; }
+.version-timeline-track i { position: absolute; inset-block-start: 50%; width: 8px; height: 8px; border: 2px solid var(--panel); border-radius: 50%; box-sizing: content-box; background: #8494a4; transform: translate(-50%, -50%); }
+.version-timeline-track i[data-named] { background: var(--accent-strong); }
+/* Le curseur natif passe devant les repères ; sa piste s’efface au profit de la frise. */
+.version-timeline-slider { position: relative; z-index: 1; grid-row: 2; width: 100%; height: 26px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
+.version-timeline-slider::-webkit-slider-runnable-track { height: 26px; background: transparent; }
+.version-timeline-slider::-moz-range-track { height: 26px; background: transparent; }
+.version-timeline-slider::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 2px; border: 3px solid var(--panel); border-radius: 50%; appearance: none; background: var(--accent-strong); box-shadow: 0 1px 5px #20324466; }
+.version-timeline-slider::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border: 3px solid var(--panel); border-radius: 50%; background: var(--accent-strong); box-shadow: 0 1px 5px #20324466; }
+.version-timeline-slider:disabled { cursor: default; }
+
+.placement-preview--recovered { border: 2px dashed var(--accent-strong); border-radius: 6px; background: #a5f5ee40; }
+
+@media (max-width: 760px) {
+  .version-history-banner { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 10px; }
+  .version-history-banner h2 { font-size: .85rem; white-space: nowrap; }
+  .version-history-banner h2 svg { display: none; }
+  .version-history-banner > .button { padding-inline: 11px; }
+  .version-history-current { grid-row: 2; grid-column: 1 / -1; min-height: 40px; justify-content: space-between; }
+  .version-history-current p { text-align: start; }
+  .version-history-canvas .board-navigation-area { inset: auto 10px 10px auto; }
+  .version-history-bar { grid-template-columns: minmax(0, 1fr); padding: 6px 8px 10px; }
+  .version-history-commands { gap: 2px; }
+  .version-history-note { grid-row: auto; padding-inline: 4px; }
+  .version-history-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .version-history-tools .button:only-child { margin-inline-start: auto; }
+  .version-history-selection { inset-block-end: calc(100% + 66px); }
+}

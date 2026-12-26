@@ -1,0 +1,17 @@
+# Canevif et sa base sur un Kubernetes ordinaire, à un seul pod : kubectl apply -k kubernetes/base
+# Les différences d’un cluster vivent dans ../overlays, les options dans ../components. Guide : ../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [canevif.yaml, postgres.yaml, sauvegarde.yaml, cles.yaml]
+images:
+  - name: canevif
+    newTag: a-choisir # L’image se fige par son empreinte dans la surcouche : newName et digest.
+generatorOptions: { labels: { app.kubernetes.io/name: canevif-reglages } } # À part : les réglages se posent avant l’application.
+# Un nom par contenu : changer un réglage redémarre ce qui le lit, et rien d’autre.
+configMapGenerator:
+  - name: canevif
+    envs: [canevif.env]
+  - name: canevif-postgres
+    files: [postgres/canevif.conf, postgres/canevif.hba, postgres/comptes.sh]
+  - name: canevif-postgres-sauvegarde
+    files: [postgres/sauvegarder.sh]

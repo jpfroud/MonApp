@@ -17,6 +17,6 @@ export function createCardDependency(id: string, from: BoardObject, to: BoardObj
     id, type: 'connector', cardDependency: true, fromId: from.id, toId: to.id,
     x, y, w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
     points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }],
-    stroke: '#7051a7', strokeWidth: 2.5, lineRoute: 'elbow', linePattern: 'dashed', lineEndArrow: 'arrow',
+    stroke: '#33404b', strokeWidth: 2, lineRoute: 'elbow', linePattern: 'dashed', lineEndArrow: 'arrow',
   };
 }

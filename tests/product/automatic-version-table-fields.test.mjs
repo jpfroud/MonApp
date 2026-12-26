@@ -38,7 +38,7 @@ test('automatic history preserves the typed layout of its revision and removes e
   ]);
   async function call(path, { actor = owner, method = 'GET', body, status = 200 } = {}) {
     const response = await request(app.url, path, { method, body, cookie: actor.cookie,
-      headers: { Origin: app.url, 'X-MonApp-Account': actor.id } });
+      headers: { Origin: app.url, 'X-Canevif-Account': actor.id } });
     assert.equal(response.status, status, response.data?.code);
     return response.data;
   }

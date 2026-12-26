@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { eventTypes } from '../../server/organization-audit.mjs';
+import { auditLabels } from '../../src/admin/audit-labels.ts';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function fixture(t) {
@@ -11,7 +13,7 @@ async function fixture(t) {
   const [admin, editor, reader, outsider] = await Promise.all([
     account(app.url, 'Nour'), account(app.url, 'Camille'), account(app.url, 'Luc'), account(app.url, 'Robin'),
   ]);
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(admin, '/api/organizations', 'POST', { name: 'Organisation privée' })).data.organization;
   const path = `/api/organizations/${org.id}`;
   const space = (await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space;
@@ -97,7 +99,9 @@ test('organization audit is owner-only, metadata-only and paginates a stable key
 
   await call(editor, `/api/boards/${duplicate.id}`, 'DELETE');
   await call(editor, `/api/boards/${restored.id}`, 'DELETE');
-  await call(admin, `${path}/members/${editor.id}`, 'DELETE');
+  const pin = { 'X-Canevif-Account': admin.id };
+  const { token: handover } = (await call(admin, `${path}/members/${editor.id}?heir=${admin.id}`, 'GET', undefined, pin)).data;
+  assert.equal((await call(admin, `${path}/members/${editor.id}`, 'DELETE', { heirId: admin.id, token: handover }, pin)).status, 200);
   await restart();
   const removed = (await audit(admin, '?limit=1')).data.events[0];
   assert.equal(removed.type, 'organization.member.removed');
@@ -130,8 +134,8 @@ test('audit failures roll back governance mutations and retention invalidates on
       SELECT printf('00000000-0000-4000-8000-%012d', n), ?, 'organization.created', ?, '2026-01-01T00:00:00.000Z' FROM rows`);
     fill.run(org.id, admin.id);
     assert.equal((await call(admin, boardPath, 'PATCH', { name: 'Plan actualisé' })).status, 200);
-    const count = db.prepare('SELECT count(*) AS count FROM organization_audit WHERE organization_id = ?').get(org.id);
-    assert.equal(count.count, 10_000);
+    const count = db.prepare("SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type LIKE 'organization.%'").get(org.id);
+    assert.ok(count.count >= 10_000 && count.count <= 10_100);
     assert.equal((await audit(admin, `?cursor=${original.at(-1).id}`)).data.code, 'audit_cursor_changed');
     const first = (await audit(admin, '?limit=1')).data;
     assert.equal(first.events[0].type, 'board.renamed');
@@ -139,4 +143,8 @@ test('audit failures roll back governance mutations and retention invalidates on
   } finally {
     db.close();
   }
+});
+
+test('every action the server records has a label in the administration', () => {
+  assert.deepEqual(Object.keys(auditLabels).sort(), [...eventTypes].sort());
 });

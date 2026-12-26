@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
+import { boardWord } from './board-words.mjs';
 import { compareClusterKeys, placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumOperations = 200;
-const anonymousTitle = 'Contributions anonymes';
-const unknownTitle = 'Attribution indisponible';
 
 function nameKey(name) {
   return name.toLowerCase().normalize('NFC');
@@ -13,24 +13,24 @@ function nameKey(name) {
 
 function collectAuthors(notes, attributions) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   if (!(attributions instanceof Map)) throw invalid('Les attributions des notes sont invalides.');
   const ids = new Set();
   const active = new Map();
-  const anonymous = { kind: 'anonymous', title: anonymousTitle, members: [] };
-  const unknown = { kind: 'unknown', title: unknownTitle, members: [] };
+  const anonymous = { kind: 'anonymous', title: boardWord('anonymousAuthors'), members: [] };
+  const unknown = { kind: 'unknown', title: boardWord('unknownAuthor'), members: [] };
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
     ids.add(id);
-    const member = { id, x, y, w, h };
+    const member = { id, x, y, w, h, parentId: note.frameParentId ?? null };
     const attribution = attributions.get(id);
     switch (attribution?.kind ?? 'unknown') {
       case 'active': {
@@ -55,7 +55,7 @@ function collectAuthors(notes, attributions) {
   if (anonymous.members.length) groups.push(anonymous);
   if (unknown.members.length) groups.push(unknown);
   if (notes.length + groups.length > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   return { groups, ids };
 }
@@ -70,7 +70,7 @@ function nameGroups(groups, publishNames) {
   }
   return groups.map((group, ordinal) => {
     if (group.kind !== 'active') return { ...group, ordinal };
-    if (!publishNames) return { ...group, ordinal, title: `Auteur ${ordinal + 1}` };
+    if (!publishNames) return { ...group, ordinal, title: boardWord('authorTitle', { number: ordinal + 1 }) };
     const { name, sortedName } = group;
     let title = name;
     if (counts.get(sortedName) > 1 || used.has(sortedName)) {
@@ -88,20 +88,20 @@ function nameGroups(groups, publishNames) {
 export function planNoteAuthorClusters(notes, attributions, options) {
   const { requestId: inputId, publishNames = false } = requireRecord(options);
   const requestId = identifier(inputId);
-  if (typeof publishNames !== 'boolean') throw invalid('Indiquez explicitement si les noms doivent figurer dans les cadres.');
+  if (typeof publishNames !== 'boolean') throw invalid('Indiquez explicitement si les noms doivent figurer dans les zones.');
   const classified = collectAuthors(notes, attributions);
   const groups = [];
   const placed = [];
   const layouts = placeClusterFrames(nameGroups(classified.groups, publishNames), ({ ordinal }) => {
     const identity = createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex');
     const id = `author-cluster-${identity}`;
-    if (classified.ids.has(id)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
+    if (classified.ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     return id;
   }, ({ title }) => title);
   for (const { frame, group, placements } of layouts) {
     groups.push({ kind: group.kind, ...(group.kind === 'active' && { displayName: group.name }), noteCount: placements.length, frame });
     for (const { note, x, y } of placements) {
-      placed.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: null } });
+      placed.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: note.parentId } });
     }
   }
   return { groups, notes: placed, copies: [] };

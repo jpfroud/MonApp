@@ -49,7 +49,7 @@ async function fixture(t) {
 
   async function write(id, actor, draftScope, image, expectedTag, { pin = actor.id, extra = {} } = {}) {
     const response = await fetch(`${app.url}${coverPath(id)}`, {
-      method: 'PUT', headers: { Cookie: actor.cookie, 'Content-Type': 'application/json', ...(pin !== null && { 'X-MonApp-Account': pin }) },
+      method: 'PUT', headers: { Cookie: actor.cookie, 'Content-Type': 'application/json', ...(pin !== null && { 'X-Canevif-Account': pin }) },
       body: JSON.stringify({ image: Buffer.isBuffer(image) ? image.toString('base64') : image, expectedTag, draftScope, ...extra }),
       signal: AbortSignal.timeout(4_000),
     });

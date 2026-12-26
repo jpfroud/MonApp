@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const coverTitle = 'Couverture du tableau';
 const pickerLabel = 'Zone de sélection de la couverture';
@@ -114,7 +114,10 @@ test('drawing a cover crop isolates its scene and preserves the draft on escape'
   const selectable = scene.position(120, 135);
   await page.mouse.click(selectable.x, selectable.y);
   await button(page, 'Options du tableau').click();
-  await expect(button(page, 'Exporter la sélection en CSV')).toBeVisible();
+  await openExport(page, 'Exporter la sélection en CSV');
+  await page.keyboard.press('Escape');
+  await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Affichage');
   await button(page, coverTitle).click();
 
   const dialog = page.getByRole('dialog', { name: coverTitle, exact: true });

@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import Canvas from './Canvas';
+import { keepIconImages } from './icon-library/placed-icons';
 import type { BoardBackground } from './board-background';
+import { readTagColors, type BoardTag } from './board-tags';
 import { defaultBrushPresets } from './brush-settings';
 import type { BoardObject, CameraCommand, Presence } from './model';
+import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
+import { languageHeader, t } from './i18n/text.ts';
+import { readHiddenSteps } from './outline/step-label';
+
+keepIconImages();
 
 export interface PublishedBoard {
   title: string;
@@ -12,6 +19,7 @@ export interface PublishedBoard {
   frameIds: string[];
   frameId?: string;
   background?: BoardBackground;
+  tagColors?: BoardTag[];
   expiresAt: string;
 }
 
@@ -28,6 +36,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
   const state = live ? liveState : frozenState;
   const [navigation, setNavigation] = useState<{ index: number | null; token: number }>({ index: 0, token: 0 });
   const board = state.phase === 'ready' ? state.board : undefined;
+  const tagColors = useMemo(() => readTagColors(board?.tagColors), [board]);
 
   useEffect(() => {
     if (live) return;
@@ -57,26 +66,26 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
       try {
         const response = await fetch(path, {
           method: loaded ? 'HEAD' : 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
-          headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          headers: { ...languageHeader(), Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
         if (controller.signal.aborted || observed !== connection) return;
         if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410) {
           close();
           return;
         }
-        if (!response.ok) throw new Error('Publication momentanément indisponible.');
+        if (!response.ok) throw new Error(t('Publication momentanément indisponible.'));
         if (loaded) return;
         const snapshot: PublishedBoard = await response.json();
         if (controller.signal.aborted || observed !== connection) return;
         const expiry = Date.parse(snapshot.expiresAt);
         if (typeof snapshot.title !== 'string' || !Array.isArray(snapshot.objects) || !Array.isArray(snapshot.frameIds) || !Number.isFinite(expiry)) {
-          throw new Error('La publication est illisible.');
+          throw new Error(t('La publication est illisible.'));
         }
         if (expiry <= Date.now()) { close(); return; }
         loaded = true;
         clearExpiry();
         timer = window.setTimeout(close, Math.min(2_147_483_647, expiry - Date.now()));
-        setState({ phase: 'ready', board: snapshot });
+        setState({ phase: 'ready', board: { ...snapshot, objects: readHiddenSteps(snapshot.objects) } });
       } catch {
         if (!controller.signal.aborted && observed === connection) { loaded = false; clearExpiry(); setState({ phase: 'retry' }); }
       } finally { checking = false; }
@@ -116,7 +125,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
     });
   }, [board]);
   const frame = board?.frameId ? frames[0] : navigation.index === null ? undefined : frames[navigation.index];
-  const camera = useMemo<CameraCommand>(() => frame ? { action: 'focus', bounds: frame, token: navigation.token }
+  const camera = useMemo<CameraCommand>(() => frame ? { action: 'focus', bounds: frameBox(frame), token: navigation.token }
     : { action: 'fit', token: navigation.token }, [frame, navigation.token]);
 
   function go(index: number | null) {
@@ -124,29 +133,29 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
   }
 
   if (!board) return <main className="loading-page">
-    {state.phase === 'checking' ? <p role="status">Ouverture de la publication…</p>
-      : state.phase === 'unavailable' ? <p role="alert">Cette publication n’est plus accessible.</p>
-        : <><p role="alert">La publication est momentanément indisponible.</p>
-          <button type="button" className="button button-secondary" onClick={() => { setState({ phase: 'checking' }); setAttempt(value => value + 1); }}>Réessayer</button></>}
+    {state.phase === 'checking' ? <p role="status">{t('Ouverture de la publication…')}</p>
+      : state.phase === 'unavailable' ? <p role="alert">{t('Cette publication n’est plus accessible.')}</p>
+        : <><p role="alert">{t('La publication est momentanément indisponible.')}</p>
+          <button type="button" className="button button-secondary" onClick={() => { setState({ phase: 'checking' }); setAttempt(value => value + 1); }}>{t('Réessayer')}</button></>}
   </main>;
 
   return <div className="embedded-board">
     <header>
-      <div className="embed-heading"><h1>{board.title}</h1><span>{live ? 'En direct · Lecture seule' : 'Lecture seule'}</span></div>
-      {!board.frameId && <nav aria-label="Navigation de la publication">
+      <div className="embed-heading"><h1>{board.title}</h1><span>{live ? t('En direct · Lecture seule') : t('Lecture seule')}</span></div>
+      {!board.frameId && <nav aria-label={t('Navigation de la publication')}>
         {frames.length > 0 && <>
-          <button type="button" className="button button-secondary" aria-label="Cadre précédent" disabled={navigation.index === null || navigation.index < 1}
+          <button type="button" className="button button-secondary" aria-label={t('Zone précédente')} disabled={navigation.index === null || navigation.index < 1}
             onClick={() => go((navigation.index ?? 0) - 1)}>←</button>
           {frame && <span aria-live="polite" className="embed-frame-position">{(navigation.index ?? 0) + 1} / {frames.length}</span>}
-          <button type="button" className="button button-secondary" aria-label="Cadre suivant" disabled={navigation.index !== null && navigation.index >= frames.length - 1}
+          <button type="button" className="button button-secondary" aria-label={t('Zone suivante')} disabled={navigation.index !== null && navigation.index >= frames.length - 1}
             onClick={() => go((navigation.index ?? -1) + 1)}>→</button>
         </>}
-        <button type="button" className="button button-secondary" onClick={() => go(null)}>Vue d’ensemble</button>
+        <button type="button" className="button button-secondary" onClick={() => go(null)}>{t('Vue d’ensemble')}</button>
       </nav>}
     </header>
-    <main aria-label={frame?.text?.trim() || 'Canevas de la publication'}>
-      <Canvas objects={board.objects} background={board.background} selectedIds={selection} peers={peers} canEdit={false}
-        tool="hand" color="#267f77" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
+    <main aria-label={frame?.text?.trim() || t('Canevas de la publication')}>
+      <Canvas objects={board.objects} background={board.background} tagColors={tagColors} selectedIds={selection} peers={peers} canEdit={false}
+        tool="hand" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
         onSelection={idle} onToolChange={idle} onOperation={idle} onPresence={idle}/>
     </main>
   </div>;

@@ -1,7 +1,7 @@
 .board-call-panel {
   position: fixed;
   z-index: 7;
-  inset: 67px max(12px, env(safe-area-inset-right)) auto auto;
+  inset: 68px max(12px, env(safe-area-inset-right)) auto auto;
   width: min(424px, calc(100vw - 24px));
   max-height: calc(100dvh - 88px);
   overflow: auto;

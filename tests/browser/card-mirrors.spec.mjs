@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
-const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
 const label = scope => scope.getByRole('textbox', { name: 'Texte', exact: true });
 const horizontal = scope => scope.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const place = scope => button(scope, 'Poser une carte synchronisée');
@@ -35,7 +33,7 @@ test('editing a synchronized card writes to its source while its position and th
     };
     await Promise.all([page.goto(`${url}#object=${source.id}`), reader.goto(url)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    const authorProps = properties(page);
+    const authorProps = await showObjectProperties(page);
     await expect(label(authorProps)).toHaveValue(source.text);
     const initialRevision = (await snapshot()).revision;
     await place(authorProps).press('Enter');
@@ -50,9 +48,9 @@ test('editing a synchronized card writes to its source while its position and th
     expect(mirror.x).not.toBe(source.x);
     expect(mirror.text).toBeUndefined();
 
-    await expect(button(plan(reader), `${source.text} Carte`)).toBeVisible();
-    await button(plan(reader), `${source.text} Carte synchronisée`).click();
-    const readerProps = properties(reader);
+    await expect(button(await openBoardSearch(reader), `${source.text} Carte`)).toBeVisible();
+    await button(await openBoardSearch(reader), `${source.text} Carte synchronisée`).click();
+    const readerProps = await showObjectProperties(reader);
     await expect(readerProps.getByText('Carte synchronisée', { exact: true })).toBeVisible();
     await expect(label(readerProps)).toHaveValue(source.text);
     await expect(label(readerProps)).not.toBeEditable();
@@ -85,6 +83,8 @@ test('editing a synchronized card writes to its source while its position and th
     expect(edited.objects.find(object => object.id === source.id)).toEqual({ ...source, text: updatedText });
     expect(edited.objects.find(object => object.id === mirror.id)).toEqual(mirror);
 
+    await showObjectProperties(page, 'Disposition et position');
+    await showObjectProperties(reader, 'Disposition et position');
     const newX = mirror.x + 140;
     await horizontal(authorProps).fill(String(newX));
     await horizontal(authorProps).blur();
@@ -96,11 +96,14 @@ test('editing a synchronized card writes to its source while its position and th
     expect(moved.objects.find(object => object.id === source.id)).toEqual({ ...source, text: updatedText });
 
     await goToSource(readerProps).click();
+    await expect(label(readerProps)).toHaveValue(updatedText);
+    await showObjectProperties(reader, 'Disposition et position');
     await expect(horizontal(readerProps)).toHaveValue(String(source.x));
     await expect(label(readerProps)).toHaveValue(updatedText);
     await expect(goToSource(readerProps)).toHaveCount(0);
     await expect(place(readerProps)).toHaveCount(0);
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Vues et présentation');
     await button(reader, 'Table des cartes').click();
     const table = reader.getByRole('dialog', { name: 'Table des cartes', exact: true })
       .getByRole('table', { name: 'Cartes du tableau', exact: true });

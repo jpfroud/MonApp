@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument, encodeBoardDocument } from '../../server/board-document.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, expectedDownloadFilename, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Document', exact: true });
@@ -22,7 +22,7 @@ async function openBoard(view, boardId, objectId) {
 }
 
 async function openDocument(view, label = 'Modifier le document') {
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(view);
   await button(properties, label).click();
   const dialog = dialogFor(view);
   await expect(dialog).toBeVisible();
@@ -32,8 +32,8 @@ async function openDocument(view, label = 'Modifier le document') {
 async function createDocument(view) {
   const canvas = view.getByTestId('board-canvas');
   await canvas.press('Control+k');
-  const palette = view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-  await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Document');
+  const palette = view.getByRole('dialog', { name: 'Actions', exact: true });
+  await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Document');
   await button(palette, 'Document').click();
   const area = await canvas.boundingBox();
   expect(area).toBeTruthy();
@@ -56,7 +56,7 @@ async function download(view, trigger) {
   return { content: await readFile(await file.path(), 'utf8'), name: file.suggestedFilename() };
 }
 
-test('a keyboard-edited board document reaches a reader and keeps its exact portable content', async ({ page, browser, baseURL }) => {
+test('a keyboard-edited board document reaches a reader and keeps its exact portable content', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
@@ -125,13 +125,14 @@ test('a keyboard-edited board document reaches a reader and keeps its exact port
     await expect(save(readonly)).toHaveCount(0);
 
     const markdown = await download(reader, button(readonly, 'Exporter en Markdown'));
-    expect(markdown.name).toBe(`${title}.md`);
+    expect(markdown.name).toBe(expectedDownloadFilename(`${title}.md`, browserName));
     expect(markdown.content).toContain(`# ${title}\n\n## ${heading}`);
     expect(markdown.content).toContain('\\<balise\\>\\&');
     expect(markdown.content).not.toContain('<balise>');
     expect(markdown.content).toContain(`- [x] ${task}\n- ${bullet}`);
 
     await button(page, 'Options du tableau').click();
+    await openExport(page, 'Exporter le tableau (JSON)');
     const archive = JSON.parse((await download(page, button(page, 'Exporter le tableau (JSON)'))).content);
     expect(archive).toMatchObject({ revision: committed.revision, objects: [{ id: object.id, type: 'document', text: object.text }] });
     expect(decodeBoardDocument(archive.objects[0].text)).toEqual(document);

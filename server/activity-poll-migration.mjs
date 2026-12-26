@@ -1,3 +1,4 @@
+import { runTransaction } from './database.mjs';
 import { activityAudienceSessionsTable, activityAudienceTable } from './activity-audience.mjs';
 
 const stages = [
@@ -18,8 +19,7 @@ export function migratePollStorage(db, {
     throw new Error('Poll migration requires foreign keys');
   }
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  runTransaction(db, () => {
     const tableSchema = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?");
     const before = stages.map(({ table }) => Boolean(tableSchema.get(table)));
     if (!pollKind.test(tableSchema.get('board_activities')?.sql ?? '')) {
@@ -52,9 +52,5 @@ export function migratePollStorage(db, {
         }
       }
     }
-    db.exec('COMMIT');
-  } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }

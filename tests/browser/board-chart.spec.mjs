@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { serializeTableText } from '../../src/table.ts';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const chartDialog = view => view.getByRole('dialog', { name: 'Graphique', exact: true });
@@ -11,7 +11,6 @@ const titleField = scope => scope.getByRole('textbox', { name: 'Titre du graphiq
 const kindField = scope => scope.getByRole('combobox', { name: 'Type de graphique', exact: true });
 const labelField = (scope, index) => scope.getByRole('textbox', { name: `Catégorie ${index}`, exact: true });
 const valueField = (scope, index) => scope.getByRole('textbox', { name: `Valeur ${index}`, exact: true });
-const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
 
 async function openBoard(view, boardId, objectId) {
   await view.goto(`/?board=${boardId}${objectId ? `#object=${objectId}` : ''}`);
@@ -31,6 +30,7 @@ async function download(view, trigger) {
 
 async function exportBoard(view, name) {
   await button(view, 'Options du tableau').click();
+  await openExport(view, name);
   return download(view, button(view, name));
 }
 
@@ -41,7 +41,7 @@ async function addRow(editor, index, label, value) {
   await valueField(editor, index).fill(value);
 }
 
-test('a placed chart shares signed values with a reader and preserves safe portable exports', async ({ page, browser, baseURL }) => {
+test('a placed chart shares signed values with a reader and preserves safe portable exports', async ({ browserName, page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const reader = await context.newPage();
@@ -52,8 +52,8 @@ test('a placed chart shares signed values with a reader and preserves safe porta
 
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+k');
-    const palette = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-    await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Graphique');
+    const palette = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Graphique');
     await button(palette, 'Graphique').click();
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();
@@ -89,7 +89,7 @@ test('a placed chart shares signed values with a reader and preserves safe porta
     expect(decodeBoardChart(object.text)).toEqual(expectedChart);
 
     await openBoard(reader, boardId, object.id);
-    await button(properties(reader), 'Lire le graphique').click();
+    await button(await showObjectProperties(reader), 'Lire le graphique').click();
     const readonly = chartDialog(reader);
     await expect(readonly.getByRole('heading', { name: title, exact: true })).toBeVisible();
     const preview = readonly.getByRole('region', { name: 'Aperçu du graphique', exact: true });
@@ -102,7 +102,7 @@ test('a placed chart shares signed values with a reader and preserves safe porta
     await expect(button(readonly, 'Enregistrer le graphique')).toHaveCount(0);
 
     const csv = await download(reader, button(readonly, 'Exporter en CSV'));
-    expect(csv.name).toBe(`${title}.csv`);
+    expect(csv.name).toBe(expectedDownloadFilename(`${title}.csv`, browserName));
     expect(csv.content).toBe(`\uFEFF"Catégorie","'${series} (€)"\r\n"'${formulaLabel}",-3.5\r\n"Relance",8.125\r\n`);
     const portable = await exportBoard(page, 'Exporter le tableau (JSON)');
     const archive = JSON.parse(portable.content);
@@ -133,7 +133,7 @@ test('grid conversion rejects an invalid column before making an independent cha
   const { board } = await imported.json();
   const before = await snapshot(page, board.id);
   await openBoard(page, board.id, grid.id);
-  await button(properties(page), 'Créer un graphique depuis la grille').click();
+  await button(await showObjectProperties(page), 'Créer un graphique depuis la grille').click();
   const converter = page.getByRole('dialog', { name: 'Graphique depuis la grille', exact: true });
   await expect(converter.getByRole('checkbox', { name: 'La première ligne contient les en-têtes', exact: true })).toBeChecked();
   const categories = converter.getByRole('combobox', { name: 'Colonne des catégories', exact: true });

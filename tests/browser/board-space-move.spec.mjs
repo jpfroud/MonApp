@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOrganization, manageOrganization } from './home-support.mjs';
 
-const moveName = 'Déplacer vers un autre espace';
+const moveName = 'Déplacer vers un autre salon';
 const boardName = 'Tableau du parcours client';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -40,14 +41,15 @@ test('an owner reviews a move between private spaces and stale access is never a
     const route = `/?board=${board.id}`;
     await Promise.all([owner.goto(route), departing.goto(route)]);
     await Promise.all([owner, departing].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
-    await expect(button(departing, 'Note (N)')).toBeEnabled();
+    await expect(button(departing, 'Post-it (N)')).toBeEnabled();
     expect((await arriving.request.get(boardPath)).status()).toBe(404);
 
     await button(owner, 'Options du tableau').click();
+    await showBoardOptionsGroup(owner, 'Accès et collaboration');
     await button(owner, moveName).click();
     const dialog = owner.getByRole('dialog', { name: moveName, exact: true });
     await expect(dialog.getByText(source.name, { exact: true })).toBeVisible();
-    const choice = dialog.getByRole('combobox', { name: 'Espace de destination', exact: true });
+    const choice = dialog.getByRole('combobox', { name: 'Salon de destination', exact: true });
     await choice.selectOption(destination.id);
     const previewResponse = nextPost(owner, `${movePath}/preview`);
     await button(dialog, 'Examiner l’impact').click();
@@ -81,25 +83,25 @@ test('an owner reviews a move between private spaces and stale access is never a
     await expect(departing.getByRole('alert')).toContainText('Vous n’avez plus accès à ce tableau.');
     await arriving.goto(route);
     await expect(arriving.locator('#connection-status')).toContainText('En direct');
-    await expect(button(arriving, 'Note (N)')).toBeEnabled();
+    await expect(button(arriving, 'Post-it (N)')).toBeEnabled();
     const after = await body(await owner.request.get(boardPath));
     expect(after.revision).toBe(initial.revision);
     expect(after.objects).toEqual(initial.objects);
 
     await owner.locator('.home-mark').click();
-    await owner.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    const spaces = owner.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true });
+    await chooseOrganization(owner, organization.id);
+    const spaces = owner.getByRole('list', { name: 'Accès rapide aux salons', exact: true });
     const catalog = owner.locator('.board-grid');
     await button(spaces, source.name).click();
     await expect(catalog.getByRole('button', { name: new RegExp(`^${boardName}`) })).toHaveCount(0);
     await button(spaces, destination.name).click();
     await expect(catalog.getByRole('button', { name: new RegExp(`^${boardName}`) })).toBeVisible();
-    await owner.getByText('Journal d’audit', { exact: true }).click();
+    await manageOrganization(owner, undefined, 'Journal d’audit');
     const audit = owner.getByRole('list', { name: 'Actions de l’organisation', exact: true });
     const movedEvent = audit.getByRole('listitem').filter({ hasText: 'Tableau déplacé' });
-    await expect(movedEvent).toContainText('Espace précédent');
+    await expect(movedEvent).toContainText('Salon précédent');
     await expect(movedEvent).toContainText(source.id);
-    await expect(movedEvent).toContainText('Espace de destination');
+    await expect(movedEvent).toContainText('Salon de destination');
     await expect(movedEvent).toContainText(destination.id);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });

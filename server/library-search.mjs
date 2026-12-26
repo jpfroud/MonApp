@@ -1,6 +1,7 @@
 import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { boardChartText, decodeBoardChart } from './board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from './board-document.mjs';
+import { prefixOf } from './former-name.mjs';
 import { invalid, requiredText, RequestError } from './validation.mjs';
 
 const schemaVersion = 7;
@@ -8,10 +9,6 @@ const resultLimit = 30;
 const termLimit = 8;
 const termPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const visibleTextObjects = new Set(['sticky', 'rect', 'ellipse', 'text', 'code', 'document', 'chart', 'frame', 'card', 'table', 'line', 'arrow', 'connector']);
-const tablePrefix = 'monapp-table/1\n';
-const burstSize = 20;
-const windowMs = 10_000;
-const maxSearchers = 8_192;
 const objectIndexBatchBytes = 256 * 1024;
 const objectIndexBatchRows = 512;
 
@@ -59,10 +56,13 @@ function objectText(object) {
     const labels = object.tags.join(' · ');
     return text ? `${text}\n${labels}` : labels;
   }
+  // L’étiquette d’une liaison de carte mentale se range avec le nœud où elle mène.
+  if (object.type === 'rect' && object.mindMapBranchLabel) return text ? `${text}\n${object.mindMapBranchLabel.text}` : object.mindMapBranchLabel.text;
   if (!text) return null;
-  if (object.type !== 'table' || !text.startsWith(tablePrefix)) return text;
+  const prefix = object.type === 'table' && prefixOf('table', text);
+  if (!prefix) return text;
   try {
-    const rows = JSON.parse(text.slice(tablePrefix.length));
+    const rows = JSON.parse(text.slice(prefix.length));
     if (Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === 'string'))) {
       return rows.flat().join(' ');
     }
@@ -72,7 +72,7 @@ function objectText(object) {
   return text;
 }
 
-function searchTerms(query) {
+export function searchTerms(query) {
   if (typeof query !== 'string' || query.length > 80) throw invalid('La recherche accepte jusqu’à 80 caractères.');
   const text = requiredText(query, 'La recherche', 80).normalize('NFC');
   const terms = text.match(termPattern) ?? [];
@@ -134,6 +134,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     WHERE b.archived = 0 AND c.body <> '' AND r.deleted_at IS NULL`;
   // The earliest document of any active member board bounds the FTS scan, independent of the term or SSO proof.
   // The result joins still enforce access and discard deleted sources before the limit.
+  // The account's own documents filter the scan before any join: a common word matches most of a large installation.
+  // The unary plus keeps this a filter; as an index constraint it would restart the full-text query once per document.
   const searchQuery = (predicate = '') => `SELECT d.kind, d.board_id, b.name, meta.description, meta.status, d.source_id, o.payload, c.body
       FROM library_search_fts
       JOIN library_search_documents d ON d.document_id = library_search_fts.rowid
@@ -154,13 +156,20 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
           JOIN boards member_board ON member_board.id = membership.board_id AND member_board.archived = 0
           WHERE membership.user_id = :userId
         )
+        AND +library_search_fts.rowid IN (
+          SELECT own_document.document_id FROM board_members own_membership
+          JOIN library_search_documents own_document ON own_document.board_id = own_membership.board_id
+          WHERE own_membership.user_id = :userId
+        )
         AND (d.kind = 'board' OR o.id IS NOT NULL OR (c.id IS NOT NULL AND r.deleted_at IS NULL))
      ${predicate} ORDER BY library_search_fts.rowid DESC LIMIT ?`;
   const statement = Object.fromEntries(Object.entries({
     version: 'SELECT version FROM library_search_state WHERE id = 1',
     setVersion: 'INSERT INTO library_search_state (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
     document: 'SELECT document_id FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
-    addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?) RETURNING document_id',
+    addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
+    addText: `INSERT INTO library_search_fts (rowid, body)
+      SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
     addNewObjectDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
       SELECT ?, 'object', json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
     // Scan the bounded JSON batch once, then look up each document by its unique key.
@@ -168,7 +177,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       SELECT d.document_id, json_extract(entry.value, '$[1]') FROM json_each(?) entry
       CROSS JOIN library_search_documents d ON d.board_id = ? AND d.kind = 'object' AND d.source_id = json_extract(entry.value, '$[0]')
       ORDER BY CAST(entry.key AS INTEGER)`,
-    removeDocument: 'DELETE FROM library_search_documents WHERE document_id = ?',
+    removeDocument: 'DELETE FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
     setText: 'INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)',
     removeText: 'DELETE FROM library_search_fts WHERE rowid = ?',
     bumpObjectGeneration: `INSERT INTO library_search_object_generations (board_id, version)
@@ -193,12 +202,17 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     const existing = statement.document.get(boardId, kind, sourceId);
     if (!text) {
       if (!existing) return false;
-      const { changes } = statement.removeText.run(existing.document_id);
-      statement.removeDocument.run(existing.document_id);
-      return changes > 0;
+      statement.removeText.run(existing.document_id);
+      statement.removeDocument.run(boardId, kind, sourceId);
+      return true;
     }
-    const { document_id: id } = existing ?? statement.addDocument.get(boardId, kind, sourceId);
-    return statement.setText.run(id, text).changes > 0;
+    // Aucune de ces écritures n’attend le numéro donné par la base : elles peuvent partir ensemble.
+    if (existing) statement.setText.run(existing.document_id, text);
+    else {
+      statement.addDocument.run(boardId, kind, sourceId);
+      statement.addText.run(text, boardId, kind, sourceId);
+    }
+    return true;
   }
 
   function indexWrite(write) {
@@ -264,24 +278,6 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     statement.removeBoardDocuments.run(boardId);
   }
 
-  const searchers = new Map();
-  function charge(userId) {
-    const now = Date.now();
-    while (searchers.size) {
-      const [id, oldest] = searchers.entries().next().value;
-      if (oldest.until > now) break;
-      searchers.delete(id);
-    }
-    const slot = searchers.get(userId);
-    if (slot) {
-      if (slot.count >= burstSize) throw new RequestError(429, 'rate_limited', 'Patientez avant de relancer la recherche.');
-      slot.count++;
-      return;
-    }
-    if (searchers.size >= maxSearchers) throw new RequestError(429, 'rate_limited', 'La recherche est très sollicitée. Réessayez dans un instant.');
-    searchers.set(userId, { count: 1, until: now + windowMs });
-  }
-
   return {
     initialize() {
       if (statement.version.get()?.version === schemaVersion) return;
@@ -315,7 +311,6 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     search(userId, query, allowedOrganizations = null) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
-      charge(userId);
       const expression = matchExpression(terms);
       const account = { userId };
       const rows = allowedOrganizations === null ? statement.search.all(account, expression, resultLimit)

@@ -35,11 +35,11 @@ test('spreadsheet placement keeps holes and all empty borders without creating e
     { row: 1, column: 1, text: 'A' }, { row: 3, column: 2, text: 'B' },
   ] });
   const { bounds, objects } = stickyCellBatchPlacement(grid, { x: 250, y: 500 }, '#bde9e1');
-  assert.deepEqual({ w: bounds.w, h: bounds.h }, { w: 824, h: 896 });
+  assert.deepEqual({ w: bounds.w, h: bounds.h }, { w: 712, h: 896 });
   assert.deepEqual(objects.map(note => ({ x: note.x - bounds.x, y: note.y - bounds.y, text: note.text })), [
-    { x: 212, y: 184, text: 'A' }, { x: 424, y: 552, text: 'B' },
+    { x: 184, y: 184, text: 'A' }, { x: 368, y: 552, text: 'B' },
   ]);
-  assert.ok(objects.every(note => note.type === 'sticky' && note.w === 188 && note.h === 160));
+  assert.ok(objects.every(note => note.type === 'sticky' && note.w === 160 && note.h === 160));
   assert.notEqual(objects[0].id, objects[1].id);
 });
 
@@ -66,11 +66,11 @@ test('spreadsheet limits independently cap rows, columns, filled cells, cell con
 
 test('the full spreadsheet bounds fit the active workshop frame or reject the lot', () => {
   const grid = spreadsheet('A\t\n\tB');
-  const frame = { id: 'cadre-tableur', x: 300, y: -400, w: 400, h: 350 };
+  const frame = { id: 'zone-tableur', x: 300, y: -400, w: 400, h: 350 };
   const location = { x: 1e8, y: -1e8 };
   const { bounds, objects } = stickyCellBatchPlacement(grid, location, '#fff1a5', frame);
   assert.ok(bounds.x >= frame.x && bounds.y >= frame.y && bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h);
   assert.ok(objects.every(note => note.frameParentId === frame.id));
-  assert.throws(() => stickyCellBatchPlacement(grid, location, '#fff1a5', { ...frame, w: 40 }), /cadre est trop petit/u);
+  assert.throws(() => stickyCellBatchPlacement(grid, location, '#fff1a5', { ...frame, w: 40 }), /zone est trop petite/u);
   assert.throws(() => stickyCellBatchPlacement(spreadsheet('\t'), location, '#fff1a5'), /au moins une cellule/u);
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { register, share } from './support.mjs';
+import { openBoardSearch, register, searchChoice, share, openExport, showObjectProperties } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -34,7 +34,9 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     await expect(peer.locator('#connection-status')).toContainText('En direct');
 
     const openNote = async view => {
+      await openBoardSearch(view);
       await view.locator('.outline-list').getByRole('button', { name: /^Évaluer les hypothèses/ }).click();
+      await showObjectProperties(view, 'Étiquettes, liens et actions');
       return view.getByRole('region', { name: 'Étiquettes de la note' });
     };
     const tags = await openNote(page);
@@ -69,14 +71,19 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(saved).toEqual([...concurrent, 'Sujet à vérifier']);
 
-    await page.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
-    await page.getByRole('button', { name: 'Filtres', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Étiquette exacte' }).fill('données REQUISES');
+    await openBoardSearch(page);
+    const query = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await query.fill('données REQUISES');
+    await expect(page.locator('.outline-list li')).toHaveCount(1);
+    await expect(page.locator('.outline-list')).toContainText(first.text);
+    await query.fill('');
+    await searchChoice(page, 'Étiquettes', 'Données requises').click();
     await expect(page.locator('.outline-list li')).toHaveCount(1);
     await expect(page.locator('.outline-list')).toContainText(first.text);
     const search = await page.request.post('/api/search', { data: { query: 'donnees requises' } });
     expect(await search.json()).toMatchObject({ results: [{ kind: 'object', sourceId: first.id }] });
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openExport(page, 'Exporter en SVG');
     const [svg] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
     ]);

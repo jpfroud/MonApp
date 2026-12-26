@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, PresenterNote } from './model';
+import { t } from './i18n/text.ts';
 
 type PresenterNoteDraft = Omit<PresenterNote, 'text'> & { text: string };
 export type PresenterNoteDrafts = Map<string, PresenterNoteDraft>;
 
-const failureText = (error: unknown) => error instanceof Error ? error.message : 'Les notes sont temporairement indisponibles.';
+const failureText = (error: unknown) => error instanceof Error ? error.message : t('Les notes sont temporairement indisponibles.');
 function noteFailure(error: unknown) {
   if (!error || typeof error !== 'object') return {};
   const status = 'status' in error ? error.status : undefined;
@@ -41,7 +42,7 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    request<{ note: PresenterNote }>(path, 'GET', undefined, controller.signal, { 'X-MonApp-Account': userId }).then(({ note: current }) => {
+    request<{ note: PresenterNote }>(path, 'GET', undefined, controller.signal, { 'X-Canevif-Account': userId }).then(({ note: current }) => {
       if (controller.signal.aborted) return;
       const savedText = current.text ?? '';
       const draft = drafts.get(frameId);
@@ -93,7 +94,7 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
     try {
       const result = await request<{ note: PresenterNote }>(path, 'PUT', {
         text: text.trim() ? text : null, expectedVersion: note.version, frameRevision: note.frameRevision,
-      }, controller.signal, { 'X-MonApp-Account': userId });
+      }, controller.signal, { 'X-Canevif-Account': userId });
       if (controller.signal.aborted) return;
       setNote(result.note);
       setText(result.note.text ?? '');
@@ -117,22 +118,22 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
 
   return <form className="presenter-notes" onSubmit={save}>
     {frameName && <p className="presenter-notes-frame">{frameName}</p>}
-    <label>Notes privées du cadre<textarea rows={5} maxLength={2000} value={text} readOnly={!note || busy} onChange={event => edit(event.currentTarget.value)}/></label>
-    {!note && !error && <p role="status">Chargement des notes…</p>}
+    <label>{t('Notes privées de la zone')}<textarea rows={5} maxLength={2000} value={text} readOnly={!note || busy} onChange={event => edit(event.currentTarget.value)}/></label>
+    {!note && !error && <p role="status">{t('Chargement des notes…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {error && !note && <button type="button" className="text-button" onClick={() => setAttempt(current => current + 1)}>Réessayer</button>}
-    {changed && <section className="presenter-notes-conflict" aria-label="Version enregistrée">
-      <p role="status">Les notes ou le cadre ont changé dans une autre session. Votre saisie est conservée.</p>
-      <blockquote>{note?.text ?? 'Aucune note enregistrée.'}</blockquote>
+    {error && !note && <button type="button" className="text-button" onClick={() => setAttempt(current => current + 1)}>{t('Réessayer')}</button>}
+    {changed && <section className="presenter-notes-conflict" aria-label={t('Version enregistrée')}>
+      <p role="status">{t('Les notes ou la zone ont changé dans une autre session. Votre saisie est conservée.')}</p>
+      <blockquote>{note?.text ?? t('Aucune note enregistrée.')}</blockquote>
       <div className="button-row">
-        <button type="button" className="button button-secondary" onClick={() => acceptCurrent(false)}>Charger les notes enregistrées</button>
-        <button type="button" className="button button-secondary" onClick={() => acceptCurrent(true)}>Garder ma saisie</button>
+        <button type="button" className="button button-secondary" onClick={() => acceptCurrent(false)}>{t('Charger les notes enregistrées')}</button>
+        <button type="button" className="button button-secondary" onClick={() => acceptCurrent(true)}>{t('Garder ma saisie')}</button>
       </div>
     </section>}
     <div className="button-row">
-      <button type="submit" className="button button-primary" disabled={!note || busy || changed || text === (note.text ?? '')}>Enregistrer les notes</button>
-      {note && !changed && text !== (note.text ?? '') && <button type="button" className="button button-secondary" disabled={busy} onClick={() => acceptCurrent(false)}>Abandonner le brouillon</button>}
+      <button type="submit" className="button button-primary" disabled={!note || busy || changed || text === (note.text ?? '')}>{t('Enregistrer les notes')}</button>
+      {note && !changed && text !== (note.text ?? '') && <button type="button" className="button button-secondary" disabled={busy} onClick={() => acceptCurrent(false)}>{t('Abandonner le brouillon')}</button>}
     </div>
-    <p className="sr-only" role="status">{saved ? 'Notes enregistrées.' : ''}</p>
+    <p className="sr-only" role="status">{saved ? t('Notes enregistrées.') : ''}</p>
   </form>;
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 export const accessRequestSchema = `
@@ -41,7 +42,7 @@ export function accessRequestDecision({ action, role }) {
   throw invalid('Décision de demande d’accès invalide.');
 }
 
-export function createAccessRequests(db, { requireBoard, transaction, updateMembership, roleLevels, canRequestBoard, canSubmit = () => true }) {
+export function createAccessRequests(db, { requireBoard, transaction, updateMembership, roleLevels, canRequestBoard, addressFor, canSubmit = () => true, ssoVisibilityFor }) {
   const statement = Object.fromEntries(Object.entries({
     board: `SELECT b.owner_id, m.role FROM boards b
       LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = ? WHERE b.id = ? AND b.archived = 0`,
@@ -74,6 +75,22 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
     discardBoard: 'DELETE FROM board_access_requests WHERE board_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
+  /** Demandes reçues sur ses propres tableaux, et les siennes qui lui donnent maintenant le droit voulu. */
+  const noticeQueries = scope => ({
+    received: `SELECT r.id, r.board_id, b.name AS board_name, r.requested_role, r.created_at, u.name, u.email
+      FROM board_access_requests r JOIN boards b ON b.id = r.board_id AND b.archived = 0 AND b.owner_id = :user
+      JOIN board_members own ON own.board_id = b.id AND own.user_id = b.owner_id
+      JOIN users u ON u.id = r.requester_id
+      WHERE r.state = 'pending' AND r.expires_at > :time ${scope} ORDER BY r.created_at DESC, r.id LIMIT 50`,
+    accepted: `SELECT r.id, r.board_id, b.name AS board_name, r.requested_role, r.expires_at, m.role
+      FROM board_access_requests r JOIN boards b ON b.id = r.board_id AND b.archived = 0
+      JOIN board_members m ON m.board_id = r.board_id AND m.user_id = r.requester_id
+      WHERE r.requester_id = :user AND r.state = 'decided' AND r.expires_at > :time ${scope} ORDER BY r.expires_at DESC, r.id LIMIT 50`,
+  });
+  const prepared = scope => Object.fromEntries(Object.entries(noticeQueries(scope)).map(([name, sql]) => [name, db.prepare(sql)]));
+  const notice = prepared('');
+  const scopedNotice = ssoVisibilityFor ? prepared(`AND ${organizationSsoBoardVisibility('b.id', ':ssoAllowed')}`) : null;
+
   const level = (role) => roleLevels.get(role) ?? 0;
 
   function markDecided(request, time) {
@@ -81,6 +98,21 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
   }
 
   return {
+    /** Pour la cloche. Une demande écartée n’est pas annoncée : seul un droit au moins égal à celui demandé l’est. */
+    notices(userId, principal) {
+      return transaction(() => {
+        const allowed = ssoVisibilityFor?.(userId, principal) ?? null;
+        const queries = allowed === null ? notice : scopedNotice;
+        const parameters = { user: userId, time: Date.now(), ...(allowed !== null && { ssoAllowed: allowed }) };
+        return {
+          received: queries.received.all(parameters).map(row => ({ id: row.id, boardId: row.board_id, boardName: row.board_name,
+            requestedRole: row.requested_role, requester: { name: row.name, email: addressFor(row.board_id, userId, row.email) }, createdAt: new Date(row.created_at).toISOString() })),
+          accepted: queries.accepted.all(parameters).filter(row => level(row.role) >= level(row.requested_role)).map(row => ({
+            id: row.id, boardId: row.board_id, boardName: row.board_name, role: row.role,
+            decidedAt: new Date(row.expires_at - decisionLifetime).toISOString() })),
+        };
+      }, 'DEFERRED');
+    },
     submit(boardId, userId, role, principal) {
       return transaction(() => {
         const time = Date.now();
@@ -110,7 +142,7 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
         requireBoard(boardId, userId, isOwner, principal);
         return statement.pending.all(boardId, Date.now()).map((row) => ({
           id: row.id, requestedRole: row.requested_role, currentRole: row.current_role,
-          requester: { userId: row.user_id, name: row.name, email: row.email },
+          requester: { userId: row.user_id, name: row.name, email: addressFor(boardId, userId, row.email) },
           createdAt: new Date(row.created_at).toISOString(),
         }));
       }, 'DEFERRED');

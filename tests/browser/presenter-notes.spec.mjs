@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseBarCommand, grantByApi, openExport, presentInWindow, registerByApi, showObjectProperties } from './support.mjs';
 
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', x, y: 30, w: 420, h: 260, text });
 
@@ -18,9 +18,10 @@ async function notesFor(view, boardId, frameId) {
 
 async function openNotes(view) {
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await view.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
+  const properties = await showObjectProperties(view, 'Animation et présentation');
+  await properties.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
   const dialog = view.getByRole('dialog', { name: 'Notes du présentateur', exact: true });
-  await expect(dialog.getByRole('textbox', { name: 'Notes privées du cadre' })).toBeEditable();
+  await expect(dialog.getByRole('textbox', { name: 'Notes privées de la zone' })).toBeEditable();
   return dialog;
 }
 
@@ -35,32 +36,33 @@ test('presenter notes follow the current frame and stay private in presentation 
     await grantByApi(page, id, email, 'viewer');
     const dialog = await notesFor(page, id, first.id);
     const secret = 'Rappeler le décalage des ateliers.\nGarder trois minutes pour les questions.';
-    await dialog.getByRole('textbox', { name: 'Notes privées du cadre' }).fill(secret);
+    await dialog.getByRole('textbox', { name: 'Notes privées de la zone' }).fill(secret);
     await dialog.getByRole('button', { name: 'Enregistrer les notes' }).click();
     await expect(dialog.getByRole('status')).toHaveText('Notes enregistrées.');
     await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
-    await page.locator('#present-board').click();
+    await presentInWindow(page);
     const presentation = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-    await presentation.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
+    await chooseBarCommand(page, 'Notes du présentateur');
     const panel = page.getByRole('region', { name: 'Notes du présentateur', exact: true });
-    const current = panel.getByRole('textbox', { name: 'Notes privées du cadre' });
+    const current = panel.getByRole('textbox', { name: 'Notes privées de la zone' });
     await expect(current).toHaveValue(secret);
     await current.press('ArrowRight');
-    await expect(page.getByRole('combobox', { name: 'Cadre présenté' })).toHaveValue(first.id);
-    await page.getByRole('button', { name: 'Cadre suivant', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: 'Zone présentée' })).toHaveValue(first.id);
+    await page.getByRole('button', { name: 'Zone suivante', exact: true }).click();
     await expect(panel.getByText(second.text, { exact: true })).toBeVisible();
     await expect(current).toHaveValue('');
-    await page.getByRole('button', { name: 'Cadre précédent', exact: true }).click();
+    await page.getByRole('button', { name: 'Zone précédente', exact: true }).click();
     await expect(current).toHaveValue(secret);
 
     const readerDialog = await notesFor(viewer, id, first.id);
-    await expect(readerDialog.getByRole('textbox', { name: 'Notes privées du cadre' })).toHaveValue('');
+    await expect(readerDialog.getByRole('textbox', { name: 'Notes privées de la zone' })).toHaveValue('');
     await expect(current).toHaveValue(secret);
     await current.press('Escape');
     await expect(panel).toHaveCount(0);
-    await expect(presentation.getByRole('button', { name: 'Notes du présentateur', exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Quitter la présentation', exact: true }).click();
+    await expect(presentation.getByRole('button', { name: 'Autres commandes de présentation', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Terminer la présentation', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+    await openExport(page, 'Exporter le tableau (JSON)');
     const [exported] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);
@@ -76,7 +78,7 @@ test('presenter notes preserve a local draft when another tab saves first', asyn
   const slide = frame('Mise au point', 0);
   const id = await importFrames(page, [slide]);
   const dialog = await notesFor(page, id, slide.id);
-  const field = dialog.getByRole('textbox', { name: 'Notes privées du cadre' });
+  const field = dialog.getByRole('textbox', { name: 'Notes privées de la zone' });
   const save = dialog.getByRole('button', { name: 'Enregistrer les notes' });
   const path = `/api/boards/${id}/presenter-notes/${slide.id}`;
   const other = await page.context().newPage();
@@ -88,7 +90,7 @@ test('presenter notes preserve a local draft when another tab saves first', asyn
     await openNotes(page);
     await expect(field).toHaveValue('Ajouter un exemple au début.');
     const { board } = await (await other.request.get(`/api/boards/${id}`)).json();
-    const headers = { 'X-MonApp-Account': board.ownerId };
+    const headers = { 'X-Canevif-Account': board.ownerId };
     const { note } = await (await other.request.get(path, { headers })).json();
     const remote = await other.request.put(path, { headers, data: { text: 'Proposer la démo après le vote.', expectedVersion: note.version, frameRevision: note.frameRevision } });
     expect(remote.ok()).toBe(true);
@@ -102,7 +104,7 @@ test('presenter notes preserve a local draft when another tab saves first', asyn
     await expect(dialog.getByRole('status')).toHaveText('Notes enregistrées.');
     await page.reload();
     const reloaded = await openNotes(page);
-    await expect(reloaded.getByRole('textbox', { name: 'Notes privées du cadre' })).toHaveValue('Ajouter un exemple au début.');
+    await expect(reloaded.getByRole('textbox', { name: 'Notes privées de la zone' })).toHaveValue('Ajouter un exemple au début.');
     await field.fill('Brouillon à abandonner');
     await dialog.getByRole('button', { name: 'Abandonner le brouillon', exact: true }).click();
     await expect(field).toHaveValue('Ajouter un exemple au début.');

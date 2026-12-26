@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, sharingView } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -33,7 +33,7 @@ test('an owner assigns a group role, reviews concurrent changes and confirms rem
     const path = new URL(request.url()).pathname;
     const method = request.method();
     const headers = request.headers();
-    const call = { method, path, account: headers['x-monapp-account'] };
+    const call = { method, path, account: headers['x-canevif-account'] };
     if (method === 'GET' && path === catalogPath) {
       calls.push(call);
       return route.fulfill({ json: catalog() });
@@ -52,7 +52,8 @@ test('an owner assigns a group role, reviews concurrent changes and confirms rem
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.locator('#share-board').click();
-  const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+  const share = page.getByRole('dialog', { name: /^Partager « /u });
+  await sharingView(share, 'invitations');
   const opener = share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u });
   const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
   await expect(opener).toBeVisible();

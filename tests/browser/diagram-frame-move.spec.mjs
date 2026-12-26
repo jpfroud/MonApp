@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const outline = view => view.getByRole('region', { name: 'Plan du diagramme', exact: true });
@@ -12,8 +12,8 @@ const moveStatus = view => view.getByRole('region', { name: 'Propriétés du dia
 async function freshDiagram(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Alix Diagramme');
-  const root = { id: randomUUID(), type: 'frame', text: 'Cadre déplaçable', x: 0, y: 0, w: 480, h: 360 };
-  const nested = { id: randomUUID(), type: 'frame', text: 'Sous-cadre', x: 205, y: 32, w: 248, h: 292, frameParentId: root.id };
+  const root = { id: randomUUID(), type: 'frame', text: 'Zone déplaçable', x: 0, y: 0, w: 480, h: 360 };
+  const nested = { id: randomUUID(), type: 'frame', text: 'Sous-zone', x: 205, y: 32, w: 248, h: 292, frameParentId: root.id };
   const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Forme sélectionnable',
     x: 50, y: 104, w: 108, h: 82, frameParentId: root.id, fill: '#07a270' };
   const locked = { ...shape, id: randomUUID(), text: 'Forme verrouillée', x: 50, y: 230, fill: '#115ac8', locked: true };
@@ -35,9 +35,7 @@ async function boardState(view, endpoint) {
 }
 
 async function openDiagram(view, scene) {
-  await button(view, 'Plan du tableau').press('Enter');
-  const plan = view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  await plan.getByRole('button').filter({ hasText: scene.root.text }).press('Enter');
+  await selectFromSearch(view, scene.root.text, { properties: true, input: 'keyboard' });
   await button(view, 'Ouvrir le diagramme').press('Enter');
   await expect(viewport(view)).toBeVisible();
 }
@@ -60,7 +58,7 @@ function selectedColorCenter(view) {
 function draftsFor(view, boardId) {
   return view.evaluate(async boardId => {
     const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-drafts');
+      const open = indexedDB.open('canevif-drafts');
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
     });
@@ -147,7 +145,7 @@ test('a concurrent position change is kept and the diagram shows the refusal', a
   const scene = await freshDiagram(page);
   const { board, endpoint, shape } = scene;
   const before = await boardState(page, endpoint);
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, board.id, session.name + '=' + session.value);
   try {
@@ -171,7 +169,7 @@ test('a concurrent position change is kept and the diagram shows the refusal', a
     live.send({ type: 'op', draftScope: initial.draftScope, op: remote });
     expect((await live.next(frame => frame.type === 'op' && frame.op?.id === remote.id)).revision).toBe(before.revision + 1);
     held();
-    await expect(moveStatus(page)).toContainText('Le cadre ou la forme a changé');
+    await expect(moveStatus(page)).toContainText('La zone ou la forme a changé');
     const after = await boardState(page, endpoint);
     expect(after.revision).toBe(before.revision + 1);
     expect(after.objects.find(object => object.id === shape.id)).toMatchObject({ x: shape.x + 32, y: shape.y });
@@ -265,7 +263,7 @@ test('a reader and a connection without the capability keep consultation only', 
 });
 
 async function liveEditor(context, baseURL, boardId) {
-  const session = (await context.cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const session = (await context.cookies(baseURL)).find(item => item.name === 'canevif_session');
   expect(Boolean(session)).toBe(true);
   const live = connectBoard(baseURL, boardId, session.name + '=' + session.value);
   await live.open;

@@ -1,4 +1,5 @@
-import { invalid, requiredText } from './validation.mjs';
+import { phrase } from './phrase.mjs';
+import { invalid, nameText } from './validation.mjs';
 
 const statuses = ['draft', 'in-review', 'approved', 'done', 'outdated'];
 const descriptionLimit = 2_000;
@@ -17,7 +18,7 @@ export function boardDetailsInput(input) {
   if (Object.hasOwn(input, 'description')) {
     const value = input.description;
     if (value !== null && (typeof value !== 'string' || value.includes('\0') || value.trim().length > descriptionLimit)) {
-      throw invalid(`La description accepte jusqu’à ${descriptionLimit} caractères.`);
+      throw invalid(phrase('La description accepte jusqu’à {max} caractères.', { max: descriptionLimit }));
     }
     details.description = value?.trim() || null;
   }
@@ -30,7 +31,7 @@ export function boardDetailsInput(input) {
 
 export function boardUpdateInput(input) {
   const update = boardDetailsInput(input);
-  if (Object.hasOwn(input, 'name')) update.name = requiredText(input.name, 'Le nom du tableau', 120);
+  if (Object.hasOwn(input, 'name')) update.name = nameText(input.name, 'Le nom du tableau', 120);
   if (!Object.keys(update).length) throw invalid('Indiquez un nom, une description ou un statut.');
   return update;
 }

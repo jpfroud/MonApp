@@ -7,7 +7,7 @@
 | État | Brouillon pour la planification |
 | Besoin | Donner le même temps de réponse aux participants d’une manche, y compris après reconnexion ou redémarrage. |
 
-[Inventaire de parité MonApp](../../docs/project/feature-parity.md) · [Classement existant](../002-classement-quiz-presentation/spec.md) · [Activités Engage](https://help.miro.com/hc/fr/articles/31128769674130-Activit%C3%A9s-Engage)
+[Inventaire de parité Canevif](../../docs/interne/perimetre-fonctionnel.md) · [Classement existant](../002-classement-quiz-presentation/spec.md) · [Activités Engage](https://help.miro.com/hc/fr/articles/31128769674130-Activit%C3%A9s-Engage)
 
 ## User Scenarios & Testing
 
@@ -101,5 +101,5 @@ Un membre reprend après coupure et retrouve l’état réellement enregistré d
 - Une manche nouvellement ouverte reste sans durée tant que l’animateur n’active pas le chronomètre. L’activation propose 30 secondes. L’heure de traitement du service fait foi pour toutes les réponses.
 - L’échéance arrête la collecte. La clôture et la publication restent les gestes explicites correspondant à deux niveaux de visibilité différents.
 - Ce lot s’appuie sur la présentation commune, les activités, les droits et le classement membre déjà spécifiés. Il conserve les réponses ordinaires des invités autorisés.
-- Les bonus de vitesse et les classements multi-manches pour invités restent des écarts dans [l’inventaire global](../../docs/project/feature-parity.md). Le barème fixe de ce lot reste en vigueur dans les deux modes.
+- Le barème fixe de cet incrément reste en vigueur avec ou sans durée. Le choix du barème de vitesse fait l’objet d’un lot distinct. Les classements multi-manches pour invités restent dans le périmètre global. [Barème de vitesse](../010-quiz-vitesse/spec.md) · [Inventaire](../../docs/interne/perimetre-fonctionnel.md)
 - La procédure de retour est éprouvée avec des données synthétiques avant toute utilisation en exploitation.

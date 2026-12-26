@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, openWorkshopEntry, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const results = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -9,10 +9,10 @@ const publication = panel => panel.getByRole('group', { name: 'Publication des r
 
 test.use({ serviceWorkers: 'block' });
 
-async function openActivities(view, boardId) {
+async function openActivities(view, boardId, open = openFacilitation) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await button(view, 'Atelier').click();
+  await open(view, 'Activités');
   return view.getByRole('region', { name: 'Activités', exact: true });
 }
 
@@ -47,7 +47,7 @@ async function publish(panel, path, label, format, snapshot) {
   ]);
   expect(response.status()).toBe(201);
   const request = response.request();
-  expect((await request.allHeaders())['x-monapp-account']).toBe(snapshot.board.ownerId);
+  expect((await request.allHeaders())['x-canevif-account']).toBe(snapshot.board.ownerId);
   expect(request.postDataJSON()).toEqual({
     format, x: expect.any(Number), y: expect.any(Number), draftScope: snapshot.draftScope,
     requestId: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u),
@@ -70,7 +70,7 @@ test('a facilitator publishes a closed rating as a grid and as notes for board r
     const boardPath = `/api/boards/${boardId}`;
     const activityPath = `${boardPath}/activities`;
     const prompt = 'Le prochain jalon est-il assez clair ?';
-    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId)]);
+    const [ownerPanel, readerPanel] = await Promise.all([openActivities(page, boardId), openActivities(reader, boardId, openWorkshopEntry)]);
 
     await button(ownerPanel, 'Créer une activité').click();
     await ownerPanel.getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('scale');
@@ -126,7 +126,7 @@ test('a lost publication receipt stays recoverable after closing and reopening t
   const boardPath = `/api/boards/${boardId}`;
   const activityPath = `${boardPath}/activities`;
   const before = await readBoard(page, boardPath);
-  const headers = { 'X-MonApp-Account': before.board.ownerId };
+  const headers = { 'X-Canevif-Account': before.board.ownerId };
   const id = randomUUID();
   const prompt = 'Quel est le niveau de préparation ?';
   for (const data of [
@@ -174,8 +174,9 @@ test('a lost publication receipt stays recoverable after closing and reopening t
 
   await button(page, 'Fermer le volet').click();
   await expect(panel).toHaveCount(0);
+  await setCanvasWheelMode(page, 'trackpad');
   await page.getByTestId('board-canvas').dispatchEvent('wheel', { deltaX: 620, deltaY: 90, bubbles: true, cancelable: true });
-  await button(page, 'Atelier').click();
+  await openFacilitation(page, 'Activités');
   await expect(results(panel).getByText(prompt, { exact: true })).toBeVisible();
   await expect.poll(() => Math.abs((view?.x ?? attempts[0].x) - attempts[0].x)).toBeGreaterThan(100);
   const retry = await preparePublication(panel, label);

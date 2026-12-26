@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { frameBox } from '../server/frame-appearance.mjs';
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
 import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
+import type { TagColors } from './board-tags';
 import type BoardCanvas from './Canvas';
 import type { ApiRequest, BoardObject, BoardVersion, CameraCommand, Presence } from './model';
 import { fieldKindLabels, parseTableText } from './table';
 import { formatTimelineDate, parseCalendarDay } from './timeline';
 import { timelineMilestoneColorLabels, type TimelineMilestone } from './timeline-milestone';
 import { replayLink } from './version-replay-link';
+import { versionFormatHeaders, withCheckedFormats } from './versions/read-version';
+import TableEditor from './TableEditor';
 import VersionEmbedControls from './VersionEmbedControls';
 import VersionComparison, { type VersionComparisonAccess } from './VersionComparison';
 import './version-preview-playback.css';
+import { locale, plural, t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground };
-  timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive };
+  timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive;
+  textFormats?: { objectId: string; format: BoardLabelTextFormat }[]; shapeLabels?: true;
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[] };
 type Replay = { id: string; versionId: string; name: string; createdAt: string; frameCount: number };
 type SharedPreview = Preview & { replay: Replay };
 type Playback = { index: number; playing: boolean };
@@ -21,7 +30,7 @@ const idle = () => {};
 const peers: Presence[] = [];
 const slideDurationMs = 5_000;
 const replayCheckMs = 8_000;
-const replayUnavailable = 'Cette relecture partagée n’est plus accessible.';
+const replayUnavailable = t('Cette relecture partagée n’est plus accessible.');
 
 function accessLost(error: unknown) {
   return error !== null && typeof error === 'object' && 'status' in error &&
@@ -70,7 +79,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
     setError('');
     if (action !== 'list') setNotice('');
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId };
     try {
       switch (action) {
         case 'list': {
@@ -81,9 +90,9 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
         case 'create': {
           const result = await request<{ replay: Replay; created: boolean }>(path, 'POST', { versionId }, signal, headers);
           if (!controller.signal.aborted) {
-            if (result.replay?.versionId !== versionId || typeof result.replay.id !== 'string') throw new Error('Le partage est indisponible.');
+            if (result.replay?.versionId !== versionId || typeof result.replay.id !== 'string') throw new Error(t('Le partage est indisponible.'));
             setReplay(result.replay);
-            setNotice(result.created ? 'Lien de relecture créé.' : 'Le lien de relecture est déjà disponible.');
+            setNotice(result.created ? t('Lien de relecture créé.') : t('Le lien de relecture est déjà disponible.'));
             requestAnimationFrame(() => { if (!controller.signal.aborted) linkInput.current?.focus(); });
           }
           break;
@@ -92,9 +101,9 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
           if (!replayId) return;
           const result = await request<{ ok: boolean }>(`${path}/${encodeURIComponent(replayId)}`, 'DELETE', undefined, signal, headers);
           if (!controller.signal.aborted) {
-            if (result.ok !== true) throw new Error('Le retrait du lien n’a pas pu être confirmé.');
+            if (result.ok !== true) throw new Error(t('Le retrait du lien n’a pas pu être confirmé.'));
             setReplay(null);
-            setNotice('Lien de relecture retiré.');
+            setNotice(t('Lien de relecture retiré.'));
             requestAnimationFrame(() => { if (!controller.signal.aborted) actionButton.current?.focus(); });
           }
           break;
@@ -103,7 +112,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
     } catch (failure) {
       if (!controller.signal.aborted) {
         setReplay(undefined);
-        setError(failure instanceof Error ? failure.message : 'Le partage est momentanément indisponible.');
+        setError(failure instanceof Error ? failure.message : t('Le partage est momentanément indisponible.'));
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -138,45 +147,45 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
     if (!url || !controller || pending.current) return;
     try {
       await navigator.clipboard.writeText(url);
-      if (!controller.signal.aborted) setNotice('Lien de relecture copié.');
+      if (!controller.signal.aborted) setNotice(t('Lien de relecture copié.'));
     } catch {
       if (controller.signal.aborted) return;
       linkInput.current?.focus();
       linkInput.current?.select();
-      setNotice('Copiez le texte sélectionné.');
+      setNotice(t('Copiez le texte sélectionné.'));
     }
   }
 
   return <div className="version-replay-share-body">
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="field-hint" role="status">{notice}</p>}
-    {replay === undefined && (busy ? <p className="field-hint" role="status">Chargement du lien de relecture…</p> :
-      <button className="text-button" type="button" onClick={() => void perform('list')}>Actualiser les liens de relecture</button>)}
+    {replay === undefined && (busy ? <p className="field-hint" role="status">{t('Chargement du lien de relecture…')}</p> :
+      <button className="text-button" type="button" onClick={() => void perform('list')}>{t('Actualiser les liens de relecture')}</button>)}
     {replay === null && !confirmation && <button ref={actionButton} className="button button-secondary" type="button" disabled={busy}
-      onClick={() => setConfirmation('create')}>Créer un lien de relecture</button>}
+      onClick={() => setConfirmation('create')}>{t('Créer un lien de relecture')}</button>}
     {replay && url && !confirmation && <>
       <div className="version-replay-share-link">
-        <label>Lien de relecture<input ref={linkInput} readOnly value={url} onFocus={event => event.currentTarget.select()}/></label>
-        <button className="button button-secondary" type="button" disabled={busy} onClick={() => void copy()}>Copier le lien de relecture</button>
+        <label>{t('Lien de relecture')}<input ref={linkInput} readOnly value={url} onFocus={event => event.currentTarget.select()}/></label>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={() => void copy()}>{t('Copier le lien de relecture')}</button>
       </div>
       <button ref={actionButton} className="button button-danger" type="button" disabled={busy} onClick={() => setConfirmation('remove')}>
-        Retirer le lien de relecture
+        {t('Retirer le lien de relecture')}
       </button>
     </>}
-    {confirmation && <div className="version-replay-confirm" role="group" aria-label={confirmation === 'create' ? 'Confirmer le partage de la relecture' : 'Confirmer le retrait du lien'}>
-      <p>{confirmation === 'create' ? 'Les membres du tableau pourront voir tous les objets historiques de cette version.'
-        : 'Le retrait ferme l’accès à cette relecture partagée.'}</p>
+    {confirmation && <div className="version-replay-confirm" role="group" aria-label={confirmation === 'create' ? t('Confirmer le partage de la relecture') : t('Confirmer le retrait du lien')}>
+      <p>{confirmation === 'create' ? t('Les membres du tableau pourront voir tous les objets historiques de cette version, y compris ceux des étapes masquées du plan.')
+        : t('Le retrait ferme l’accès à cette relecture partagée.')}</p>
       <div className="button-row">
         <button ref={cancelButton} className="button button-secondary" type="button" disabled={busy} onClick={() => {
           setConfirmation(null);
           requestAnimationFrame(() => actionButton.current?.focus());
-        }}>Annuler</button>
+        }}>{t('Annuler')}</button>
         <button className={confirmation === 'create' ? 'button button-primary' : 'button button-danger'} type="button"
           disabled={busy || (confirmation === 'remove' && !replay)} onClick={() => {
             const action = confirmation;
             setConfirmation(null);
             void perform(action, replay?.id);
-          }}>{confirmation === 'create' ? 'Confirmer le partage' : 'Confirmer le retrait'}</button>
+          }}>{confirmation === 'create' ? t('Confirmer le partage') : t('Confirmer le retrait')}</button>
       </div>
     </div>}
   </div>;
@@ -185,7 +194,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
 function ReplaySharing(props: ShareProps) {
   const [open, setOpen] = useState(false);
   return <details className="version-replay-sharing" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Partager la relecture</summary>
+    <summary>{t('Partager la relecture')}</summary>
     {open && <ReplaySharingOpen {...props}/>}
   </details>;
 }
@@ -194,12 +203,14 @@ interface CommonProps extends PreviewIdentity {
   Canvas: typeof BoardCanvas;
   describe: (object: BoardObject) => string;
   versionEmbeds?: boolean;
+  /** Couleurs actuelles des étiquettes : une version ne garde que leurs noms. */
+  tagColors?: TagColors;
 }
 
 type Props = CommonProps & ({ versionId: string; onRestore: () => void; comparison: VersionComparisonAccess; replayId?: never }
   | { replayId: string; versionId?: never; onRestore?: never; comparison?: never });
 
-function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, request, describe, onRestore, versionEmbeds, comparison }: Props) {
+function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, request, describe, onRestore, versionEmbeds, comparison, tagColors }: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState('');
   const [checkError, setCheckError] = useState(false);
@@ -213,6 +224,10 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const frames = useMemo(() => frozenFrames(preview), [preview]);
   const activeFrame = playback ? frames[playback.index] : undefined;
   const shared = replayId !== undefined;
+  const richTextFormats = useMemo(() => shared || !preview?.textFormats ? undefined
+    : new Map(preview.textFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
+  const tableTextFormats = useMemo(() => shared || !preview?.tableTextFormats ? undefined
+    : new Map(preview.tableTextFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
 
   const pause = useCallback(() => {
     window.clearTimeout(advanceTimer.current);
@@ -225,7 +240,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     window.clearTimeout(advanceTimer.current);
     setPlayback({ index, playing: play && index < frames.length - 1 && !document.hidden });
     setSelected([]);
-    setCamera(previous => ({ action: 'focus', token: (previous?.token ?? 0) + 1, bounds: { x: frame.x, y: frame.y, w: frame.w, h: frame.h } }));
+    setCamera(previous => ({ action: 'focus', token: (previous?.token ?? 0) + 1, bounds: frameBox(frame) }));
   }, [frames]);
 
   const clearPreview = useCallback(() => {
@@ -240,7 +255,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const controller = new AbortController();
     const endpoint = replayId === undefined ? `versions/${encodeURIComponent(versionId ?? '')}` : `replays/${encodeURIComponent(replayId)}`;
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
-    const headers = { 'X-MonApp-Account': accountId };
+    const headers = { 'X-Canevif-Account': accountId, ...(!shared && versionFormatHeaders) };
     let timer: number | undefined;
     let loaded = false;
     let pending = false;
@@ -279,7 +294,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
             return;
           }
           loaded = true;
-          setPreview(data);
+          setPreview(shared ? data : withCheckedFormats(data));
         }
         if (!controller.signal.aborted) setCheckError(false);
       } catch (failure) {
@@ -289,7 +304,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
         } else if (metadata) {
           setCheckError(true);
         } else {
-          setError(failure instanceof Error ? failure.message : 'La version est indisponible.');
+          setError(failure instanceof Error ? failure.message : t('La version est indisponible.'));
         }
       } finally {
         pending = false;
@@ -370,15 +385,15 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   }, [activeFrame, frames.length, playback, showFrame]);
 
   const items = useMemo(() => {
-    const text = query.trim().toLocaleLowerCase('fr');
-    return preview?.objects.filter(object => `${object.text ?? ''} ${describe(object)}`.toLocaleLowerCase('fr').includes(text)) ?? [];
+    const text = query.trim().toLocaleLowerCase(locale);
+    return preview?.objects.filter(object => `${object.text ?? ''} ${describe(object)}`.toLocaleLowerCase(locale).includes(text)) ?? [];
   }, [describe, preview, query]);
   const selectedTable = useMemo(() => {
     if (shared || selected.length !== 1) return;
     const layout = preview?.tableFields?.find(({ objectId }) => objectId === selected[0]);
     if (!layout) return;
     const table = preview?.objects.find(object => object.id === layout.objectId && object.type === 'table');
-    if (table) return { fields: layout.fields, headings: parseTableText(table.text)[0] };
+    if (table) return { table, layout, headings: parseTableText(table.text)[0] };
   }, [preview, selected, shared]);
 
   function move(action: 'in' | 'out' | 'fit' | 'center', object?: BoardObject) {
@@ -387,8 +402,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     if (object) setSelected([object.id]);
   }
 
-  if (error) return <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></p>;
-  if (!preview) return <p className="dialog-subtitle" role="status">Chargement de la version…</p>;
+  if (error) return <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Réessayer')}</button></p>;
+  if (!preview) return <p className="dialog-subtitle" role="status">{t('Chargement de la version…')}</p>;
   const { version, objects } = preview;
   const timelineMilestones = versionId !== undefined && version.kind !== 'automatic' ? preview.timelineMilestones : undefined;
   const background = isBoardBackground(preview.presentation?.background) ? preview.presentation.background : undefined;
@@ -396,19 +411,19 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const atEnd = index === frames.length - 1;
   const canGoBack = index > 0;
   const canGoForward = index >= 0 && !atEnd;
-  const label = index < 0 ? 'Lire les cadres' : playback?.playing ? 'Mettre en pause' : atEnd ? 'Relire les cadres' : 'Reprendre la lecture';
+  const label = index < 0 ? t('Lire les zones') : playback?.playing ? t('Mettre en pause') : atEnd ? t('Relire les zones') : t('Reprendre la lecture');
   const frameTitle = activeFrame?.text?.trim().replace(/\s+/gu, ' ').slice(0, 120);
-  const position = activeFrame ? `Cadre ${index + 1} sur ${frames.length}${frameTitle ? ` · ${frameTitle}` : ''}`
-    : `${frames.length} ${frames.length === 1 ? 'cadre' : 'cadres'}`;
+  const position = activeFrame ? `${t('Zone {number} sur {count}', { number: index + 1, count: frames.length })}${frameTitle ? ` · ${frameTitle}` : ''}`
+    : plural(frames.length, '1 zone', '{count} zones', { count: frames.length });
   return <>
-    <p className="dialog-subtitle">Révision {version.revision} · {version.objectCount} {version.objectCount === 1 ? 'objet' : 'objets'} · Lecture seule</p>
-    {checkError && <p className="field-hint" role="status">La vérification de l’accès à la relecture est momentanément indisponible.</p>}
-    {!!frames.length && <div className="version-preview-playback" ref={controls} role="group" aria-label="Lecture de la version">
+    <p className="dialog-subtitle">{t('Révision {revision}', { revision: version.revision })} · {plural(version.objectCount, '1 objet', '{count} objets', { count: version.objectCount })} · {t('Lecture seule')}</p>
+    {checkError && <p className="field-hint" role="status">{t('La vérification de l’accès à la relecture est momentanément indisponible.')}</p>}
+    {!!frames.length && <div className="version-preview-playback" ref={controls} role="group" aria-label={t('Lecture de la version')}>
       <div className="version-preview-playback-controls">
         <button className="button button-secondary" type="button" aria-disabled={!canGoBack} tabIndex={index < 0 ? -1 : undefined}
-          onClick={() => { if (canGoBack) showFrame(index - 1, false); }}>Cadre précédent</button>
+          onClick={() => { if (canGoBack) showFrame(index - 1, false); }}>{t('Zone précédente')}</button>
         <button className="button button-secondary" type="button" aria-disabled={!canGoForward} tabIndex={index < 0 ? -1 : undefined}
-          onClick={() => { if (canGoForward) showFrame(index + 1, false); }}>Cadre suivant</button>
+          onClick={() => { if (canGoForward) showFrame(index + 1, false); }}>{t('Zone suivante')}</button>
         <button className="button button-primary" type="button" onClick={() => {
           if (playback?.playing) pause();
           else showFrame(index < 0 || atEnd ? 0 : index, true);
@@ -417,32 +432,40 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       <p className="version-preview-frame-position" role="status">{position}</p>
     </div>}
     <div className="version-preview">
-      <div className="version-preview-canvas" role="region" aria-label="Canevas de la version">
-        <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} color="#bde9e1" brushPresets={defaultBrushPresets}
+      <div className="version-preview-canvas" role="region" aria-label={t('Canevas de la version')}>
+        <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
           onSelection={setSelected} onToolChange={idle} onOperation={idle} onPresence={idle} cameraCommand={camera} showCursors={false}
-          background={background} onManualNavigate={playback?.playing ? pause : undefined}/>
+          background={background} richTextFormats={richTextFormats} tagColors={tagColors} onManualNavigate={playback?.playing ? pause : undefined}/>
       </div>
-      <section className="version-preview-outline" aria-label="Objets de la version">
-        <label>Rechercher dans la version<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
+      <section className="version-preview-outline" aria-label={t('Objets de la version')}>
+        <label>{t('Rechercher dans la version')}<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
         {items.length ? <ul>
           {items.slice(0, 40).map(object => <li key={object.id}><button className="text-button" type="button" aria-pressed={selected.includes(object.id)}
             onClick={() => move('center', object)}>{object.text?.trim().slice(0, 90) || describe(object)}</button></li>)}
-        </ul> : <p className="dialog-subtitle">Aucun objet trouvé.</p>}
-        {items.length > 40 && <p className="dialog-subtitle">Affichage de 40 objets sur {items.length}.</p>}
+        </ul> : <p className="dialog-subtitle">{t('Aucun objet trouvé.')}</p>}
+        {items.length > 40 && <p className="dialog-subtitle">{t('Affichage de 40 objets sur {count}.', { count: items.length })}</p>}
       </section>
     </div>
-    {selectedTable && <section className="version-preview-table-fields" aria-label="Types des colonnes enregistrés">
-      <h3>Types des colonnes enregistrés</h3>
+    {selectedTable && <section className="version-preview-table-fields" aria-label={t('Types des colonnes enregistrés')}>
+      <h3>{t('Types des colonnes enregistrés')}</h3>
       <dl>
-        {selectedTable.fields.map((field, index) => <div key={field.id}>
-          <dt>{selectedTable.headings[index]?.trim() || `Colonne ${String.fromCharCode(65 + index)}`}</dt>
+        {selectedTable.layout.fields.map((field, index) => <div key={field.id}>
+          <dt>{selectedTable.headings[index]?.trim() || t('Colonne {letter}', { letter: String.fromCharCode(65 + index) })}</dt>
           <dd>{fieldKindLabels[field.kind]}</dd>
         </div>)}
       </dl>
     </section>}
+    {selectedTable?.layout.rowLayout && <section className="version-preview-table-fields" aria-label={t('Grille enregistrée')}>
+      <h3>{t('Grille enregistrée')}</h3>
+      {!tableTextFormats && <p className="field-hint">{t('Les styles des cellules sont inconnus sur ce serveur.')}</p>}
+      <TableEditor key={selectedTable.table.id} text={selectedTable.table.text} canEdit={false} canReplicateContent={false}
+        columnFields={{ generation: 0, fields: selectedTable.layout.fields, rowLayout: selectedTable.layout.rowLayout }}
+        richCells={tableTextFormats && { observedRevision: version.revision, formats: tableTextFormats.get(selectedTable.table.id) ?? null }}
+        onSave={() => false}/>
+    </section>}
     {timelineMilestones && <details className="version-preview-milestones">
-      <summary>Jalons de la version <span>{timelineMilestones.length}</span></summary>
-      {timelineMilestones.length ? <ul aria-label="Jalons enregistrés" tabIndex={0}>
+      <summary>{rich('Jalons de la version {count}', { count: <span>{timelineMilestones.length}</span> })}</summary>
+      {timelineMilestones.length ? <ul aria-label={t('Jalons enregistrés')} tabIndex={0}>
         {timelineMilestones.map(milestone => {
           const day = parseCalendarDay(milestone.date);
           return <li key={milestone.id}>
@@ -451,17 +474,18 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
             <span>{timelineMilestoneColorLabels[milestone.color]}</span>
           </li>;
         })}
-      </ul> : <p className="field-hint">Aucun jalon dans cette version.</p>}
+      </ul> : <p className="field-hint">{t('Aucun jalon dans cette version.')}</p>}
     </details>}
     <div className="version-preview-actions">
-      <div className="button-row" role="group" aria-label="Zoom de la version">
-        <button className="button button-secondary" type="button" onClick={() => move('out')} aria-label="Réduire le zoom de la version">−</button>
-        <button className="button button-secondary" type="button" onClick={() => move('in')} aria-label="Augmenter le zoom de la version">+</button>
-        <button className="button button-secondary" type="button" onClick={() => move('fit')}>Ajuster la vue</button>
+      <div className="button-row" role="group" aria-label={t('Zoom de la version')}>
+        <button className="button button-secondary" type="button" onClick={() => move('out')} aria-label={t('Réduire le zoom de la version')}>−</button>
+        <button className="button button-secondary" type="button" onClick={() => move('in')} aria-label={t('Augmenter le zoom de la version')}>+</button>
+        <button className="button button-secondary" type="button" onClick={() => move('fit')}>{t('Ajuster la vue')}</button>
       </div>
-      {onRestore && <button className="button button-primary" type="button" onClick={onRestore}>Restaurer en copie privée</button>}
+      {onRestore && <button className="button button-primary" type="button" onClick={onRestore}>{t('Restaurer en copie privée')}</button>}
     </div>
-    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe}/>}
+    {versionId !== undefined && comparison && <VersionComparison access={comparison} objects={objects} describe={describe}
+      savedFormats={richTextFormats} savedShapeLabels={preview.shapeLabels === true} savedCellFormats={tableTextFormats}/>}
     {versionId !== undefined && frames.length > 0 && <ReplaySharing boardId={boardId} accountId={accountId} versionId={versionId} request={request}/>}
     {versionEmbeds && versionId !== undefined && preview.version.kind !== 'automatic' && <VersionEmbedControls
       boardId={boardId} accountId={accountId} versionId={versionId} versionObjects={preview.objects} request={request}/>}

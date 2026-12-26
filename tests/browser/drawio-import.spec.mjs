@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { drawioPage as xmlPage, groupedDrawioFixture as groupedFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { registerByApi } from './support.mjs';
+import { drawioPage as xmlPage, drawioDocumentationUrl, linkedGroupedDrawioFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
+import { chooseContextCommand, chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, openExport, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'
@@ -37,7 +37,7 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
       if (request.method() === 'POST' && url.pathname === '/api/boards/import') imports.push(request);
     });
     const importButton = 'Importer un dessin Draw.io';
-    await button(page, importButton).click();
+    await chooseLibraryImport(page, 'Draw.io');
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const pick = (name, value) => dialog.getByLabel('Fichier Draw.io', { exact: true }).setInputFiles({
       name, mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(value, 'utf8'),
@@ -86,9 +86,9 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const payload = JSON.stringify(imports[0].postDataJSON());
     expect(payload).not.toMatch(/preuve-drawio-original|id-(rect|ellipse|connector|page)-source|lien\.drawio|<mxCell/u);
 
-    await button(page, 'Plan du tableau').click();
-    await page.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button').filter({ hasText: 'Littéral' }).click();
-    const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    await selectFromSearch(page, /^Littéral/u);
+    const properties = await showObjectProperties(page);
+    const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(rectangle.x + 24));
     await position.blur();
     await expect.poll(async () => (await json(await page.request.get(path))).objects.find(object => object.id === rectangle.id)?.x)
@@ -96,6 +96,7 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const changed = await json(await page.request.get(path));
     expect(changed.objects.find(object => object.id === connector.id)).toMatchObject({ fromId: rectangle.id, toId: circle.id });
     await button(page, 'Options du tableau').click();
+    await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('&lt;mon-texte&gt;');
@@ -104,13 +105,27 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
   } finally { await unrelated.close(); }
 });
 
-test('Draw.io imports groups with native movement, ungrouping and links across groups', async ({ page, browser, baseURL }) => {
+test('Draw.io imports linked shapes with native movement, ungrouping and links across groups', async ({ page, browser, baseURL }) => {
   const unrelated = await browser.newContext({ baseURL });
   try {
     const reader = await unrelated.newPage();
     await Promise.all([registerByApi(page, 'Camille Dessin'), registerByApi(reader, 'Compte sans accès')]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1280, height: 844 });
+    const destinationRequests = [];
+    await page.context().route(drawioDocumentationUrl, route => {
+      destinationRequests.push(route.request().url());
+      return route.fulfill({ contentType: 'text/plain', body: 'Documentation de recette Draw.io' });
+    });
+    await page.addInitScript(() => {
+      const create = URL.createObjectURL.bind(URL);
+      window.drawioPreviews = new Map();
+      URL.createObjectURL = blob => {
+        const url = create(blob);
+        if (blob.type === 'image/svg+xml') window.drawioPreviews.set(url, blob);
+        return url;
+      };
+    });
     await page.goto('/');
 
     const imports = [];
@@ -118,19 +133,37 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import') imports.push(request);
     });
     const importButton = 'Importer un dessin Draw.io';
-    await button(page, importButton).click();
+    await chooseLibraryImport(page, 'Draw.io');
     const dialog = page.getByRole('dialog', { name: importButton, exact: true });
     const file = dialog.getByLabel('Fichier Draw.io', { exact: true });
     const create = button(dialog, 'Créer le tableau');
-    await file.setInputFiles({ name: 'cycle.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(cyclicDrawioFixture) });
-    await expect(dialog.getByRole('alert')).toBeVisible();
-    await expect(create).toBeDisabled();
+    const pick = (name, source) => file.setInputFiles({ name, mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(source) });
+    const cell = '<mxCell vertex="1" parent="1"><mxGeometry width="40" height="24" as="geometry"/></mxCell>';
+    const invalid = [
+      [cyclicDrawioFixture, /cycle/u],
+      [xmlPage(`<UserObject id="a" onfocus="refused" link="${drawioDocumentationUrl}">${cell}</UserObject>`), /attribut de l’enveloppe/u],
+      [xmlPage(`<UserObject id="a" link="${drawioDocumentationUrl}">${cell.replace('vertex=', `href="${drawioDocumentationUrl}" vertex=`)}</UserObject>`), /contenus actifs/u],
+      [xmlPage(`<UserObject xmlns="urn:test" id="a" link="${drawioDocumentationUrl}">${cell}</UserObject>`), /non pris en charge/u],
+      [`<mxGraphModel><root/><object id="a" link="${drawioDocumentationUrl}">${cell}</object></mxGraphModel>`, /appartenir aux cellules/u],
+      [`<mxfile><diagram>${linkedGroupedDrawioFixture}</diagram><diagram>${xmlPage(`<object id="a" link="data:page/id,previous">${cell}</object>`)}</diagram></mxfile>`, /adresse HTTP ou HTTPS/u],
+    ];
+    for (const [index, [source, error]] of invalid.entries()) {
+      await pick(`invalide-${index}.drawio`, source);
+      await expect(dialog.getByRole('alert')).toHaveText(error);
+      await expect(create).toBeDisabled();
+      await expect(dialog.getByRole('img', { name: 'Aperçu du dessin Draw.io', exact: true })).toHaveCount(0);
+    }
     expect(imports).toHaveLength(0);
+    expect(destinationRequests).toEqual([]);
 
-    await file.setInputFiles({ name: 'groupes.drawio', mimeType: 'application/vnd.jgraph.mxfile', buffer: Buffer.from(groupedFixture) });
+    await pick('groupes.drawio', linkedGroupedDrawioFixture);
     const preview = dialog.getByRole('img', { name: 'Aperçu du dessin Draw.io', exact: true });
     await expect(preview).toBeVisible();
     await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    const svg = await preview.evaluate(node => window.drawioPreviews.get(node.getAttribute('src')).text());
+    expect(svg).toContain('>For</tspan>');
+    expect(svg).not.toContain(drawioDocumentationUrl);
+    expect(svg).not.toMatch(/<a[\s>]/u);
     expect(imports).toHaveLength(0);
     const [created] = await Promise.all([page.waitForResponse(item => item.request().method() === 'POST'
       && new URL(item.url()).pathname === '/api/boards/import'), create.click()]);
@@ -151,6 +184,7 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     const inside = find('Lien interne');
     const across = find('Lien entre groupes');
     expect(initial).toHaveLength(8);
+    expect(a.linkUrl).toBe(drawioDocumentationUrl);
     expect(a.groupId).toEqual(expect.any(String));
     expect([b.groupId, c.groupId, inside.groupId]).toEqual([a.groupId, a.groupId, a.groupId]);
     expect(d.groupId).toEqual(e.groupId);
@@ -161,17 +195,33 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     expect(across).toMatchObject({ type: 'connector', fromId: a.id, toId: d.id });
     expect(across.groupId).toBeUndefined();
 
-    const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    let camera;
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') camera = frame.view;
+    }));
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     const selectA = async () => {
-      if (!(await plan.isVisible())) await button(page, 'Plan du tableau').click();
-      await plan.getByRole('button', { name: /^Forme A/u }).click();
-      await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+      const query = (await openBoardSearch(page)).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+      await query.fill('Forme A');
+      await query.press('Enter');
+      await expect(page.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+      await expect(query).toBeFocused();
+      await showObjectProperties(page);
     };
     await selectA();
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
-    await canvas.click({ position: { x: Math.floor(bounds.width / 2), y: Math.floor(bounds.height / 2) } });
+    const centerOf = object => camera && {
+      x: Math.floor(bounds.width / 2 + (object.x + object.w / 2 - camera.x) * camera.zoom),
+      y: Math.floor(bounds.height / 2 + (object.y + object.h / 2 - camera.y) * camera.zoom),
+    };
+    await expect.poll(() => Math.abs((centerOf(a)?.x ?? 0) - bounds.width / 2)).toBeLessThan(400);
+    await canvas.click({ position: centerOf(a) });
+    await canvas.press('Shift+F10');
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
     await expect(properties.getByText('4 objets', { exact: true })).toBeVisible();
     const firstGroup = [a, b, c, inside];
     const firstGroupIds = firstGroup.map(object => object.id);
@@ -195,8 +245,21 @@ test('Draw.io imports groups with native movement, ungrouping and links across g
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect(await positions()).toEqual(finalPositions);
     const final = await objects();
+    expect(final.find(object => object.id === a.id).linkUrl).toBe(drawioDocumentationUrl);
     expect(final.find(object => object.id === inside.id)).toMatchObject({ fromId: a.id, toId: b.id, groupId: null });
     expect(final.find(object => object.id === across.id)).toMatchObject({ fromId: a.id, toId: d.id });
     expect(final.find(object => object.id === d.id).groupId).toBe(d.groupId);
+    await selectA();
+    await properties.locator('summary').filter({ hasText: /^Liens et actions$/u }).click();
+    const destination = properties.getByRole('link', { name: /Ouvrir le lien associé/u });
+    await expect(destination).toHaveAttribute('href', drawioDocumentationUrl);
+    expect(destinationRequests).toEqual([]);
+    await destination.click();
+    const warning = page.getByRole('dialog', { name: /^Ouvrir ce/u });
+    await expect(warning.locator('.link-warning__site')).toHaveText(new URL(await destination.getAttribute('href')).host);
+    const [popup] = await Promise.all([page.waitForEvent('popup'), warning.getByRole('link', { name: /^Ouvrir/u }).click()]);
+    try { await expect(popup.getByText('Documentation de recette Draw.io')).toBeVisible(); }
+    finally { await popup.close(); }
+    expect(destinationRequests).toEqual([drawioDocumentationUrl]);
   } finally { await unrelated.close(); }
 });

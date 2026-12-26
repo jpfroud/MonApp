@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { makeBoard, registerByApi } from './support.mjs';
+import { chooseOrganization } from './home-support.mjs';
 
-const settingsTitle = 'Classification par défaut de l’espace';
+const settingsTitle = 'Classification par défaut du salon';
 const settingName = 'Niveau par défaut pour les nouveaux tableaux';
 const organizationName = 'Organisation des projets classifiés';
 const overrideName = 'Espace projet sensible';
@@ -12,7 +13,7 @@ const internalLevel = level('internal', 'Usage interne', 'teal');
 const restrictedLevel = level('restricted', 'Accès restreint', 'red');
 const describeLevel = ({ id, name }) => ({ id, name });
 const catalog = { labels: [publicLevel, internalLevel, restrictedLevel], defaultId: internalLevel.id };
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const spaceEndpoint = id => `/api/spaces/${id}/classification-default`;
 
@@ -22,11 +23,13 @@ async function json(response, status = 200) {
 }
 
 async function chooseSpace(page, organizationId, name) {
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  const spaces = page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true });
+  await chooseOrganization(page, organizationId);
+  const spaces = page.getByRole('list', { name: 'Accès rapide aux salons', exact: true });
   const target = button(spaces, name);
   await target.click();
-  await expect(target).toHaveAttribute('aria-pressed', 'true');
+  await expect(target).toHaveAttribute('aria-current', 'true');
+  const settings = page.getByRole('button', { name: 'Accès et réglages', exact: true });
+  if (await settings.isVisible()) await settings.click();
 }
 
 test('a space default survives a stale owner edit and applies only to future boards in that space', async ({ page, browser, baseURL }) => {

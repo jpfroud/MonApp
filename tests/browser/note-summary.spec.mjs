@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Synthétiser la sélection';
 const title = 'Synthèse de la sélection';
@@ -11,7 +11,7 @@ const rewrite = 'Le rendez-vous passe à vendredi.';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog', { name: title, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
-const palette = page => page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
+const palette = page => page.getByRole('dialog', { name: 'Actions', exact: true });
 const excerptList = page => dialog(page).getByRole('list', { name: 'Extraits et sources', exact: true });
 const boardPath = id => '/api/boards/' + id;
 
@@ -37,12 +37,20 @@ async function open(page, id) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
+
 async function openSummary(page, command = false) {
   await canvas(page).press('Control+a');
   if (command) {
     await canvas(page).press('/');
   } else {
-    await button(page.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showSelectionProperties(page);
   }
   const host = command ? palette(page) : page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(host, label).click();
@@ -50,7 +58,7 @@ async function openSummary(page, command = false) {
 }
 
 async function boardWriter(page, baseURL, boardId) {
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   if (!cookie) throw new Error('Session de recette manquante.');
   const peer = connectBoard(baseURL, boardId, cookie.name + '=' + cookie.value);
   await peer.open;
@@ -141,7 +149,7 @@ test('a live classification change purges the editor preview and preserves the o
     const editor = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Ciel Classification'), registerByApi(editor, 'Lou Édition')]);
     const { user } = await json(await page.request.get('/api/auth/me'));
-    const headers = { 'X-MonApp-Account': user.id };
+    const headers = { 'X-Canevif-Account': user.id };
     const { organization } = await json(await page.request.post('/api/organizations', { data: { name: 'Notes classifiées' } }), 201);
     const root = '/api/organizations/' + organization.id;
     const internal = { id: 'internal', name: 'Interne', description: '', color: 'blue', guidelineUrl: null };
@@ -195,7 +203,7 @@ test('an expired organization proof removes an open preview with the protected s
       }
       if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
         const { purpose, draftScope } = JSON.parse(init.body);
-        if (purpose === 'outbox' && new Headers(init.headers).get('X-MonApp-Account') === userId) {
+        if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
           return Promise.resolve(Response.json({ mode: 'sso', userId, boardId, organizationId, purpose, draftScope,
             keyId: 'clock-test-summary-key', key, leaseMs: budget }));
         }

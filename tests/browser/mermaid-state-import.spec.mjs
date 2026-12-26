@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, openExport, showObjectProperties } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 
@@ -19,6 +19,7 @@ const diagram = [
 
 async function svgLabelPosition(page, text) {
   await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const source = await readFile(await download.path(), 'utf8');
   return page.evaluate(({ source, text }) => {
@@ -35,7 +36,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
   const writes = [];
   const boardWrite = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/boards/import';
   page.on('request', request => { if (boardWrite(request)) writes.push(request); });
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const dialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   const title = 'États de livraison';
   await dialog.getByLabel('Nom du tableau', { exact: true }).fill(title);
@@ -78,8 +79,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
 
   const previous = await svgLabelPosition(page, 'À revoir');
   expect(previous).not.toBeNull();
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  await plan.getByRole('button', { name: /^Vérification & relecture/u }).click();
+  await selectFromSearch(page, /^Vérification & relecture/u, { properties: true });
   const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
   await position.fill(String(state.x + 96));
   await position.blur();
@@ -90,6 +90,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
 
 async function svgLabelPositions(page, labels) {
   await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const source = await readFile(await download.path(), 'utf8');
   return page.evaluate(({ source, labels }) => {
@@ -108,12 +109,20 @@ async function hitTransition(page, objects, name) {
   const left = Math.min(...bounds.map(box => box.x)), top = Math.min(...bounds.map(box => box.y));
   const right = Math.max(...bounds.map(box => box.x + box.w)), bottom = Math.max(...bounds.map(box => box.y + box.h));
   const canvas = page.getByTestId('board-canvas');
-  await button(page, 'Ajuster au contenu (0)').click();
-  const { width, height } = await canvas.evaluate(element => ({ width: element.clientWidth, height: element.clientHeight }));
-  const zoom = Math.max(.12, Math.min(1, (width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)));
+  // Le volet flottant recouvre une partie du canevas.
+  const close = button(page, 'Fermer le volet');
+  if (await close.isVisible()) await close.click();
+  await button(page, 'Tout afficher (0)').click();
+  const free = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const canvas = box('[data-testid="board-canvas"]');
+    const x = Math.ceil(box('.board-toolbar').right) - canvas.left, y = box('.board-header').bottom - canvas.top;
+    return { x, y, width: canvas.width - x, height: box('.board-bottom').top - canvas.top - y };
+  });
+  const zoom = Math.max(.12, Math.min(1, (free.width - 64) / Math.max(1, right - left), (free.height - 64) / Math.max(1, bottom - top)));
   const { x, y } = geometry.labelCenter;
-  await canvas.click({ position: { x: width / 2 + (x - (left + right) / 2) * zoom, y: height / 2 + (y - (top + bottom) / 2) * zoom } });
-  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(name);
+  await canvas.click({ position: { x: free.x + free.width / 2 + (x - (left + right) / 2) * zoom, y: free.y + free.height / 2 + (y - (top + bottom) / 2) * zoom } });
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(name);
 }
 
 test('parallel transitions and loops are selectable and follow remote geometry and topology changes', async ({ page, baseURL }) => {
@@ -129,7 +138,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     'Alpha --> Alpha: Pause',
     'Alpha --> Alpha: Relance',
   ].join('\n');
-  await button(page, 'Importer un diagramme').click();
+  await chooseLibraryImport(page, 'Mermaid');
   const importDialog = page.getByRole('dialog', { name: 'Importer un diagramme Mermaid', exact: true });
   await importDialog.getByLabel('Nom du tableau', { exact: true }).fill('Voies des transitions');
   await importDialog.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill(diagram);
@@ -163,7 +172,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
   await hitTransition(page, first.objects, 'Pause');
   await hitTransition(page, first.objects, 'Relance');
 
-  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
+  const cookie = (await page.context().cookies(baseURL)).find(item => item.name === 'canevif_session');
   const writer = connectBoard(baseURL, board.id, cookie.name + '=' + cookie.value);
   try {
     await writer.open;
@@ -184,7 +193,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, moved.objects, 'Relance');
 
     const reduced = await write({ kind: 'delete', objectId: removed.id });
-    await button(page, 'Plan du tableau').click();
+    await openBoardSearch(page);
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage bis/u })).toHaveCount(0);
     const reducedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour']);
     expect(Object.keys(reducedLabels)).toHaveLength(2);
@@ -192,7 +201,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, reduced.objects, 'Retour');
 
     const enlarged = await write({ kind: 'create', object: { ...removed, id: randomUUID(), text: 'Passage rétabli' } });
-    await button(page, 'Plan du tableau').click();
+    await openBoardSearch(page);
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage rétabli/u })).toBeVisible();
     const expandedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour', 'Passage rétabli']);
     expect(Object.keys(expandedLabels)).toHaveLength(3);

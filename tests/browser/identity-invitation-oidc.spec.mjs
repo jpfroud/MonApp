@@ -4,18 +4,20 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { armTool, showObjectProperties } from './support.mjs';
+import { showHome } from './home-support.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 const organizationRedemption = '/api/organization-invites/redeem';
 const boardRedemption = '/api/invites/redeem';
 const verifyPath = '/api/auth/oidc/verify';
 const completePath = '/api/auth/oidc/complete-verification';
-const intentKey = 'monapp-oidc-invitation';
+const intentKey = 'canevif-oidc-invitation';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -36,8 +38,8 @@ function startApp(dbPath, env, allowPolicy) {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = 'test';
   try {
-    const issuer = new URL(env.MONAPP_OIDC_ISSUER);
-    return createMonAppServer({ dbPath, secureCookies: true, authRateLimit: false, oidcTest: {
+    const issuer = new URL(env.CANEVIF_OIDC_ISSUER);
+    return createCanevifServer({ dbPath, secureCookies: true, authRateLimit: false, oidcTest: {
       env, allowOrganizationSsoPolicySlice: allowPolicy, fetch(input, options) {
         const target = new URL(input);
         if (target.origin !== issuer.origin || !target.pathname.startsWith(issuer.pathname + '/') || options.redirect !== 'error') {
@@ -71,7 +73,7 @@ test('protected organization and board invitations resume once through real loop
   const tls = { key, cert };
   const appTls = createServer(tls, (request, response) => {
     if (request.url === organizationRedemption || request.url === boardRedemption) {
-      response.once('finish', () => redeems.push({ path: request.url, status: response.statusCode, account: request.headers['x-monapp-account'] }));
+      response.once('finish', () => redeems.push({ path: request.url, status: response.statusCode, account: request.headers['x-canevif-account'] }));
     }
     app.server.emit('request', request, response);
   });
@@ -90,10 +92,10 @@ test('protected organization and board invitations resume once through real loop
     const [appPort, providerPort] = await Promise.all([listen(appTls), listen(providerTls)]);
     const origin = `https://127.0.0.1:${appPort}`;
     const issuer = `https://127.0.0.1:${providerPort}/mock`;
-    const clientId = `monapp-${randomUUID()}`;
+    const clientId = `canevif-${randomUUID()}`;
     const clientSecret = randomUUID();
-    const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_OIDC_ISSUER: issuer,
-      MONAPP_OIDC_CLIENT_ID: clientId, MONAPP_OIDC_CLIENT_SECRET: clientSecret };
+    const env = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer,
+      CANEVIF_OIDC_CLIENT_ID: clientId, CANEVIF_OIDC_CLIENT_SECRET: clientSecret };
     provider = createOidcTestProvider({ issuer, clientId, clientSecret,
       redirectUri: origin + '/api/auth/oidc/callback', subject: 'recette-invitation-meme-compte' });
     app = startApp(database.path, env, false);
@@ -109,7 +111,7 @@ test('protected organization and board invitations resume once through real loop
     const password = `Qa-${randomUUID()}`;
     const credentials = { email: `${randomUUID()}@example.test`, password };
     async function post(actor, path, data, status, accountId) {
-      const sent = await actor.request.post(path, { data, headers: { Origin: origin, ...(accountId && { 'X-MonApp-Account': accountId }) } });
+      const sent = await actor.request.post(path, { data, headers: { Origin: origin, ...(accountId && { 'X-Canevif-Account': accountId }) } });
       expect(sent.status()).toBe(status);
       return sent.json();
     }
@@ -148,7 +150,7 @@ test('protected organization and board invitations resume once through real loop
     } finally { db.close(); }
     app = startApp(database.path, env, true);
 
-    const pin = { 'X-MonApp-Account': invitee.id };
+    const pin = { 'X-Canevif-Account': invitee.id };
     async function sessionMethod(actor, expected) {
       const read = await actor.request.get('/api/auth/sessions');
       expect(read.status()).toBe(200);
@@ -181,7 +183,7 @@ test('protected organization and board invitations resume once through real loop
       ]);
       for (const response of [begun, completed, granted]) {
         expect(response.status()).toBe(200);
-        expect(await response.request().headerValue('x-monapp-account')).toBe(invitee.id);
+        expect(await response.request().headerValue('x-canevif-account')).toBe(invitee.id);
       }
       expect(begun.request().postDataJSON()).toEqual({});
       expect(completed.request().postDataJSON()).toEqual({});
@@ -208,7 +210,7 @@ test('protected organization and board invitations resume once through real loop
     expect(activeLinks()).toEqual({ organization: 1, board: 1 });
     const admitted = await verifyAndRedeem(orgPage, organizationRedemption, orgToken);
     expect(admitted.organization.id).toBe(organization.id);
-    await expect(orgPage.getByRole('heading', { name: 'Espaces privés', exact: true })).toBeVisible();
+    await showHome(orgPage, 'Salons');
     expect(await orgPage.evaluate(key => sessionStorage.getItem(key) === null, intentKey)).toBe(true);
     expect(activeLinks()).toEqual({ organization: 0, board: 1 });
     expect((await recipient.request.get(boardPath, { headers: pin })).status()).toBe(404);
@@ -290,7 +292,7 @@ test('protected organization and board invitations resume once through real loop
       expect(keyReceipt.key).not.toEqual(accountKey);
       const localDrafts = () => boardPage.evaluate(async ({ userId, boardId }) => {
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open('monapp-drafts', 1);
+          const request = indexedDB.open('canevif-drafts', 1);
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -316,7 +318,7 @@ test('protected organization and board invitations resume once through real loop
       legacyKey, encoder.encode(JSON.stringify({ atomic: false, operations: [legacyOperation] })));
       const legacySequence = await boardPage.evaluate(async ({ iv, ciphertext, ...row }) => {
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open('monapp-drafts', 1);
+          const request = indexedDB.open('canevif-drafts', 1);
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -334,7 +336,7 @@ test('protected organization and board invitations resume once through real loop
 
       await boardPage.reload();
       await expect(boardPage.locator('#connection-status')).toContainText('Synchronisation');
-      const protectedScope = '\u0000monapp-sso:' + JSON.stringify([draftScope, keyReceipt.keyId]);
+      const protectedScope = '\u0000canevif-sso:' + JSON.stringify([draftScope, keyReceipt.keyId]);
       await expect.poll(async () => (await localDrafts()).map(({ id, scope, sequence }) => ({ id, scope, sequence })))
         .toEqual([{ id: legacyId, scope: protectedScope, sequence: legacySequence }]);
 
@@ -344,7 +346,7 @@ test('protected organization and board invitations resume once through real loop
       await expect(boardPage.locator('#connection-status')).toContainText('Hors ligne');
       const canvas = boardPage.getByTestId('board-canvas');
       await expect(canvas).toBeVisible();
-      await boardPage.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(boardPage, 'n');
       await canvas.click({ position: { x: 350, y: 230 } });
       const text = boardPage.getByTestId('canvas-text-editor');
       await expect(text).toBeVisible();
@@ -378,7 +380,7 @@ test('protected organization and board invitations resume once through real loop
         verification(boardPage).click(),
       ]);
       expect(renewed.status()).toBe(200);
-      expect(await renewed.request().headerValue('x-monapp-account')).toBe(invitee.id);
+      expect(await renewed.request().headerValue('x-canevif-account')).toBe(invitee.id);
       expect((await renewed.json()).user.id).toBe(invitee.id);
       expect(new URL(reopened.url()).searchParams.get('account')).toBe(invitee.id);
       await expect(boardPage).toHaveURL(boardUrl);
@@ -396,9 +398,9 @@ test('protected organization and board invitations resume once through real loop
     await test.step('the existing grid editor saves and reads a view with the real scoped key endpoint', async () => {
       const canvas = boardPage.getByTestId('board-canvas');
       await canvas.press('Control+k');
-      const palette = boardPage.getByRole('dialog', { name: 'Palette de commandes', exact: true });
-      await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill('Grille');
-      await palette.getByRole('button', { name: 'Grille', exact: true }).click();
+      const palette = boardPage.getByRole('dialog', { name: 'Actions', exact: true });
+      await palette.getByRole('searchbox', { name: 'Rechercher une action', exact: true }).fill('Tableau');
+      await palette.getByRole('button', { name: 'Tableau', exact: true }).click();
       await canvas.click({ position: { x: 290, y: 170 } });
       let tableId;
       await expect.poll(async () => {
@@ -408,6 +410,7 @@ test('protected organization and board invitations resume once through real loop
         return Boolean(tableId);
       }).toBe(true);
       await boardPage.goto(origin + '/?board=' + board.id + '#object=' + tableId);
+      await showObjectProperties(boardPage);
       const panel = boardPage.getByRole('region', { name: 'Données du tableau', exact: true });
       const summary = panel.getByText('Vues sur cet appareil', { exact: true });
       const viewName = 'Vue vérifiée ' + randomUUID();
@@ -416,12 +419,13 @@ test('protected organization and board invitations resume once through real loop
       await summary.click();
       const issued = await issuing;
       expect(issued.status()).toBe(200);
-      expect(await issued.request().headerValue('x-monapp-account')).toBe(invitee.id);
+      expect(await issued.request().headerValue('x-canevif-account')).toBe(invitee.id);
       expect(await issued.json()).toMatchObject({ mode: 'sso', purpose: 'table-views', userId: invitee.id, boardId: board.id });
       await panel.getByLabel('Nom de la nouvelle vue', { exact: true }).fill(viewName);
       await panel.getByRole('button', { name: 'Enregistrer la vue actuelle', exact: true }).click();
       await expect(panel.getByRole('status').filter({ hasText: 'Vue enregistrée.' })).toBeVisible();
       await boardPage.reload();
+      await showObjectProperties(boardPage);
       await summary.click();
       const saved = panel.getByRole('combobox', { name: 'Vue enregistrée', exact: true });
       await expect(saved.locator('option').filter({ hasText: viewName })).toHaveCount(1);

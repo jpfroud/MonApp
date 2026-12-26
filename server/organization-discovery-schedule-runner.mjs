@@ -14,11 +14,11 @@ export function runOrganizationDiscoverySchedule({ claim, scan, finish, fail }, 
     } catch (error) {
       if (signal.aborted) return;
       if (!job || ![404, 429, 503].includes(error?.status)) {
-        console.error('MonApp discovery schedule:', error?.code ?? error?.name ?? 'unknown');
+        console.error('Canevif discovery schedule:', error?.code ?? error?.name ?? 'unknown');
       }
       if (!job) return;
       try { fail(job); }
-      catch (retryError) { console.error('MonApp discovery retry:', retryError.code ?? retryError.name); }
+      catch (retryError) { console.error('Canevif discovery retry:', retryError.code ?? retryError.name); }
     }
   }
 

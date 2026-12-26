@@ -1,4 +1,5 @@
 import { invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const roomChatTextLimit = 1000;
 export const roomChatBodyLimit = 8 * 1024;
@@ -40,7 +41,7 @@ export function roomChatInput(value) {
   const { id, text } = requireRecord(value);
   if (Object.keys(value).length !== 2 || typeof id !== 'string' || !uuid.test(id)) throw invalid('Identifiant de message invalide.');
   if (typeof text !== 'string' || text.length > roomChatTextLimit || !text.isWellFormed() || controls.test(text)) {
-    throw invalid(`Le message accepte jusqu’à ${roomChatTextLimit} caractères.`);
+    throw invalid(phrase('Le message accepte jusqu’à {max} caractères.', { max: roomChatTextLimit }));
   }
   const content = text.replace(/\r\n?/gu, '\n').trim();
   if (!content) throw invalid('Écrivez un message avant de l’envoyer.');

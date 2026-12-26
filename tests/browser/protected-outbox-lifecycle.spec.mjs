@@ -1,13 +1,13 @@
 import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { armTool, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
-const noteTool = page => page.getByRole('button', { name: 'Note (N)', exact: true });
+const noteTool = page => page.getByRole('button', { name: 'Post-it (N)', exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const status = page => page.locator('#connection-status');
-const ssoLane = (scope, keyId) => '\u0000monapp-sso:' + JSON.stringify([scope, keyId]);
+const ssoLane = (scope, keyId) => '\u0000canevif-sso:' + JSON.stringify([scope, keyId]);
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -28,7 +28,7 @@ async function makeBoard(owner) {
 async function localRows(page, additions = []) {
   return page.evaluate(async rows => {
     const database = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('monapp-drafts', 1);
+      const open = indexedDB.open('canevif-drafts', 1);
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
       open.onupgradeneeded = () => open.transaction.abort();
@@ -49,7 +49,7 @@ async function localRows(page, additions = []) {
 }
 
 async function writeNote(page, label, offset = 0) {
-  await noteTool(page).click();
+  await armTool(page, 'n');
   await canvas(page).click({ position: { x: 350 + offset, y: 230 } });
   const input = page.getByTestId('canvas-text-editor');
   await input.fill(label);
@@ -93,7 +93,7 @@ async function protectedEditor(page, board, { firstLeaseMs = 30_000, nextLeaseMs
       const url = new URL(String(input), location.origin);
       if (url.origin !== location.origin || url.pathname !== config.path + '/local-data-key') return fetchNetwork(input, init);
       const { purpose, draftScope } = JSON.parse(init.body);
-      const pin = new Headers(init.headers).get('X-MonApp-Account');
+      const pin = new Headers(init.headers).get('X-Canevif-Account');
       const leaseMs = grants.requests.length ? config.nextLeaseMs : config.firstLeaseMs;
       grants.requests.push({ method: init.method, pin, body: JSON.parse(init.body), leaseMs });
       if (grants.holdNext) {
@@ -204,7 +204,7 @@ test('suspends editing when only the outbox key expires and resumes after fetchi
     await page.clock.fastForward(30_500);
     await expect.poll(async () => (await editor.requests()).length).toBe(2);
     await expect(canvas(page)).toBeVisible();
-    await expect(noteTool(page)).toBeDisabled();
+    await expect(noteTool(page)).toHaveCount(0);
     expect(await localRows(page)).toEqual([]);
   } finally {
     await page.evaluate(() => {
@@ -238,7 +238,7 @@ test('a live editor downgrade purges all ciphertext for the revoked draft scope 
     const scope = { userId: editor.user.id, boardId: board.id };
     const obsoleteLanes = [
       { ...scope, id: randomUUID(), scope: draftScope },
-      { ...scope, id: randomUUID(), scope: '\u0000monapp-table-fields:' + draftScope },
+      { ...scope, id: randomUUID(), scope: '\u0000canevif-table-fields:' + draftScope },
       { ...scope, id: randomUUID(), scope: ssoLane(draftScope, 'historical-revoked-key') },
     ];
     const retained = [
@@ -254,14 +254,14 @@ test('a live editor downgrade purges all ciphertext for the revoked draft scope 
       await writeNote(page, 'Écriture interrompue par le retrait', 180);
       await held.entered();
       await json(await share('viewer'));
-      await expect(noteTool(page)).toBeDisabled();
+      await expect(noteTool(page)).toHaveCount(0);
       await expect(canvas(page)).toBeVisible();
-      const sessionBoard = await json(await page.request.get(path, { headers: { 'X-MonApp-Account': editor.user.id } }));
+      const sessionBoard = await json(await page.request.get(path, { headers: { 'X-Canevif-Account': editor.user.id } }));
       expect(sessionBoard.board.role).toBe('viewer');
       expect(sessionBoard.draftScope).toBeUndefined();
       expect(sessionBoard.revision).toBe(0);
       const denied = await json(await page.request.post(path + '/local-data-key', {
-        headers: { 'X-MonApp-Account': editor.user.id }, data: { purpose: 'outbox', draftScope },
+        headers: { 'X-Canevif-Account': editor.user.id }, data: { purpose: 'outbox', draftScope },
       }), 403);
       expect(denied).toMatchObject({ code: 'forbidden' });
       expect(denied).not.toHaveProperty('key');

@@ -1,0 +1,686 @@
+import { sealedName } from '../../server/former-name.mjs';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { createStore } from '../../server/store.mjs';
+import { stickyTagLimit } from '../../server/sticky-tags.mjs';
+import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
+import { visitorSessionHash } from '../../server/visitor-links.mjs';
+import { visitorHistoryV13Table } from '../../server/visitor-note-history.mjs';
+import { installContracts } from '../support/contracts.mjs';
+import { copyBase } from '../support/copies.mjs';
+import { temporaryDatabase } from './support.mjs';
+
+const options = { visitorLinksEnabled: true, visitorContributionEnabled: true, visitorHistoryV13StylesEnabled: true };
+const schemaVersion = db => db.prepare('PRAGMA schema_version').get().schema_version;
+const schema = db => db.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name`).all();
+const historyRows = (db, author) => db.prepare(`SELECT * FROM ${visitorHistoryV13Table} WHERE author_id = ? ORDER BY original_revision`).all(author);
+
+/** Les deux premiers gestes datent d’avant l’historique V13 ; les services ouverts ensuite l’ont tous. */
+async function fixture(t, { contract = true } = {}) {
+  const database = await temporaryDatabase();
+  const resources = [];
+  t.after(async () => {
+    try { for (const resource of resources.reverse()) resource.close(); }
+    finally { await database.close(); }
+  });
+  const open = create => {
+    const resource = create(database.path);
+    resources.push(resource);
+    return resource;
+  };
+  const initial = createStore(database.path, {}, {}, undefined, options);
+  const owner = initial.createUser('Membre', 'visitor-v13@example.test', 'fixture-unused');
+  const board = initial.createBoard(owner.id, 'Historique visiteur V13');
+  const link = initial.visitorLinks.create(board.id, owner.id, 60 * 60 * 1000, null, 'contribute');
+  const { token } = initial.visitorLinks.redeem(link.token, null);
+  const actor = { sessionHash: visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } }), linkId: link.link.id };
+  const db = open(path => new DatabaseSync(path));
+  const openStore = (styles, copy) => open(path => createStore(copy ?? path, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: styles }));
+  const snapshot = store => store.visitorLinks.snapshot(actor.sessionHash, null, actor.linkId);
+  function write(store, input) {
+    const request = visitorNoteOperation(input);
+    const [state] = store.visitorLinks.liveStates([actor]);
+    return store.visitorLinks.writeNote(actor.sessionHash, actor.linkId, request, state.scope).receipt;
+  }
+  const note = { id: randomUUID(), type: 'sticky', text: 'Départ', x: 0, y: 0, w: 188, h: 160 };
+  const created = write(initial, { id: randomUUID(), kind: 'create', object: note });
+  const edited = write(initial, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, expected: { text: note.text }, patch: { text: 'Suite' } });
+  const author = db.prepare('SELECT author_id FROM board_visitor_operations WHERE board_id = ? ORDER BY revision DESC LIMIT 1').get(board.id).author_id;
+  initial.close();
+  if (contract) installContracts(db, 'visitor-history-v13');
+  const first = openStore(true);
+  const second = openStore(true);
+  const state = store => store.snapshot(board.id, owner.id);
+  function seedV13() {
+    // Synthetic stand-in for a future V13 action. This bridge itself never offers one.
+    db.prepare(`INSERT INTO ${visitorHistoryV13Table} SELECT * FROM board_visitor_note_history_v5 WHERE author_id = ?`).run(author);
+    assert.equal(historyRows(db, author).length, 2);
+  }
+  return { path: database.path, db, openStore, first, second, owner, board, note, created, edited, author, actor, snapshot, write, state, seedV13,
+    archive: name => join(dirname(database.path), name + '.sqlite') };
+}
+
+function seedAppearanceAction(f, before, after, field = 'tags') {
+  const { db, note, author, board, first } = f;
+  const current = f.state(first);
+  const revision = current.revision + 1;
+  const id = randomUUID();
+  const time = new Date().toISOString();
+  const source = current.objects.find(object => object.id === note.id);
+  const next = { ...source, [field]: after };
+  if (after === null) delete next[field];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(next), board.id, note.id);
+    db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, board.id);
+    const payload = { id, kind: 'update', objectId: note.id, patch: { [field]: after }, visitorHistoryVersion: 13, visitorStickyAppearanceField: field };
+    db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(board.id, revision, author, id, 'fixture', note.id, f.created.createdRevision, JSON.stringify(payload), time);
+    db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify({ [field]: before }));
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { id, revision };
+}
+
+function writeTagHistory(f, store, kind, target, requestId = randomUUID()) {
+  const input = { id: requestId, kind, targetOperationId: target, stickyAppearanceField: 'tags' };
+  const request = visitorNoteOperation(input, ...Array(9).fill(false), true);
+  const [state] = store.visitorLinks.liveStates([f.actor]);
+  return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+}
+
+function tagSnapshot(f, store, capabilities = { stickyTagsHistory: true }) {
+  return store.visitorLinks.projectionSnapshot(f.actor.sessionHash, f.actor.linkId, capabilities);
+}
+
+test('a tags-history bridge restores exact absence, exposes only negotiated heads and deduplicates compensation', async t => {
+  const f = await fixture(t);
+  f.seedV13();
+  const tags = ['Priorité', 'Budget'];
+  const action = seedAppearanceAction(f, null, tags);
+  const { first, second, note, owner, board } = f;
+  const initial = tagSnapshot(f, first);
+  assert.deepEqual(initial.snapshot.objects[0].tags, tags);
+  assert.equal(initial.snapshot.contribution.history.undo, action.id);
+  assert.deepEqual(initial.snapshot.contribution.stickyTagsHistory.history, { undo: true, redo: false });
+  const legacy = tagSnapshot(f, second, {});
+  assert.equal(legacy.snapshot.contribution.history.undo, null);
+  assert.equal(legacy.snapshot.contribution.stickyTagsHistory, undefined);
+  assert.throws(() => f.write(second, { id: randomUUID(), kind: 'undo', targetOperationId: action.id }), { code: 'visitor_history_unavailable' });
+  assert.throws(() => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id, stickyAppearanceField: 'tags',
+    expectedCreatedRevision: f.created.createdRevision, expected: { tags }, patch: { tags: ['Interdit'] } }, ...Array(9).fill(false), true));
+  assert.throws(() => visitorNoteOperation({ id: randomUUID(), kind: 'undo', targetOperationId: action.id, stickyAppearanceField: 'tags' }));
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 17 } }, scope);
+  const requestId = randomUUID();
+  const undone = writeTagHistory(f, second, 'undo', action.id, requestId);
+  assert.equal(writeTagHistory(f, first, 'undo', action.id, requestId).duplicate, true);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
+  assert.equal(f.state(first).objects[0].x, 17);
+  const after = tagSnapshot(f, first);
+  assert.equal(after.snapshot.contribution.history.undo, f.edited.operationId);
+  assert.deepEqual(after.snapshot.contribution.stickyTagsHistory.history, { undo: false, redo: true });
+  assert.equal(first.visitorLinks.projectionDelta(f.actor.sessionHash, f.actor.linkId, { stickyTagsHistory: true }, initial.basis).kind, 'refresh');
+  const legacyAfter = tagSnapshot(f, first, {});
+  assert.equal(legacyAfter.snapshot.contribution.history.redo, null);
+  assert.equal(legacyAfter.snapshot.contribution.history.undo, f.edited.operationId);
+  const restored = writeTagHistory(f, second, 'redo', action.id);
+  assert.ok(restored.revision > undone.revision);
+  assert.deepEqual(f.state(first).objects[0].tags, tags);
+  // Compatible operations continue above the tagged action and update its heads through deltas.
+  const initialForMove = tagSnapshot(f, first);
+  const moved = f.write(second, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    expected: { x: 17, y: 0 }, patch: { x: 25, y: 0 } });
+  const delta = first.visitorLinks.projectionDelta(f.actor.sessionHash, f.actor.linkId, { stickyTagsHistory: true }, initialForMove.basis);
+  assert.equal(delta.kind, 'delta');
+  assert.equal(delta.projection.history.undo, moved.operationId);
+  assert.deepEqual(delta.projection.stickyTagsHistory, { undo: false, redo: false });
+  f.write(first, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
+  assert.equal(tagSnapshot(f, second).snapshot.contribution.history.undo, action.id);
+  const receipt = f.db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(restored.operationId);
+  assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
+  assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
+});
+
+test('a tags-history bridge replays a confirmed placement without enabling any new placement', async t => {
+  const f = await fixture(t);
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, ['Priorité']);
+  const input = { id: action.id, kind: 'update', objectId: f.note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['Priorité'] } };
+  const request = visitorNoteOperation(input, ...Array(9).fill(false), true, true);
+  // A synthetic receipt uses the same canonical command digest as the later placement binary.
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(request)).digest('hex');
+  f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  const old = f.openStore(false);
+  const scope = old.visitorLinks.liveStates([f.actor])[0].scope;
+  const replay = command => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
+  const before = f.state(f.first);
+  const recovered = replay(request);
+  assert.deepEqual(recovered.receipt, { operationId: action.id, objectId: f.note.id, createdRevision: f.created.createdRevision,
+    revision: action.revision, duplicate: true });
+  assert.equal(recovered.commit, undefined);
+  assert.throws(() => replay({ ...request, patch: { tags: ['Autre'] } }), { code: 'visitor_operation_conflict' });
+  assert.throws(() => replay({ ...request, id: randomUUID() }), { code: 'visitor_note_tags_unavailable' });
+  assert.throws(() => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, 'other-scope'));
+  assert.equal(tagSnapshot(f, old, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution.stickyTags, undefined);
+  assert.equal(f.state(f.first).revision, before.revision);
+  assert.deepEqual(f.state(f.first).objects, before.objects);
+});
+
+test('a tags-history bridge preserves empty arrays, refuses protected targets and detects intervening field writes', async t => {
+  const f = await fixture(t);
+  f.seedV13();
+  const { first, second, note, owner, board } = f;
+  const emptying = seedAppearanceAction(f, null, []);
+  const added = seedAppearanceAction(f, [], ['Décisions']);
+  const scope = f.state(first).draftScope;
+  const guard = patch => first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch }, scope);
+  guard({ locked: true });
+  assert.throws(() => writeTagHistory(f, second, 'undo', added.id), { code: 'visitor_note_tags_unavailable' });
+  assert.equal(tagSnapshot(f, first).snapshot.contribution.history.undo, added.id);
+  guard({ locked: false });
+  writeTagHistory(f, second, 'undo', added.id);
+  assert.deepEqual(f.state(first).objects[0].tags, []);
+  writeTagHistory(f, first, 'undo', emptying.id);
+  assert.equal(Object.hasOwn(f.state(second).objects[0], 'tags'), false);
+  writeTagHistory(f, second, 'redo', emptying.id);
+  assert.deepEqual(f.state(first).objects[0].tags, []);
+  writeTagHistory(f, first, 'redo', added.id);
+  assert.deepEqual(f.state(first).objects[0].tags, ['Décisions']);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedTags: ['Décisions'], patch: { tags: ['Autre'] } }, scope);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedTags: ['Autre'], patch: { tags: ['Décisions'] } }, scope);
+  const before = f.state(second);
+  assert.throws(() => writeTagHistory(f, second, 'undo', added.id), { code: 'visitor_history_conflict' });
+  assert.deepEqual(f.state(first).objects, before.objects);
+  assert.equal(f.state(first).revision, before.revision);
+  assert.notEqual(tagSnapshot(f, first).snapshot.contribution.history.undo, added.id);
+});
+
+test('tags history keeps exact values when removal and recovery rebind the note generation', async t => {
+  const f = await fixture(t);
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, ['Décisions']);
+  const writeRemoval = input => {
+    const request = visitorNoteOperation(input, false, false, false, false, false, true);
+    const [state] = f.first.visitorLinks.liveStates([f.actor]);
+    return f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  };
+  const removed = writeRemoval({ id: randomUUID(), kind: 'delete', objectId: f.note.id,
+    expectedCreatedRevision: f.created.createdRevision, observedRevision: action.revision });
+  assert.deepEqual(f.state(f.second).objects, []);
+  const restored = writeRemoval({ id: randomUUID(), kind: 'undo', targetOperationId: removed.operationId, removeNote: true });
+  assert.ok(restored.createdRevision > f.created.createdRevision);
+  assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
+  const rebound = historyRows(f.db, f.author).find(row => row.original_revision === action.revision);
+  assert.equal(rebound.generation, restored.createdRevision);
+  writeTagHistory(f, f.second, 'undo', action.id);
+  assert.equal(Object.hasOwn(f.state(f.first).objects[0], 'tags'), false);
+  writeTagHistory(f, f.first, 'redo', action.id);
+  assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
+});
+
+test('new tags writes import the old stack and survive the option turned off and a restored copy', async t => {
+  const f = await fixture(t);
+  const { first, second, note, author, created, db } = f;
+  const capabilities = { stickyTagsHistory: true, stickyTags: true };
+  const observe = store => tagSnapshot(f, store, capabilities).snapshot;
+  const request = visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'tags', expected: { tags: null }, patch: { tags: ['À discuter'] } },
+    ...Array(9).fill(false), true, true);
+  function pose(store, command = request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, state.scope).receipt;
+  }
+  assert.equal(observe(first).contribution.stickyTags, true);
+  assert.equal(observe(second).contribution.notes[0].tagsWritable, true);
+  const before = f.state(first);
+  const tagged = pose(first);
+  assert.equal(pose(second).duplicate, true);
+  assert.deepEqual(f.state(second).objects[0].tags, ['À discuter']);
+  assert.equal(f.state(first).revision, before.revision + 1);
+  assert.equal(historyRows(db, author).length, 3);
+  const receipt = db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(request.id);
+  assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
+  assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
+  const old = f.openStore(false);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(observe(old).contribution.stickyTags, undefined);
+  assert.equal(observe(old).contribution.notes[0].tagsWritable, undefined);
+  assert.equal(observe(old).contribution.stickyTagsHistory.history.undo, true);
+  assert.equal(pose(old).duplicate, true);
+  assert.throws(() => pose(old, { ...request, patch: { tags: ['Autre'] } }), { code: 'visitor_operation_conflict' });
+  assert.throws(() => pose(old, { ...request, id: randomUUID(), expected: { tags: ['À discuter'] }, patch: { tags: ['Interdit'] } }),
+    { code: 'visitor_note_tags_unavailable' });
+  writeTagHistory(f, old, 'undo', tagged.operationId);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
+  writeTagHistory(f, second, 'redo', tagged.operationId);
+  assert.deepEqual(f.state(old).objects[0].tags, ['À discuter']);
+  const copy = f.archive('étiquettes');
+  await copyBase(f.path, copy);
+  const restored = f.openStore(false, copy);
+  assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+  writeTagHistory(f, restored, 'undo', tagged.operationId);
+  assert.equal(Object.hasOwn(f.state(restored).objects[0], 'tags'), false);
+  assert.deepEqual(f.state(first).objects[0].tags, ['À discuter'], 'la copie vit seule');
+  writeTagHistory(f, restored, 'redo', tagged.operationId);
+  assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+  assert.deepEqual(f.state(first).objects[0].tags, ['À discuter']);
+});
+
+test('initial visitor tag writes compare the exact list, enforce limits and refuse locked or ineligible targets', async t => {
+  const f = await fixture(t);
+  const { first, second, note, created, owner, board } = f;
+  const parse = (before, after) => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'tags', expected: { tags: before }, patch: { tags: after } },
+    ...Array(9).fill(false), true, true);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  assert.throws(() => parse(null, ['X', 'x']));
+  assert.throws(() => parse(null, ['---']));
+  assert.throws(() => parse(null, Array.from({ length: stickyTagLimit + 1 }, (_, i) => `Étiquette ${i}`)));
+  assert.throws(() => parse(null, ['x'.repeat(33)]));
+  const readBoard = first.createBoard(owner.id, 'Lecture seule');
+  const readLink = first.visitorLinks.create(readBoard.id, owner.id, 60 * 60 * 1000, null, 'view');
+  const { token } = first.visitorLinks.redeem(readLink.token, null);
+  const reader = visitorSessionHash({ headers: { cookie: '__Host-canevif_visitor=' + token } });
+  assert.throws(() => first.visitorLinks.writeNote(reader, readLink.link.id, parse(null, ['Priorité']), null),
+    { code: 'visitor_read_only' });
+  assert.equal(first.visitorLinks.projectionSnapshot(reader, readLink.link.id, { stickyTagsHistory: true, stickyTags: true }).snapshot.contribution, undefined);
+  assert.throws(() => write(first, { ...parse(null, ['Priorité']), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  write(first, parse(null, ['Priorité']));
+  const before = f.state(first);
+  assert.throws(() => write(second, parse(null, ['Périmé'])), { code: 'visitor_note_changed' });
+  assert.deepEqual(f.state(second).objects, before.objects);
+  assert.equal(f.state(second).revision, before.revision);
+  const scope = before.draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, parse(['Priorité'], ['Refus'])), { code: 'visitor_note_tags_unavailable' });
+  assert.deepEqual(f.state(second).objects[0].tags, ['Priorité']);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  write(second, parse(['Priorité'], []));
+  assert.deepEqual(f.state(first).objects[0].tags, []);
+});
+
+test('the stroke bridge compensates only the negotiated contour field and recovers a confirmed placement', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, db } = f;
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, '#123456', 'stroke');
+  const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'stroke', expected: { stroke: null }, patch: { stroke: '#123456' } };
+  const decode = value => visitorNoteOperation(value, ...Array(11).fill(false), true, true);
+  assert.throws(() => visitorNoteOperation(input, ...Array(9).fill(false), true, true));
+  const command = decode(input);
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
+  db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const both = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true };
+  const view = (store, caps = both) => tagSnapshot(f, store, caps);
+  const bridge = f.openStore(false);
+  assert.equal(view(first).snapshot.contribution.stickyStroke, undefined);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.undo, true);
+  assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
+  const before = f.state(first);
+  assert.equal(write(second, command).duplicate, true);
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  assert.throws(() => write(second, { ...command, patch: { stroke: '#ffffff' } }), { code: 'visitor_operation_conflict' });
+  assert.equal(f.state(first).revision, before.revision);
+  const scope = before.draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 41 } }, scope);
+  const history = (kind, target = action.id) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'stroke' });
+  write(second, history('undo'));
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'stroke'), false);
+  assert.equal(f.state(first).objects[0].x, 41);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.redo, true);
+  write(first, history('redo'));
+  assert.equal(f.state(second).objects[0].stroke, '#123456');
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#ffffff' } }, scope);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#123456' } }, scope);
+  assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].stroke, '#123456');
+});
+
+test('visitor contour placement negotiates separately, checks CAS and survives the option turned off and a restored copy', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true };
+  const decode = value => visitorNoteOperation(value, ...Array(11).fill(false), true, true);
+  const newColor = (before, after) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'stroke', expected: { stroke: before }, patch: { stroke: after } });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const initial = newColor(null, '#123456');
+  assert.throws(() => newColor(null, 'red'));
+  const projection = tagSnapshot(f, first, caps);
+  assert.equal(projection.snapshot.contribution.stickyStroke, true);
+  assert.equal(projection.snapshot.contribution.notes[0].strokeWritable, true);
+  const receipt = write(first, initial);
+  assert.equal(write(second, initial).duplicate, true);
+  assert.equal(f.state(first).objects[0].stroke, '#123456');
+  assert.equal(f.state(first).objects[0].color, undefined);
+  assert.throws(() => write(second, newColor(null, '#ffffff')), { code: 'visitor_note_changed' });
+  const old = f.openStore(false);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStroke, undefined);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeHistory.history.undo, true);
+  assert.equal(write(old, initial).duplicate, true);
+  assert.throws(() => write(old, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  const copy = f.archive('contour');
+  await copyBase(f.path, copy);
+  const restored = f.openStore(false, copy);
+  assert.equal(write(restored, initial).duplicate, true);
+  const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
+  write(restored, history('undo'));
+  assert.equal(Object.hasOwn(f.state(restored).objects[0], 'stroke'), false);
+  assert.equal(f.state(first).objects[0].stroke, '#123456', 'la copie vit seule');
+  write(restored, history('redo'));
+  assert.equal(f.state(restored).objects[0].stroke, '#123456');
+});
+
+test('the border-width bridge restores implicit width, zero and a submitted receipt, while an old writer masks the head', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, db } = f;
+  f.seedV13();
+  const action = seedAppearanceAction(f, null, 0, 'strokeWidth');
+  const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'strokeWidth', expected: { strokeWidth: null }, patch: { strokeWidth: 0 } };
+  const decode = value => visitorNoteOperation(value, ...Array(13).fill(false), true, true);
+  assert.throws(() => visitorNoteOperation(input, ...Array(11).fill(false), true, true));
+  assert.throws(() => decode({ ...input, patch: { strokeWidth: -1 } }));
+  assert.throws(() => decode({ ...input, patch: { strokeWidth: 33 } }));
+  assert.throws(() => decode({ ...input, patch: { strokeWidth: null } }));
+  const command = decode(input);
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
+  db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true, stickyStrokeWidthHistory: true };
+  const view = (store, options = caps) => tagSnapshot(f, store, options);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeWidth, undefined);
+  assert.equal(view(first).snapshot.contribution.stickyStrokeWidthHistory.history.undo, true);
+  assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
+  const before = f.state(first);
+  assert.equal(write(second, command).duplicate, true);
+  const bridge = f.openStore(false);
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
+  assert.throws(() => write(second, { ...command, patch: { strokeWidth: 2 } }), { code: 'visitor_operation_conflict' });
+  assert.equal(f.state(first).revision, before.revision);
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#123456' } }, scope);
+  const history = kind => decode({ id: randomUUID(), kind, targetOperationId: action.id, stickyAppearanceField: 'strokeWidth' });
+  write(second, history('undo'));
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'strokeWidth'), false);
+  assert.equal(f.state(first).objects[0].stroke, '#123456');
+  write(first, history('redo'));
+  assert.equal(f.state(second).objects[0].strokeWidth, 0);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedFrameLayout: { x: 0, y: 0, parentId: null, stickyAppearance: { w: 188, h: 160, shape: 'rounded-rectangle', strokeWidth: 0, observedRevision: f.state(first).revision } },
+    patch: { strokeWidth: 3 } }, scope);
+  assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].strokeWidth, 3);
+});
+
+test('visitor width placement compares raw prior width including zero and the exact bridge recovers and compensates', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyStrokeHistory: true, stickyStroke: true, stickyStrokeWidthHistory: true, stickyStrokeWidth: true };
+  const decode = value => visitorNoteOperation(value, ...Array(13).fill(false), true, true);
+  const change = (prior, width) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'strokeWidth', expected: { strokeWidth: prior }, patch: { strokeWidth: width } });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const hide = change(null, 0);
+  const projection = tagSnapshot(f, first, caps).snapshot;
+  assert.equal(projection.contribution.stickyStrokeWidth, true);
+  assert.equal(projection.contribution.notes[0].strokeWidthWritable, true);
+  const hidden = write(first, hide);
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
+  assert.equal(write(second, hide).duplicate, true);
+  assert.throws(() => write(second, change(null, 2)), { code: 'visitor_note_changed' });
+  assert.throws(() => write(second, { ...change(0, 2), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  const old = f.openStore(false);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeWidth, undefined);
+  assert.equal(write(old, hide).duplicate, true);
+  assert.throws(() => write(old, change(0, 2)), { code: 'visitor_note_stroke_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, change(0, 2)), { code: 'visitor_note_stroke_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
+  const history = (kind, target = hidden.operationId) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'strokeWidth' });
+  write(old, history('undo'));
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'strokeWidth'), false);
+  write(second, history('redo'));
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
+  const widened = write(first, change(0, 2.5));
+  assert.equal(f.state(second).objects[0].strokeWidth, 2.5);
+  write(old, history('undo', widened.operationId));
+  assert.equal(f.state(first).objects[0].strokeWidth, 0);
+});
+
+function seedShapeAction(f, before, patch) {
+  const { db, note, author, board, first } = f;
+  const revision = f.state(first).revision + 1;
+  const source = f.state(first).objects.find(object => object.id === note.id);
+  const next = { ...source, ...patch };
+  const id = randomUUID();
+  const time = new Date().toISOString();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(next), board.id, note.id);
+    db.prepare('UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?').run(revision, time, board.id);
+    const payload = { id, kind: 'update', objectId: note.id, patch, visitorHistoryVersion: 13, visitorStickyAppearanceField: 'shape' };
+    db.prepare(`INSERT INTO board_visitor_operations (board_id, revision, author_id, operation_id, request_digest, object_id, created_revision, payload, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(board.id, revision, author, id, 'fixture', note.id, f.created.createdRevision, JSON.stringify(payload), time);
+    db.prepare(`INSERT INTO ${visitorHistoryV13Table} (board_id, author_id, original_revision, object_id, generation, before)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(board.id, author, revision, note.id, f.created.createdRevision, JSON.stringify(before));
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { id, revision };
+}
+
+test('the sticky silhouette bridge restores implicit shape and dimensions and fences new placements', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, db } = f;
+  f.seedV13();
+  const before = { shape: null, w: 188, h: 160 };
+  const round = { shape: 'ellipse', w: 160, h: 160 };
+  const action = seedShapeAction(f, before, round);
+  const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    stickyAppearanceField: 'shape', expected: before, patch: round };
+  const decode = value => visitorNoteOperation(value, ...Array(15).fill(false), true, true);
+  assert.throws(() => visitorNoteOperation(input, ...Array(13).fill(false), true, true));
+  assert.throws(() => decode({ ...input, patch: { shape: 'ellipse', w: 170, h: 160 } }));
+  assert.throws(() => decode({ ...input, patch: { shape: 'triangle', w: 160, h: 160 } }));
+  const command = decode(input);
+  const digest = createHash('sha256').update(`${sealedName}:visitor:note-operation:`).update(JSON.stringify(command)).digest('hex');
+  db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  assert.equal(tagSnapshot(f, first, { stickyShapeHistory: true }).snapshot.contribution.stickyShapeHistory.history.undo, true);
+  assert.equal(tagSnapshot(f, first, {}).snapshot.contribution.history.undo, null);
+  const duplicate = write(second, command);
+  assert.equal(duplicate.duplicate, true);
+  assert.deepEqual(duplicate.stickyGeometry, round);
+  const bridge = f.openStore(false);
+  assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
+  assert.throws(() => write(second, { ...command, patch: { shape: 'rounded-rectangle', w: 160, h: 160 } }), { code: 'visitor_operation_conflict' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { x: 30 } }, scope);
+  const history = kind => decode({ id: randomUUID(), kind, targetOperationId: action.id, stickyAppearanceField: 'shape' });
+  const undone = write(second, history('undo'));
+  assert.deepEqual(undone.stickyGeometry, before);
+  const restored = f.state(first).objects[0];
+  assert.equal(Object.hasOwn(restored, 'shape'), false);
+  assert.deepEqual({ w: restored.w, h: restored.h, x: restored.x }, { w: 188, h: 160, x: 30 });
+  assert.deepEqual(write(first, history('redo')).stickyGeometry, round);
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedFrameLayout: { x: 30, y: 0, parentId: null, stickyAppearance: { w: 160, h: 160, shape: 'ellipse', strokeWidth: 1, observedRevision: f.state(first).revision } },
+    patch: { w: 180, h: 180 } }, scope);
+  assert.throws(() => write(second, history('undo')), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].w, 180);
+});
+
+test('a later member silhouette conflicts with a previous visitor resize even if values return', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note } = f;
+  const resize = f.write(first, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
+    expected: { x: 0, y: 0, w: 188, h: 160 }, patch: { x: 0, y: 0, w: 180, h: 160 } });
+  const scope = f.state(first).draftScope;
+  const format = (shape, w, h, oldShape, oldW, oldH) => first.applyOperation(board.id, owner.id,
+    { id: randomUUID(), kind: 'update', objectId: note.id, expectedFrameLayout: { x: 0, y: 0, parentId: null,
+      stickyAppearance: { w: oldW, h: oldH, shape: oldShape, strokeWidth: 1, observedRevision: f.state(first).revision } },
+      patch: { shape, w, h } }, scope);
+  format('ellipse', 160, 160, 'rounded-rectangle', 180, 160);
+  format('rounded-rectangle', 180, 160, 'ellipse', 160, 160);
+  assert.throws(() => f.write(second, { id: randomUUID(), kind: 'undo', targetOperationId: resize.operationId }), { code: 'visitor_history_conflict' });
+  assert.equal(f.state(first).objects[0].w, 180);
+});
+
+test('visitor silhouette placement is CAS checked, reports its geometry, and survives the exact replay bridge', async t => {
+  const f = await fixture(t);
+  const { first, second, owner, board, note, created } = f;
+  const caps = { stickyShapeHistory: true, stickyShape: true };
+  const decode = value => visitorNoteOperation(value, ...Array(15).fill(false), true, true);
+  const format = (expected, patch) => decode({ id: randomUUID(), kind: 'update', objectId: note.id,
+    expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'shape', expected, patch });
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const rectangle = { shape: null, w: 188, h: 160 };
+  const round = { shape: 'ellipse', w: 160, h: 160 };
+  const square = { shape: 'rounded-rectangle', w: 160, h: 160 };
+  const change = format(rectangle, round);
+  assert.throws(() => format(rectangle, { shape: 'ellipse', w: 180, h: 160 }));
+  const projection = tagSnapshot(f, first, caps).snapshot;
+  assert.equal(projection.contribution.stickyShape, true);
+  assert.equal(projection.contribution.notes[0].shapeWritable, true);
+  const placed = write(first, change);
+  assert.deepEqual(placed.stickyGeometry, round);
+  assert.deepEqual(write(second, change).stickyGeometry, round);
+  assert.throws(() => write(second, format(rectangle, square)), { code: 'visitor_note_changed' });
+  assert.throws(() => write(second, { ...format(round, square), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
+  const old = f.openStore(false);
+  assert.equal(old.isDatabaseReady(), true);
+  assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyShape, undefined);
+  const repeated = write(old, change);
+  assert.equal(repeated.duplicate, true);
+  assert.deepEqual(repeated.stickyGeometry, round);
+  assert.throws(() => write(old, format(round, square)), { code: 'visitor_note_shape_unavailable' });
+  const scope = f.state(first).draftScope;
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
+  assert.throws(() => write(second, format(round, square)), { code: 'visitor_note_shape_unavailable' });
+  first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false, x: 21 } }, scope);
+  const history = (kind, target = placed.operationId) => decode({ id: randomUUID(), kind, targetOperationId: target, stickyAppearanceField: 'shape' });
+  const undone = write(old, history('undo'));
+  assert.deepEqual(undone.stickyGeometry, rectangle);
+  assert.equal(Object.hasOwn(f.state(first).objects[0], 'shape'), false);
+  assert.equal(f.state(first).objects[0].x, 21);
+  assert.deepEqual(write(second, history('redo')).stickyGeometry, round);
+  const squared = write(first, format(round, square));
+  assert.deepEqual(squared.stickyGeometry, square);
+  assert.deepEqual(write(old, history('undo', squared.operationId)).stickyGeometry, round);
+});
+
+/** Un geste d’apparence par champ, tel que la page l’envoie. */
+function appearances(f) {
+  const capabilities = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true,
+    stickyStrokeWidthHistory: true, stickyStrokeWidth: true, stickyShapeHistory: true, stickyShape: true };
+  const decode = input => visitorNoteOperation(input, ...Array(9).fill(false), ...Array(8).fill(true));
+  const command = (field, expected, patch) => decode({ id: randomUUID(), kind: 'update', objectId: f.note.id,
+    expectedCreatedRevision: f.created.createdRevision, stickyAppearanceField: field, expected, patch });
+  const operations = [
+    command('tags', { tags: null }, { tags: ['Partage'] }), command('stroke', { stroke: null }, { stroke: '#123456' }),
+    command('strokeWidth', { strokeWidth: null }, { strokeWidth: 0 }), command('shape', { shape: null, w: 188, h: 160 }, { shape: 'ellipse', w: 160, h: 160 }),
+  ];
+  return { capabilities, decode, operations, fields: ['stickyTags', 'stickyStroke', 'stickyStrokeWidth', 'stickyShape'] };
+}
+
+test('without the V13 contract, no appearance is offered to a visitor, nor accepted from one', async t => {
+  const f = await fixture(t, { contract: false });
+  const { capabilities, operations, fields } = appearances(f);
+  const { contribution } = tagSnapshot(f, f.first, capabilities).snapshot;
+  for (const field of fields) assert.equal(contribution[field] ?? contribution[field + 'History'], undefined);
+  const [state] = f.first.visitorLinks.liveStates([f.actor]);
+  for (const operation of operations) assert.throws(() => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, operation, state.scope), /indisponible/u);
+});
+
+test('one V13 package switches all new appearance writes while two replicas share receipts, history and sessions', async t => {
+  const f = await fixture(t);
+  const on = f.first;
+  const off = f.openStore(false);
+  const defaultOff = f.openStore(undefined);
+  const { capabilities, decode, operations, fields } = appearances(f);
+  const snapshot = store => tagSnapshot(f, store, capabilities).snapshot;
+  function write(store, request) {
+    const [state] = store.visitorLinks.liveStates([f.actor]);
+    return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
+  }
+  const migratedSchema = schema(f.db);
+  const migratedVersion = schemaVersion(f.db);
+  assert.equal(on.isDatabaseReady(), true);
+  assert.equal(off.isDatabaseReady(), true);
+  assert.equal(defaultOff.isDatabaseReady(), true);
+  for (const field of fields) {
+    assert.equal(snapshot(on).contribution[field], true);
+    assert.equal(snapshot(off).contribution[field], undefined);
+    assert.equal(snapshot(defaultOff).contribution[field], undefined);
+    assert.ok(snapshot(off).contribution[field + 'History']);
+  }
+  const starting = f.state(on).revision;
+  for (const [index, operation] of operations.entries()) {
+    assert.throws(() => write(off, operation), /indisponible/u);
+    assert.throws(() => write(defaultOff, operation), /indisponible/u);
+    assert.equal(f.state(on).revision, starting + index);
+    const saved = write(on, operation);
+    // Model a lost receipt from the writer and retry it on another ready replica with the feature disabled.
+    assert.deepEqual(write(off, operation), { ...saved, duplicate: true });
+    assert.equal(f.state(off).revision, starting + index + 1);
+  }
+  const styled = f.state(off).objects[0];
+  assert.deepEqual({ tags: styled.tags, stroke: styled.stroke, width: styled.strokeWidth, shape: styled.shape, w: styled.w, h: styled.h },
+    { tags: ['Partage'], stroke: '#123456', width: 0, shape: 'ellipse', w: 160, h: 160 });
+  function history(kind, operation) {
+    return decode({ id: randomUUID(), kind, targetOperationId: operation.id, stickyAppearanceField: operation.stickyAppearanceField });
+  }
+  for (const operation of operations.slice().reverse()) write(off, history('undo', operation));
+  const restored = f.state(on).objects[0];
+  for (const field of ['tags', 'stroke', 'strokeWidth', 'shape']) assert.equal(Object.hasOwn(restored, field), false);
+  assert.deepEqual({ w: restored.w, h: restored.h }, { w: 188, h: 160 });
+  for (const operation of operations) write(defaultOff, history('redo', operation));
+  assert.deepEqual(f.state(off).objects, f.state(on).objects);
+  assert.deepEqual(f.state(off).objects[0], styled);
+  assert.equal(schemaVersion(f.db), migratedVersion);
+  assert.deepEqual(schema(f.db), migratedSchema);
+});

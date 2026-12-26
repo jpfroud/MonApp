@@ -34,7 +34,7 @@ async function fixture(t) {
   const [owner, editor, reader, outsider] = await Promise.all(['Nora Organisation', 'Alix Édition', 'Camille Lecture', 'Robin Externe']
     .map(name => account(app.url, name)));
   async function call(actor, path, method = 'GET', body, pin) {
-    const headers = { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+    const headers = { ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
       ...(body !== undefined && { 'Content-Type': 'application/json' }) };
     const response = await fetch(`${app.url}${path}`, {
       method, headers, ...(body !== undefined && { body: JSON.stringify(body) }), signal: AbortSignal.timeout(6_000),

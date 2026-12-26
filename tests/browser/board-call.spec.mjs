@@ -2,14 +2,14 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const noCapture = 'camera=(), microphone=(), display-capture=()';
 const sameOriginCapture = 'camera=(self), microphone=(self), display-capture=(self)';
 const callSelector = { name: 'Appel du tableau', exact: true };
 
 function startCallServer(dbPath, relay = {}) {
-  const settings = { MONAPP_BOARD_CALLS: '1', ...relay };
+  const settings = { CANEVIF_BOARD_CALLS: '1', ...relay };
   const previous = Object.keys(settings).map(key => [key, process.env[key]]);
   Object.assign(process.env, settings);
   try { return startServer(dbPath, { secureCookies: false }); }
@@ -170,8 +170,54 @@ test('ordinary boards leave calls and all capture permissions disabled', async (
   await expect(page.getByRole('button', callSelector)).toHaveCount(0);
 });
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }]) {
-  test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}px`, async ({ browser }) => {
+test('the call lobby distinguishes a relay outage from an active private round', async ({ browser }) => {
+  const database = await temporaryDatabase();
+  let fixture;
+  let context;
+  try {
+    fixture = await startCallServer(database.path);
+    context = await browser.newContext({ baseURL: fixture.url, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await registerByApi(page, 'Propriétaire du tableau');
+    const boardId = await createBoardByApi(page, 'Appels et tour privé');
+    const boardPath = `/api/boards/${boardId}`;
+    let live;
+    await page.routeWebSocket(url => url.pathname === `${boardPath}/live`, route => {
+      route.connectToServer();
+      live = route;
+    });
+
+    await page.goto(`/?board=${boardId}`);
+    const panel = await openCallPanel(page);
+    const supportsCalls = await page.evaluate(() => isSecureContext && typeof RTCPeerConnection === 'function'
+      && typeof MediaStream === 'function');
+    if (!supportsCalls) {
+      await expect(panel.getByText('L’appel nécessite un navigateur compatible et une connexion sécurisée.')).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Ouvrir un appel', exact: true })).toHaveCount(0);
+      return;
+    }
+    await expect(panel.getByRole('button', { name: 'Ouvrir un appel', exact: true })).toBeVisible();
+    live.send(JSON.stringify({ type: 'call-status', active: false, available: false }));
+    await expect(panel.getByRole('status')).toHaveText('L’appel est temporairement indisponible.');
+    await expect(panel.getByText('L’appel est indisponible pendant un atelier privé.', { exact: true })).toHaveCount(0);
+
+    const round = await page.request.post(`${boardPath}/private-workshop`, {
+      data: { action: 'start', anonymous: true, allowOthersToClose: false },
+    });
+    expect(round.status()).toBe(200);
+    await expect(panel.getByRole('status')).toHaveText('L’appel est indisponible pendant un atelier privé.');
+    await expect(panel.getByText('L’appel est temporairement indisponible.', { exact: true })).toHaveCount(0);
+  } finally {
+    try { await context?.close(); }
+    finally {
+      try { await fixture?.close(); }
+      finally { await database.close(); }
+    }
+  }
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 740, height: 320 }, { width: 740, height: 421 }]) {
+  test(`the call lobby leaves Plan selection and note editing usable at ${viewport.width}×${viewport.height}`, async ({ browser }) => {
     const database = await temporaryDatabase();
     let fixture;
     let context;
@@ -185,7 +231,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page.locator('#connection-status')).toContainText('En direct');
 
       const canvas = page.getByTestId('board-canvas');
-      await page.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(page, 'n');
       await canvas.click({ position: { x: 120, y: 120 } });
       const canvasEditor = page.getByTestId('canvas-text-editor');
       const initialText = 'Point de coordination';
@@ -193,27 +239,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await canvasEditor.press('Control+Enter');
 
       await canvas.press('Control+f');
-      const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const row = plan.getByRole('button', { name: `${initialText} Note`, exact: true });
       await expect(row).toBeVisible();
       const call = await openCallPanel(page);
       const closeCall = call.getByRole('button', { name: 'Fermer l’appel', exact: true });
       await expect(closeCall).toBeVisible();
       if (viewport.width >= 840) {
-        await page.getByRole('button', { name: 'Atelier', exact: true }).click({ trial: true });
-        await page.getByRole('button', { name: /Réinitialiser le zoom/u }).click({ trial: true });
+        await page.getByRole('button', { name: 'Animer', exact: true }).click({ trial: true });
+        await page.getByRole('button', { name: /^Niveau de zoom/u }).click({ trial: true });
       }
       const [planBounds, callBounds] = await Promise.all([plan.boundingBox(), call.boundingBox()]);
 
       await row.click();
-      const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+      const properties = await showObjectProperties(page);
       const noteText = properties.getByRole('textbox', { name: 'Texte', exact: true });
       await expect(noteText).toHaveValue(initialText);
       await noteText.click();
       const editedText = 'Point de coordination actualisé';
       await noteText.fill(editedText);
       await noteText.press('Tab');
-      await properties.getByRole('button', { name: 'Plan du tableau', exact: true }).click();
+      await openBoardSearch(page);
       await expect(plan.getByRole('button', { name: `${editedText} Note`, exact: true })).toBeVisible();
       await expect(closeCall).toBeVisible();
       await expect.poll(async () => {
@@ -247,15 +293,15 @@ test.describe('real browser media with synthetic sources', () => {
     let browser;
     try {
       browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
-      const relayUrl = process.env.MONAPP_TEST_CALL_TURN_URL;
-      const relaySecret = process.env.MONAPP_TEST_CALL_TURN_SECRET;
+      const relayUrl = process.env.CANEVIF_TEST_CALL_TURN_URL;
+      const relaySecret = process.env.CANEVIF_TEST_CALL_TURN_SECRET;
       if (relayUrl || relaySecret) {
         if (!/^turn:127[.]0[.]0[.]1:\d{1,5}\?transport=tcp$/u.test(relayUrl ?? '') || !relaySecret) {
           throw new Error('Le relais de recette doit utiliser un service TURN isolé en boucle locale.');
         }
       }
       fixture = await startCallServer(database.path, relayUrl ? {
-        MONAPP_CALL_TURN_URLS: relayUrl, MONAPP_CALL_TURN_SECRET: relaySecret,
+        CANEVIF_CALL_TURN_URLS: relayUrl, CANEVIF_CALL_TURN_SECRET: relaySecret,
       } : {});
       async function pageFor(name, instrumented) {
         const context = await browser.newContext({ baseURL: fixture.url });
@@ -355,6 +401,61 @@ test.describe('real browser media with synthetic sources', () => {
     }
   });
 
+  test('a board that changes servers cuts the call, says so, and the call starts again', async () => {
+    const database = await temporaryDatabase();
+    let fixture;
+    let browser;
+    try {
+      browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--auto-accept-camera-and-microphone-capture', '--mute-audio'] });
+      fixture = await startCallServer(database.path);
+      async function pageFor(name) {
+        const context = await browser.newContext({ baseURL: fixture.url });
+        const page = await context.newPage();
+        await page.addInitScript(probeMedia, {});
+        const person = { page, email: await registerByApi(page, name) };
+        await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+          const server = route.connectToServer();
+          person.leave = () => Promise.all([server.close(), route.close({ code: 1012, reason: 'Board moved' })]);
+        });
+        return person;
+      }
+      const [owner, viewer] = await Promise.all(['Camille Hôte', 'Lou Lecture'].map(pageFor));
+      const boardId = await createBoardByApi(owner.page, 'Appel coupé');
+      await grantByApi(owner.page, boardId, viewer.email, 'viewer');
+      await Promise.all([owner, viewer].map(({ page }) => page.goto(`/?board=${boardId}`)));
+      const [ownerPanel, viewerPanel] = await Promise.all([openCallPanel(owner.page), openCallPanel(viewer.page)]);
+      const start = { name: 'Ouvrir un appel', exact: true };
+      const join = { name: 'Rejoindre l’appel', exact: true };
+      const microphone = { name: 'Micro', exact: true };
+      const cut = 'L’appel a été coupé par une reconnexion au tableau. Vous pouvez le reprendre.';
+
+      await ownerPanel.getByRole('button', start).click();
+      await viewerPanel.getByRole('button', join).click();
+      await ownerPanel.getByRole('button', microphone).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'true');
+      // La salle se ferme page par page : celle de l’hôte d’abord, et l’autre apprend la fin de l’appel avant sa propre coupure.
+      const { leave } = viewer;
+      await owner.leave();
+      await expect(viewerPanel.getByRole('status')).toHaveText('L’appel est terminé.');
+      await leave();
+      for (const { page } of [owner, viewer]) await expect(page.getByText(cut)).toBeVisible();
+      // Rien ne se capte plus, et rien ne repart sans que la personne le demande.
+      await expect.poll(() => owner.page.evaluate(() => window.callProbe.states('audio'))).toEqual(['ended']);
+      await expect(ownerPanel).toHaveCount(0);
+      await Promise.all([openCallPanel(owner.page), openCallPanel(viewer.page)]);
+      await ownerPanel.getByRole('button', start).click();
+      await viewerPanel.getByRole('button', join).click();
+      await expect(ownerPanel.getByRole('button', microphone)).toHaveAttribute('aria-pressed', 'false');
+      await expect(viewerPanel.getByText('Camille Hôte', { exact: true })).toBeVisible();
+    } finally {
+      try { await browser?.close(); }
+      finally {
+        try { await fixture?.close(); }
+        finally { await database.close(); }
+      }
+    }
+  });
+
   test('chooses local call devices without transmitting ids or restarting the peer connection', async () => {
     const database = await temporaryDatabase();
     const contexts = [];
@@ -447,8 +548,8 @@ test('a configured application passes participant-specific TURN settings to real
     turn.listen(0, '127.0.0.1');
     await ready;
     const url = 'turn:127.0.0.1:' + turn.address().port + '?transport=tcp';
-    fixture = await startCallServer(database.path, { MONAPP_CALL_TURN_URLS: url,
-      MONAPP_CALL_TURN_SECRET: 'synthetic-turn-browser-secret-for-this-test' });
+    fixture = await startCallServer(database.path, { CANEVIF_CALL_TURN_URLS: url,
+      CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-browser-secret-for-this-test' });
     async function member(name) {
       const context = await browser.newContext({ baseURL: fixture.url });
       contexts.push(context);

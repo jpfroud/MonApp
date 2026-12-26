@@ -251,3 +251,16 @@ test('session issuer proof is private to its session and rolls back with a faile
     assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
   } finally { sql.close(); }
 });
+
+test('une page restée sur l’ancien compte ne ferme pas les sessions du nouveau', async t => {
+  const { register, login, call, origin } = await fixture(t);
+  const [camille, nour] = [await register('Camille'), await register('Nour')];
+  const elsewhere = await login(nour);
+  const end = (headers) => request(origin(), endpoint, { cookie: nour.cookie, method: 'DELETE', headers });
+  const refused = await end({ 'X-Canevif-Account': camille.id });
+  assert.deepEqual([refused.status, refused.data.code], [403, 'account_changed']);
+  assert.equal((await call('/api/boards', elsewhere)).status, 200);
+  assert.deepEqual((await end({ 'X-Canevif-Account': nour.id })).data, { endedCount: 1 });
+  assert.equal((await call('/api/boards', elsewhere)).status, 401);
+  assert.equal((await end({})).status, 200, 'une page plus ancienne n’envoie pas l’en-tête');
+});

@@ -10,7 +10,7 @@ const ordinary = rows => syntheticXlsx({ sheets: [{ name: 'Mesures', rows }] });
 let bundle;
 test.beforeAll(async () => {
   const result = await build({ configFile: false, logLevel: 'silent', build: {
-    lib: { entry, name: 'TestMonAppExcel', formats: ['iife'] }, write: false, minify: false,
+    lib: { entry, name: 'TestCanevifExcel', formats: ['iife'] }, write: false, minify: false,
   } });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap(item => item.output);
   bundle = outputs.find(item => item.type === 'chunk').code;
@@ -46,7 +46,7 @@ test('Excel sélectionne une feuille visible et produit une grille native à par
   const requests = [];
   await page.route('https://inaccessible.example.test/**', route => { requests.push(route.request().url()); return route.abort(); });
   const imported = await page.evaluate(async bytes => {
-    const parser = window.TestMonAppExcel;
+    const parser = window.TestCanevifExcel;
     const workbook = await parser.openExcelWorkbook(Uint8Array.from(bytes), new AbortController().signal);
     const worksheet = workbook.readSheet('8');
     return { sheets: workbook.sheets, worksheet, object: parser.excelWorksheetToTable(worksheet, { x: 400, y: 300 }),
@@ -75,7 +75,7 @@ test('Excel Strict, système 1904 et formats nommés usuels', async ({ page }) =
       + '<cellXfs count="4"><xf/><xf numFmtId="164"/><xf numFmtId="46"/><xf numFmtId="18"/></cellXfs>',
   });
   const rows = await page.evaluate(async bytes => {
-    const workbook = await window.TestMonAppExcel.openExcelWorkbook(Uint8Array.from(bytes), new AbortController().signal);
+    const workbook = await window.TestCanevifExcel.openExcelWorkbook(Uint8Array.from(bytes), new AbortController().signal);
     return workbook.readSheet('1').rows;
   }, Array.from(source));
   expect(rows).toEqual([['1904-01-01', '36:00:00', '12:00:00', 'FALSE', '2026-11-30T08:30:01Z']]);
@@ -85,8 +85,8 @@ test('Excel rejette les éléments ambigus, actifs et hors capacité', async ({ 
   const cases = [
     [ordinary('<row><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'), /adresses.*répétées/u],
     [ordinary('<row r="2"><c r="A1"><v>1</v></c></row>'), /adresses.*incohérentes/u],
-    [ordinary(tiny + '<row r="25"><c r="A25"><v>2</v></c></row>'), /24 lignes/u],
-    [ordinary('<row><c r="A1"><v>1</v></c><c r="K1"><v>2</v></c></row>'), /10 colonnes/u],
+    [ordinary(tiny + '<row r="101"><c r="A101"><v>2</v></c></row>'), /100 lignes/u],
+    [ordinary('<row><c r="A1"><v>1</v></c><c r="AA1"><v>2</v></c></row>'), /26 colonnes/u],
     [ordinary('<row><c r="XFE1"><v>1</v></c></row>'), /invalide/u],
     [ordinary('<row><c t="b"><v>2</v></c></row>'), /booléenne/u],
     [ordinary('<row><c t="d"><v>2023-02-29</v></c></row>'), /date Excel/u],
@@ -101,7 +101,7 @@ test('Excel rejette les éléments ambigus, actifs et hors capacité', async ({ 
     [syntheticXlsx({ sheets: [{ name: 'Feuille', rows: tiny }], overrides: { 'xl/workbook.xml': '<!DOCTYPE workbook><workbook/>' } }), /déclarations XML actives/u],
   ];
   const messages = await page.evaluate(async inputs => {
-    const parser = window.TestMonAppExcel;
+    const parser = window.TestCanevifExcel;
     const errors = [];
     for (const bytes of inputs) {
       try {
@@ -124,7 +124,7 @@ test('Excel borne les octets compressés, décompressés et les documents XML s�
   view.setUint32(view.getUint32(directory + 42, true) + 22, 64 * 1024 ** 2 + 1, true);
   const broadXml = ordinary(tiny + '<!--' + 'x'.repeat(512 * 1_024) + '-->');
   const verdict = await page.evaluate(async ({ claimed, part }) => {
-    const parser = window.TestMonAppExcel;
+    const parser = window.TestCanevifExcel;
     async function rejection(buffer, read = false, aborted = false) {
       const controller = new AbortController();
       if (aborted) controller.abort(new Error('Lecture annulée'));

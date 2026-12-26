@@ -17,7 +17,7 @@ const enabled = { version: 1, enabled: true, intervalMinutes: 45 };
 
 function fixture(t, { persistent = false, archiveSecond = false } = {}) {
   const parent = realpathSync(tmpdir());
-  const directory = persistent ? realpathSync(mkdtempSync(join(parent, 'monapp-discovery-schedule-'))) : null;
+  const directory = persistent ? realpathSync(mkdtempSync(join(parent, 'canevif-discovery-schedule-'))) : null;
   const path = directory ? join(directory, 'schedule.sqlite') : ':memory:';
   const connections = [];
   let time = start;

@@ -20,7 +20,7 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [admin, member, outsider] = await Promise.all(['Gouvernance', 'Propriétaire du tableau', 'Autre espace'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body, pin = actor?.id) => request(app.url, path, { cookie: actor?.cookie, method, body,
-    headers: { Origin: app.url, ...(pin && { 'X-MonApp-Account': pin }) } });
+    headers: { Origin: app.url, ...(pin && { 'X-Canevif-Account': pin }) } });
   const { organization } = (await call(admin, '/api/organizations', 'POST', { name: 'Archives de recette' })).data;
   const orgPath = organizationPath(organization.id), retention = orgPath + '/retention';
   const { token } = (await call(admin, orgPath + '/invites', 'POST', {})).data;
@@ -161,8 +161,8 @@ test('hold leaves ordinary cleanup and quotas bounded and prevents previous main
   ]) assert.throws(() => sql.prepare(statement).run(frozenBoard), /board_retention_hold/u);
 
   // Optional comparison against the same immutable old server used by the row-layout rollback recipe.
-  if (process.env.MONAPP_T213_T212_SERVER) {
-    const { createStore: previous } = await import(pathToFileURL(resolve(process.env.MONAPP_T213_T212_SERVER)).href);
+  if (process.env.CANEVIF_T213_T212_SERVER) {
+    const { createStore: previous } = await import(pathToFileURL(resolve(process.env.CANEVIF_T213_T212_SERVER)).href);
     store.close();
     store = open(previous);
     assert.throws(() => store.attachments.pruneExpired(), /board_retention_hold/u);

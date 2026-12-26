@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch, showObjectProperties, openVersionHistory, openVersionDetails, closeVersionHistory } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -19,6 +19,8 @@ async function getJson(page, path) {
 async function openGrid(page, boardId, objectId) {
   await page.goto('/?board=' + boardId + '#object=' + objectId);
   await expect(liveStatus(page)).toContainText('En direct');
+  // Un lien vers un objet le sélectionne sans ouvrir ses propriétés.
+  await showObjectProperties(page);
   const panel = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(table(panel)).toBeVisible();
   return panel;
@@ -60,19 +62,18 @@ test('a named version shows its saved column types and restores the old cells to
 
     const grid = await openGrid(page, source.id, object.id);
     await expect(table(grid).getByRole('columnheader')).toHaveText([/^A\s*Texte$/u, /^B\s*Décimal$/u, /^C\s*Date$/u]);
-    await button(page, 'Historique').click();
-    await button(page, 'Enregistrer une version').click();
+    const history = await openVersionHistory(page);
+    await button(history, 'Enregistrer une version').click();
     const saving = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
     const versionName = 'Avant la décision budgétaire';
     await saving.getByLabel('Nom de la version', { exact: true }).fill(versionName);
     const { version } = await submit(page, saving, 'Enregistrer la version', path + '/versions');
     expect(version.revision).toBe(savedScene.revision);
     const versionPath = path + '/versions/' + version.id;
-    const openPreview = button(page, 'Aperçu de la version ' + versionName);
-    await expect(openPreview).toBeVisible();
+    await expect(button(history, 'Afficher la version ' + versionName)).toBeVisible();
+    await closeVersionHistory(page);
 
-    await button(page, 'Plan du tableau').click();
-    await page.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
+    await selectFromSearch(page, /^Tableau(?:\s+Tableau)?$/u, { properties: true });
     await grid.getByText('Modifier les colonnes du tableau', { exact: true }).click();
     await combo(grid, 'Colonne à modifier dans le tableau').selectOption('1');
     const typeB = combo(grid, 'Type de la colonne B');
@@ -90,9 +91,7 @@ test('a named version shows its saved column types and restores the old cells to
     expect((await getJson(page, fieldsPath(source.id))).fields).toEqual(liveFields);
     expect((await reader.request.get(versionPath)).status()).toBe(403);
 
-    await button(page, 'Historique').click();
-    await openPreview.click();
-    const preview = page.getByRole('dialog', { name: versionName, exact: true });
+    const preview = await openVersionDetails(page, versionName);
     const outline = preview.getByRole('region', { name: 'Objets de la version', exact: true });
     const contextNote = button(outline, note.text);
     await expect(contextNote).toBeVisible();

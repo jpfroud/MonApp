@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export type MermaidDirection = 'TB' | 'BT' | 'LR' | 'RL';
 
 export interface MermaidNode {
@@ -44,7 +45,7 @@ const links = [
 const unsupported = new Set(['subgraph', 'end', 'direction', 'click', 'style', 'linkStyle', 'class', 'classDef', 'accTitle', 'accDescr']);
 
 function fail(line: number, message: string): never {
-  throw new Error(`Ligne ${line} — ${message}`);
+  throw new Error(t('Ligne {line} — {message}', { line, message }));
 }
 
 export function isMermaidLabelCodePoint(code: number) {
@@ -67,13 +68,13 @@ class FlowchartReader {
     this.skipStatements();
     const direction = this.match(this.header)?.[1];
     this.skipInlineSpace();
-    if (!direction || !this.statementEnd()) fail(this.line, 'Indiquez graph ou flowchart suivi de TB, TD, BT, LR ou RL.');
+    if (!direction || !this.statementEnd()) fail(this.line, t('Indiquez graph ou flowchart suivi de TB, TD, BT, LR ou RL.'));
     this.skipStatements();
     while (!this.done()) {
       this.readChain();
       this.skipStatements();
     }
-    if (!this.nodes.size) fail(this.line, 'Ajoutez au moins un nœud au diagramme.');
+    if (!this.nodes.size) fail(this.line, t('Ajoutez au moins un nœud au diagramme.'));
     return { direction: direction === 'TD' ? 'TB' : direction as MermaidDirection,
       nodes: [...this.nodes.values()], edges: this.edges };
   }
@@ -83,8 +84,8 @@ class FlowchartReader {
     while (!this.statementEnd()) {
       const line = this.line;
       const link = links.find(({ mark }) => this.at(mark));
-      if (!link) fail(line, 'Syntaxe inconnue après le nœud. Utilisez -->, ---, -.-> ou ==>.');
-      if (this.edges.length === edgeLimit) fail(line, `Le diagramme dépasse ${edgeLimit} liens.`);
+      if (!link) fail(line, t('Syntaxe inconnue après le nœud. Utilisez -->, ---, -.-> ou ==>.'));
+      if (this.edges.length === edgeLimit) fail(line, t('Le diagramme dépasse {edgeLimit} liens.', { edgeLimit }));
       this.offset += link.mark.length;
       this.skipInlineSpace();
       const label = this.take('|') ? this.readLabel('|') : undefined;
@@ -98,13 +99,13 @@ class FlowchartReader {
     this.skipInlineSpace();
     const line = this.line;
     const id = this.match(this.id)?.[0];
-    if (!id) fail(line, 'Un identifiant de nœud est attendu.');
-    if (unsupported.has(id)) fail(line, 'Cette instruction Mermaid est indisponible dans cet import.');
+    if (!id) fail(line, t('Un identifiant de nœud est attendu.'));
+    if (unsupported.has(id)) fail(line, t('Cette instruction Mermaid est indisponible dans cet import.'));
     const existing = this.nodes.has(id);
-    if (!existing && this.nodes.size === nodeLimit) fail(line, `Le diagramme dépasse ${nodeLimit} nœuds.`);
+    if (!existing && this.nodes.size === nodeLimit) fail(line, t('Le diagramme dépasse {nodeLimit} nœuds.', { nodeLimit }));
 
     this.skipInlineSpace();
-    if (unsupportedShapes.some(open => this.at(open))) fail(line, 'Cette forme de nœud Mermaid est indisponible dans cet import.');
+    if (unsupportedShapes.some(open => this.at(open))) fail(line, t('Cette forme de nœud Mermaid est indisponible dans cet import.'));
     const shape = shapes.find(({ open }) => this.at(open));
     if (shape) {
       this.offset += shape.open.length;
@@ -128,10 +129,10 @@ class FlowchartReader {
     }
     const text = this.source.slice(start, this.offset);
     if (quoted) {
-      if (!this.take('"')) fail(line, 'Fermez les guillemets du libellé.');
+      if (!this.take('"')) fail(line, t('Fermez les guillemets du libellé.'));
       this.skipInlineSpace();
     }
-    if (!this.take(close)) fail(line, `Le libellé doit se terminer par ${close}.`);
+    if (!this.take(close)) fail(line, t('Le libellé doit se terminer par {close}.', { close }));
     // Decode once, after finding both delimiters. An encoded token stays label text.
     const label = (quoted ? text : text.trim()).replace(/#([0-9]+);/gu, (entity, number) => {
       const code = Number(number);
@@ -141,14 +142,14 @@ class FlowchartReader {
   }
 
   private checkLabel(label: string, line: number) {
-    if ([...label].length > mermaidLabelLimit) fail(line, `Un libellé ne peut pas dépasser ${mermaidLabelLimit} caractères.`);
+    if ([...label].length > mermaidLabelLimit) fail(line, t('Un libellé ne peut pas dépasser {mermaidLabelLimit} caractères.', { mermaidLabelLimit }));
     return label;
   }
 
   private skipStatements() {
     for (;;) {
       this.skipInlineSpace();
-      if (this.at('%%{')) fail(this.line, 'Les directives Mermaid sont indisponibles dans cet import.');
+      if (this.at('%%{')) fail(this.line, t('Les directives Mermaid sont indisponibles dans cet import.'));
       if (this.at('%%')) {
         const newline = this.source.indexOf('\n', this.offset);
         this.offset = newline < 0 ? this.source.length : newline;
@@ -185,7 +186,7 @@ class FlowchartReader {
 
 export function parseMermaidFlowchart(source: string): MermaidFlowchart {
   if (source.length > mermaidSourceLimit || new TextEncoder().encode(source).byteLength > mermaidSourceLimit) {
-    fail(1, 'Le texte dépasse la limite de 64 Kio.');
+    fail(1, t('Le texte dépasse la limite de 64 Kio.'));
   }
   return new FlowchartReader(source.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n')).read();
 }

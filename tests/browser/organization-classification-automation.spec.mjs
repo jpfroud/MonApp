@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseOrganization, expectNoAdministration, manageOrganization } from './home-support.mjs';
 
 const spaceName = 'Espace de classement';
 const policyTitle = 'Classification automatique';
 const reviewTitle = 'Impact de la classification automatique';
 const classificationTitle = 'Classification du tableau';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const pin = user => ({ 'X-MonApp-Account': user.id });
+const pin = user => ({ 'X-Canevif-Account': user.id });
 
 async function json(response, status = 200) {
   expect(response.status()).toBe(status);
@@ -17,8 +18,9 @@ async function json(response, status = 200) {
 
 async function openOrganization(page, organizationId) {
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organizationId);
-  await expect(button(page.getByRole('list', { name: 'Espaces privés de l’organisation', exact: true }), spaceName)).toBeVisible();
+  await chooseOrganization(page, organizationId);
+  await expect(button(page.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+  await manageOrganization(page, undefined, 'Données et classification');
 }
 
 test('a reviewed automation policy promotes the live board without removing the editor’s replication restriction', async ({ page, browser, baseURL }) => {
@@ -59,7 +61,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     const { draftScope: ownerScope } = await json(await page.request.get(boardPath));
     const readBoard = async () => json(await editorPage.request.get(boardPath));
 
-    const cookie = (await editorContext.cookies(baseURL)).find(candidate => candidate.name === 'monapp_session');
+    const cookie = (await editorContext.cookies(baseURL)).find(candidate => candidate.name === 'canevif_session');
     expect(Boolean(cookie)).toBe(true);
     writer = connectBoard(baseURL, board.id, `${cookie.name}=${cookie.value}`);
     await writer.open;
@@ -72,11 +74,15 @@ test('a reviewed automation policy promotes the live board without removing the 
     expect(committed.type).toBe('op');
 
     await json(await page.request.put(`${rulesPath}/schedule`, { headers, data: { expectedVersion: 0, enabled: true } }));
-    const reportHeaders = { ...headers, 'X-MonApp-Draft-Scope': ownerScope };
+    const reportHeaders = { ...headers, 'X-Canevif-Draft-Scope': ownerScope };
     await expect.poll(async () => (await json(await page.request.get(`${boardPath}/data-discovery`, { headers: reportHeaders }))).scheduled,
       { timeout: 15_000 }).toMatchObject({ current: true, boardRevision: committed.revision, result: { suggestion: { id: high.id } } });
 
-    await openOrganization(editorPage, organization.id);
+    // Un membre choisit l’organisation, sans page d’administration.
+    await editorPage.goto('/');
+    await chooseOrganization(editorPage, organization.id);
+    await expect(button(editorPage.getByRole('list', { name: 'Accès rapide aux salons', exact: true }), spaceName)).toBeVisible();
+    await expectNoAdministration(editorPage);
     await expect(editorPage.getByText(policyTitle, { exact: true })).toHaveCount(0);
     await editorPage.goto(`/?board=${board.id}#object=${note.id}`);
     await expect(editorPage.locator('#connection-status')).toContainText('En direct');
@@ -85,8 +91,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     const options = button(editorPage, 'Options du tableau');
 
     await openOrganization(page, organization.id);
-    const panel = page.locator('details.organization-classification-automation');
-    await panel.getByText(policyTitle, { exact: true }).click();
+    const panel = page.getByRole('region', { name: policyTitle, exact: true });
     await expect(panel.getByText('Politique publiée désactivée.', { exact: true })).toBeVisible();
     const choice = panel.getByRole('combobox', { name: 'Politique à préparer', exact: true });
     const examine = button(panel, 'Examiner l’impact de la publication');
@@ -133,16 +138,20 @@ test('a reviewed automation policy promotes the live board without removing the 
     expect(publications).toBe(1);
     await expect(badge).toHaveText(high.name);
     await options.click();
+    await showBoardOptionsGroup(editorPage, 'Exporter');
     await expect(editorPage.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(editorPage, 'Exporter en SVG')).toHaveCount(0);
-    await expect(editorPage.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    // Le titre du groupe s’appelle « Exporter » ; aucune commande d’export ne le suit.
+    await expect(editorPage.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
+    await showBoardOptionsGroup(editorPage, 'Accès et collaboration');
     await button(editorPage, classificationTitle).click();
     const dialog = editorPage.getByRole('dialog', { name: classificationTitle, exact: true });
     await expect(dialog.getByText(/^Niveau appliqué automatiquement\./u)).toContainText(base.name);
     await expect(dialog.getByRole('combobox', { name: 'Niveau', exact: true })).toHaveValue(high.id);
     await button(dialog.locator('.dialog-heading'), 'Fermer').click();
     await expect(dialog).toHaveCount(0);
-    const horizontal = editorPage.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
+    const properties = await showObjectProperties(editorPage, 'Disposition et position');
+    const horizontal = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(horizontal).toHaveValue('40');
     await horizontal.fill('156');
     await horizontal.press('Tab');

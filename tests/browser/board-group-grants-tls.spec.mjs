@@ -4,21 +4,23 @@ import { readFile } from 'node:fs/promises';
 import { createServer, request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { scimGroupSchema } from '../../server/scim-groups-protocol.mjs';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { request, startServer, temporaryDatabase } from '../product/support.mjs';
+import { chooseOrganization, openRoomSettings } from './home-support.mjs';
+import { sharingView } from './support.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const certificates = process.env.CANEVIF_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
 
 function withFixtureEnvironment(overrides, start) {
   const settings = {
-    MONAPP_PUBLIC_ORIGIN: undefined, MONAPP_TRUSTED_PROXY_IPS: undefined,
-    MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined,
-    MONAPP_SCIM_DIRECTORY_ID: undefined, MONAPP_SCIM_ORGANIZATION_ID: undefined, MONAPP_SCIM_TOKEN_SHA256: undefined,
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: undefined, MONAPP_SCIM_BIND_OIDC_SUBJECT: undefined,
-    MONAPP_VISITOR_LINKS: undefined, MONAPP_BOARD_CALLS: undefined, ...overrides,
+    CANEVIF_PUBLIC_ORIGIN: undefined, CANEVIF_TRUSTED_PROXY_IPS: undefined,
+    CANEVIF_OIDC_ISSUER: undefined, CANEVIF_OIDC_CLIENT_ID: undefined, CANEVIF_OIDC_CLIENT_SECRET: undefined,
+    CANEVIF_SCIM_DIRECTORY_ID: undefined, CANEVIF_SCIM_ORGANIZATION_ID: undefined, CANEVIF_SCIM_TOKEN_SHA256: undefined,
+    CANEVIF_SCIM_TOKEN_EXPIRES_AT: undefined, CANEVIF_SCIM_BIND_OIDC_SUBJECT: undefined,
+    CANEVIF_VISITOR_LINKS: undefined, CANEVIF_BOARD_CALLS: undefined, ...overrides,
   };
   const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   function apply(values) {
@@ -99,10 +101,10 @@ test('board and space group sharing use the real HTTPS origin and project the co
     origin = `https://127.0.0.1:${tls.address().port}`;
     const bearer = randomBytes(32).toString('base64url');
     app = withFixtureEnvironment({
-      MONAPP_PUBLIC_ORIGIN: origin, MONAPP_SCIM_DIRECTORY_ID: randomUUID(), MONAPP_SCIM_ORGANIZATION_ID: organization.id,
-      MONAPP_SCIM_TOKEN_SHA256: createHash('sha256').update(bearer).digest('hex'),
-      MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
-    }, () => createMonAppServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
+      CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_SCIM_DIRECTORY_ID: randomUUID(), CANEVIF_SCIM_ORGANIZATION_ID: organization.id,
+      CANEVIF_SCIM_TOKEN_SHA256: createHash('sha256').update(bearer).digest('hex'),
+      CANEVIF_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
+    }, () => createCanevifServer({ dbPath: database.path, secureCookies: true, authRateLimit: false }));
     tls.on('upgrade', (incoming, socket, head) => app.server.emit('upgrade', incoming, socket, head));
 
     const memberId = await provision(origin, ca, bearer, 'Users', {
@@ -133,14 +135,14 @@ test('board and space group sharing use the real HTTPS origin and project the co
     await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await expect(page.locator('#connection-status')).toContainText('En direct');
 
-    const headers = { 'X-MonApp-Account': ownerId };
+    const headers = { 'X-Canevif-Account': ownerId };
     async function updateGrant(path, button, body) {
       const [saved] = await Promise.all([
         page.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'PUT'),
         button.click(),
       ]);
       expect(saved.status()).toBe(200);
-      expect((await saved.request().allHeaders())['x-monapp-account']).toBe(ownerId);
+      expect((await saved.request().allHeaders())['x-canevif-account']).toBe(ownerId);
       expect(saved.request().postDataJSON()).toEqual(body);
     }
     async function read(path, options = {}) {
@@ -163,7 +165,8 @@ test('board and space group sharing use the real HTTPS origin and project the co
     }
 
     await page.locator('#share-board').click();
-    const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const share = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(share, 'invitations');
     await share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u }).click();
     const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
     const list = await addEditor(panel, grantPath);
@@ -183,13 +186,13 @@ test('board and space group sharing use the real HTTPS origin and project the co
     expect(await boardMember(boardPath)).toBeUndefined();
     expect(await read(groupsPath, { headers })).toEqual(unassigned);
 
-    await share.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.locator('.home-mark').click();
-    await page.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organization.id);
-    await page.getByRole('button', { name: space.name, exact: true }).click();
-    await page.locator('details > summary').filter({ hasText: /^Accès à l’espace par groupe$/u }).click();
-    const spacePanel = page.getByRole('region', { name: 'Accès à l’espace par groupe', exact: true });
-    await expect(spacePanel.getByText('Aucun groupe n’a accès à cet espace.', { exact: true })).toBeVisible();
+    await chooseOrganization(page, organization.id);
+    await openRoomSettings(page, space.name);
+    await page.locator('details > summary').filter({ hasText: /^Accès au salon par groupe$/u }).click();
+    const spacePanel = page.getByRole('region', { name: 'Accès au salon par groupe', exact: true });
+    await expect(spacePanel.getByText('Aucun groupe n’a accès à ce salon.', { exact: true })).toBeVisible();
     expect(await read(spaceGroupsPath, { headers })).toEqual(unassigned);
     await addEditor(spacePanel, spaceGrantPath);
     expect(validatedOrigins.get(spaceGrantPath)).toEqual([true]);

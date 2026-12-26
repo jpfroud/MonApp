@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { parseArgs } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { WebSocket } from 'ws';
+import { maintenance } from '../server/postgres/installation.mjs';
+import { postgresLocation } from '../server/postgres/location.mjs';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
+import { grantEditors } from './load-members.mjs';
 import { createSearchExercise } from './load-search.mjs';
 
 const { values } = parseArgs({ options: {
@@ -18,8 +22,24 @@ const { values } = parseArgs({ options: {
   'rtt-ms': { type: 'string', default: '80' },
   'exercise-versions': { type: 'boolean', default: false },
   'exercise-arrangement': { type: 'boolean', default: false },
+  /** Personnes qui écrivent sans arrêt, quatre envois par seconde chacune. */
+  typists: { type: 'string', default: '0' },
+  /** Personnes qui déplacent sans arrêt un objet, dix envois par seconde chacune ; la première en déplace 200. */
+  movers: { type: 'string', default: '0' },
+  /** Ce que reçoit une page pour les curseurs : « paths » (leur chemin daté) ou « former » (la dernière position, comme avant). */
+  cursors: { type: 'string', default: 'paths' },
+  /** Écart entre deux positions d’une même main. Une vraie page en envoie une toutes les 42 ms au plus. */
+  'hand-ms': { type: 'string', default: '100' },
   'exercise-search': { type: 'boolean', default: false },
-  output: { type: 'string', default: '.local/recette-charge.json' },
+  /** Une base PostgreSQL vide mais installée, à la place d’un fichier SQLite jetable (tests/postgres/service/load.mjs). */
+  database: { type: 'string' },
+  /** Garde la préparation d’un passage (comptes, identifiants) pour rejouer la même base : écrit ce fichier, ou le relit s’il existe. */
+  fixture: { type: 'string' },
+  /** S’arrête une fois la préparation écrite. */
+  'prepare-only': { type: 'boolean', default: false },
+  /** Pods qui servent ce tableau pendant la charge, les personnes réparties entre eux ; le premier le tient. CANEVIF_KEYS donne leurs clés communes. */
+  pods: { type: 'string', default: '1' },
+  output: { type: 'string', default: '.local/essai-charge.json' },
 } });
 
 function integer(value, min, max, label) {
@@ -32,8 +52,17 @@ const clients = integer(values.clients, 2, 300, 'clients');
 const objects = integer(values.objects, clients, 20_000, 'objects');
 const seconds = integer(values.seconds, 5, 3600, 'seconds');
 const rtt = integer(values['rtt-ms'], 0, 1000, 'rtt-ms');
+const pods = integer(values.pods, 1, 8, 'pods');
+const typists = integer(values.typists, 0, clients, 'typists');
+const movers = integer(values.movers, 0, clients, 'movers');
+const movingPeriod = 100;
+const largeSelection = 200;
+const typingPeriod = 250;
+const typingWords = 'Une idée que cette personne écrit devant les autres, mot après mot, sans s’arrêter. '.repeat(3);
 const delay = rtt / 2;
-const presencePeriod = 100;
+const presencePeriod = integer(values['hand-ms'], 16, 1000, 'hand-ms');
+if (!['paths', 'former'].includes(values.cursors)) throw new Error('cursors: paths ou former attendu.');
+const cursorPaths = values.cursors === 'paths';
 const exerciseVersions = values['exercise-versions'];
 if (exerciseVersions && objects > 10_000) throw new Error('Le scénario de version accepte au maximum 10 000 objets.');
 
@@ -43,10 +72,16 @@ function percentile(values, point) {
   return Math.round(values[Math.ceil(values.length * point) - 1] * 10) / 10;
 }
 
-async function isolatedServer(path) {
-  const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path } });
+async function isolatedServer(path, podEnv) {
+  const worker = new Worker(new URL('./load-server.mjs', import.meta.url), { workerData: { dbPath: path, podEnv } });
   const [url] = await once(worker, 'message');
-  return { url, async close() {
+  let ended = false;
+  worker.once('exit', () => { ended = true; });
+  return { url, /** Temps de processeur du seul fil du serveur, en millisecondes. */ async busy() {
+    const { user, system } = await worker.cpuUsage();
+    return (user + system) / 1000;
+  }, async close() {
+    if (ended) return; // L’erreur qui a arrêté le serveur reste celle qui s’affiche.
     const exit = once(worker, 'exit');
     worker.postMessage('close');
     const [code] = await exit;
@@ -57,13 +92,15 @@ async function isolatedServer(path) {
 async function createFixture(url, dbPath) {
   // The synchronous SQLite seed can outlast the HTTP connection's idle lifetime.
   const setupHeaders = { Connection: 'close' };
-  const owner = await account(url, 'Responsable de la recette', { headers: setupHeaders });
+  const owner = await account(url, 'Responsable de l’essai', { headers: setupHeaders });
   const response = await request(url, '/api/boards', {
-    cookie: owner.cookie, method: 'POST', headers: setupHeaders, body: { name: 'Recette collaborative' },
+    cookie: owner.cookie, method: 'POST', headers: setupHeaders, body: { name: 'Essai collaboratif' },
   });
   const boardId = response.data.board.id;
   const path = `/api/boards/${boardId}`;
   const initialIds = Array.from({ length: objects }, () => randomUUID());
+  // Sur PostgreSQL, un seul processus sert : le serveur s’arrête le temps de préparer le tableau.
+  if (values.database) await service.close();
   const fixtureStore = createStore(dbPath);
   try {
     const { draftScope } = fixtureStore.snapshot(boardId, owner.id, { metadataOnly: true });
@@ -76,27 +113,43 @@ async function createFixture(url, dbPath) {
   } finally {
     fixtureStore.close();
   }
-  console.log(`${objects} objets persistés. Création des ${clients} comptes de recette.`);
+  if (values.database) {
+    await maintenance(postgresLocation(process.env.CANEVIF_POSTGRES_OWNER), client => client.query('ANALYZE'));
+    service = await isolatedServer(dbPath);
+    url = service.url;
+  }
+  console.log(`${objects} objets persistés. Création des ${clients} comptes d’essai.`);
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, index) => account(url, `Éditeur ${batch + index + 1}`)));
-    for (const guest of guests) {
-      const response = await request(url, `${path}/share`, {
-        cookie: owner.cookie, method: 'POST', body: { email: guest.email, role: 'editor' },
-      });
-      assert.equal(response.status, 200);
-      actors.push(guest);
-    }
+    actors.push(...guests);
   }
+  if (values.database) await service.close();
+  grantEditors(dbPath, boardId, owner, actors.slice(1));
+  if (values.database) service = await isolatedServer(dbPath);
   return { boardId, path, actors, initialIds, owner };
 }
 
-const database = await temporaryDatabase();
+const database = values.database ? { path: values.database, async close() {} } : await temporaryDatabase();
 let service;
 const sockets = [];
-try {
-  service = await isolatedServer(database.path);
-  const { boardId, path, actors, initialIds, owner } = await createFixture(service.url, database.path);
+/** Le service pendant la charge : seul, ou plusieurs pods dont le premier répond aux demandes du banc. */
+async function serving() {
+  if (pods === 1) return isolatedServer(database.path);
+  const all = [];
+  for (let rank = 0; rank < pods; rank++) all.push(await isolatedServer(database.path, { CANEVIF_KEYS: process.env.CANEVIF_KEYS,
+    CANEVIF_POD_NAME: `pod-${rank}`, CANEVIF_POD_IP: '127.0.0.1', CANEVIF_POD_PORT: String(4300 + process.pid % 500 * 8 + rank) }));
+  return { url: all[0].url, urls: all.map(({ url }) => url), async busy() { return (await this.each()).reduce((sum, value) => sum + value, 0); },
+    each: () => Promise.all(all.map(pod => pod.busy())), async close() { for (const pod of all) await pod.close(); } };
+}
+async function play() {
+  const known = values.fixture && existsSync(values.fixture) && JSON.parse(await readFile(values.fixture, 'utf8'));
+  service = known ? await serving() : await isolatedServer(database.path);
+  const fixture = known || await createFixture(service.url, database.path);
+  if (values.fixture && !known) await writeFile(values.fixture, JSON.stringify(fixture), { mode: 0o600 });
+  const { boardId, path, actors, initialIds, owner } = fixture;
+  if (values['prepare-only']) return;
+  if (pods > 1 && !known) { await service.close(); service = await serving(); }
   const search = values['exercise-search'] ? createSearchExercise({ actors, boardId, objectIds: initialIds }) : null;
   const groupId = values['exercise-arrangement'] ? randomUUID() : null;
   const arrangement = groupId ? {
@@ -124,12 +177,30 @@ try {
   let sent = 0;
   let acknowledged = 0;
   let presenceEvents = 0;
+  const typingEpochs = Array(clients).fill(null);
+  const typingSlots = new Int32Array(clients).fill(-1);
+  const typingSentAt = new Map();
+  const typingTimes = [];
+  let typingSent = 0;
+  let typingFrames = 0;
+  let typingBytes = 0;
+  const movingSlots = new Int32Array(clients).fill(-1);
+  const movingSentAt = new Map();
+  const movingTimes = [];
+  const movingAuthors = new Map();
+  let movingSent = 0;
+  let movingFrames = 0;
+  let movingBytes = 0;
+  let cursorEvents = 0;
+  let cursorBytes = 0;
+  let receivedBytes = 0;
   let finishing = false;
 
   for (const [index, actor] of actors.entries()) {
+    const url = service.urls?.[index % pods] ?? service.url;
     const started = performance.now();
-    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live`, {
-      headers: { Cookie: actor.cookie, Origin: service.url },
+    const socket = new WebSocket(`${url.replace(/^http/, 'ws')}${path}/live?${cursorPaths ? 'cursorPaths=1&' : ''}${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
+      headers: { Cookie: actor.cookie, Origin: url },
     });
     sockets.push(socket);
     socket.on('close', (code, reason) => {
@@ -142,6 +213,7 @@ try {
       const timer = setTimeout(() => reject(new Error(`Session ${index + 1} indisponible.`)), 10_000);
       socket.once('error', (error) => { clearTimeout(timer); reject(error); });
       socket.on('message', (raw) => {
+        receivedBytes += raw.length;
         const message = JSON.parse(raw.toString());
         if (message.type === 'snapshot') {
           assert.equal(message.objects.length, objects);
@@ -154,8 +226,37 @@ try {
           errors.set(message.code, (errors.get(message.code) ?? 0) + 1);
           return;
         }
+        if (message.type === 'cursor-chat-policy') {
+          typingEpochs[index] = message.epoch;
+          return;
+        }
+        if (message.type === 'typing') {
+          typingFrames += 1;
+          typingBytes += raw.length;
+          for (const { text } of message.updates) {
+            const [author, slot] = text.split(' ', 1)[0].split('-').map(Number);
+            if (index === (author + 1) % clients) typingTimes.push(performance.now() - typingSentAt.get(`${author}-${slot}`) + delay * 2);
+          }
+          return;
+        }
+        if (message.type === 'object-motions') {
+          movingFrames += 1;
+          movingBytes += raw.length;
+          for (const { id, key } of message.started) movingAuthors.set(id, key);
+          for (const [id, [slot]] of [...message.started.map(({ id, values }) => [id, values]), ...message.moved]) {
+            const author = movingAuthors.get(id);
+            if (index === (author + 1) % clients) movingTimes.push(performance.now() - movingSentAt.get(`${author}-${slot}`) + delay * 2);
+          }
+          return;
+        }
+        if (message.type === 'cursors') {
+          cursorEvents += 1;
+          cursorBytes += raw.length;
+          return;
+        }
         if (message.type === 'presence') {
           presenceEvents += 1;
+          cursorBytes += raw.length;
           return;
         }
         if (message.type !== 'op' && message.type !== 'ops') return;
@@ -193,6 +294,10 @@ try {
   await Promise.all(schedule);
   console.log(`Charge active ${clients} éditeurs, ${seconds}s, RTT synthétique ${rtt}ms.`);
 
+  const busyBefore = await service.busy();
+  const eachBefore = await service.each?.();
+  receivedBytes = 0;
+  cursorBytes = 0;
   const start = performance.now();
   const duration = seconds * 1000;
   const normalRate = clients * 2;
@@ -236,10 +341,29 @@ try {
         const slot = Math.floor((presenceElapsed - presencePhases[index]) / presencePeriod);
         if (slot <= presenceSlots[index] || socket.readyState !== WebSocket.OPEN) continue;
         // A late tick publishes the latest position and leaves missed slots skipped.
-        socket.send(JSON.stringify({ type: 'presence', x: index * 3, y: Math.floor(presenceElapsed) % 800, active: true }));
+        socket.send(JSON.stringify({ type: 'presence', x: index * 3, y: Math.floor(presenceElapsed) % 800, active: true, ...(cursorPaths && { at: Math.round(performance.now()) }) }));
         presenceSlots[index] = slot;
         presenceSent[index]++;
       }
+    }
+    for (let index = 0; index < typists; index++) {
+      const slot = Math.floor((presenceElapsed - index * typingPeriod / typists) / typingPeriod);
+      if (presenceElapsed >= duration || slot <= typingSlots[index] || sockets[index].readyState !== WebSocket.OPEN) continue;
+      typingSlots[index] = slot;
+      typingSentAt.set(`${index}-${slot}`, performance.now());
+      sockets[index].send(JSON.stringify({ type: 'typing', epoch: typingEpochs[index], objectId: initialIds[objects - 1 - index],
+        text: `${index}-${slot} ${typingWords.slice(0, 20 + slot * 3 % 220)}` }));
+      typingSent += 1;
+    }
+    for (let index = 0; index < movers; index++) {
+      const slot = Math.floor((presenceElapsed - index * movingPeriod / movers) / movingPeriod);
+      if (presenceElapsed >= duration || slot <= movingSlots[index] || sockets[index].readyState !== WebSocket.OPEN) continue;
+      const first = movingSlots[index] === -1;
+      movingSlots[index] = slot;
+      movingSentAt.set(`${index}-${slot}`, performance.now());
+      const ids = index ? [initialIds[objects - largeSelection - index]] : initialIds.slice(objects - largeSelection);
+      sockets[index].send(JSON.stringify({ type: 'object-motion', key: index, ...(first && { ids, from: [0, 0, 150, 132, 0] }), kind: 'at', values: [slot, index] }));
+      movingSent += 1;
     }
     if (elapsed - lastReport >= 15_000) {
       console.log(`${Math.floor(elapsed / 1000)} s | ${acknowledged}/${sent} acquittées | ${pending.size} en attente`);
@@ -248,6 +372,8 @@ try {
     if (elapsed === duration) break;
     await wait(10);
   }
+  const serverBusy = (await service.busy() - busyBefore) / duration;
+  const eachBusy = (await service.each?.())?.map((value, rank) => Math.round((value - eachBefore[rank]) / duration * 1000) / 10);
   const drainUntil = performance.now() + 5000;
   while (pending.size && performance.now() < drainUntil) await wait(30);
   if (search) await search.drain();
@@ -290,7 +416,7 @@ try {
     assert.equal(version.objectCount, objects);
     assert.ok(version.revision > objects && version.revision < before.data.revision, 'La version doit capturer une révision intermédiaire.');
     const restored = await request(service.url, `${path}/versions/${version.id}`, {
-      cookie: owner.cookie, method: 'POST', body: { name: 'Restauration de recette' },
+      cookie: owner.cookie, method: 'POST', body: { name: 'Restauration d’essai' },
     });
     assert.equal(restored.status, 201);
     const copy = await request(service.url, `/api/boards/${restored.data.board.id}`, { cookie: owner.cookie });
@@ -319,6 +445,15 @@ try {
       editors: Array.from(presenceSent, (emitted, index) => ({ client: index + 1, planned: presencePlannedPerEditor,
         emitted, skipped: presencePlannedPerEditor - emitted })),
     },
+    ...(typists && { typing: { typists, periodMs: typingPeriod, sent: typingSent, frames: typingFrames, receivedMiB: Math.round(typingBytes / 1024 ** 2 * 10) / 10,
+      kibPerSecondPerReader: Math.round(typingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(typingTimes, 0.5), shownP95Ms: percentile(typingTimes, 0.95) } }),
+    ...(movers && { moving: { movers, periodMs: movingPeriod, largeSelection, sent: movingSent, frames: movingFrames, receivedMiB: Math.round(movingBytes / 1024 ** 2 * 10) / 10,
+      kibPerSecondPerReader: Math.round(movingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(movingTimes, 0.5), shownP95Ms: percentile(movingTimes, 0.95) } }),
+    cursors: { protocol: values.cursors, frames: presenceEvents + cursorEvents, kibPerSecondPerReader: Math.round(cursorBytes / 1024 / clients / seconds * 10) / 10 },
+    received: { kibPerSecondPerReader: Math.round(receivedBytes / 1024 / clients / seconds * 10) / 10 },
+    ...(pods > 1 && { pods, podsCpuPercent: eachBusy }),
+    serverCpuPercent: Math.round(serverBusy * 1000) / 10,
+    ackP50Ms: percentile(ackTimes, 0.5),
     joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),
     remoteProtocolP95Ms: percentile(remoteTimes, 0.95), errors: Object.fromEntries(errors),
     disconnects, finalRevision: after.data.revision, converged, durableAfterRestart: true,
@@ -336,7 +471,8 @@ try {
   assert.ok(report.ratio >= 0.999, `${report.ratio} opérations admises, minimum 0,999`);
   assert.ok(report.remoteSamples > 0 && report.remoteProtocolP95Ms <= 250, 'Latence protocolaire hors seuil');
   search?.assertComplete(duration, searchBefore, searchAfter);
-} finally {
+}
+try { await play(); } finally {
   for (const socket of sockets) socket.terminate();
   if (service) await service.close();
   await database.close();

@@ -1,3 +1,4 @@
+import { sealedName } from '../../server/former-name.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { on } from 'node:events';
@@ -7,10 +8,10 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
-import { createMonAppServer } from '../../server/index.mjs';
+import { createCanevifServer } from '../../server/index.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
-const origin = 'https://monapp-recette.example.test:8443';
+const origin = 'https://canevif-recette.example.test:8443';
 const host = new URL(origin).host;
 const parentOrigin = 'https://documents-recette.example.test:9443';
 const day = 86_400_000;
@@ -21,7 +22,7 @@ const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', text, x, y: 30, w: 420, h: 270 });
 
 function withEmbedEnvironment(settings, start) {
-  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MONAPP_')));
+  const previous = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('CANEVIF_')));
   try {
     for (const key of Object.keys(previous)) delete process.env[key];
     Object.assign(process.env, settings);
@@ -36,7 +37,7 @@ function call(base, path, { method = 'GET', actor, pin = actor?.id, token, body,
   requestOrigin = method === 'GET' || method === 'HEAD' ? null : origin, requestHost = host, headers = {} } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const fields = { Host: requestHost, ...(requestOrigin && { Origin: requestOrigin }), ...(actor && { Cookie: actor.cookie }),
-    ...(pin && { 'X-MonApp-Account': pin }), ...(token && { Authorization: `Bearer ${token}` }),
+    ...(pin && { 'X-Canevif-Account': pin }), ...(token && { Authorization: `Bearer ${token}` }),
     ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }), ...headers };
   return new Promise((resolve, reject) => {
     const outgoing = request(`${base}${path}`, { method, headers: fields, agent: false, timeout: 5_000 }, incoming => {
@@ -68,7 +69,7 @@ async function expectStatus(pending, status, code) {
 
 function attempt(versionId, options = {}) {
   const token = randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update('monapp-version-embed\0').update(token).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-version-embed\0`).update(token).digest('hex');
   const body = { id: randomUUID(), versionId, parentOrigin, days: 1, digest, ...options };
   return { token, body, id: body.id };
 }
@@ -87,12 +88,12 @@ async function fixture(t, enabled = true, live = false) {
   });
   await mkdir(staticDir);
   await Promise.all([
-    writeFile(join(staticDir, 'index.html'), '<!doctype html><title>MonApp</title>', 'utf8'),
-    writeFile(join(staticDir, 'embed.html'), '<!doctype html><title>MonApp intégré</title>', 'utf8'),
+    writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Canevif</title>', 'utf8'),
+    writeFile(join(staticDir, 'embed.html'), '<!doctype html><title>Canevif intégré</title>', 'utf8'),
   ]);
   function start(active = enabled, liveActive = live) {
-    return withEmbedEnvironment({ MONAPP_PUBLIC_ORIGIN: origin, ...(active && { MONAPP_VERSION_EMBEDS: '1' }),
-      ...(liveActive && { MONAPP_LIVE_BOARD_EMBEDS: '1' }) },
+    return withEmbedEnvironment({ CANEVIF_PUBLIC_ORIGIN: origin, ...(active && { CANEVIF_VERSION_EMBEDS: '1' }),
+      ...(liveActive && { CANEVIF_LIVE_BOARD_EMBEDS: '1' }) },
       () => startServer(database.path, { secureCookies: true, staticDir, versionOptions: { now: () => time } }));
   }
   app = await start();
@@ -128,13 +129,13 @@ async function fixture(t, enabled = true, live = false) {
     return inspect(db => db.prepare('SELECT digest IS NULL AS wiped, reason, retired_at FROM board_version_embeds WHERE id = ?').get(id));
   }
 
-  async function editObject(board, objectId, text) {
+  async function editObject(board, objectId, change, expectedFrameLayout) {
     const socket = new WebSocket(`${app.url.replace(/^http/u, 'ws')}${board}/live`, {
       headers: { Host: host, Origin: origin, Cookie: owner.cookie }, handshakeTimeout: 4_000,
     });
     sockets.add(socket);
     socket.on('error', () => {});
-    const op = { id: randomUUID(), kind: 'update', objectId, patch: { text } };
+    const op = { id: randomUUID(), kind: 'update', objectId, patch: typeof change === 'string' ? { text: change } : change, ...(expectedFrameLayout && { expectedFrameLayout }) };
     try {
       for await (const [raw] of on(socket, 'message', { signal: AbortSignal.timeout(5_000), close: ['close'] })) {
         const event = JSON.parse(String(raw));
@@ -158,10 +159,10 @@ async function fixture(t, enabled = true, live = false) {
 
 test('version embeds are opt-in and require a canonical HTTPS origin and secure cookies', { timeout: 12_000 }, async t => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_VERSION_EMBEDS: '1' }, true],
-    [{ MONAPP_VERSION_EMBEDS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_VERSION_EMBEDS: '1' }, true],
+    [{ CANEVIF_VERSION_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withEmbedEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
+    assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
       /requires secure cookies and a canonical HTTPS public origin/u);
   }
   const f = await fixture(t, false);
@@ -219,7 +220,7 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.send(managed), 401, 'unauthorized');
   await expectStatus(f.send(managed, { actor: f.owner, pin: null }), 403, 'version_embed_account_changed');
   await expectStatus(f.send(managed, { actor: f.owner, pin: reader.id }), 403, 'version_embed_account_changed');
-  await expectStatus(f.send(managed, { actor: f.owner, headers: { 'X-MonApp-Account': [f.owner.id, f.owner.id] } }), 403,
+  await expectStatus(f.send(managed, { actor: f.owner, headers: { 'X-Canevif-Account': [f.owner.id, f.owner.id] } }), 403,
     'version_embed_account_changed');
   for (const member of [editor, reader]) {
     await expectStatus(f.send(managed, { actor: member }), 403);
@@ -279,7 +280,7 @@ test('one publication issues a portable frozen snapshot with exact frame headers
   await expectStatus(f.send(location, { method: 'HEAD' }), 404);
 
   const page = await expectStatus(f.send(embedPath, { headers: { 'Sec-Fetch-Site': 'cross-site' } }), 200);
-  assert.match(page.raw, /MonApp intégré/u);
+  assert.match(page.raw, /Canevif intégré/u);
   assert.equal(page.headers['x-frame-options'], undefined);
   assert.equal(page.headers['set-cookie'], undefined);
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
@@ -367,10 +368,27 @@ test('an expired, archived or transferred publication cannot revive its token or
   await expectStatus(f.write(managePath(organizationPath), successor, attempt(privateVersion.id).body), 404, 'version_embed_unavailable');
 });
 
+test('renaming a version updates its publication, and deleting it closes public access for good', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const board = await f.importBoard([frame('Page de recette', 0)]);
+  const version = await f.save(board);
+  const path = `${board}/versions/${version.id}`;
+  const access = attempt(version.id);
+  await expectStatus(f.write(managePath(board), f.owner, access.body), 201);
+  const read = () => f.send(publicApi(access.id), { token: access.token });
+  assert.equal((await expectStatus(read(), 200)).data.title, version.name);
+  await expectStatus(f.write(path, f.owner, { name: 'Version publiée', expectedName: version.name }, 'PATCH'), 200);
+  assert.equal((await expectStatus(read(), 200)).data.title, 'Version publiée');
+  await expectStatus(f.send(path, { method: 'DELETE', actor: f.owner }), 200);
+  await expectStatus(read(), 404, 'version_embed_unavailable');
+  await expectStatus(f.send(publicPage(access.id)), 404);
+  assert.deepEqual((await expectStatus(f.send(managePath(board), { actor: f.owner }), 200)).data, { embed: null });
+});
+
 test('a focused publication commits both rows and rejects widening or changing its replay', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
   const outer = frame('Sommaire privé', 0);
-  const focused = { ...frame('Cadre de livraison', 24), frameParentId: outer.id };
+  const focused = { ...frame('Zone de livraison', 24), frameParentId: outer.id };
   const other = frame('Autre chapitre', 480);
   const released = { id: randomUUID(), type: 'sticky', x: 60, y: 73, w: 160, h: 90,
     frameParentId: focused.id, text: 'Contenu publié' };
@@ -379,7 +397,7 @@ test('a focused publication commits both rows and rejects widening or changing i
     frameParentId: focused.id, fromId: released.id, toId: overlapped.id };
   const board = await f.importBoard([outer, focused, other, released, overlapped, crossing], { background: 'night' });
   const version = await f.save(board, f.owner, 'Nom interne de la version');
-  const foreign = frame('Cadre d’une autre version', 0);
+  const foreign = frame('Zone d’une autre version', 0);
   const foreignBoard = await f.importBoard([foreign]);
   await f.save(foreignBoard);
   const managed = managePath(board);
@@ -433,10 +451,34 @@ test('a focused publication commits both rows and rejects widening or changing i
   assert.equal((await expectStatus(f.send(location, { method: 'HEAD', token: access.token }), 200)).raw, '');
 });
 
+test('a publication gives the colours of the labels it shows and never names another', { timeout: 14_000 }, async t => {
+  const f = await fixture(t);
+  const zone = { id: randomUUID(), type: 'frame', text: 'Publique', x: 0, y: 0, w: 400, h: 300 };
+  const sticky = (text, tags, rest) => ({ id: randomUUID(), type: 'sticky', text, x: 20, y: 40, w: 150, h: 150, tags, ...rest });
+  const [shown, listed, internal, unused] = [{ label: 'Validé', color: '#2f9e5b' }, { label: 'Sans teinte' },
+    { label: 'Interne', color: '#d9413b' }, { label: 'Abandonné', color: '#2f66e8' }];
+  const board = await f.importBoard([zone, sticky('Dedans', ['Validé', 'Sans teinte'], { frameParentId: zone.id }), sticky('Dehors', ['Interne'], { x: 600 })],
+    { stickyTags: [shown, listed, internal, unused] });
+  const version = await f.save(board);
+  const publish = async options => {
+    const access = attempt(version.id, options);
+    await expectStatus(f.write(managePath(board), f.owner, access.body), 201);
+    const { data } = await expectStatus(f.send(publicApi(access.id), { token: access.token }), 200);
+    await expectStatus(f.write(managePath(board), f.owner, { id: access.id }, 'DELETE'), 200);
+    return data;
+  };
+  const focused = await publish({ frameId: zone.id });
+  assert.deepEqual(focused.tagColors, [shown]);
+  assert.doesNotMatch(JSON.stringify(focused), /Interne|Abandonné/u);
+  const whole = await publish();
+  assert.deepEqual(whole.tagColors, [shown, internal]);
+  assert.doesNotMatch(JSON.stringify(whole), /Abandonné/u);
+});
+
 test('focused public reads fail closed when the stored scope changes and survive a valid restart until retired', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
-  const focused = frame('Cadre publié', 0);
-  const other = frame('Cadre à garder privé', 460);
+  const focused = frame('Zone publiée', 0);
+  const other = frame('Zone à garder privé', 460);
   const board = await f.importBoard([focused, other]);
   const version = await f.save(board);
   const managed = managePath(board);
@@ -479,17 +521,17 @@ const liveApi = id => '/api/embeds/live/' + id;
 const manageLive = board => board + '/live-embed';
 const liveAttempt = () => {
   const token = randomBytes(32).toString('base64url');
-  const digest = createHash('sha256').update('monapp-live-board-embed\0').update(token).digest('hex');
+  const digest = createHash('sha256').update(`${sealedName}-live-board-embed\0`).update(token).digest('hex');
   return { token, body: { id: randomUUID(), parentOrigin, days: 1, digest } };
 };
 
 test('live board embeds have a separate opt-in and HTTPS admission', { timeout: 12_000 }, async t => {
   for (const [settings, secureCookies] of [
-    [{ MONAPP_LIVE_BOARD_EMBEDS: '1' }, true],
-    [{ MONAPP_LIVE_BOARD_EMBEDS: '1', MONAPP_PUBLIC_ORIGIN: origin }, false],
+    [{ CANEVIF_LIVE_BOARD_EMBEDS: '1' }, true],
+    [{ CANEVIF_LIVE_BOARD_EMBEDS: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
-    assert.throws(() => withEmbedEnvironment(settings, () => createMonAppServer({ dbPath: ':memory:', secureCookies })),
-      /MONAPP_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin/u);
+    assert.throws(() => withEmbedEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
+      /CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin/u);
   }
   const f = await fixture(t);
   const board = await f.importBoard([]);
@@ -555,7 +597,7 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   assert.equal(first.headers['cache-control'], 'private, no-store');
   assert.equal(first.headers['set-cookie'], undefined);
   assert.equal(first.headers['cross-origin-resource-policy'], 'same-origin');
-  assert.equal(first.headers['x-monapp-view-lease-ms'], '8000');
+  assert.equal(first.headers['x-canevif-view-lease-ms'], '8000');
   assert.match(first.headers.etag, /^"[0-9a-f]{64}"$/u);
   const validator = { 'If-None-Match': first.headers.etag };
   assert.deepEqual(first.data.objects, [root, { ...note, linkUrl: undefined }].map(object => Object.fromEntries(
@@ -568,7 +610,7 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.raw, '');
   assert.equal(unchanged.headers['cache-control'], 'private, no-store');
-  assert.equal(unchanged.headers['x-monapp-view-lease-ms'], '8000');
+  assert.equal(unchanged.headers['x-canevif-view-lease-ms'], '8000');
   assert.equal((await read({ method: 'HEAD' })).raw, '');
   await expectStatus(f.send(liveApi(id), { actor: f.owner, headers: validator }), 404, 'live_board_embed_unavailable');
   await expectStatus(read({ token: frozen.token, headers: validator }), 404, 'live_board_embed_unavailable');
@@ -589,6 +631,105 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
   await expectStatus(f.send(publicApi(frozen.id), { token: frozen.token }), 200);
 });
 
+test('a live publication never sends the content of a hidden step of the plan', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, true, true);
+  const [open, secret] = [frame('Contexte', 0), frame('Budget réservé', 900)];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 960, y: 80, w: 120, h: 90, frameParentId: secret.id };
+  // Une carte ne se publie jamais ; la liaison qui y mène se cache pourtant avec la zone.
+  const card = { id: randomUUID(), type: 'card', text: 'Fournisseur réservé', x: 1100, y: 80, w: 120, h: 90, frameParentId: secret.id };
+  const link = { id: randomUUID(), type: 'connector', x: 100, y: 100, w: 1060, h: 25, fromId: open.id, toId: card.id, text: 'Tarif réservé' };
+  const board = await f.importBoard([open, secret, note, card, link]);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async options => {
+    const response = await f.send(liveApi(publication.body.id), { token: publication.token, ...options });
+    assert.equal(response.status, 200);
+    return response;
+  };
+  const first = await read();
+  assert.deepEqual(first.data.frameIds, [open.id, secret.id]);
+  assert.equal(first.raw.includes('Tarif réservé'), true);
+
+  const { data: scene } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  const outline = board + '/presentation-outline';
+  const { data: { outline: { version } } } = await expectStatus(f.send(outline, { actor: f.owner, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' } }), 200);
+  const plan = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers: { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' },
+    body: { action: 'add', kind: 'frame', objectId: secret.id, observedRevision: scene.revision, expectedVersion: version, draftScope: scene.draftScope } }), 200);
+  const { id: objectId, generation } = plan.data.outline.steps[0];
+  const cover = async action => (await expectStatus(f.write(outline + '/covers', f.owner, { action, objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200)).data;
+  // Une vue en direct suit le rideau : elle ne compte pas parmi ce qui montre encore l’étape.
+  assert.equal((await cover('hide')).readableElsewhere, undefined);
+
+  const hidden = await read({ headers: { 'If-None-Match': first.headers.etag } });
+  assert.equal(hidden.raw.includes('réservé'), false);
+  assert.deepEqual(hidden.data.objects.map(({ id, text }) => [id, text]), [[open.id, 'Contexte'], ['_step-1', 'Étape masquée']]);
+  assert.deepEqual(hidden.data.frameIds, [open.id, '_step-1']);
+  await cover('reveal');
+  assert.equal((await read()).headers.etag, first.headers.etag);
+
+  // Une version publiée garde ce qu’elle montrait, jusqu’à son retrait.
+  const frozen = attempt((await f.save(board)).id);
+  await expectStatus(f.write(managePath(board), f.owner, frozen.body), 201);
+  assert.equal((await cover('hide')).readableElsewhere, true);
+  assert.equal((await cover('reveal')).readableElsewhere, undefined);
+  await expectStatus(f.write(managePath(board), f.owner, { id: frozen.id }, 'DELETE'), 200);
+  assert.equal((await cover('hide')).readableElsewhere, undefined);
+});
+
+test('a live publication shows a new grid with its title, but never a hidden title, whatever its size', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, false, true);
+  const board = await f.importBoard([frame('Contexte', 0)]);
+  const { data: { revision, draftScope } } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  const id = randomUUID();
+  await expectStatus(f.write(board + '/grid-areas', f.owner, { id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id, expected: null, next: { x: 900, y: 100, w: 420, text: 'Budget réservé', noteIds: [] } }], notes: [] }), 200);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async () => {
+    const { status, data, raw } = await f.send(liveApi(publication.body.id), { token: publication.token });
+    assert.equal(status, 200);
+    return { raw, grid: data.objects.find(object => object.id === id) };
+  };
+  const { text, y, h } = (await read()).grid;
+  assert.deepEqual([text, y, h], ['Budget réservé', 36, 144]);
+  await f.editObject(board, id, { fontSize: 1e6 });
+  assert.equal((await read()).grid.h, 1e6);
+  const observedRevision = await f.editObject(board, id, { fontSize: 36 });
+  await f.editObject(board, id, { frameTitleHidden: true }, { x: 900, y: 100, parentId: null, frameAppearance: { observedRevision, style: { frameTitleHidden: false } } });
+  const { raw, grid } = await read();
+  assert.deepEqual([raw.includes('réservé'), grid.y, grid.h], [false, 100, 80]);
+});
+
+test('a hidden step too heavy to be published still keeps back what it carries', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, false, true);
+  const url = 'data:image/png;base64,' + 'A'.repeat(200_000);
+  const open = frame('Contexte', 0);
+  const [area, picture] = [{ ...frame('Budget réservé', 900), url }, { ...frame('Plan réservé', 1_800), type: 'image', url }];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 860, y: 80, w: 120, h: 90, frameParentId: area.id };
+  const caption = { id: randomUUID(), type: 'text', text: 'Légende réservée', x: 1_820, y: 200, w: 200, h: 40 };
+  const links = [area, picture].map((target, index) => ({ id: randomUUID(), type: 'connector', x: 100, y: 100 + index, w: 900, h: 25, fromId: open.id, toId: target.id, text: 'Tarif réservé' }));
+  const board = await f.importBoard([open, area, picture, note, caption, ...links]);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async () => {
+    const { status, data } = await f.send(liveApi(publication.body.id), { token: publication.token });
+    assert.equal(status, 200);
+    return data.objects.map(({ id }) => id);
+  };
+  const outline = board + '/presentation-outline';
+  const headers = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Objects': '1' };
+  const { data: { revision, draftScope } } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  assert.deepEqual((await read()).toSorted(), [open, note, caption, ...links].map(({ id }) => id).toSorted());
+  for (const { id: objectId, type: kind } of [area, picture]) {
+    const { data: { outline: { version: expectedVersion } } } = await expectStatus(f.send(outline, { actor: f.owner, headers }), 200);
+    const { data: { outline: { steps } } } = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers,
+      body: { action: 'add', kind, objectId, observedRevision: revision, expectedVersion, draftScope } }), 200);
+    const { generation } = steps.find(step => step.id === objectId);
+    await expectStatus(f.write(outline + '/covers', f.owner, { action: 'hide', objectId, generation, draftScope }, 'PATCH'), 200);
+  }
+  assert.deepEqual(await read(), [open.id]);
+});
+
 test('live publications retire on expiry, archive or ownership change and cannot expose organizations', { timeout: 18_000 }, async t => {
   const f = await fixture(t, false, true);
   const successor = await f.register('Nouveau propriétaire de recette');
@@ -600,7 +741,7 @@ test('live publications retire on expiry, archive or ownership change and cannot
   await publish(expired);
   const { headers: { etag } } = await read(expired);
   f.advance(day - 1);
-  assert.equal((await read(expired, { 'If-None-Match': etag })).headers['x-monapp-view-lease-ms'], '1');
+  assert.equal((await read(expired, { 'If-None-Match': etag })).headers['x-canevif-view-lease-ms'], '1');
   f.advance(1);
   await expectStatus(read(expired, { 'If-None-Match': etag }), 404, 'live_board_embed_unavailable');
 

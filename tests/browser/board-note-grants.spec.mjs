@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const title = 'Jetons de création de notes';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const outline = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 test('a script publishes one live note after the owner delegates creation and stops after revocation', async ({ page, browser, baseURL }) => {
-  test.skip(process.env.MONAPP_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
+  test.skip(process.env.CANEVIF_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();
@@ -21,11 +21,14 @@ test('a script publishes one live note after the owner delegates creation and st
     await Promise.all([page.goto('/?board=' + board.id), reader.goto('/?board=' + board.id)]);
     for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
     await button(reader, 'Options du tableau').click();
+    await showBoardOptionsGroup(reader, 'Accès et collaboration');
     await expect(button(reader, title)).toHaveCount(0);
     await reader.keyboard.press('Escape');
-    await button(reader, 'Plan du tableau').click();
+    await reader.keyboard.press('Escape');
+    await openBoardSearch(reader);
 
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const label = 'Collecteur de recette';
@@ -34,7 +37,7 @@ test('a script publishes one live note after the owner delegates creation and st
     const output = dialog.getByRole('textbox', { name: 'Jeton de création de notes', exact: true });
     await expect(output).toBeFocused();
     const token = await output.inputValue();
-    expect(/^monapp_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
+    expect(/^canevif_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
     const text = 'Retour de terrain synthétique';
     const noteName = text + ' Note';
     const endpoint = new URL('/api/v1/boards/' + board.id + '/sticky-notes', baseURL);
@@ -52,6 +55,7 @@ test('a script publishes one live note after the owner delegates creation and st
 
     await button(dialog, 'Fermer').click();
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     await expect(output).toHaveCount(0);
     await button(dialog, 'Révoquer ' + label).click();
@@ -62,13 +66,13 @@ test('a script publishes one live note after the owner delegates creation and st
     expect((await denied.json()).code).toBe('note_grant_invalid');
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    if (!await outline(reader).isVisible()) await button(reader, 'Plan du tableau').click();
+    if (!await outline(reader).isVisible()) await openBoardSearch(reader);
     await expect(outline(reader).getByRole('button', { name: noteName, exact: true })).toHaveCount(1);
   } finally { await readerContext.close(); }
 });
 
 test('explicit note management edits and removes the script note live while preserving the original creation scope', async ({ page, browser, baseURL }) => {
-  test.skip(process.env.MONAPP_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
+  test.skip(process.env.CANEVIF_BOARD_NOTE_API !== '1', 'Note creation API requires its optional runtime flag.');
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();
@@ -79,8 +83,9 @@ test('explicit note management edits and removes the script note live while pres
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await Promise.all([page.goto('/?board=' + board.id), reader.goto('/?board=' + board.id)]);
     for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
-    await button(reader, 'Plan du tableau').click();
+    await openBoardSearch(reader);
     await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
     const dialog = page.getByRole('dialog', { name: title, exact: true });
     const permission = dialog.getByRole('combobox', { name: 'Autorisation', exact: true });
@@ -120,7 +125,7 @@ test('explicit note management edits and removes the script note live while pres
     await expect(outline(reader).getByRole('button', { name: updated + ' Note', exact: true })).toHaveCount(0);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    if (!await outline(reader).isVisible()) await button(reader, 'Plan du tableau').click();
+    if (!await outline(reader).isVisible()) await openBoardSearch(reader);
     await expect(outline(reader).getByText('Les objets apparaîtront ici.', { exact: true })).toBeVisible();
   } finally { await readerContext.close(); }
 });

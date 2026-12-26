@@ -1,0 +1,41 @@
+.activity-log { display: grid; align-content: start; gap: 10px; }
+.activity-log > .revision-label { margin: 0; color: var(--muted); font-weight: 600; }
+.activity-log h4 { margin: 0 0 2px; color: var(--muted); font-size: .78rem; font-weight: 650; }
+.activity-log h4::first-letter { text-transform: uppercase; }
+.activity-filter { display: grid; gap: 4px; color: var(--muted); font-size: .78rem; }
+.activity-filter select { width: 100%; min-height: 36px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); background: var(--panel); font: inherit; }
+.activity-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.activity-more { justify-self: center; }
+.activity-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.activity-list li { display: flex; align-items: center; gap: 8px; border-block-end: 1px solid #edf2f5; }
+.activity-list li:last-child { border-block-end: 0; }
+.activity-list .button { flex: none; min-height: 34px; padding-inline: 10px; font-size: .8rem; }
+.activity-row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+}
+button.activity-row:hover { background: #edf3f7; }
+.activity-text { display: grid; min-width: 0; gap: 2px; font-size: .86rem; line-height: 1.35; }
+.activity-text > span { overflow-wrap: anywhere; }
+.activity-object { color: #43596c; }
+.activity-object q:lang(fr) { quotes: '« ' ' »'; }
+.activity-text small { color: var(--muted); font-size: .75rem; }
+.activity-recovered { display: inline-flex; flex: none; align-items: center; gap: 4px; padding-inline-end: 6px; color: var(--accent-strong); font-size: .8rem; font-weight: 650; }
+.object-thumb { flex: none; margin-block-start: 2px; }
+.activity-list li.activity-batch { display: grid; gap: 0; }
+.activity-batch__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.activity-batch > .activity-list { margin-inline-start: 14px; padding-inline-start: 8px; border-inline-start: 2px solid #dce5ec; }
+.activity-pile { display: flex; flex: none; }
+.activity-pile .object-thumb + .object-thumb { margin-inline-start: -22px; }
+.activity-chevron { flex: none; margin-block-start: 8px; margin-inline-start: auto; color: var(--muted); }
+[aria-expanded='true'] > .activity-chevron { rotate: 90deg; }

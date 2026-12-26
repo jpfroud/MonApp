@@ -1,6 +1,7 @@
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref } from 'react';
 import type { BoardObject, BoardSummary } from './model';
 import './diagram-batch-import.css';
+import { plural, t } from './i18n/text.ts';
 
 export type DiagramBatchSubmission = { boards: Array<{ name: string; objects: BoardObject[] }>; importId: string; spaceId?: string };
 type Destination = { spaceId?: string; label: string };
@@ -27,11 +28,11 @@ const extensions = /\.(pdf|vsdx|mmd|mermaid|drawio)$/iu;
 const encoder = new TextEncoder();
 
 function fileMessage(error: unknown) {
-  return error instanceof Error && error.message ? error.message : 'Ce fichier n’a pas pu être lu.';
+  return error instanceof Error && error.message ? error.message : t('Ce fichier n’a pas pu être lu.');
 }
 
 function pageSummary(count: number) {
-  return `${count} ${count === 1 ? 'page' : 'pages'}`;
+  return plural(count, '1 page', '{count} pages', { count });
 }
 
 function firstPagePreview(
@@ -60,7 +61,7 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
     const document = await openPdfImport(file, signal);
     try {
       if (document.pageCount > pdfImportLimits.selectedPages) {
-        throw new Error('Un PDF du lot accepte jusqu’à 30 pages. Ouvrez « Importer un PDF » pour choisir une plage de pages.');
+        throw new Error(t('Un PDF du lot accepte jusqu’à 30 pages. Ouvrez « Importer un PDF » pour choisir une plage de pages.'));
       }
       const pages = Array.from({ length: document.pageCount }, (_, index) => index + 1);
       const objects = await document.build(pages, signal);
@@ -72,19 +73,19 @@ async function readFile(file: File, signal: AbortSignal): Promise<ImportedFile> 
       import('./drawio-xml'), import('./drawio-scene'), import('./board-svg'),
     ]);
     signal.throwIfAborted();
-    if (!file.size || file.size > drawioImportLimits.fileBytes) throw new Error('Sélectionnez un fichier .drawio non vide de 2 Mio maximum.');
+    if (!file.size || file.size > drawioImportLimits.fileBytes) throw new Error(t('Sélectionnez un fichier .drawio non vide de 2 Mio maximum.'));
     const bytes = new Uint8Array(await file.arrayBuffer());
     signal.throwIfAborted();
     const scene = await readDrawioImport(bytes, signal);
     signal.throwIfAborted();
     return firstPagePreview(scene, renderBoardSvg);
   }
-  if (extension !== 'vsdx') throw new Error('Choisissez un fichier PDF, Visio (.vsdx), Mermaid (.mmd ou .mermaid) ou Draw.io (.drawio).');
+  if (extension !== 'vsdx') throw new Error(t('Choisissez un fichier PDF, Visio (.vsdx), Mermaid (.mmd ou .mermaid) ou Draw.io (.drawio).'));
   const [{ officePackageLimits }, { readVisioImport }, { renderBoardSvg }] = await Promise.all([
     import('./pptx-package'), import('./visio-scene'), import('./board-svg'),
   ]);
   signal.throwIfAborted();
-  if (!file.size || file.size > officePackageLimits.archiveBytes) throw new Error('Choisissez un fichier .vsdx non vide de 32 Mio maximum.');
+  if (!file.size || file.size > officePackageLimits.archiveBytes) throw new Error(t('Choisissez un fichier .vsdx non vide de 32 Mio maximum.'));
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
   const scene = await readVisioImport(bytes, signal, sceneLimit);
@@ -135,8 +136,8 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
   const requestBytes = encoder.encode(JSON.stringify({ boards: ready.map(({ name }) => ({ name, objects: [] })),
     importId: '00000000-0000-0000-0000-000000000000', ...placement })).byteLength
     + ready.reduce((total, entry) => total + entry.bytes - 2, 0);
-  const limitError = objectCount > objectLimit ? 'Le lot accepte jusqu’à 10 000 objets. Retirez un fichier pour continuer.'
-    : requestBytes > requestLimit ? 'Le lot dépasse 12 Mio. Retirez un fichier pour continuer.' : '';
+  const limitError = objectCount > objectLimit ? t('Le lot accepte jusqu’à 10 000 objets. Retirez un fichier pour continuer.')
+    : requestBytes > requestLimit ? t('Le lot dépasse 12 Mio. Retirez un fichier pour continuer.') : '';
   const canSubmit = ready.length > 0 && ready.length === drafts.length && ready.every(entry => entry.name.length > 0) && !limitError;
 
   function updateState(id: string, state: FileState) {
@@ -147,9 +148,9 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (!files.length || reading.current || sending.current || recovery) return;
-    if (drafts.length + files.length > fileLimit) { setError('Choisissez au plus huit fichiers par lot.'); return; }
+    if (drafts.length + files.length > fileLimit) { setError(t('Choisissez au plus huit fichiers par lot.')); return; }
     const queue = files.map(file => ({ file, draft: { id: crypto.randomUUID(), fileName: file.name,
-      name: file.name.replace(extensions, '').trim().slice(0, nameLimit).replace(/[\ud800-\udbff]$/u, '') || 'Diagramme',
+      name: file.name.replace(extensions, '').trim().slice(0, nameLimit).replace(/[\ud800-\udbff]$/u, '') || t('Diagramme'),
       state: { kind: 'queued' } as const } }));
     const work: Reading = { controller: new AbortController(), removed: new Set<string>() };
     reading.current = work;
@@ -168,7 +169,7 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
           const { preview, ...parsed } = await readFile(file, signal);
           signal.throwIfAborted();
           const bytes = encoder.encode(JSON.stringify(parsed.objects)).byteLength;
-          if (!parsed.objects.length || bytes > sceneLimit) throw new Error('La scène du fichier dépasse la capacité d’un tableau ou ne contient aucun objet.');
+          if (!parsed.objects.length || bytes > sceneLimit) throw new Error(t('La scène du fichier dépasse la capacité d’un tableau ou ne contient aucun objet.'));
           const image = preview instanceof Blob ? URL.createObjectURL(preview) : preview;
           if (preview instanceof Blob && image) previewUrls.current.set(draft.id, image);
           updateState(draft.id, { kind: 'ready', file: parsed, bytes, preview: image });
@@ -225,8 +226,8 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
       if (!requestIsActive(work)) return false;
       const status = requestStatus(cause);
       if (status !== 401 && status !== 403) {
-        setReleaseError(closeAfter ? 'L’abandon du lot n’a pas été confirmé. Réessayez l’abandon.'
-          : 'La libération du lot n’a pas été confirmée. Réessayez la libération avant de modifier les fichiers.');
+        setReleaseError(closeAfter ? t('L’abandon du lot n’a pas été confirmé. Réessayez l’abandon.')
+          : t('La libération du lot n’a pas été confirmée. Réessayez la libération avant de modifier les fichiers.'));
         return false;
       }
     }
@@ -270,7 +271,7 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
       const temporary = status === undefined || status >= 500 || status === 408 || status === 425 || status === 429;
       if (temporary) {
         setRecovery('retry-import');
-        setError('La confirmation n’a pas été reçue. Réessayez le même import.');
+        setError(t('La confirmation n’a pas été reçue. Réessayez le même import.'));
       } else {
         setError(fileMessage(cause));
         await releaseAttempt(input, work, false);
@@ -278,36 +279,36 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
     } finally { endRequest(work); }
   }
 
-  const destinationInfo = <section className="diagram-batch-destination" aria-label="Destination de l’import">
-    <span>Destination de l’import</span><strong>{destination.label}</strong>
+  const destinationInfo = <section className="diagram-batch-destination" aria-label={t('Destination de l’import')}>
+    <span>{t('Destination de l’import')}</span><strong>{destination.label}</strong>
   </section>;
   if (completed) return <div className="stack-form diagram-batch-import">
     {destinationInfo}
-    <p role="status">{completed.length} {completed.length === 1 ? 'tableau importé.' : 'tableaux importés.'}</p>
-    <ul className="diagram-batch-result" role="list" aria-label="Tableaux importés">{completed.map(board => <li key={board.id}>{board.name}</li>)}</ul>
-    <div className="dialog-actions"><button type="button" className="button button-primary" autoFocus onClick={close}>Terminé</button></div>
+    <p role="status">{plural(completed.length, '{count} tableau importé.', '{count} tableaux importés.', { count: completed.length })}</p>
+    <ul className="diagram-batch-result" role="list" aria-label={t('Tableaux importés')}>{completed.map(board => <li key={board.id}>{board.name}</li>)}</ul>
+    <div className="dialog-actions"><button type="button" className="button button-primary" autoFocus onClick={close}>{t('Terminé')}</button></div>
   </div>;
 
   return <form className="stack-form diagram-batch-import" onSubmit={submit}>
     {destinationInfo}
-    <label>Fichiers PDF, Visio, Mermaid et Draw.io
+    <label>{t('Fichiers PDF, Visio, Mermaid et Draw.io')}
       <input type="file" multiple autoFocus aria-describedby={filesHint} accept=".pdf,.vsdx,.mmd,.mermaid,.drawio,application/pdf,application/vnd.ms-visio.drawing,application/vnd.jgraph.mxfile"
         disabled={preparing || locked} onChange={event => void addFiles(event)}/>
     </label>
-    <p id={filesHint} className="field-hint">Choisissez jusqu’à huit fichiers. Chaque fichier crée un tableau.</p>
-    {drafts.length > 0 && <ul className="diagram-batch-files" role="list" aria-label="Fichiers à importer">
+    <p id={filesHint} className="field-hint">{t('Choisissez jusqu’à huit fichiers. Chaque fichier crée un tableau.')}</p>
+    {drafts.length > 0 && <ul className="diagram-batch-files" role="list" aria-label={t('Fichiers à importer')}>
       {drafts.map(({ id, fileName, name, state }) => <li key={id} className="diagram-batch-file">
-        {state.kind === 'ready' && state.preview && <img alt={`Aperçu de ${fileName}`} src={state.preview}/>}
+        {state.kind === 'ready' && state.preview && <img alt={t('Aperçu de {fileName}', { fileName })} src={state.preview}/>}
         <div className="diagram-batch-file-body">
           <strong>{fileName}</strong>
           {state.kind === 'ready' ? <>
             <p className="field-hint">{state.file.summary}</p>
-            {state.file.omitted > 0 && <p className="field-hint">Éléments écartés ({state.file.omitted})</p>}
-            {state.file.approximated > 0 && <p className="field-hint">Éléments simplifiés ({state.file.approximated})</p>}
+            {state.file.omitted > 0 && <p className="field-hint">{t('Éléments écartés ({omitted})', { omitted: state.file.omitted })}</p>}
+            {state.file.approximated > 0 && <p className="field-hint">{t('Éléments simplifiés ({approximated})', { approximated: state.file.approximated })}</p>}
           </> : state.kind === 'failed' ? <p className="form-error" role="alert">{state.message}</p>
-            : <p className="field-hint" role="status">{state.kind === 'reading' ? 'Préparation du fichier…' : 'En attente de préparation…'}</p>}
-          <label>Nom du tableau
-            <input aria-label={`Nom du tableau pour ${fileName}`} value={name} required maxLength={nameLimit} readOnly={locked}
+            : <p className="field-hint" role="status">{state.kind === 'reading' ? t('Préparation du fichier…') : t('En attente de préparation…')}</p>}
+          <label>{t('Nom du tableau')}
+            <input aria-label={t('Nom du tableau pour {fileName}', { fileName })} value={name} required maxLength={nameLimit} readOnly={locked}
               onChange={event => {
                 const next = event.currentTarget.value;
                 setDrafts(current => current.map(draft => draft.id === id ? { ...draft, name: next } : draft));
@@ -315,20 +316,20 @@ export default function DiagramBatchImport({ destination, close, cancelRef, setI
               }}/>
           </label>
         </div>
-        <button type="button" className="button button-secondary" aria-label={`Retirer ${fileName}`} disabled={locked} onClick={() => remove(id)}>Retirer</button>
+        <button type="button" className="button button-secondary" aria-label={t('Retirer {fileName}', { fileName })} disabled={locked} onClick={() => remove(id)}>{t('Retirer')}</button>
       </li>)}
     </ul>}
-    {busy && <p className="field-hint" role="status">{activity === 'import' ? 'Import en cours…' : 'Libération du lot…'}</p>}
+    {busy && <p className="field-hint" role="status">{activity === 'import' ? t('Import en cours…') : t('Libération du lot…')}</p>}
     {(error || limitError) && <p className="form-error" role="alert">{error || limitError}</p>}
     {releaseError && <p className="form-error" role="alert">{releaseError}</p>}
     <div className="dialog-actions">
       <button ref={recovery === 'abandon' ? releaseRetry : undefined} type="button" className="button button-secondary" disabled={busy} onClick={() => void requestRelease(true)}>
-        {recovery === 'abandon' ? 'Réessayer l’abandon' : 'Annuler'}
+        {recovery === 'abandon' ? t('Réessayer l’abandon') : t('Annuler')}
       </button>
       {recovery === 'release'
-        ? <button ref={releaseRetry} type="button" className="button button-primary" disabled={busy} onClick={() => void requestRelease(false)}>Réessayer la libération</button>
+        ? <button ref={releaseRetry} type="button" className="button button-primary" disabled={busy} onClick={() => void requestRelease(false)}>{t('Réessayer la libération')}</button>
         : recovery !== 'abandon' && <button type="submit" className="button button-primary" disabled={!canSubmit || preparing || busy}>
-          {recovery === 'retry-import' ? 'Réessayer l’import' : 'Importer les tableaux'}
+          {recovery === 'retry-import' ? t('Réessayer l’import') : t('Importer les tableaux')}
         </button>}
     </div>
   </form>;

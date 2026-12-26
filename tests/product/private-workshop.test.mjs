@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -30,7 +30,9 @@ async function fixture(t) {
 
   return {
     database, owner, editor, observer, outsider, board, share,
+    animate: person => designate(app.url, id, owner, person),
     boardCopy: (user, id) => request(app.url, `/api/boards/${id}`, { cookie: user.cookie }),
+    listed: async user => (await request(app.url, '/api/boards', { cookie: user.cookie })).data.boards.find(item => item.id === id),
     workshop: (user, body) => board(user, '/private-workshop', body),
     socket: (user) => connectBoard(app.url, id, user.cookie),
     async restart() { await app.close(); app = await startServer(database.path); },
@@ -41,7 +43,7 @@ const start = (options = {}) => ({ action: 'start', anonymous: true, allowOthers
 const note = (roundId, noteId, text) => ({ action: 'save-note', roundId, noteId, text, x: 40, y: 80 });
 
 test('only authors see pending contributions and public batches preserve revision and anonymity', { timeout: 15_000 }, async (t) => {
-  const { owner, editor, observer, outsider, board, boardCopy, share, workshop, socket } = await fixture(t);
+  const { owner, editor, observer, outsider, animate, board, boardCopy, listed, share, workshop, socket } = await fixture(t);
   assert.equal((await workshop(outsider)).status, 404);
   assert.equal((await workshop(observer, start())).status, 403);
   const listener = socket(observer);
@@ -53,6 +55,10 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(initial.revision, 0);
   assert.equal(initial.privateRoundActive, false);
 
+  assert.equal((await workshop(editor)).data.permissions.canStart, false);
+  assert.equal((await workshop(editor, start())).status, 403, 'modifier le tableau ne suffit pas pour lancer une manche');
+  await animate(editor);
+  assert.equal((await workshop(editor)).data.permissions.canStart, true);
   const started = await workshop(editor, start());
   assert.equal(started.status, 200);
   const roundId = started.data.round.id;
@@ -91,11 +97,13 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(setting.data.round.allowSelfReveal, true);
   const first = await workshop(editor, { action: 'reveal-own', roundId });
   assert.deepEqual(first.data.notes, []);
+  assert.equal((await listed(observer)).lastEditor, undefined, 'la liste ne lève pas l’anonymat');
   assert.equal((await workshop(editor, note(roundId, 'editor-1', 'Rejouée'))).data.code, 'private_note_closed');
   assert.equal((await workshop(editor, { action: 'reveal-own', roundId })).status, 200);
   await share(observer, 'viewer');
   const closed = await workshop(owner, { action: 'close', roundId });
   assert.equal(closed.data.round, null);
+  assert.equal((await listed(observer)).lastEditor, undefined);
   await listener.next(({ type, revision }) => type === 'op' && revision === 3);
   await listener.next(({ type, active }) => type === 'private-workshop-changed' && !active);
   const publicFrames = frames.filter(({ type }) => type === 'ops');
@@ -105,7 +113,7 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(snapshot.data.revision, 3);
   assert.equal(snapshot.data.privateRoundActive, false);
   assert.deepEqual(snapshot.data.objects, live.map(({ op }) => op.object));
-  assert.deepEqual(snapshot.data.objects.map(({ x, y }) => [x, y]), [[40, 80], [252, 80], [464, 80]]);
+  assert.deepEqual(snapshot.data.objects.map(({ x, y }) => [x, y]), [[40, 80], [224, 80], [408, 80]]);
   assert.deepEqual(live.map(({ userId }) => userId), Array(3).fill('private-workshop'));
   assert.ok(live.every(({ op }) => !['editor-1', 'owner-1', 'owner-2'].includes(op.object.id)));
   assert.deepEqual((await board(observer, '/history')).data.history.map(({ userId, authorName, revision }) => ({
@@ -116,7 +124,7 @@ test('only authors see pending contributions and public batches preserve revisio
 });
 
 test('workshop permissions, revocation and archival preserve private note lifecycle after restart', { timeout: 15_000 }, async (t) => {
-  const { database, owner, editor, observer, board, share, workshop, restart } = await fixture(t);
+  const { database, owner, editor, observer, animate, board, share, workshop, restart } = await fixture(t);
   const started = await workshop(owner, start({ anonymous: false, allowOthersToClose: true }));
   const roundId = started.data.round.id;
   await workshop(editor, note(roundId, 'editor-kept', 'À publier'));
@@ -141,6 +149,7 @@ test('workshop permissions, revocation and archival preserve private note lifecy
   assert.equal(entry.userId, editor.id);
   assert.equal(entry.authorName, editor.name);
 
+  await animate(editor);
   const next = await workshop(editor, start());
   assert.equal(next.status, 200);
   const nextId = next.data.round.id;
@@ -185,5 +194,6 @@ test('if a private publication fails midway, no public note or revision escapes 
   assert.equal((await workshop(owner, close)).status, 200);
   const published = await board(owner);
   assert.equal(published.data.revision, 2);
-  assert.deepEqual(published.data.objects.map(({ text }) => text), ['Première note', 'Deuxième note']);
+  // Manche sans auteurs, deux notes à la même place : leur ordre ne redit pas celui de l’écriture.
+  assert.deepEqual(published.data.objects.map(({ text }) => text).sort(), ['Deuxième note', 'Première note']);
 });

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
-const outline = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const outline = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
 const action = view => button(properties(view), 'Insérer une étape');
 
 function scene() {
@@ -28,17 +28,23 @@ async function install(page, objects) {
 async function open(page, id, object) {
   await page.goto('/?board=' + id + (object ? '#object=' + object : ''));
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (object) await showObjectProperties(page);
 }
 
 async function showOutline(page) {
-  if (!await outline(page).isVisible()) await button(page, 'Plan du tableau').press('Enter');
-  return outline(page);
+  const plan = await openBoardSearch(page, 'keyboard');
+  await plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill('');
+  return plan;
 }
 
 async function selectConnectionFromPlan(page) {
   const plan = await showOutline(page);
-  await plan.getByRole('button').filter({ hasText: 'Connecteur' }).press('Enter');
-  await expect(properties(page).getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+  const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await query.fill('Connecteur');
+  await query.press('Enter');
+  await expect(plan.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+  await expect(query).toBeFocused();
+  await showObjectProperties(page);
 }
 
 async function snapshot(page, id) {
@@ -169,7 +175,7 @@ async function installOrganizationBoard(page, baseURL, objects, beforeCreate) {
   await beforeCreate?.(organization, space);
   const { board } = await post('/api/boards', { name: 'Reconnexion du connecteur', spaceId: space.id });
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const { name, value } = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');
+  const { name, value } = (await page.context().cookies()).find(cookie => cookie.name === 'canevif_session');
   const setup = connectBoard(baseURL, board.id, name + '=' + value, [['account', user.id]]);
   try {
     await setup.open;
@@ -307,7 +313,7 @@ for (const withdrawal of ['classification', 'viewer role']) {
       await Promise.all([registerByApi(owner, 'Sol Classification'), registerByApi(editor, 'Claude Édition')]);
       const { user: ownerAccount } = await (await owner.request.get('/api/auth/me')).json();
       const { user: editorAccount } = await (await editor.request.get('/api/auth/me')).json();
-      const headers = { 'X-MonApp-Account': ownerAccount.id };
+      const headers = { 'X-Canevif-Account': ownerAccount.id };
       const label = { id: 'controlled', name: 'Diffusion ciblée', description: '', color: 'amber', guidelineUrl: null };
       let adminPath, memberPath, initialVersion;
       async function publishPolicy(expectedVersion, restrictReplication) {
@@ -364,9 +370,13 @@ for (const withdrawal of ['classification', 'viewer role']) {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       expect(await editor.evaluate(() => window.heldConnectorStep.delivered)).toBe(true);
-      await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+      if (withdrawal === 'classification') await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+      else {
+        await expect(editor.locator('.board-access-mode')).toHaveText('Lecture seule');
+        await expect(button(editor, 'Annuler (Ctrl+Z)')).toHaveCount(0);
+      }
       await button(editor, 'Mes tableaux').first().press('Enter');
-      await expect(editor.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
+      await expect(editor.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
       expect(calls).toHaveLength(1);
       expect(await snapshot(owner, id)).toEqual(inserted);
     } finally { await context.close(); }

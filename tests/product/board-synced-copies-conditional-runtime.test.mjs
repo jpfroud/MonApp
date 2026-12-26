@@ -25,7 +25,7 @@ async function fixture(t) {
     return new Promise((resolve, reject) => {
       const outgoing = request(service.url + path, {
         method, signal: AbortSignal.timeout(5_000), headers: {
-          ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-MonApp-Account': pin }),
+          ...(actor && { Cookie: actor.cookie }), ...(pin && { 'X-Canevif-Account': pin }),
           ...(tag && { 'If-None-Match': tag }), ...(method !== 'GET' && { Origin: service.url }),
           ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
         },

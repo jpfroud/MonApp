@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { freeAreaCenter, register } from './support.mjs';
 
 function observeBoard(page) {
   const views = [];
@@ -27,6 +27,10 @@ async function openBoard(page, id) {
   const canvas = page.getByTestId('board-canvas');
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
+  // La page annonce d’abord la vue d’un canevas vide, puis celle du contenu, centré dans la surface libre.
+  const free = await freeAreaCenter(page);
+  await expect.poll(() => observed.views.at(-1)?.x).toBeCloseTo(free.width / 2 - free.x, 0);
+  await expect.poll(() => observed.views.at(-1)?.y).toBeCloseTo(free.height / 2 - free.y, 0);
   return { canvas, box, zoom, ...observed };
 }
 
@@ -109,7 +113,7 @@ test('a real second finger abandons a provisional stroke and the next single tou
   const fixture = await createBoard(page);
   const { canvas, box, zoom, operations } = await openBoard(page, fixture.id);
   await canvas.press('p');
-  await expect(page.getByRole('button', { name: 'Crayon (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: 'Crayon', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const touch = await chromiumTouch(page);
   const points = touchesAround(box);
   const [first, second] = points();
@@ -136,7 +140,7 @@ test('losing touch capture rebases the pair and the last finger cannot resume a 
   const fixture = await createBoard(page);
   const { canvas, box, zoom, views, operations } = await openBoard(page, fixture.id);
   await canvas.press('p');
-  await expect(page.getByRole('button', { name: 'Crayon (P)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: 'Crayon', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => views.at(-1)?.zoom).toBe(1);
   const initial = views.at(-1);
   // Synthetic pointers exercise the same React handlers across the engines without a device simulator.

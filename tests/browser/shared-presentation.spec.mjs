@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseBarCommand, grantByApi, inBarMenu, leaveFullscreen, openBoardSearch, presentTogether, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-const currentFrame = page => controls(page).getByRole('combobox', { name: 'Cadre présenté', exact: true });
+const currentFrame = page => controls(page).getByRole('combobox', { name: 'Zone présentée', exact: true });
 
 async function freshDeck(page) {
   const frames = ['Ouverture commune', 'Décisions', 'Clôture'].map((text, index) => ({
@@ -31,24 +31,23 @@ test('a member opts into a common deck, arrives at the current screen and keeps 
     const url = `/?board=${board.id}`;
     await Promise.all([page.goto(url), reader.goto(url)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(page).locator('option')).toHaveText([conclusion.text, decisions.text]);
     await expect(currentFrame(page).locator(`option[value="${opening.id}"]`)).toHaveCount(0);
-    await expect(reader.getByText('Nora Présentation présente les cadres.', { exact: true })).toBeVisible();
+    await expect(reader.getByText('Nora Présentation présente ce tableau.', { exact: true })).toBeVisible();
     await expect(controls(reader)).toHaveCount(0);
 
     await button(reader, 'Masquer l’invitation à présenter').click();
-    await expect(reader.getByText('Nora Présentation présente les cadres.', { exact: true })).toHaveCount(0);
+    await expect(reader.getByText('Nora Présentation présente ce tableau.', { exact: true })).toHaveCount(0);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(conclusion.id);
     await expect(currentFrame(reader)).toBeDisabled();
-    await expect(button(reader, 'Cadre suivant')).toBeDisabled();
+    await expect(button(reader, 'Zone suivante')).toBeDisabled();
     await expect(button(reader, 'Notes du présentateur')).toHaveCount(0);
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(reader)).toHaveValue(decisions.id);
-    await expect(controls(reader).getByRole('status')).toHaveText(`Cadre 2 sur 2 · ${decisions.text}`);
+    await expect(controls(reader).getByRole('status')).toHaveText(`Zone 2 sur 2 · ${decisions.text}`);
 
     await late.goto(url);
     await expect(late.locator('#connection-status')).toContainText('En direct');
@@ -57,13 +56,13 @@ test('a member opts into a common deck, arrives at the current screen and keeps 
     await expect(currentFrame(late)).toHaveValue(decisions.id);
     await button(reader, 'Quitter la présentation').click();
     await expect(controls(reader)).toHaveCount(0);
-    await button(page, 'Cadre précédent').click();
+    await button(page, 'Zone précédente').click();
     await expect(currentFrame(late)).toHaveValue(conclusion.id);
     await expect(controls(reader)).toHaveCount(0);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(conclusion.id);
 
-    await button(page, 'Arrêter la présentation commune').click();
+    await button(page, 'Terminer la présentation').click();
     for (const view of [page, reader, late]) await expect(controls(view)).toHaveCount(0);
     await expect(button(reader, 'Rejoindre la présentation')).toHaveCount(0);
     expect((await (await reader.request.get(`/api/boards/${board.id}`)).json()).revision).toBe(0);
@@ -86,11 +85,10 @@ test('an editor accepts the host handoff and advances the same deck without rese
     const url = `/?board=${board.id}`;
     await Promise.all([page, editor, viewer].map(view => view.goto(url)));
     for (const view of [page, editor, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(viewer, 'Rejoindre la présentation').click();
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(viewer)).toHaveValue(decisions.id);
     await expect(controls(editor)).toHaveCount(0);
     await button(editor, 'Rejoindre la présentation').click();
@@ -99,7 +97,7 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await button(page, 'Pointeur laser').click();
     await expect(button(page, 'Pointeur laser')).toHaveAttribute('aria-pressed', 'true');
 
-    await button(page, 'Passer la main').click();
+    await chooseBarCommand(page, 'Passer la main');
     const dialog = page.getByRole('dialog', { name: 'Passer la main', exact: true });
     const chooser = dialog.getByLabel('Éditeur en ligne');
     await expect(chooser.locator(`option[value="${nextHost.id}"]`)).toHaveCount(1);
@@ -113,19 +111,18 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await editor.keyboard.press('Enter');
     await expect(controls(editor)).toBeFocused();
 
-    for (const view of [page, editor, viewer]) {
-      await expect(currentFrame(view)).toHaveValue(decisions.id);
-      await expect(controls(view).getByText('Malik Coanimation', { exact: true })).toBeVisible();
-    }
-    await expect(button(page, 'Passer la main')).toHaveCount(0);
+    for (const view of [page, editor, viewer]) await expect(currentFrame(view)).toHaveValue(decisions.id);
+    for (const view of [page, viewer]) await expect(controls(view).getByText('Malik Coanimation', { exact: true })).toBeVisible();
+    await expect(button(editor, 'Faire suivre')).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(page, command => expect(command('Passer la main')).toHaveCount(0));
     await expect(button(page, 'Pointeur laser')).toHaveCount(0);
     await expect.poll(() => page.getByTestId('board-canvas').evaluate(canvas => canvas.style.cursor)).toBe('grab');
     await expect(currentFrame(page)).toBeDisabled();
-    await expect(button(editor, 'Passer la main')).toBeVisible();
-    await button(editor, 'Cadre précédent').click();
+    await inBarMenu(editor, command => expect(command('Passer la main')).toBeVisible());
+    await button(editor, 'Zone précédente').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(viewer)).toHaveValue(conclusion.id);
-    await button(editor, 'Arrêter la présentation commune').click();
+    await button(editor, 'Terminer la présentation').click();
     for (const view of [page, editor, viewer]) await expect(controls(view)).toHaveCount(0);
   } finally {
     await Promise.all([editorContext.close(), viewerContext.close()]);
@@ -143,7 +140,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
       registerByApi(page, 'Anne Présentation'),
       registerByApi(reader, 'Lou Observation'),
     ]);
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de référence', x: 0, y: 0, w: 600, h: 360 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de référence', x: 0, y: 0, w: 600, h: 360 };
     const branch = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Branche de référence',
       x: 85, y: 132, w: 170, h: 64, fill: '#3a7568', mindMapParentId: null, frameParentId: frame.id };
     const leaf = { ...branch, id: randomUUID(), text: 'Nœud de détail', x: 330, fill: '#de1c87', mindMapParentId: branch.id };
@@ -156,7 +153,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await Promise.all([page, reader].map(view => view.goto('/?board=' + board.id)));
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     const leafRow = plan.getByRole('button', { name: /Nœud de détail/ });
     const branchRow = plan.getByRole('button', { name: /Branche de référence/ });
     const canvas = reader.getByTestId('board-canvas');
@@ -183,18 +180,18 @@ test('a folded branch is repainted in the common presentation and stays folded o
       }, [[58, 117, 104], [222, 28, 135]]);
     }
 
+    await openBoardSearch(reader);
     await expect(leafRow).toBeVisible();
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: true });
     await branchRow.click();
-    await button(reader, 'Replier la branche').click();
+    await button(await showObjectProperties(reader), 'Replier la branche').click();
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
-    await button(reader, 'Plan du tableau').click();
+    await openBoardSearch(reader);
     await expect(branchRow).toBeVisible();
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });
 
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(frame.id);
@@ -206,8 +203,9 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });
     await branchRow.click();
+    await showObjectProperties(reader);
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
-    await button(page, 'Arrêter la présentation commune').click();
+    await button(page, 'Terminer la présentation').click();
   } finally { await readerContext.close(); }
 });
 
@@ -233,21 +231,21 @@ test('a shared projection stays veiled while navigating and handing off, and the
     await Promise.all(views.map(view => view.goto('/?board=' + board.id)));
     for (const view of views) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(editor, 'Rejoindre la présentation').click();
     await expect(currentFrame(editor)).toHaveValue(conclusion.id);
     for (const view of views) await expect(view.getByTestId('board-canvas')).toBeVisible();
 
-    const veilToggle = view => button(view, 'Voile de projection');
+    const reveal = view => button(view, 'Révéler la projection');
+    const pause = 'Mettre la projection en pause';
     const veil = view => view.locator('.presentation__veil');
     const status = view => controls(view).getByRole('status');
-    await expect(veilToggle(editor)).toHaveCount(0);
-    await expect(veilToggle(page)).toHaveAttribute('aria-pressed', 'false');
-    await veilToggle(page).press('Space');
-    await expect(veilToggle(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(page, 'Ouvrir le canevas')).toBeDisabled();
+    await inBarMenu(editor, command => expect(command(pause)).toHaveCount(0));
+    await expect(reveal(page)).toHaveCount(0);
+    await chooseBarCommand(page, pause, 'keyboard');
+    await expect(reveal(page)).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(page, command => expect(command('Ouvrir le canevas')).toBeDisabled());
     for (const view of views) {
       await expect(veil(view)).toBeVisible();
       await expect(view.getByTestId('board-canvas')).toHaveCSS('visibility', 'hidden');
@@ -283,15 +281,15 @@ test('a shared projection stays veiled while navigating and handing off, and the
       await expect(controls(view)).not.toContainText(decisions.text);
     }
 
-    await button(page, 'Passer la main').press('Enter');
+    await chooseBarCommand(page, 'Passer la main', 'keyboard');
     const dialog = page.getByRole('dialog', { name: 'Passer la main', exact: true });
     await dialog.getByLabel('Éditeur en ligne').selectOption(nextHost.id);
     await button(dialog, 'Proposer le pilotage').click();
     await button(editor, 'Accepter le pilotage').press('Enter');
     await expect(controls(editor)).toBeFocused();
-    await expect(veilToggle(page)).toHaveCount(0);
-    await expect(veilToggle(editor)).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(editor, 'Ouvrir le canevas')).toBeDisabled();
+    await expect(reveal(page)).toHaveCount(0);
+    await expect(reveal(editor)).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(editor, command => expect(command('Ouvrir le canevas')).toBeDisabled());
     for (const view of views) {
       await expect(currentFrame(view)).toHaveValue(decisions.id);
       await expect(veil(view)).toBeVisible();
@@ -304,6 +302,8 @@ test('a shared projection stays veiled while navigating and handing off, and the
       expect(uncovered).toBe(0);
     }
 
+    // Qui présente est en plein écran : là, la première touche Échap appartient au navigateur.
+    await leaveFullscreen(page, 'keyboard');
     await controls(page).press('Escape');
     await expect(controls(page)).toHaveCount(0);
     await expect(page.getByTestId('board-canvas')).toBeVisible();
@@ -313,14 +313,18 @@ test('a shared projection stays veiled while navigating and handing off, and the
     await expect(veil(page)).toBeVisible();
     await expect(page.getByTestId('board-canvas')).toHaveCSS('visibility', 'hidden');
 
-    await veilToggle(editor).press('Space');
-    await expect(veilToggle(editor)).toHaveAttribute('aria-pressed', 'false');
-    await expect(button(editor, 'Ouvrir le canevas')).toBeEnabled();
+    await reveal(editor).press('Space');
+    await expect(reveal(editor)).toHaveCount(0);
+    await expect(controls(editor)).toBeFocused();
+    await inBarMenu(editor, async command => {
+      await expect(command('Ouvrir le canevas')).toBeEnabled();
+      await expect(command(pause)).toBeVisible();
+    });
     for (const view of views) {
       await expect(currentFrame(view)).toHaveValue(decisions.id);
       await expect(veil(view)).toHaveCount(0);
       await expect(view.getByTestId('board-canvas')).toBeVisible();
-      await expect(status(view)).toHaveText('Cadre 2 sur 2 · ' + decisions.text);
+      await expect(status(view)).toHaveText('Zone 2 sur 2 · ' + decisions.text);
     }
     expect(await snapshot(editor)).toEqual(before);
   } finally {
@@ -334,7 +338,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
   try {
     const viewer = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Alix Animation'), registerByApi(viewer, 'Camille Lecture')]);
-    const [frame, other] = ['Cadre consigne', 'Cadre bilan'].map((text, index) => ({
+    const [frame, other] = ['Zone consigne', 'Zone bilan'].map((text, index) => ({
       id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 360, h: 270,
     }));
     const object = (text, x, frameParentId) => ({
@@ -343,7 +347,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     const nested = object('Support rattaché', 20, frame.id);
     const floating = object('Objet libre en bordure', 170);
     const result = await page.request.post('/api/boards/import', {
-      data: { name: 'Recette commentaires de cadre', objects: [frame, other, nested, floating],
+      data: { name: 'Recette commentaires de zone', objects: [frame, other, nested, floating],
         presentationSequence: [frame, other].map(({ id }) => ({ id, omitted: false })) },
     });
     expect(result.status()).toBe(201);
@@ -354,11 +358,11 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
       expect(response.status()).toBe(201);
       return (await response.json()).comment.id;
     }
-    await comment({ objectId: frame.id, text: 'Repère du cadre courant' });
+    await comment({ objectId: frame.id, text: 'Repère de la zone courante' });
     const root = await comment({ objectId: nested.id, text: 'Fil du support rattaché' });
     await comment({ parentId: root, text: 'Réponse au fil rattaché' });
     await comment({ objectId: other.id, text: 'Commentaire du bilan' });
-    await comment({ objectId: floating.id, text: 'Commentaire sans rattachement au cadre' });
+    await comment({ objectId: floating.id, text: 'Commentaire sans rattachement à la zone' });
     await comment({ text: 'Commentaire général du tableau' });
 
     const follows = [];
@@ -368,22 +372,22 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     const url = `/?board=${board.id}`;
     await Promise.all([page.goto(url), viewer.goto(url)]);
     for (const view of [page, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(viewer, 'Rejoindre la présentation').click();
-    const gate = button(page, 'Commentaires des participants');
-    const open = button(viewer, 'Commentaires du cadre');
-    const panel = viewer.getByRole('region', { name: 'Commentaires du cadre', exact: true });
+    const gate = { click: () => chooseBarCommand(page, 'Commentaires des participants') };
+    const gateOff = () => inBarMenu(page, command => expect(command('Commentaires des participants')).toHaveAttribute('aria-checked', 'false'));
+    const open = button(viewer, 'Commentaires de la zone');
+    const panel = viewer.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     await expect(button(viewer, 'Commentaires des participants')).toHaveCount(0);
     await expect(open).toHaveCount(0);
     await gate.click();
     await open.click();
     await expect(panel).toBeFocused();
-    for (const text of ['Repère du cadre courant', 'Fil du support rattaché', 'Réponse au fil rattaché']) {
+    for (const text of ['Repère de la zone courante', 'Fil du support rattaché', 'Réponse au fil rattaché']) {
       await expect(panel.getByText(text, { exact: true })).toBeVisible();
     }
-    for (const text of ['Commentaire du bilan', 'Commentaire sans rattachement au cadre', 'Commentaire général du tableau']) {
+    for (const text of ['Commentaire du bilan', 'Commentaire sans rattachement à la zone', 'Commentaire général du tableau']) {
       await expect(panel.getByText(text, { exact: true })).toHaveCount(0);
     }
     await expect(panel.getByRole('textbox')).toHaveCount(0);
@@ -392,16 +396,16 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     await expect(panel).toHaveCount(0);
     await expect(open).toBeFocused();
     await open.click();
-    await button(page, 'Voile de projection').click();
+    await chooseBarCommand(page, 'Mettre la projection en pause');
     await expect(panel).toHaveCount(0);
     await expect(open).toHaveCount(0);
     await expect(viewer.getByText('Fil du support rattaché', { exact: true })).toHaveCount(0);
-    await button(page, 'Voile de projection').click();
-    await expect(gate).toHaveAttribute('aria-pressed', 'false');
+    await button(page, 'Révéler la projection').click();
+    await gateOff();
     await expect(open).toHaveCount(0);
     await gate.click();
     await open.click();
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(viewer)).toHaveValue(other.id);
     await expect(open).toHaveCount(0);
     await expect(panel).toHaveCount(0);
@@ -411,7 +415,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     expect(follows).toEqual([]);
 
     await button(viewer, 'Quitter la présentation').click();
-    await button(viewer, 'Ouvrir les commentaires').click();
+    await button(viewer, 'Commentaires').click();
     await expect(viewer.getByText('Commentaire général du tableau', { exact: true })).toBeVisible();
   } finally { await context.close(); }
 });
@@ -426,14 +430,14 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await grantByApi(page, board.id, email, 'commenter');
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
-    const gate = button(page, 'Commentaires des participants');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const gate = { click: () => chooseBarCommand(page, 'Commentaires des participants') };
+    const gateOff = () => inBarMenu(page, command => expect(command('Commentaires des participants')).toHaveAttribute('aria-checked', 'false'));
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
 
     await gate.click();
     await open.click();
@@ -442,10 +446,10 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await expect(panel.getByText('Commentaire publié.', { exact: true })).toBeVisible();
     await expect(panel.getByText('Commentaire envoyé pendant la présentation', { exact: true })).toBeVisible();
     await text.fill('Brouillon qui doit être effacé');
-    await button(page, 'Voile de projection').click();
+    await chooseBarCommand(page, 'Mettre la projection en pause');
     await expect(panel).toHaveCount(0);
-    await button(page, 'Voile de projection').click();
-    await expect(gate).toHaveAttribute('aria-pressed', 'false');
+    await button(page, 'Révéler la projection').click();
+    await gateOff();
     await gate.click();
     await open.click();
     await expect(text).toHaveValue('');
@@ -490,15 +494,14 @@ test('after losing the frame comment receipt a participant explicitly verifies t
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
     await join.click();
-    await button(page, 'Commentaires des participants').click();
+    await chooseBarCommand(page, 'Commentaires des participants');
     await open.click();
     await text.fill(body);
     await button(panel, 'Publier').click();
@@ -569,14 +572,13 @@ test('changing a participant to viewer and back restores posting without advanci
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
-    await button(page, 'Commentaires des participants').click();
-    await button(participant, 'Commentaires du cadre').click();
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    await chooseBarCommand(page, 'Commentaires des participants');
+    await button(participant, 'Commentaires de la zone').click();
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
     await text.fill(before);
     await button(panel, 'Publier').click();
     await committed;
@@ -652,24 +654,23 @@ test('a failed board sign-out leaves the same frame writable and discards the pr
 
     await Promise.all([page.goto(`/?board=${board.id}`), participant.goto(`/?board=${board.id}`)]);
     for (const view of [page, participant]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Options du tableau').click();
-    await button(page, 'Lancer une présentation commune').click();
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const draft = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const draft = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
 
     await join.click();
-    await button(page, 'Commentaires des participants').click();
+    await chooseBarCommand(page, 'Commentaires des participants');
     await open.click();
     await draft.fill(before);
     await button(panel, 'Publier').click();
     await committed;
     const seen = presentationChanges;
     await button(participant, 'Quitter la présentation').click();
-    await button(participant, 'Options du tableau').click();
-    await button(participant, 'Se déconnecter').click();
+    await participant.getByRole('button', { name: /^Mon compte/u }).click();
+    await participant.getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
     await requestedLogout;
 
     await join.click();

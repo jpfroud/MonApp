@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, openWorkshopEntry, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const groups = page => page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
@@ -29,7 +29,7 @@ function watchBoard(page, boardId) {
 }
 
 function fixtureObjects() {
-  const root = { id: randomUUID(), type: 'frame', text: 'Cadre modèle', x: 120, y: 125, w: 580, h: 360 };
+  const root = { id: randomUUID(), type: 'frame', text: 'Zone modèle', x: 120, y: 125, w: 580, h: 360 };
   const nested = { id: randomUUID(), type: 'frame', text: 'Consigne imbriquée', x: 160, y: 172, w: 290, h: 224, frameParentId: root.id };
   const from = { id: randomUUID(), type: 'sticky', text: 'Hypothèse', x: 196, y: 220, w: 135, h: 90, frameParentId: nested.id };
   const to = { id: randomUUID(), type: 'rect', text: 'Décision', x: 485, y: 222, w: 152, h: 83, frameParentId: root.id };
@@ -38,6 +38,43 @@ function fixtureObjects() {
   const elsewhere = { id: randomUUID(), type: 'sticky', text: 'Hors du modèle', x: 1210, y: 235, w: 160, h: 100 };
   return { root, nested, from, to, connector, elsewhere };
 }
+
+test('workshop copies keep the labels of formatted shapes in both new frames', async ({ page }) => {
+  await registerByApi(page, 'Nora Atelier enrichi');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Shape-Labels': '1' };
+  const fixture = fixtureObjects();
+  const format = { version: 1, label: { basis: fixture.to.text, runs: [{ start: 0, end: 8, family: 'serif', bold: true }] } };
+  const imported = await page.request.post('/api/boards/import', { headers, data: {
+    format: 'canevif-board', version: 2, name: 'Atelier des libellés',
+    scene: { objects: Object.values(fixture), textFormats: [{ objectId: fixture.to.id, format }] },
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const wire = watchBoard(page, board.id);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+
+  await openFacilitation(page, 'Groupes d’atelier');
+  const host = groups(page);
+  await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+  await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
+  await host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true }).fill('2');
+  await button(host, 'Créer les copies').click();
+  await expect.poll(() => wire.commits.length).toBe(1);
+  expect(wire.sent.map(message => message.type)).toEqual(['op-batch-create-rich-text']);
+  expect(wire.commits[0].operations).toHaveLength(10);
+
+  const archive = await page.request.get(`/api/boards/${board.id}/native-archive`, { headers: {
+    ...headers, 'X-Canevif-Native-Archive-Version': '2', 'X-Canevif-Native-Archive-Links': '1',
+  } });
+  expect(archive.status()).toBe(200);
+  const { objects, textFormats } = await archive.json();
+  const labels = objects.filter(object => object.type === 'rect' && object.text === fixture.to.text);
+  expect(labels).toHaveLength(3);
+  expect(textFormats).toHaveLength(3);
+  expect(textFormats).toEqual(expect.arrayContaining(labels.map(object => ({ objectId: object.id, format }))));
+});
 
 function geometry({ x, y, w, h }) {
   return { x, y, w, h };
@@ -80,7 +117,7 @@ function inspectCopies(snapshot, original, fixture) {
 async function expectBatch(ownerWire, editorWire, index, kind, firstRevision, ids, generations, sentIndex = index) {
   const outgoing = `op-batch-${kind}`;
   await expect.poll(() => editorWire.commits.length).toBe(index + 1);
-  expect(ownerWire.sent).toHaveLength(sentIndex + 1);
+  await expect.poll(() => ownerWire.sent.length).toBe(sentIndex + 1);
   const sent = ownerWire.sent[sentIndex];
   expect(sent.type).toBe(outgoing);
   expect(sent.operations).toHaveLength(ids.length);
@@ -133,10 +170,10 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     };
     const original = await waitRevision(0);
 
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const host = groups(page);
-    await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
-    await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+    await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+    await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
     const count = host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true });
     const createCopies = button(host, 'Créer les copies');
     await count.fill('101');
@@ -144,7 +181,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     expect(ownerWire.sent).toEqual([]);
     await count.fill('2');
     await createCopies.click();
-    await expect(host.getByRole('status')).toHaveText('2 cadres créés et sélectionnés.');
+    await expect(host.getByRole('status')).toHaveText('2 zones créées et sélectionnées.');
     const copied = inspectCopies(await waitRevision(10), original, fixture);
     const copiedIds = copied.appended.map(object => object.id);
     const copiedGenerations = await expectBatch(ownerWire, editorWire, 0, 'create', 1, copiedIds);
@@ -167,7 +204,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
       .toEqual(copied.roots.map(root => ({ text: root.text, ...geometry(root) })));
     const redoneGenerations = await expectBatch(ownerWire, editorWire, 2, 'create', 21, redoneIds);
 
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     for (const root of redone.roots) await host.getByRole('checkbox', { name: root.text, exact: true }).check();
     const firstRoom = redone.roots[0];
     await host.getByRole('combobox', { name: `Groupe de ${editorName}`, exact: true }).selectOption(firstRoom.id);
@@ -176,9 +213,9 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     await expect(stop).toBeVisible();
     await expect.poll(() => editorWire.sessions.at(-1)?.frameId).toBe(firstRoom.id);
     expect(new Set(editorWire.sessions.at(-1).rooms.map(room => room.frameId))).toEqual(new Set(redone.roots.map(root => root.id)));
-    await button(editor, 'Groupes d’atelier').click();
+    await openWorkshopEntry(editor, 'Groupes d’atelier');
     await expect(groups(editor).getByRole('status')).toHaveText(`Vous êtes dans « ${firstRoom.text} ».`);
-    await expect(groups(editor).getByText('Créer des copies d’un cadre', { exact: true })).toHaveCount(0);
+    await expect(groups(editor).getByText('Créer des copies d’une zone', { exact: true })).toHaveCount(0);
     await expect(button(groups(editor), 'Créer les copies')).toHaveCount(0);
     await stop.click();
     await expect.poll(() => editorWire.sessions.at(-1)).toBeNull();
@@ -187,6 +224,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
 
     await editor.goto(`/?board=${board.id}#object=${firstRoom.id}`);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const lock = editor.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();
     const locked = await waitRevision(31);
@@ -216,7 +254,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
 async function storedCopyDrafts(page, boardId, marker) {
   return page.evaluate(async ({ boardId, marker }) => {
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('monapp-drafts');
+      const request = indexedDB.open('canevif-drafts');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -278,10 +316,10 @@ test('a committed frame-copy batch with a lost WebSocket receipt replays once fr
   await expect(status).toContainText('En direct');
   const original = await snapshot();
   expect(original.revision).toBe(0);
-  await button(page, 'Groupes d’atelier').click();
+  await openFacilitation(page, 'Groupes d’atelier');
   const host = groups(page);
-  await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
-  await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+  await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+  await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
   await host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true }).fill('2');
   await button(host, 'Créer les copies').click();
   await expect(status).toContainText('Synchronisation');
