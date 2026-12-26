@@ -8,6 +8,8 @@ et rien de l'installation faite par canevif.ps1 n'est lu ni touché. Depuis le d
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Administrateur moi@exemple.fr   confier l'administration générale à ce compte
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Retour       revenir à la version d'avant, et inversement
   powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -Desinstaller retirer Canevif du cluster en gardant ses données
+  powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom   effacer les volumes d'avant la onzième préversion, après accord :
+                                                                                       plus de retour à la dixième
 
 Plusieurs pods, pour voir Canevif continuer quand l'un d'eux tombe. Encore une installation à part, avec ses propres données. Chaque commande
 ci-dessus la concerne si l'on y ajoute -PlusieursPods :
@@ -17,7 +19,7 @@ ci-dessus la concerne si l'on y ajoute -PlusieursPods :
 
 Avant : Docker Desktop, Settings, Kubernetes, « Enable Kubernetes ». Les données sont dans les volumes de l'espace Kubernetes « canevif »,
 ou « canevif-pods » avec -PlusieursPods.
-Aucune commande d'ici ne les supprime ; « Reset Kubernetes Cluster », dans Docker Desktop, peut les effacer.
+Aucune commande d'ici ne supprime ceux dont Canevif se sert ; « Reset Kubernetes Cluster », dans Docker Desktop, peut les effacer.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Installer')]
 param(
@@ -25,6 +27,7 @@ param(
   # Reconnaît seul une installation à plusieurs pods.
   [Parameter(ParameterSetName = 'MettreAJour', Mandatory = $true)][switch]$MettreAJour,
   [Parameter(ParameterSetName = 'Desinstaller', Mandatory = $true)][switch]$Desinstaller,
+  [Parameter(ParameterSetName = 'EffacerAncienNom', Mandatory = $true)][switch]$EffacerAncienNom,
   [Parameter(ParameterSetName = 'Administrateur', Mandatory = $true)][string]$Administrateur,
   [Parameter(ParameterSetName = 'Demonstration', Mandatory = $true)][switch]$Demonstration,
   [Parameter(ParameterSetName = 'Installer')][int]$Port = 8443,
@@ -318,7 +321,7 @@ function Jouer-Sur-Volumes([string]$nom, $pod, [string]$outil, [string]$commande
     Start-Sleep -Seconds 1
     $phase = "$(Champ (Champ (Kube-Objet @('-n', $espace, 'get', 'pod', $nom)) 'status') 'phase')"
   } while (@('Succeeded', 'Failed') -notcontains $phase -and (Get-Date) -lt $fin)
-  $journal = if ($phase -eq 'Succeeded') { '' } else { Kube @('-n', $espace, 'logs', $nom, '--tail=5') -Tolerer }
+  $journal = Kube @('-n', $espace, 'logs', $nom, '--tail=5') -Tolerer
   # Un échec garde son pod, pour qui veut le lire ; l'essai suivant l'efface.
   if ($phase -eq 'Succeeded') { Kube @('-n', $espace, 'delete', 'pod', $nom, '--wait=true') | Out-Null }
   return @{ phase = $phase; journal = $journal }
@@ -384,10 +387,11 @@ function Attendre-Sans-Pod([string[]]$noms) {
     Start-Sleep -Seconds 1
   }
 }
-# La base seule, sans l'application.
+# La base seule, sans l'application. Avec le Job des clés : le certificat de cette base a pu partir, une fois l'autre nom en service.
 function Relancer-Base([string]$nom) {
   $famille = Famille-De $nom
-  Kube @('apply', '-k', (Dossier-De $nom), '-l', "app.kubernetes.io/name in ($famille-postgres,$(if ($famille -eq $ancienNom) { 'canevif' } else { 'canevif-reglages' }))") | Out-Null
+  Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', '--ignore-not-found') | Out-Null
+  Kube @('apply', '-k', (Dossier-De $nom), '-l', "app.kubernetes.io/name in ($famille-postgres,$(if ($famille -eq $ancienNom) { 'canevif' } else { 'canevif-reglages' }),canevif-cles)") | Out-Null
 }
 # Attend que la base réponde, et rend son compteur ; vide si elle reste muette. Une base qui redémarre peut rejouer son journal quelques minutes.
 function Attendre-Base([string]$famille, [int]$minutes) {
@@ -659,6 +663,7 @@ function Installer {
     Ecrire-Etat $etat
     throw "La version d'avant sert de nouveau, avec ses données. $raison"
   }
+  Ranger-Espace
   Montrer $nom
   if (-not $enPlace) {
     Dire 'Y créer votre compte, puis lui confier l''administration générale :'
@@ -699,6 +704,7 @@ function Revenir {
   $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle
   Ecrire-Etat $etat
   Dire 'Version d''avant relancée, avec les données d''aujourd''hui.'
+  Ranger-Espace
   Montrer $etat.actuelle
 }
 
@@ -721,6 +727,7 @@ try {
   if ($Retour) { Revenir }
   elseif ($MettreAJour) { $suivante = Chercher-MiseAJour }
   elseif ($Desinstaller) { Desinstaller }
+  elseif ($EffacerAncienNom) { Effacer-Espace }
   elseif ($Demonstration) { Demontrer }
   elseif ($Administrateur) {
     if ($Administrateur -notmatch '^[^\s"@]+@[^\s"@]+$') { throw 'Donner l''adresse e-mail du compte.' }

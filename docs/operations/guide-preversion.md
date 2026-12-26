@@ -35,7 +35,7 @@ Déjà à jour, le script le dit et ne change rien. Une version publiée « non 
 
 - **Une coupure d’une à deux minutes**, davantage si votre base est grosse : elle est copiée, et la copie comparée. Prévenir les personnes connectées. Les mises à jour suivantes à plusieurs pods se font sans coupure.
 - **Chacun se reconnecte une fois**, avec le même mot de passe.
-- **Tout le reste est gardé** : comptes, tableaux, versions, liens visiteurs, jetons de connecteur, réglages. Les anciens volumes restent, intacts.
+- **Tout le reste est gardé** : comptes, tableaux, versions, liens visiteurs, jetons de connecteur, réglages. Les anciens volumes restent, intacts : ils servent à revenir.
 - **C’est réussi** quand le script affiche « Canevif est prêt », suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau, avec ce qui a été écrit entre-temps, et le script dit pourquoi. S’il ne peut pas tout ramener, il le dit et attend votre accord : [que répondre](#si-le-script-kubernetes-pose-une-question).
 - **Revenir** : la commande de votre installation, suivie de `-Retour`, dans le dossier de cette version. Vos données d’aujourd’hui sont gardées ; chacun se reconnecte encore. [Laquelle ?](#mettre-à-jour-à-la-main)
 
@@ -86,7 +86,7 @@ Lancer ensuite **la même option qu’à l’installation**. Une autre option cr
 - **Une page restée ouverte** demande de se recharger, puis de se reconnecter. Un membre retrouve le texte qu’il n’avait pas envoyé.
 - **Revenir** : la même commande avec `-Retour`, **depuis ce dossier-ci**. L’ancien script ne connaît pas les nouveaux noms.
 - **Garder ce dossier.** Celui de la version d’avant peut partir une fois la mise à jour réussie, **sauf s’il contient `cle-ia.txt`** : Canevif lit toujours la clé de l’IA à cet endroit, et ne redémarre pas sans elle.
-- **Place** : les anciens volumes restent à côté des nouveaux. Ne rien effacer tant qu’un retour est envisagé. [Que supprimer plus tard](passage-ancien-nom.md#après-quelques-semaines).
+- **Place** : les anciens volumes restent à côté des nouveaux. Ne rien effacer tant qu’un retour est envisagé. [Les effacer plus tard](passage-ancien-nom.md#effacer-ce-qui-reste-de-lancien-nom), par une commande faite pour cela.
 
 ## Avant d’installer
 
@@ -100,7 +100,7 @@ Lancer ensuite **la même option qu’à l’installation**. Une autre option cr
 
 **Règles pour l’agent qui installe :**
 
-1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien.
+1. Ne supprimer aucun volume, espace ni projet, même s’il paraît vide ou ancien. Ne pas lancer `-EffacerAncienNom` sans l’accord de la personne : c’est à elle de taper le mot demandé.
 2. **Demander d’abord comment la version en place a été installée**, et reprendre la même commande avec les mêmes options. `kubectl get namespaces` montre `canevif` ou `canevif-pods` ; `docker volume ls`, les volumes `canevif-app_…`.
 3. Si le script demande de taper `OUI`, il part d’une base vide. Avant de le taper, dire à la personne que les comptes et les tableaux d’avant ne seront pas dans la nouvelle version, et attendre son accord.
 4. Ne mettre ni mot de passe ni clé dans une commande, un message ou un fichier du projet. Les scripts tirent les leurs au sort.
@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 - **Chaque mise à jour garde vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
 - **Garder le dossier du ZIP** : il sert à changer un réglage, à refermer le réseau, à sauvegarder et à revenir.
 
-**Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui.
+**Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui. Pour ceux de l’ancien nom, [la commande prévue](passage-ancien-nom.md#effacer-ce-qui-reste-de-lancien-nom) vérifie avant d’effacer.
 
 **Revenir à la version d’avant.** La même commande ramène ensuite à celle-ci. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
 

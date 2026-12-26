@@ -468,6 +468,118 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   assert.deepEqual([cluster().pose.version, place().donnees], [b, 'canevif']);
 });
 
+/** Une installation de la dixième, avec tout ce qu’un vrai cluster en montre. */
+async function former() {
+  const a = `aaaaaaa-${port}`, names = ['data', 'postgres', 'postgres-sauvegarde'].map(name => `${formerName}-${name}`);
+  const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  const placed = await install('aaaaaaa');
+  assert.equal(placed.code, 0, placed.output);
+  await opening;
+  const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
+  writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
+  change({ espaces: { canevif: { volumes: names, copies: [], bases: [`${formerName}-postgres`], ecrits: { [`${formerName}-postgres`]: 40 },
+    reglages: { 'canevif-gm59b2hk25': 'canevif', 'canevif-cles-script': 'canevif', [`${formerName}-postgres-mfb4hfc25d`]: 'canevif', [`${formerName}-postgres-sauvegarde-k48ckdhfd8`]: 'canevif' },
+    secrets: { 'canevif-base': 'canevif-cles', 'canevif-cles': 'canevif-cles', [`${formerName}-postgres-tls`]: 'canevif-cles' } } }, pose: { ...cluster().pose, famille: formerName } });
+  return names;
+}
+const place = () => cluster().espaces.canevif;
+/** Tout ce que l’espace garde, sauf ce qui porte le nom d’aujourd’hui et sert. */
+const leftovers = () => [...Object.keys(place().reglages), ...Object.keys(place().secrets), ...place().volumes].filter(name => name.includes(formerName)).sort();
+
+test('après le passage, seuls les anciens volumes gardent l’ancien nom ; le retour repose le reste', async () => {
+  const names = await former();
+  // Une version qui ne démarre pas ne range rien : celle d’avant sert, avec ses réglages.
+  change({ refuse: `bbbbbbb-${port}` });
+  assert.equal((await play('bbbbbbb')).code, 1);
+  assert.ok(place().secrets[`${formerName}-postgres-tls`] && place().reglages[`${formerName}-postgres-mfb4hfc25d`]);
+  change({ refuse: '' });
+  const passed = await play('bbbbbbb');
+  assert.equal(passed.code, 0, passed.output);
+  assert.deepEqual(leftovers(), names, `un objet non prévu garde l’ancien nom\n${passed.output}`);
+  assert.match(passed.output, /ne servaient plus : [^]*volumes d'avant le changement de nom restent[^]*-EffacerAncienNom/u);
+  const mine = `canevif-bbbbbbb0${String(port).slice(0, 2)}`;
+  assert.deepEqual(Object.keys(place().reglages).sort(), [mine, 'canevif-cles-script', 'canevif-postgres-mfb4hfc25d', 'canevif-postgres-sauvegarde-k48ckdhfd8']);
+
+  const back = await play('bbbbbbb', '-Retour');
+  assert.equal(back.code, 0, back.output);
+  assert.equal(cluster().pose.famille, formerName);
+  assert.ok(place().secrets[`${formerName}-postgres-tls`] && place().reglages[`${formerName}-postgres-mfb4hfc25d`], 'le retour repose ce qui était parti');
+  const forth = await play('bbbbbbb', '-Retour');
+  assert.equal(forth.code, 0, forth.output);
+  assert.deepEqual(leftovers(), names);
+
+  // Qui a déjà la onzième, et ses restes : la même commande relancée suffit.
+  change({ espaces: { canevif: { ...place(), reglages: { ...place().reglages, [`${formerName}-postgres-mfb4hfc25d`]: 'canevif', 'canevif-gm59b2hk25': 'canevif', 'mes-reglages': 'canevif' }, secrets: { ...place().secrets, [`${formerName}-postgres-tls`]: 'canevif-cles' } } } });
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.deepEqual([leftovers(), place().reglages['canevif-gm59b2hk25'], place().reglages['mes-reglages']], [names, undefined, 'canevif'], 'ce que Canevif n’a pas nommé reste');
+  // Un certificat fourni par quelqu’un d’autre reste.
+  change({ espaces: { canevif: { ...place(), secrets: { ...place().secrets, [`${formerName}-postgres-tls`]: 'ailleurs' } } } });
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.equal(place().secrets[`${formerName}-postgres-tls`], 'ailleurs');
+});
+
+test('-EffacerAncienNom : refuse au moindre doute, demande un accord exact, puis n’efface que les anciens volumes', async () => {
+  const names = await former(), [data, base] = names;
+  const erase = async word => { typed = `${word}\n`; const done = await play('bbbbbbb', '-EffacerAncienNom'); typed = '\n\n'; return done; };
+  // La dixième sert encore.
+  const early = await erase('EFFACER');
+  assert.equal(early.code, 1, early.output);
+  assert.deepEqual(place().volumes, names);
+
+  const passed = await play('bbbbbbb');
+  assert.equal(passed.code, 0, passed.output);
+  const read = 'base=7723521651232981024\njour=26/12/2026 a 08:10 UTC\narret=1800000000\ncotes=1\netat=lu', all = [...names, 'canevif-postgres'];
+  change({ espaces: { canevif: { ...place(), lus: { [base]: read, [data]: 'cle=c1e\netat=lu' } } } });
+  const sound = cluster();
+  const doubts = [
+    ['retour coupé', { essai: formerName }, /retour à la version d'avant a été coupé/u],
+    ['données notées ailleurs', { donnees: formerName }, /ne sont pas notées/u],
+    ['programme d’avant', { restent: [`statefulset.apps/${base}`] }, /encore là : /u],
+    ['volume encore monté', { montes: [data] }, /se sert encore de/u],
+    ['base dans un autre volume', { sert: 'ailleurs' }, /n'est pas dans le volume/u],
+    ['aucun compte', { compte: '0|0' }, /aucun compte/u],
+    ['autre base', { lus: { ...place().lus, [base]: read.replace('base=7', 'base=8') } }, /ne vient pas de celle/u],
+    ['ancien volume incomplet', { lus: { ...place().lus, [base]: 'etat=incomplet' } }, /est incomplet[^]*-Retour jusqu'au bout/u],
+    ['ancienne base qui a servi depuis', { nee: 1799999999 }, /a changé après le passage[^]*-Retour jusqu'au bout/u],
+    ['arrêt illisible', { lus: { ...place().lus, [base]: read.replace(/arret=\d+/u, 'arret=') } }, /n'a pas pu être lu/u],
+    ['autre clé des liens', { cle: 'autre' }, /clé des liens visiteurs/u],
+  ];
+  for (const [label, values, reason] of doubts) {
+    writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ ...sound, espaces: { canevif: { ...sound.espaces.canevif, ...values } } }));
+    const refused = await erase('EFFACER');
+    assert.equal(refused.code, 1, `${label}\n${refused.output}`);
+    assert.match(refused.output, reason, label);
+    assert.match(refused.output, /Rien n'a été effacé/u, label);
+    assert.deepEqual(place().volumes, all, label);
+  }
+  writeFileSync(join(bin, 'cluster.json'), JSON.stringify({ ...sound, sauvegardeRatee: true }));
+  const unsaved = await erase('EFFACER');
+  assert.equal(unsaved.code, 1, unsaved.output);
+  assert.deepEqual(place().volumes, all, 'sans sauvegarde relue, rien ne s’efface');
+  change({ sauvegardeRatee: false });
+  for (const word of ['', 'OUI', 'effacer']) {
+    const refused = await erase(word);
+    assert.equal(refused.code, 1, refused.output);
+    assert.match(refused.output, /2 compte\(s\) et 7 tableau\(x\)[^]*effacé pour toujours[^]*26\/12\/2026[^]*1 base\(s\)[^]*ne sera plus possible[^]*Rien n'a été effacé/u);
+    assert.deepEqual([place().volumes, state().avant], [all, `aaaaaaa-${port}`]);
+  }
+
+  change({ garde: 'Retain' });
+  const erased = await erase('EFFACER');
+  assert.equal(erased.code, 0, erased.output);
+  assert.deepEqual([place().volumes, leftovers(), state().avant, cluster().pose.famille], [['canevif-postgres'], [], '', 'canevif'], erased.output);
+  assert.match(erased.output, /garde le contenu[^]*disque-/u);
+  const [gone, ...others] = calls().filter(call => call.includes('delete') && call.includes('persistentvolumeclaim'));
+  assert.deepEqual([gone.filter(word => word.includes('postgres') || word.includes('data')), others], [names, []], 'par leur nom exact, une seule fois');
+
+  const back = await play('bbbbbbb', '-Retour');
+  assert.equal(back.code, 1);
+  assert.match(back.output, /Aucune version d'avant/u);
+  assert.match((await erase('EFFACER')).output, /rien à effacer/u);
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.deepEqual(leftovers(), []);
+});
+
 test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods, et n’en crée pas une autre', async () => {
   publication.clear();
   publication.publish('bbbbbbb', '2026-12-26T10:00:00Z', join(root, 'bbbbbbb'));

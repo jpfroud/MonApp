@@ -196,6 +196,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T96 Lot 81 : le texte suit la taille de son contenant
 - [x] T97 Lot 82 : dernier tour des écarts ; visiteur, copie répétée, PDF cherchable, frappe mise en forme, relevé relu
 - [x] T98 [Lot 83](lots/83-passage-sans-perte.md) : un passage à la onzième qui échoue garde ce qui a été écrit, ou dit où c’est ; texte invisible d’un PDF tranché
+- [x] T99 [Lot 84](lots/84-restes-ancien-nom.md) : après le passage, ce qui ne sert plus à l’ancien nom part seul ; les anciens volumes, avec `-EffacerAncienNom`
 
 ## Clôture
 

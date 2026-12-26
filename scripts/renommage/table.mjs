@@ -75,9 +75,9 @@ export const exceptions = [
   { match: /^scripts\/passage-ancien-nom\.sh$/u, why: 'passage des installations Docker et Kubernetes' },
   { match: /^scripts\/renommage\//u, why: 'cet outil, retiré avec le fichier des anciens noms' },
   { match: /^tests\/browser\/former-storage\.spec\.mjs$/u, why: 'essais du passage dans le navigateur' },
-  { match: /^tests\/product\/former-name(?:-check)?\.test\.mjs$/u, why: 'essais du passage' },
+  { match: /^tests\/product\/(?:former-name(?:-check)?|former-passage-failure)\.test\.mjs$/u, why: 'essais du passage' },
   { match: /^docs\/operations\/passage-ancien-nom\.md$/u, why: 'marche à suivre du passage' },
-  { match: /^specs\/018-experience-mural\/lots\/80-ancien-nom\.md$/u, why: 'fiche du lot' },
+  { match: /^specs\/018-experience-mural\/lots\/(?:80-ancien-nom|84-restes-ancien-nom)\.md$/u, why: 'fiches des deux lots' },
 ];
 
 export const renamedPath = path => path.replace(/monapp/gu, 'canevif');

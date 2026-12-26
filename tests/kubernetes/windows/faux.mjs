@@ -34,9 +34,57 @@ if (program === 'docker') {
   let place = 'canevif';
   if (rest[0] === '-n') { place = rest[1]; if (!['canevif', 'canevif-pods'].includes(place)) fail('mauvais espace'); rest.splice(0, 2); }
   const [verb, kind, name] = rest;
-  if (renamed(place, rest)) save();
+  if (remains(place, rest) || renamed(place, rest)) save();
   else if (place === 'canevif-pods' || name === 'canevif-pods' || verb === 'apply' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) several(rest);
   else single(rest);
+}
+/** Réglages et Secrets de l’espace, tels qu’un vrai cluster les garde : ce que chaque version pose, ce qui est cité, ce qui s’efface (lot 84). */
+function remains(place, rest) {
+  const [verb, kind, name] = rest;
+  const file = verb === 'apply' && kind === '-k' ? readFileSync(join(name, 'kustomization.yaml'), 'utf8') : '';
+  const there = (cluster.espaces ??= {})[file.includes('namespace: canevif-pods') ? 'canevif-pods' : place] ??= { volumes: [], copies: [] };
+  const maps = there.reglages ??= {}, secrets = there.secrets ??= {}, old = cluster.formerName;
+  // Noms relevés sur un vrai cluster après la dixième, puis la onzième : l’empreinte d’un même contenu ne change pas d’un nom à l’autre.
+  const posed = (family, version) => [`canevif-${version.replace(/[^0-9a-z]/gu, '0').padEnd(10, '0').slice(0, 10)}`, `${family}-postgres-mfb4hfc25d`, `${family}-postgres-sauvegarde-k48ckdhfd8`];
+  if (file && !rest.includes('--dry-run=client')) {
+    const family = file.includes(`kind: Service, name: ${old} `) ? old : 'canevif';
+    for (const one of [...posed(family, basename(dirname(name))), 'canevif-cles-script']) maps[one] = family === old ? 'canevif' : 'canevif-reglages';
+    for (const one of ['canevif-base', 'canevif-cles', `${family}-postgres-tls`]) secrets[one] ??= 'canevif-cles';
+    there.cites = [...posed(family, basename(dirname(name))), `${family}-postgres-tls`, ...there.montes ?? []];
+    return false;
+  }
+  const programs = verb === 'get' && kind === 'deployment,statefulset,cronjob,job,pod';
+  if (programs && name === '-l') { say((there.restent ?? []).map(one => `${one}\n`).join('')); return true; }
+  if (programs) { say({ items: [{ spec: { volumes: [...there.cites ?? [], ...there.montes ?? []].map(one => ({ configMap: { name: one }, persistentVolumeClaim: { claimName: one } })) } }] }); return true; }
+  const listed = { configmap: maps, secret: secrets }[kind];
+  if (verb === 'get' && listed && rest.includes('-l')) {
+    const label = rest[rest.indexOf('-l') + 1], wanted = (/\((.+)\)/u.exec(label)?.[1] ?? label.split('=')[1]).split(',');
+    const tls = one => !rest.includes('--field-selector') || one.endsWith('-tls');
+    say(Object.keys(listed).filter(one => wanted.includes(listed[one]) && tls(one)).map(one => `${kind}/${one}\n`).join(''));
+    return true;
+  }
+  if (verb === 'get' && kind === 'persistentvolumeclaim' && name === '-o') { say(there.volumes.map(one => `persistentvolumeclaim/${one}\n`).join('')); return true; }
+  if (verb === 'get' && kind === 'persistentvolume') { say({ items: there.volumes.map(one => ({ metadata: { name: `disque-${one}` }, spec: { persistentVolumeReclaimPolicy: cluster.garde ?? 'Delete', claimRef: { namespace: place, name: one } } })) }); return true; }
+  if (verb === 'delete' && (listed || kind === 'persistentvolumeclaim')) {
+    const gone = rest.slice(2).filter(one => !one.startsWith('--'));
+    for (const one of gone) if (there.cites?.includes(one) || there.montes?.includes(one)) fail(`${one} sert encore`);
+    if (listed) for (const one of gone) delete listed[one]; else there.volumes = there.volumes.filter(one => !gone.includes(one));
+    return true;
+  }
+  // « Retirer » efface les réglages par leur étiquette, comme le reste.
+  if (verb === 'delete' && kind.startsWith('deployment,')) {
+    const wanted = /\((.+)\)/u.exec(rest.join(' '))[1].split(',');
+    for (const one of Object.keys(maps)) if (wanted.includes(maps[one])) delete maps[one];
+    return false;
+  }
+  if (verb === 'delete' && kind === 'pod' && name === '-l') return true;
+  // Ce que -EffacerAncienNom lit de la base en service, puis des anciens volumes.
+  const line = rest.join(' ');
+  if (verb === 'exec' && line.includes('pg_controldata')) { say(`copie=${there.nee ?? 1800000100}\nDatabase system identifier:           7723521651232981024`); return true; }
+  if (verb === 'exec' && line.includes('count(*)')) { say(there.compte ?? '2|7'); return true; }
+  if (verb === 'exec' && line.includes('visitor-link-key')) { say(there.cle ?? 'c1e'); return true; }
+  if (verb === 'logs' && there.lus?.[kind.slice('controle-'.length)]) { say(there.lus[kind.slice('controle-'.length)]); return true; }
+  return false;
 }
 /** Ce qui suit les données d’un nom à l’autre : volumes, copies, note sur l’espace. Vrai si la commande est de celles-là. */
 function renamed(place, rest) {
@@ -70,7 +118,7 @@ function renamed(place, rest) {
   // Le cluster ne répond plus dès que l’ancienne version a été refusée.
   if (verb === 'delete' && kind.startsWith('deployment,') && cluster.retraitRate && running.includes(`${cluster.formerName}-postgres`)) fail('le cluster ne répond pas');
   if (verb === 'delete' && kind.startsWith('deployment,')) there.bases = running.filter(name => !new RegExp(`[(,]${name}[,)]`, 'u').test(rest.join(' ')));
-  if (verb === 'get' && kind === 'statefulset') { say(running.includes(name) && { metadata: { name } }); return true; }
+  if (verb === 'get' && kind === 'statefulset') { say(running.includes(name) && { metadata: { name }, spec: { template: { spec: { securityContext: {}, containers: [{ image: 'postgres' }], volumes: [{ name: 'tmp', emptyDir: {} }, { name: 'data', persistentVolumeClaim: { claimName: there.sert ?? name } }] } } } }); return true; }
   if (verb === 'get' && ['deployment', 'service'].includes(kind) && pose && name !== (pose.famille ?? 'canevif')) return true;
   if (verb === 'delete' && kind.startsWith('deployment,') && pose && !new RegExp(`[(,]${pose.famille ?? 'canevif'}[,)]`, 'u').test(rest.join(' '))) return true;
   if (verb !== 'apply') return false;
@@ -78,9 +126,9 @@ function renamed(place, rest) {
     const object = JSON.parse(readFileSync(name, 'utf8'));
     if (object.kind === 'PersistentVolumeClaim') there.volumes.push(object.metadata.name);
     else {
-      if (pose?.version && pose.famille) fail('l’ancienne version tourne encore');
       const [from, to] = object.spec.volumes.map(volume => volume.persistentVolumeClaim.claimName);
       if (!to) return true; // Lecture seule : le contrôle d’un volume.
+      if (pose?.version && pose.famille) fail('l’ancienne version tourne encore');
       for (const base of [from, to]) if (running.includes(base)) fail(`${base} tourne encore pendant sa copie`);
       there.copies.push(`${from} > ${to}`);
       if (!cluster.copieRatee && !(cluster.arretSale && to === `${cluster.formerName}-postgres`)) written[to] = written[from] ?? 0;
@@ -101,7 +149,7 @@ function renamed(place, rest) {
   save(); // Posée, même si le cluster refuse ensuite l’application.
   return false;
 }
-function containers(name, version) { return { template: { spec: { containers: [{ name, image: `canevif:recette-${version}` }] } } }; }
+function containers(name, version) { return { template: { spec: { securityContext: {}, containers: [{ name, image: `canevif:recette-${version}` }] } } }; }
 function several([verb, kind, name, ...more]) {
   const group = cluster.pods ??= { espace: false, schema: false, noms: [], voulus: 2, rang: 0, port: 0, version: '' };
   const fresh = () => { while (group.noms.length < group.voulus) group.noms.push(`canevif-${group.version}-${group.rang += 1}`); };
