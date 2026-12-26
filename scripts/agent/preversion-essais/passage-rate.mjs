@@ -93,7 +93,7 @@ async function whole(label, list, { from = oldFiles, given = [], closed = [] } =
 const grants = async id => (await call(base, 'GET', `/api/boards/${id}/read-grants`, { headers })).body;
 async function revoke(one) {
   const list = await grants(one.board), found = (list.grants ?? list.readGrants ?? list)[0];
-  const { status, body } = await call(base, 'DELETE', `/api/boards/${one.board}/read-grants/${found.id}`, { headers, body: {} });
+  const { status, body } = await call(base, 'DELETE', `/api/boards/${one.board}/read-grants/${found.id}`, { headers });
   check('jeton retiré pendant l’échec', status >= 200 && status < 300, `${status} ${JSON.stringify(body)}`);
 }
 /** La nouvelle version sert, mais n’est jamais jugée prête par le cluster ; à un pod, elle tombe ensuite. */
@@ -251,7 +251,7 @@ patches:
     await until('fichier remis', () => kube('-n', space, 'get', 'pod', 'reparer', '-o', 'jsonpath={.status.phase}') === 'Succeeded');
     kube('-n', space, 'delete', 'pod', 'reparer');
     kube('-n', space, 'scale', `statefulset/${pg}`, '--replicas=1');
-    await until('base réparée', () => sqlAnswers());
+    await until('base réparée', () => sqlAnswers() && kube('-n', space, 'get', 'statefulset', pg, '-o', 'jsonpath={.status.readyReplicas}') === '1');
     const back = await pass(['revenir'], 'OUI\n');
     check('base réparée : revenir', back.status === 0, back.text);
     await whole('ancienne version, avec ce qui était dans la base réparée', [...kept, ...unheard], { given });

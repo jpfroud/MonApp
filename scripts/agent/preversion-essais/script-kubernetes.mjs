@@ -76,13 +76,13 @@ const serves = from => servesVersion(short(from));
 const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${version}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
-  const made = []; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
-  const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch { refused += 1; } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
-  const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else refused += 1; } catch { refused += 1; } await delay(1000); } })();
+  const made = [], why = {}, no = error => { refused += 1; const reason = `${error.code ?? ''} ${error.message}`.trim().slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
+  const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
+  const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else no(new Error('écriture refusée')); } catch (error) { no(new Error(`écriture ${error.code ?? ''} ${error.message}`)); } await delay(1000); } })();
   const result = await action();
   over = true;
   await Promise.all([reading, writing]);
-  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus`, refused };
+  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus${refused && refused < 10 ? ` ; refus : ${JSON.stringify(why)}` : ''}`, refused };
 }
 const calm = ({ refused }) => !several || passage || refused === 0;
 /** Au changement de nom, toute session d’avant est fermée : y compris, après un retour, celle qu’avait ouverte la même version. */
