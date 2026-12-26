@@ -20,13 +20,13 @@
 | `docs/engineering/ci-contract.md` | Configuration de CI, dépendances, tests, packaging |
 | `docs/engineering/profiles.md` | Choix explicite du niveau de rigueur |
 | `docs/README.md` et `docs/interne/` | Sommaire par public ; écarts, périmètre, décisions et essais en attente |
-| `docs/project/brief.md` | Vision, périmètre et contraintes métier |
-| `docs/project/decisions.md` | Arbitrages et inconnues |
+| `docs/interne/brief.md` | Vision, périmètre et contraintes métier |
+| `docs/interne/decisions.md` | Arbitrages et inconnues |
 | `docs/architecture/overview.md` et `docs/adr/` | Architecture, données, interfaces et décisions |
 | `docs/security/policy.md` et `docs/security/threat-model.md` | Sécurité, données, droits, intégrations, risques |
 | `docs/security/controls.md` | Preuves des contrôles et exceptions |
 | `docs/operations/runbook.md` | Déploiement, alertes, sauvegardes, rollback |
-| `docs/quality/` et `docs/plans/` | Critères de livraison, suivi, tests et qualité |
+| `docs/quality/` | Critères de livraison et de qualité |
 | `specs/` | Spécifications Spec Kit, plans, tâches et acceptation |
 
 ## GStack obligatoire et articulation Spec Kit
@@ -46,7 +46,7 @@
 - Les changements triviaux utilisent un flux réduit ; mêmes protections CI et même politique de données. Les tâches risquées (droits, données, argent, migrations, secrets, exposition réseau, intégration critique) demandent plan et validation explicite.
 - Chaque incrément part de critères d'acceptation. Développer par parcours complets, non par couches massives sans validation. Vérifier la spec et les tests de bout en bout. Aucun backlog fictivement déclaré terminé.
 - Séparer les tâches d'écriture et de revue ; profils read-only de ce dépôt ou autre session avec contexte indépendant. Les revues IA ne remplacent pas la validation métier/sécurité humaine.
-- Avant changement de session, consigner l'état réel dans `docs/plans/current.md` (sans secrets). Après compaction/reprise, relire le plan et `git status` avant d'éditer. Ne pas écraser les modifications humaines.
+- Avant changement de session, consigner l'état réel dans `docs/interne/plan-en-cours.md` (sans secrets). Après compaction/reprise, relire le plan et `git status` avant d'éditer. Ne pas écraser les modifications humaines.
 
 ## Architecture, tests et qualité
 

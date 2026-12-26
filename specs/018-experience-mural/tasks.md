@@ -59,8 +59,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [81 Le texte suit son contenant](lots/81-texte-et-contenant.md) | T96 | 79 | `medium` | livré dans la dixième |
 | [82 Dernier tour des écarts](lots/82-dernier-tour.md) | T97 | 80, 81 | `medium` | livré dans la onzième |
 | [83 Un passage qui échoue ne perd rien](lots/83-passage-sans-perte.md) | T98 | 80 | `medium` | livré sur la branche ; pas dans la onzième |
+| [84 Restes de l’ancien nom](lots/84-restes-ancien-nom.md) | T99 | 80, 83 | `medium` | livré |
 | [85 Une CI qui surveille](lots/85-ci-et-mises-a-jour.md) | T100 | – | `medium` | livré, sans effet avant les réglages du propriétaire |
-| [86 Un dépôt professionnel et la version 1.0.0](lots/86-depot-professionnel.md) | T101 | 84 et 85 pour l’étape 2 | `medium` | étape 1 livrée |
+| [86 Un dépôt professionnel et la version 1.0.0](lots/86-depot-professionnel.md) | T101 | 84, 85, 87 | `medium` | étape 1 livrée, étape 2 en cours |
+| [87 PostgreSQL 16.16](lots/87-postgresql-16-16.md) | T102 | – | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | A à D livrées et éprouvées sur un Kubernetes jetable ; reste la recette sur OpenShift |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |

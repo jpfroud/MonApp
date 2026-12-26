@@ -26,7 +26,7 @@
 
 - [Contribuer](../CONTRIBUTING.md)
 - [Architecture](architecture/overview.md) · [Décisions techniques](adr/)
-- [Lire des tableaux par l’API](project/api-lecture.md)
+- [Lire des tableaux par l’API](operations/api-lecture.md)
 - [Textes et traductions](engineering/langues.md) · [Glossaire anglais](engineering/glossaire-anglais.md)
 - [Contrat de la CI](engineering/ci-contract.md)
 
@@ -40,5 +40,5 @@
 
 Ces documents servent aux personnes et aux agents qui développent Canevif. Rien n’y est nécessaire pour l’utiliser ou l’installer.
 
-- [Documents internes](interne/README.md) · [Plan en cours](plans/current.md) · [Registre des décisions](project/decisions.md)
+- [Documents internes](interne/README.md) · [Plan en cours](interne/plan-en-cours.md) · [Registre des décisions](interne/decisions.md)
 - [Spécifications](../specs/README.md) · [Méthode de travail](engineering/workflow.md) · [Définition de « terminé »](quality/definition-of-done.md)

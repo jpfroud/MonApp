@@ -2,7 +2,7 @@
 
 **But.** Donner à l’administration d’un espace de travail ce que Mural offre et qui manque encore : plusieurs administrateurs, comptes désactivés puis réactivés, contenus transmis au départ d’une personne, membres et invités, plusieurs espaces. L’audit des écarts (lot 17) y a ajouté le mot de passe perdu, les fichiers et les couleurs de l’entreprise. Ses relectures y ont ajouté deux défauts existants, points 11 et 12. Tâche T33. Après le lot 15 ; relire aussi le lot 14, qui fait évoluer les droits et le stockage.
 
-**Accord.** Décision A-004 du [registre](../../../docs/project/decisions.md) : développer ces points dans un lot séparé, donc retirable. Cet accord ne couvre ni une migration de données réelles, ni l’activation d’un stockage nouveau sur une installation, ni un déploiement.
+**Accord.** Décision A-004 du [registre](../../../docs/interne/decisions.md) : développer ces points dans un lot séparé, donc retirable. Cet accord ne couvre ni une migration de données réelles, ni l’activation d’un stockage nouveau sur une installation, ni un déploiement.
 
 **Référence.** [Section 14](../reference-mural.md#14-administration-dun-espace-de-travail) et les pages citées, à relire. Ne jamais se connecter à Mural.
 

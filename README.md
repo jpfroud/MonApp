@@ -90,7 +90,7 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Faille connue** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Aucune langue installée dans l’image ne l’active. [Détail et échéance](docs/security/controls.md).
 
-**À savoir** : image `linux/amd64` seulement, donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
+**À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
 
 ## Contribuer
 

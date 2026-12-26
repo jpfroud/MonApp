@@ -6,20 +6,20 @@ Demande du propriétaire (22 décembre 2026) : économiser le quota. Une session
 
 Elle coordonne et ne développe pas. Un message du propriétaire passe avant tout le reste : corriger la fiche du lot concerné, ou en écrire une nouvelle.
 
-1. Lire le haut de `docs/plans/current.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
+1. Lire le haut de `docs/interne/plan-en-cours.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
 2. Tenir une **session d’intégration** ouverte, titre `Canevif · intégration · …`. Elle s’abonne à la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) (`subscribe_pr_activity`, une seule session à la fois en reçoit les événements), suit la CI, envoie chaque échec au lot concerné et garde la branche saine. La session parente ne s’y abonne pas.
 3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, `effort` toujours indiqué (voir « Choisir l’effort »), sans `model`. Sept sous-sessions actives au plus (voir « Parallélisme »).
 4. La consigne tient en quelques lignes : le fichier du lot, cette page, l’identifiant de la session parente (`get_session` sans argument) et ce qui a changé depuis. Tout le reste est dans le dépôt.
 5. Terminer son tour. La sous-session rend compte par `send_message`. Une fin normale peut rester muette : prévoir un rappel `send_later` toutes les heures, puis lire `get_session` et le dernier résultat (`list_events`, `kinds: ["result"]`).
 6. Au retour : vérifier le commit poussé, le résultat inscrit dans le fichier du lot et une capture ou un test au choix. Si le lot est bon, archiver la sous-session (`archive_session`), le propriétaire l’a demandé ; sinon, lui renvoyer une correction précise.
-7. Mettre à jour `docs/plans/current.md` et l’état du lot, dire au propriétaire en deux ou trois phrases ce qu’il peut voir de nouveau, puis lancer le lot suivant s’il reste une place.
+7. Mettre à jour `docs/interne/plan-en-cours.md` et l’état du lot, dire au propriétaire en deux ou trois phrases ce qu’il peut voir de nouveau, puis lancer le lot suivant s’il reste une place.
 8. Quand son propre contexte dépasse environ 150 000 jetons : écrire l’état, se désabonner de la PR, ouvrir une nouvelle session parente avec la même consigne, et s’arrêter.
 
 ## Autonomie
 
 Consigne du propriétaire, 22 décembre 2026 : « arrête de t’arrêter et de me poser des questions. Je veux que tu continues en autonomie. S’il y a des choix à faire, tu prends le choix recommandé et tu traces ça plus tard. Mais il faut absolument continuer jusqu’à terminer l’application maintenant. Que ce soit un vrai clone de Mural. »
 
-- Aucune question au propriétaire. Prendre l’option qu’on recommanderait et la noter dans la fiche du lot, sous « Décisions prises en autonomie » : choix, autres options, raison, comment revenir en arrière. La session parente les reporte dans `docs/project/decisions.md`.
+- Aucune question au propriétaire. Prendre l’option qu’on recommanderait et la noter dans la fiche du lot, sous « Décisions prises en autonomie » : choix, autres options, raison, comment revenir en arrière. La session parente les reporte dans `docs/interne/decisions.md`.
 - Un lot livré n’arrête pas le travail : lancer le suivant, dans la limite de « Parallélisme ». Le seul arrêt prévu est la recette du propriétaire, après le lot 12.
 - L’autonomie ne lève pas les « Limites permanentes » ci-dessous. Ce qui en dépend se note et n’arrête pas le reste.
 
@@ -35,7 +35,7 @@ Consigne du propriétaire, 22 décembre 2026 au soir : sept sessions en parallè
 - Un seul lot à la fois fait évoluer le schéma de la base.
 - Un push par tranche complète et vérifiée, après fusion de la branche. Garder les deux intentions en cas de conflit.
 - **Gel** : seulement le temps de choisir le commit d’une préversion. Seuls les lots désignés poussent alors, les autres enregistrent en local jusqu’au message « Dégel ». La préversion se prépare ensuite sur ce commit, fixé par son étiquette `recette-canevif-<sha7>`, et la branche commune reste ouverte.
-- `docs/plans/current.md`, `docs/project/decisions.md` et le tableau des lots de `tasks.md` ne sont écrits que par la session parente.
+- `docs/interne/plan-en-cours.md`, `docs/interne/decisions.md` et le tableau des lots de `tasks.md` ne sont écrits que par la session parente.
 - Surveiller `rate_limit_info` (`get_session`) : si une session passe en dépassement payant (`isUsingOverage`), ralentir et ne pas engager de dépense.
 
 ## Préversion à essayer
@@ -51,7 +51,7 @@ Une préversion sert à la recette du propriétaire : la publier souvent, avec s
 Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quota de la semaine (95 % auparavant), puis mettre le travail en pause proprement, sans rien perdre. Le quota a été réinitialisé ce jour-là vers 2 h 35 UTC ; la prochaine remise à zéro est le dimanche 27 décembre à 22 h UTC.
 
 1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 97 %, avec `priority: "now"`. La première pause a pris treize minutes pour neuf sessions, pour moins d’un point de quota. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
-2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/plans/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
+2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/interne/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
 3. La session parente vérifie sur GitHub que tout est arrivé et que plus rien ne tourne, puis prévient le propriétaire.
 4. À « REPRISE » : repartir de la branche à jour, appliquer le correctif, le supprimer dans le même commit, continuer. Sept sessions au plus, les plus proches de la fin d’abord.
 

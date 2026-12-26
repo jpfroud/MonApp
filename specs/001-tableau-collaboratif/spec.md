@@ -737,7 +737,7 @@ Un membre ajoute plusieurs conditions locales et choisit de retenir les lignes q
 - Les contrôles ont des libellés, un focus visible et des variantes pour le mouvement réduit. Une liste d’objets donne accès à la sélection sans pointeur.
 - Le premier incrément doit être qualifié à 120 éditeurs actifs sur un tableau à partir de 5 000 objets. Le compte rendu précise les navigateurs, le réseau, la durée et les seuils mesurés.
 
-Le plan actif décrit les critères d’acceptation, les cas de refus et les objectifs de charge. La carte de parité fixe la portée des incréments suivants. [Critères](../../docs/plans/current.md) · [Parité](../../docs/interne/perimetre-fonctionnel.md)
+Le plan actif décrit les critères d’acceptation, les cas de refus et les objectifs de charge. La carte de parité fixe la portée des incréments suivants. [Critères](../../docs/interne/plan-en-cours.md) · [Parité](../../docs/interne/perimetre-fonctionnel.md)
 
 ### Lire les dates d’une grille en chronologie
 

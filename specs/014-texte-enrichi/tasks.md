@@ -62,7 +62,7 @@ Les codes A01–A10 renvoient à la [recette](acceptance.md). Le [modèle](data-
 
 ## Qualification
 
-- [ ] T017 Faire relire codec, droits, liens, limites et écriture mixte. Exécuter typecheck, suites produit et trois navigateurs, puis comparer le rendu et la charge selon le profil actif. Enregistrer les références dans `specs/014-texte-enrichi/acceptance.md` et `docs/quality/product-recipe.md`. A01–A10.
+- [ ] T017 Faire relire codec, droits, liens, limites et écriture mixte. Exécuter typecheck, suites produit et trois navigateurs, puis comparer le rendu et la charge selon le profil actif. Enregistrer les références dans `specs/014-texte-enrichi/acceptance.md` et `docs/interne/journal-des-essais.md`. A01–A10.
 - [ ] T018 Produire les deux images exactes, vérifier sauvegarde, refus de modification incompatible et relecture après retour dans `specs/014-texte-enrichi/acceptance.md`, puis vérifier les contrôles d’image et de dépendances applicables. A08–A10.
 
 ## Dépendances et jalons
