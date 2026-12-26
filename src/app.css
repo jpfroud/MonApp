@@ -447,8 +447,8 @@ a { color: inherit; }
 .command-list h3 { margin: 0; color: #5d6f7d; font-size: 12px; font-weight: 650; }
 .command-list h3 { padding: 10px 9px 4px; }
 /* Titre, recherche et filtres restent en place : seule la liste défile. */
-.dialog-content:has(> .command-list) { box-sizing: border-box; max-height: calc(100dvh - 26px); grid-template-rows: auto auto auto minmax(0, 1fr); }
-.command-list { position: relative; display: grid; align-content: start; max-height: min(100%, 350px); gap: 3px; overflow: auto; scrollbar-width: thin; }
+.dialog-content:has(> .command-list) { display: flex; box-sizing: border-box; max-height: calc(100dvh - 26px); flex-direction: column; }
+.command-list { position: relative; display: grid; align-content: start; min-height: 0; max-height: 350px; gap: 3px; overflow: auto; scrollbar-width: thin; }
 .command-list button { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 8px; padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: #3f586d; text-align: left; font-size: 13px; }
 .command-list button:hover, .command-list button.is-active { background: var(--accent-surface); color: var(--accent-strong); }
 kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; background: #f5f8fa; color: #40566b; font-size: 10px; }
