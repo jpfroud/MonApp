@@ -24,7 +24,7 @@
     "fflate": "0.8.4",
     "jose": "6.2.18",
     "jspdf": "4.2.1",
-    "livekit-client": "2.26.2",
+    "livekit-client": "2.26.3",
     "lucide-react": "1.83.0",
     "openid-client": "6.9.1",
     "pdfjs-dist": "6.5.438",
