@@ -1785,6 +1785,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (operation.kind === 'update' && operation.patch.locked === true) facilitatorLocks.forget(boardId, object.id);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
       if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      // Quelle que soit la commande qui le porte.
+      if (operation.kind === 'update' && operation.patch.stickySketch?.length && !writingVisibility.open(boardId)
+        && signature(object.stickySketch ?? null) !== signature(operation.patch.stickySketch)) throw stickySketchWorkshop();
       if (operation.kind === 'update' && picturedByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) {
         throw operation.patch.url ? imagePrivateWorkshop() : drawnPrivateWorkshop();
       }
@@ -1819,7 +1822,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         parentOf: mindMapParents(boardId),
         requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
         isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
-        privateRound: privateWorkshop.isActive(boardId),
+        // Hors de la manche, seule une étiquette écrite pendant elle dirait quelque chose de neuf.
+        privateRound: privateWorkshop.isActive(boardId) || Boolean(operation.patch.mindMapBranchLabel?.text) && operation.patch.mindMapBranchLabel.text !== object.mindMapBranchLabel?.text && hidesWriting(boardId),
         refuse: { replaced: objectReplaced, changed: frameLayoutChanged, privateRound: textPrivateWorkshop, linkedCopy: syncedCopyReadOnly },
       });
       const textResize = operation.expectedFrameLayout?.textResize;
