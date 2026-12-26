@@ -82,9 +82,9 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées.
+**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; installation et mise à jour sur le Kubernetes de Docker Desktop, sous Windows, essayées par une personne.
 
-**Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, Docker Desktop, un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
+**Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
 
 **À faire avant un usage réel** : une relecture de sécurité par une personne, et l’acceptation des [risques qui restent](docs/security/threat-model.md) par qui exploite le service. Les relectures faites jusqu’ici l’ont été par des agents d’IA. La traduction anglaise n’a pas été relue par une personne anglophone.
 

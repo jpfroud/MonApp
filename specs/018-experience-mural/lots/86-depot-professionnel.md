@@ -67,4 +67,6 @@ Aucune n’empêche The Unlicense pour le code de Canevif. Chacune garde ses con
 
 ## Étape 2 · À faire
 
+La ligne Windows du README devient la commande à coller, qui télécharge et vérifie seule, aussi pour Kubernetes à plusieurs pods. Le README dit le Kubernetes de Docker Desktop essayé par une personne : fait rapporté par la session parente, sans relevé dans le dépôt.
+
 Version 1.0.0, publication, mise à jour depuis `17b1daa`, messages des scripts, déplacements ci-dessus.
