@@ -4,13 +4,14 @@
 // Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
 // la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
 import { sealedName } from '../../../server/former-name.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { call, docker, handOut, note, sticky, stillOpen } from './banc.mjs';
 import { publishHere } from './publication.mjs';
 
@@ -34,10 +35,18 @@ const named = () => passage && !kube('-n', space, 'get', 'deployment', 'canevif'
 // Docker Desktop ouvre le port d’un Service LoadBalancer sur ce PC, tant que ce Service existe.
 const inside = docker('inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', node);
 let door, doorNode;
-const opening = setInterval(() => {
+// Sans bloquer ce programme : figé, il ne verrait pas qu’un pod a fermé une connexion au repos, y enverrait la demande suivante, et compterait un faux refus.
+const read = async (...args) => (await promisify(execFile)('kubectl', ['--context', 'docker-desktop', '-n', space, 'get', ...args, '--ignore-not-found'])).stdout.trim();
+let looking = false, closed = false;
+const opening = setInterval(async () => {
+  if (looking) return;
+  looking = true;
   let target;
-  try { target = kube('-n', space, 'get', 'service', named(), '--ignore-not-found', '-o', 'jsonpath={.spec.ports[0].nodePort}'); } catch { return; }
-  if (target === doorNode) return;
+  try {
+    const name = passage && !await read('deployment', 'canevif', '-o', 'name') ? sealedName : 'canevif';
+    target = await read('service', name, '-o', 'jsonpath={.spec.ports[0].nodePort}');
+  } catch { return; } finally { looking = false; }
+  if (closed || target === doorNode) return;
   door?.close(); door = undefined; doorNode = target;
   if (!target) return;
   door = createServer(client => {
@@ -76,7 +85,7 @@ const serves = from => servesVersion(short(from));
 const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`recette-${version}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
-  const made = [], why = {}, no = error => { refused += 1; const reason = `${error.code ?? ''} ${error.message}`.trim().slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
+  const start = performance.now(), made = [], why = {}, no = error => { refused += 1; const reason = `à ${((performance.now() - start) / 1000).toFixed(1)} s, ${error.message}`.slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
   const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
   const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else no(new Error('écriture refusée')); } catch (error) { no(new Error(`écriture ${error.code ?? ''} ${error.message}`)); } await delay(1000); } })();
   const result = await action();
@@ -136,6 +145,8 @@ try {
   const same = await play(site.placed, ['-MettreAJour']);
   check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && serves(files), same.text);
   site.publishNext();
+  // Fabriquer cette version fige ce programme : il voit d’abord les connexions que les pods ont fermées entre-temps, au lieu d’y envoyer sa première demande.
+  await delay(2000);
   const onward = await during(() => run(site.placed, [join(site.placed, 'canevif-kubernetes.ps1'), '-MettreAJour']));
   kept.push(...onward.made);
   check(`-MettreAJour vers une version suivante (${onward.said})`, onward.status === 0 && servesVersion(site.next) && (!several || onward.refused === 0) && await intact(kept), onward.text + onward.said);
@@ -148,7 +159,7 @@ try {
   const returned = await play(current, []);
   check('réinstallé : mêmes données, même compte', returned.status === 0 && await enter('/api/auth/login') === 200 && await intact(kept), returned.text);
 } finally {
-  clearInterval(opening);
+  clearInterval(opening); closed = true;
   door?.close();
   await site.close();
   kube('delete', 'namespace', space, '--ignore-not-found', '--wait=false');

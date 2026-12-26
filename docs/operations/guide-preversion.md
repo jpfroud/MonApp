@@ -36,7 +36,7 @@ Déjà à jour, le script le dit et ne change rien. Une version publiée « non 
 - **Une coupure d’une à deux minutes**, davantage si votre base est grosse : elle est copiée, et la copie comparée. Prévenir les personnes connectées. Les mises à jour suivantes à plusieurs pods se font sans coupure.
 - **Chacun se reconnecte une fois**, avec le même mot de passe.
 - **Tout le reste est gardé** : comptes, tableaux, versions, liens visiteurs, jetons de connecteur, réglages. Les anciens volumes restent, intacts.
-- **C’est réussi** quand le script affiche « Canevif est prêt », suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau et le script dit pourquoi. Relancer la commande ne risque rien.
+- **C’est réussi** quand le script affiche « Canevif est prêt », suivi de l’adresse. Si une étape échoue, la version d’avant sert de nouveau, avec ce qui a été écrit entre-temps, et le script dit pourquoi. S’il ne peut pas tout ramener, il le dit et attend votre accord : [que répondre](#si-le-script-kubernetes-pose-une-question).
 - **Revenir** : la commande de votre installation, suivie de `-Retour`, dans le dossier de cette version. Vos données d’aujourd’hui sont gardées ; chacun se reconnecte encore. [Laquelle ?](#mettre-à-jour-à-la-main)
 
 **Elle n’est pas prête pour la production.** L’essayer avec des données d’essai, dans Chrome, Edge ou Firefox.
@@ -339,6 +339,13 @@ Sauvegarder, restaurer, changer un mot de passe, installer l’administration g�
 - **Sur OpenShift** : rouvrir l’ancienne adresse. L’ancien projet n’a pas été touché.
 - Un lien visiteur ou une invitation ne marche alors que dans la version où il a été créé. Dire à chacun laquelle utiliser.
 
+### Si le script Kubernetes pose une question
+
+Rare : il faut que la base elle-même soit tombée, ou que PowerShell ait été fermé au mauvais moment. **Rien n’est jamais effacé, et ne rien répondre ne perd rien.**
+
+- **« Taper OUI pour revenir ainsi »** : la base de la nouvelle version ne répond plus. Avec `OUI`, l’ancienne version rouvre les données d’avant la mise à jour : ce qui a été écrit depuis y manque, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marche de nouveau. Sans `OUI`, Canevif reste arrêté. Relancer avec `-Retour` repose la question, ou reprend tout si la base répond de nouveau.
+- **« Taper ANCIENNE ou NOUVELLE »** : un tel retour a été coupé pendant que l’ancienne version démarrait. Deux jeux de données existent, et le script dit ce que contient chacun. Dans le doute, ne pas répondre et ouvrir Canevif pour regarder.
+
 ## Quoi essayer, dans l’ordre
 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `4b48470` ?** Aller droit aux étapes 55 à 62, ce qui est nouveau. Depuis `aa058e7`, commencer à l’étape 46.
@@ -450,6 +457,7 @@ Il n’est pas utile de les signaler. Ceux qui portent *nouveau* viennent de cet
 - **Page restée ouverte** : elle demande de se recharger, puis de se reconnecter. Ne pas la fermer avant : le texte pas encore envoyé se retrouve après la reconnexion, dans le même navigateur.
 - **Après un retour**, un texte pas encore envoyé n’est pas retrouvé par la version d’avant. L’envoyer avant de revenir.
 - **Visiteur** : si une réponse lente le fait sortir, rouvrir son lien suffit.
+- **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
 - **PDF de toutes les zones** : il montre aussi, texte compris, une étape encore masquée aux autres. Seul qui peut déjà la lire peut l’exporter.
 
 **Un contenu se perd**

@@ -25,6 +25,13 @@ Aucun volume n’est effacé. Rien ne change dans le produit, l’image ou le sc
 
 **Docker n’est pas touché** : la base n’y est pas copiée.
 
+**Relu puis complété pour la onzième corrigée** ([lot 04](04-preversion.md#onzième-préversion-corrigée--17b1daab-26-décembre-2026)). La première correction laissait encore perdre en silence dans un cas : base muette, `OUI`, et l’ancienne version qui ne démarre pas non plus. Depuis :
+
+- les données d’aujourd’hui restent la référence tant que l’ancienne version ne sert pas vraiment ;
+- une base arrêtée net est relancée jusqu’à dix minutes pour se réparer, avant toute question ;
+- un retour coupé pendant que l’ancienne version démarre est noté : la commande suivante demande `ANCIENNE` ou `NOUVELLE`, et ne choisit jamais seule ;
+- un volume copié à moitié est reconnu et recopié.
+
 ## 2. Texte de la couleur du fond, dans un PDF
 
 **Comportement normal, rien n’est corrigé.** Un contenu privé ne peut pas sortir par là :
@@ -44,11 +51,11 @@ Reste un texte qu’une personne a écrit elle-même en blanc sur blanc. Tout me
 | Base muette : accord écrit, sinon Canevif reste arrêté | Remettre l’ancienne version seule, comme avant | Relevé en relecture : un membre retiré ou un lien révoqué reviendrait sans que personne l’ait voulu | Retirer la question dans `Resservir` |
 | Script Linux, retour automatique : réglages non comparés | Demander un accord | Ceux d’avant servaient quelques minutes plus tôt ; sans terminal, la question bloquerait tout | Retirer `tout_de_suite` |
 | Texte invisible d’un PDF : normal | Le retirer | Aucun contenu privé n’y passe | Comparer la couleur au fond dans `src/pdf-text.ts` |
-| La onzième proposée n’est pas changée | Un nouveau gel | Le propriétaire peut la publier à tout moment ; le défaut demande une panne pendant la mise à jour | Nouvelle préversion depuis cette branche |
+| La onzième proposée n’est pas changée. *Le pilotage en a décidé autrement le 26 décembre : elle est remplacée* | Un nouveau gel | Le propriétaire peut la publier à tout moment ; le défaut demande une panne pendant la mise à jour | Nouvelle préversion depuis cette branche |
 
 ## Contrôles
 
-- Reproduit d’abord, sur le cluster imité puis sur un vrai cluster `kind` d’un nœud, images officielles de `4b484701` et `d26589d4`. Mêmes essais après la correction : tableau ci-dessus. Les cas de base muette n’ont été joués que sur le cluster imité.
+- Reproduit d’abord, sur le cluster imité puis sur un vrai cluster `kind` d’un nœud, images officielles de `4b484701` et `d26589d4`. Mêmes essais après la correction : tableau ci-dessus. Les cas de base muette n’ont été joués que sur le cluster imité à ce moment-là.
 - `tests/kubernetes/windows/script.mjs`, joué par la CI sous PowerShell 5.1 et 7 : écritures reprises, aucune seconde copie si personne n’a écrit, base restée en marche arrêtée avant la copie, base muette sans puis avec accord, retour possible après une mise à jour relancée ou une base mal arrêtée. Ici, PowerShell 7 seulement : 10 essais, tous réussis. Durée permise de ce travail portée de 20 à 30 minutes : il en prenait déjà 14.
 - `tests/product/former-passage-failure.test.mjs`, nouveau : le script Linux dans les quatre cas, retour manqué compris, cluster imité.
 - Passe [`51863740165`](https://github.com/jpfroud/MonApp/actions/runs/51863740165) de `c0e3d603` : entièrement verte.
@@ -58,4 +65,5 @@ Reste un texte qu’une personne a écrit elle-même en blanc sur blanc. Tout me
 
 - Compteur : à un seul pod, si la première écriture d’une transaction groupée est annulée, la suite s’enregistre sans être comptée. Il faudrait que **toutes** les écritures de l’essai soient dans ce cas, connexion comprise, pour que le script se trompe. Lu dans le code (`server/postgres/connection.mjs`), pas reproduit ; à corriger dans le produit.
 - Un petit cluster peut manquer de processeur pour les deux bases ensemble pendant le retour du script Linux : l’ancienne attend. Vu avec trois essais à la fois ; `revenir`, relancé, a fini.
-- Jamais essayé : vrai Windows avec Docker Desktop, vrai OpenShift, une panne à plusieurs pods sur un vrai cluster.
+- Jamais essayé : vrai Windows avec Docker Desktop, vrai OpenShift.
+- La panne à plusieurs pods, la base muette, l’arrêt net et la sauvegarde ratée ont depuis été joués sur un vrai cluster jetable, avec `scripts/agent/preversion-essais/passage-rate.mjs` : résultats dans le [lot 04](04-preversion.md#contrôles-de-17b1daab).

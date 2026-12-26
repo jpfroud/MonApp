@@ -8,9 +8,73 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Onzième préversion corrigée : `17b1daab`, 26 décembre 2026
+
+**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. Elle prend la place de `d26589d4`, jamais publiée : une mise à jour Kubernetes qui échouait après que le nouveau pod avait servi y perdait en silence ce qui avait été écrit ([lot 83](83-passage-sans-perte.md)). **Elle remplace `4b484701` sur place, données gardées**, avec la même coupure, cette fois seulement.
+
+**Où est l’image.** [Passe 51877690556](https://github.com/jpfroud/MonApp/actions/runs/51877690556), artefact 17884771020, gardé **jusqu’au 26 mars 2027**. Empreinte : `sha256:ad940f301df8d7580ddd05a7b80c92b49f7998e04ab6509c2fb446363ad28892`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `d26589d4`** : aucun changement dans `src` ni `server`, vérifié par `git diff`. Seuls changent les scripts de passage Kubernetes (Windows et Linux), le guide et des essais. Aucune option éteinte n’a été allumée.
+
+**Trois gels.**
+
+| Gel | Pourquoi il est écarté |
+|---|---|
+| `d94ee0d4` | Relecture de sécurité : **perte silencieuse**. Base muette, `-Retour`, `OUI`, et l’ancienne version ne démarre pas : le script disait « Rien n’a changé », mais les données d’avant étaient devenues la référence. Reproduit avec le cluster imité, puis en cluster réel ; corrigé dans `e9623f0f` |
+| `3ddc08ea` | Passe `51875912807` rouge : `kubernetes-windows (pwsh)`, « base neuve perdue ». Seul l’essai est en cause, voir plus bas |
+| **`17b1daab`** | Gardé. Image comparée fichier par fichier à celle de `3ddc08ea` : mêmes 19 352 fichiers et mêmes droits, sauf quatre relevés de construction. Dans le ZIP, les scripts ne diffèrent que par le numéro de version |
+
+### CI de la onzième corrigée
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `canvas-sticky-sketch-inline:8`, Chromium, passe `51872452537` | Essai : il visait la note avant que la vue soit revenue | `3ddc08ea` : il attend cette vue |
+| `kubernetes-windows`, même passe, coupé à 30 minutes | Les deux PowerShell se suivaient dans un seul travail | Un travail par PowerShell, 30 minutes chacun, tous deux exigés |
+| `kubernetes-windows (pwsh)`, « base neuve perdue », passe `51875912807` | *Cause probable* : l’essai lit en boucle l’état du faux cluster, et Windows refuse alors de le remplacer. Le journal ne montrait pas la réponse du script. En provoquant ce refus ici, même symptôme | `17b1daab` : le faux cluster insiste cinq secondes ; l’essai montre désormais la réponse |
+
+### Contrôles de `17b1daab`
+
+- *Passe complète* [`51877660858`](https://github.com/jpfroud/MonApp/actions/runs/51877660858), **entièrement verte** : 2 909 parcours réussis sous Chromium, 2 871 sous Firefox, 2 873 sous WebKit, aucun échec ; 3 823 essais du serveur réussis, cinq écarts attendus, 58 non joués ; les scripts Windows réussis en PowerShell 5.1 et 7, en 12 minutes chacun.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif chez Debian, page relue le 26 décembre), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Dixième → onzième, Kubernetes, plusieurs pods*, depuis le vrai ZIP publié, par la commande du guide : mise à jour, retour, nouvelle mise à jour : 96,6, 74,6 et 83,2 s sans réponse au plus, avec d’autres essais sur la même machine ; `-MettreAJour` vers la version suivante : 0 refus, 0,2 s au plus. Comptes, tableaux, jetons et liens visiteurs gardés à chaque étape.
+- *Un refus compté à tort, trois fois sur trois*, à cette dernière étape : il tombait à 0,1 s, avant que la mise à jour commence. Le banc, figé pendant qu’il fabrique la fausse version, réemployait une connexion que le pod remplacé avait fermée. Il laisse maintenant passer deux secondes avant de mesurer ; la règle reste zéro refus. Quatre autres mises à jour et douze remplacements de pods, suivis à part : aucun refus.
+- *Un pod* : 67,3, 40,9 et 38,9 s ; `-MettreAJour` vers la version suivante : 15,1 s.
+- *Docker* : `versions`, `neuf`, `suite` et `guide-windows` : réussis, sur cette image.
+- *Mise à jour qui échoue*, `passage-rate.mjs`, sur cette image et un vrai cluster `kind` : tous réussis, avec les vraies attentes des scripts.
+  - `servi` : 40 tableaux confirmés pendant l’échec à un pod, 361 à plusieurs ; aucun ne manque dans l’ancienne version, ni après une mise à jour saine et un retour. Un jeton retiré pendant l’échec reste refusé.
+  - `sauvegarde`, `muette`, `sale`, à un pod : aucun changement sans sauvegarde ; accord demandé si la base ne répond plus ; base coupée net réparée sans question.
+  - `linux`, à un pod : 84 tableaux confirmés pendant l’échec, aucun ne manque ; base muette, puis réparée : tout revient.
+  - *Contre-épreuve* : `muette` rejoué avec l’image de `d94ee0d4`. Le défaut s’y voit en vrai : « Rien n’a changé », puis la mise à jour suivante recopie les anciennes données à la place des nouvelles, mises de côté sans que le message le dise.
+- *`https-postgres.sh`, `guide.sh`, ZIP seul* (empreintes, quatre modules, cinq installations Kustomize) : réussis.
+
+**Essais non rejoués, faute de changement dans `src` et `server`** depuis `d26589d4`, où ils avaient réussi : `epreuves.sh` à 120 personnes, `deux-langues`, `postgres.mjs`, `visiteur-modele`, `visiteur-sso`. La page et les contrôles le disent.
+
+### Relecture de sécurité du correctif
+
+Par un agent en lecture seule, cinq passages, jusqu’à « plus de point bloquant ou important ». Le dernier ajout du lot 83 (sauvegarde ratée, arrêt sale) en faisait partie. Trouvé puis corrigé : le défaut de `d94ee0d4` ci-dessus, un nettoyage raté après l’échec, un retour coupé pendant que l’ancienne version démarre, une base coupée net, un volume copié à moitié. Restent, mineurs :
+
+- `-MettreAJour` dit « pas installé » quand Canevif a été laissé arrêté ; installer alors une troisième version empêche `-Retour` de ramener la première. Écrit dans le guide ;
+- si la base répond de nouveau juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve.
+
+Une relecture humaine reste à faire.
+
+### Décisions prises en autonomie
+
+| Décision | Alternative | Raison | Pour revenir |
+|---|---|---|---|
+| Un troisième gel pour un défaut d’essai seulement | Publier `3ddc08ea` avec un rouge expliqué | La passe du commit publié doit être verte en entier | – |
+| ANCIENNE ou NOUVELLE demandé après un retour coupé | Choisir à la place de la personne | Les deux versions ont pu être écrites : tout choix automatique perdrait quelque chose en silence | Retirer `Trancher-Essai` |
+| Base coupée net : relancée jusqu’à dix minutes avant de demander | Demander tout de suite | Dans la plupart des cas PostgreSQL se répare seul, et rien ne manque | Réduire l’attente dans `Resservir` |
+| Passe `51875912807` annulée une fois rouge | La laisser finir | Elle ne pouvait plus devenir verte et retardait la suivante | – |
+
+### Limites
+
+- Jamais essayés : un vrai Windows avec Docker Desktop, un vrai OpenShift, plusieurs nœuds.
+- `pannes`, `coupures` et `remises`, sur un vrai Docker, n’ont pas été rejoués ; `canevif.ps1` n’a pas changé depuis `d26589d4`.
+
 ## Onzième préversion : `d26589d4`, 25 décembre 2026
 
-**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. **Elle remplace `4b484701` sur place, données gardées.** Cette fois seulement, une coupure d’une à deux minutes : les noms des pods, volumes et services changent, et chacun se reconnecte.
+**Jamais publiée : `17b1daab` prend sa place**, plus haut. Ce qui suit reste comme trace de ses contrôles. **Elle remplaçait `4b484701` sur place, données gardées.** Cette fois seulement, une coupure d’une à deux minutes : les noms des pods, volumes et services changent, et chacun se reconnecte.
 
 **Où est l’image.** [Passe 51856417171](https://github.com/jpfroud/MonApp/actions/runs/51856417171), artefact 17875564126, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:3ef303c5c2dd3a0d0c6a835e73b62de3720912e386bafa51515c6b6695c487b7`, la même dans le journal de la passe et dans le fichier.
 
@@ -59,7 +123,7 @@ Par un agent, dans le code changé depuis `4b484701`, sauf une partie des modèl
 
 ## Dixième préversion : `4b484701`, 25 décembre 2026
 
-**Contrôlée, pas encore en ligne.** Le bouton la propose ; le propriétaire décide. **Elle remplace `aa058e7f` sur place, données gardées** : même base, mêmes étapes de schéma, mêmes scripts d’installation.
+**En ligne depuis le 25 décembre 2026, 21 h 22 UTC.** **Elle remplace `aa058e7f` sur place, données gardées** : même base, mêmes étapes de schéma, mêmes scripts d’installation.
 
 **Où est l’image.** [Passe 51836815813](https://github.com/jpfroud/MonApp/actions/runs/51836815813), artefact 17867867807, gardé **jusqu’au 25 mars 2027**. Empreinte : `sha256:591c7b32990ada369c14909c88190f2941cf139babe140a6ef4f9ae081a52f0b`, la même dans le journal de la passe et dans le fichier.
 
@@ -486,7 +550,7 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la onzième, `d26589d4`, plus haut.
+Modèle à suivre : la onzième corrigée, `17b1daab`, plus haut.
 
 1. **Choisir le commit.** Le dernier de la branche, une fois que plus aucune session ne pousse. Sa passe `product.yml` doit être entièrement verte : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec est expliqué ; un défaut du produit fait changer de commit. Lancée à la main (`workflow_dispatch`), la passe ne prend pas la file de la PR, et un push ne l’annule pas.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : ce que le bouton propose ne change pas. On peut le faire pendant la passe ; l’image ne vaut que si elle finit verte. L’artefact est gardé 90 jours. Le télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE`. L’empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -507,11 +571,13 @@ Modèle à suivre : la onzième, `d26589d4`, plus haut.
    node $e/script-windows.mjs <dossier> neuf                  # puis suite, pannes, coupures, remises, avec <dossier de 52b40a9d>
    node $e/script-windows.mjs <dossier> versions <dossier d’une version PostgreSQL plus ancienne>
    KUBECONFIG=… node $e/script-kubernetes.mjs <dossier> <dossier d’une version PostgreSQL plus ancienne>        # puis avec « pods »
+   KUBECONFIG=… node $e/passage-rate.mjs <dossier> <dossier d’avant le changement de nom> servi   # puis servi pods, sauvegarde, muette, sale, linux
    IMAGE=$image NODE_IMAGE=kindest/node:v1.34.3 tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
    ```
 
    - Chaque commande sort avec 0. Un seul essai Windows à la fois : ils partagent le port 8443, et comptent les conteneurs `canevif`.
    - `script-kubernetes.mjs` demande un cluster kind dont le contexte s’appelle `docker-desktop`, avec l’image de PostgreSQL déjà copiée. `epreuves.sh` fabrique le sien, et demande la commande `ip` (paquet `iproute2`).
+   - `passage-rate.mjs` provoque l’échec d’une mise à jour et compte les écritures confirmées. Compter 10 à 40 minutes par essai : les attentes des scripts sont les vraies. Un seul `sale`, `muette` ou `linux` à la fois par cluster : ils touchent toutes les bases du nœud. Il ne sert qu’entre deux noms.
    - Pour kind, prendre `kindest/node:v1.34.3`.
    - `SUIVANTE=canevif:recette-<sha7 d’avant>`, donné à `prepare` et à `joue`, fait passer `epreuves.sh` d’une vraie version à l’autre : « mise-a-jour » revient à l’ancienne, « retour » ramène à la nouvelle.
    - Vers une version sur SQLite, seul le retour à l’ancienne installation s’éprouve : aucune donnée ne passe d’une base à l’autre. Les essais de bascule et `deux-images.mjs` ne servent plus.
@@ -519,7 +585,7 @@ Modèle à suivre : la onzième, `d26589d4`, plus haut.
 6. **Écrire le guide suivant** à partir de `guide-preversion.md` : version remplacée, nouveautés lues dans le code, étapes à essayer, défauts connus, retour. Si l’installation change, le garder dans `guide-preversion-suivante.md` jusqu’à l’étape 7. `guide-windows.mjs` attend dix blocs PowerShell hors Kubernetes. La commande à coller doit être la même dans le guide et sur la page, où le numéro court s’écrit en clair : `tests/windows/canevif.mjs` le vérifie.
 7. **Pousser ensemble** le guide, `controles-preversion.md`, `page-preversion.md`, la ligne EXC-02 et `PREVERSION_COMMIT`, égal à `PREVERSION_SUIVANTE`. Vérifier d’abord avec `preparer.mjs` en local, sans rien publier. Le propriétaire appuie ensuite sur [son bouton](../../../docs/operations/bouton-preversion.md). Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, `8847ed90` : artefact 17864995084, `4b484701` : artefact 17867867807, `d26589d4` : artefact 17875564126, tous cinq jusqu’au 25 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `52b40a9d` : artefact 17810962208, `aa058e7f` : artefact 17843566182, `8847ed90` : artefact 17864995084, `4b484701` : artefact 17867867807, `d26589d4` : artefact 17875564126, tous cinq jusqu’au 25 mars 2027. `17b1daab` : artefact 17884771020, jusqu’au 26 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
