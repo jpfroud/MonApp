@@ -16412,15 +16412,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       });
     } catch (error) { setNotice(errorText(error)); }
   }
-  const facilitatorCandidate = selected && sync.objects.get(selected.id);
-  const canFacilitateLock = canEdit && facilitating && status === 'live' && !selectedSyncedCopy
+  // Un changement de verrou en cours garde son objet, même si la sélection passe à un autre : ses deux étapes vont au bout.
+  const [lockingId, setLockingId] = useState<string>();
+  const lockShownId = lockingId ?? selected?.id;
+  const facilitatorCandidate = lockShownId === undefined ? undefined : sync.objects.get(lockShownId);
+  const canFacilitateLock = canEdit && facilitating && status === 'live' && !(lockShownId !== undefined && linkedCopyIds.has(lockShownId))
     && !presenting && !privateRoundActive && !navigationFrame;
   const releaseOnlyTarget = canFacilitateLock && isV3ReleaseTarget(facilitatorCandidate, sync.facilitatorLockV3Release) && facilitatorCandidate.locked;
   const placementV3Target = canFacilitateLock && isV3ReleaseTarget(facilitatorCandidate, sync.facilitatorLockV3Placement)
     && !facilitatorCandidate.locked && isSelectionLockTarget(facilitatorCandidate, canvasBounds?.bounds);
   const facilitatorTarget = canFacilitateLock && (isRootFacilitatorLockTarget(facilitatorCandidate, sync.facilitatorLockShapes) || isObjectHoldTarget(facilitatorCandidate, sync) || releaseOnlyTarget || placementV3Target)
     ? facilitatorCandidate : undefined;
-  const confirmedFacilitatorSelection = confirmedProjectedObject(sync, selected);
+  const confirmedFacilitatorSelection = lockingId === undefined ? confirmedProjectedObject(sync, selected) : facilitatorCandidate;
   const facilitatorTargetId = facilitatorTarget && confirmedFacilitatorSelection === facilitatorTarget
     && !sync.pendingByObject.has(facilitatorTarget.id) ? facilitatorTarget.id : undefined;
   const facilitatorScope = sync.draftScope;
@@ -16488,6 +16491,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return transport;
   }, [board.id, facilitatorTargetId, facilitatorProof, facilitatorReady, facilitatorScope, facilitatorSocket, releaseOnlyTarget, placementV3Target, canvasBounds?.bounds, user.id]);
   activeFacilitatorTransport.current = facilitatorTransport;
+  const selectedLockTransport = facilitatorTargetId === selected?.id ? facilitatorTransport : undefined;
   // Panneau de la barre demandé par un menu ou le canevas ; il s’ouvre une seule fois.
   const [barRequest, setBarRequest] = useState<{ id: string; done: () => void }>();
   const openBarPanel = (id: string) => setBarRequest({ id, done: () => setBarRequest(undefined) });
@@ -19104,7 +19108,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (noteLockRequest.current) return;
-    const transport = facilitating ? facilitatorTransport : editorUnlockTransport;
+    const transport = facilitating ? selectedLockTransport : editorUnlockTransport;
     if (!transport) { setNotice(target.type === 'sticky' ? t('Reconnectez-vous pour vérifier le verrou de la note.')
       : target.type === 'text' ? t('Reconnectez-vous pour vérifier le verrou du texte.') : t('Reconnectez-vous pour vérifier le verrou de la forme.')); return; }
     const controller = new AbortController();
@@ -20019,16 +20023,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lockTarget = selectedIds.length === 1 && selected && canPlaceNote && !breakoutSession && !selectedSyncedCopy
     && mindMapBranchFormatting?.request === undefined ? selected : undefined;
   const ownerLocks = facilitating && facilitatorReady && Boolean(facilitatorScope && facilitatorSocket);
-  const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, report: setNotice,
-    setLocked(locked) {
-      if (!lockTarget) return;
-      const objectId = lockTarget.id;
+  const lockLevel = useLockLevel({ id: lockingId === undefined ? lockTarget?.id : sync.objects.has(lockingId) ? lockingId : undefined, transport: facilitatorTransport, report: setNotice,
+    setLocked(objectId, locked) {
       enqueueOperations([newOperation({ kind: 'update', objectId, patch: { locked } })], true, undefined,
         { accept: revision => confirmSingleLock(objectId, locked, revision) });
     },
     order: () => sync.historyOrder,
-    begin: () => commands.begin(),
+    begin: id => {
+      setLockingId(id);
+      return commands.begin();
+    },
     settled: (id, order, before, after, written = 0) => recordLockProtection({ ids: [id], order, before: [before] }, [after], Math.max(written, sync.revision)) });
+  useEffect(() => { if (lockingId !== undefined && !lockLevel.pending) setLockingId(undefined); }, [lockingId, lockLevel.pending]);
   const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
   const chooseLockLevelNow = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? lockLevel.change
     : groupLockLevels ? (level: 'member' | 'facilitator') => {
@@ -20752,7 +20758,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type !== 'sticky' && lockTarget === singleObjectLock ? objectLockLabel
         : lockCommandLabel(lockTarget.type === 'sticky' ? 'sticky' : lockTarget.type === 'frame' ? 'frame' : 'object', Boolean(lockTarget.locked))}
-      levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
+      levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: selectedLockTransport && (signal => selectedLockTransport.read(signal).then(readLockLevel)) }}/>
       : groupSelection && <LockControl locked={allLocked} seen={seenLock} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={lockCommandLabel(groupSelection.every(object => object.type === 'sticky') ? 'notes' : 'selection', allLocked)}
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
@@ -22083,8 +22089,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 aria-disabled={extendingShape} onClick={() => extendShape(selected.id, direction)}>{label}</button>)}
             </div>
           </fieldset> : null}
-          lockControl={facilitatorTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
-            locked={Boolean(selected.locked)} transport={facilitatorTransport} onOrdinaryLock={locked => updateObject({ locked })}/>
+          lockControl={selectedLockTransport && selected ? <FacilitatorLock key={selected.id + ':' + facilitatorScope}
+            locked={Boolean(selected.locked)} transport={selectedLockTransport} onOrdinaryLock={locked => updateObject({ locked })}/>
             : editorLockObject ? <EditorOrdinaryUnlock key={editorLockObject.id} transport={editorUnlockTransport}
               pending={sync.pendingByObject.has(editorLockObject.id)} unlock={completion => {
                 const objectId = editorLockObject.id;

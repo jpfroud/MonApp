@@ -22,15 +22,16 @@ const patience = 10_000;
  * chaque étape repart donc de l’état confirmé, jusqu’au niveau demandé.
  */
 export function useLockLevel({ id, transport, setLocked, report, order, begin, settled }: {
+  /** L’objet choisi, ou celui dont le verrou est en train de changer. */
   id?: string;
   /** Absent tant qu’une modification de l’objet attend sa confirmation. */
   transport?: FacilitatorLockTransport;
-  setLocked: (locked: boolean) => void;
+  setLocked: (id: string, locked: boolean) => void;
   report: (message: string) => void;
   /** Rang actuel de l’historique, relevé avant la première écriture. */
   order: () => number;
   /** Suit le changement jusqu’à son dernier effet : une annulation demandée entre-temps le vise en entier. */
-  begin: () => OpenAction;
+  begin: (id: string) => OpenAction;
   /** Appelé après un changement qui pose ou lève une protection : ses étapes ne s’annulent qu’ensemble. */
   settled: (id: string, order: number, before: LockMode, after: LockMode, revision?: number) => void;
 }) {
@@ -69,7 +70,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
       if (input === undefined) {
         setWanted(undefined);
         if (level === 'facilitator') commands.current.report(t('Ce serveur ne propose pas encore le verrou réservé aux animateurs.'));
-        else change.action.write(() => commands.current.setLocked(level === 'member'));
+        else change.action.write(() => commands.current.setLocked(change.id, level === 'member'));
         return;
       }
       const { mode, generation, token } = parseLockState(input);
@@ -77,7 +78,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
       change.before ??= mode;
       if (mode === 'ordinary' || mode === 'open' && level === 'member') {
         change.written = true;
-        change.action.write(() => commands.current.setLocked(mode === 'open'));
+        change.action.write(() => commands.current.setLocked(change.id, mode === 'open'));
         // La confirmation relance l’étape ; relue au niveau demandé, elle clôt le changement.
         again();
         return;
@@ -107,6 +108,6 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
 
   return {
     pending: Boolean(wanted && wanted.id === id),
-    change: (level: LockLevel) => { if (id) setWanted({ id, level, until: performance.now() + patience, order: order(), action: begin() }); },
+    change: (level: LockLevel) => { if (id) setWanted({ id, level, until: performance.now() + patience, order: order(), action: begin(id) }); },
   };
 }
