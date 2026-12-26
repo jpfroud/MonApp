@@ -10,8 +10,6 @@ Réservé au propriétaire du dépôt. Aucune session ni aucun agent ne lance ce
 
 Le bouton ne propose qu’une version : celle dont les contrôles sont terminés. Il reprend l’image contrôlée, relève de nouveau ses failles, puis met en ligne l’étiquette `vX.Y.Z` et ses fichiers. S’il n’y a rien à publier, il le dit et s’arrête.
 
-**Tant que la PR nº 5 n’est pas fusionnée**, le bouton s’appelle encore « Publier une préversion ». Il publie la même version, mais son étiquette se pose alors sur l’ancien code de la branche par défaut. Fusionner d’abord : [réglages GitHub](reglages-github.md).
-
 ## Si la passe est rouge
 
 Rien n’est en ligne, sauf si le message dit le contraire. Le message d’erreur est en haut de la passe.

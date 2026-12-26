@@ -2,7 +2,7 @@
 
 Pour le propriétaire du dépôt. Cinq gestes, dans l’ordre, environ dix minutes. Aucun ne déploie Canevif ni ne touche à des données.
 
-**Pourquoi.** GitHub ne lance la surveillance et les mises à jour que depuis la branche de référence. La vôtre date d’avant Canevif v3. La recommandation : y faire entrer la v3, l’appeler `main`, puis la protéger. Les sessions continuent sur `codex/canevif-suite-v3`, et le bouton de publication ne change pas.
+**Pourquoi.** GitHub ne lance la surveillance et les mises à jour que depuis la branche de référence. La vôtre date d’avant Canevif v3. La recommandation : y faire entrer la v3, l’appeler `main`, puis la protéger. Les sessions continuent sur `codex/canevif-suite-v3`, et le bouton de publication s’appelle désormais « Publier une version ».
 
 ## 1. Faire entrer la v3
 
@@ -11,6 +11,8 @@ Ouvrir la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5). Vérifier en bas
 ## 2. L’appeler `main`
 
 Ouvrir les [branches](https://github.com/jpfroud/MonApp/branches). Sur la ligne `codex/monapp-apercu`, sous **Default** : menu **…**, **Rename branch**, écrire `main`, valider.
+
+**Pour la 1.0.0, publier ici**, avant les gestes suivants : [le bouton](publier-une-version.md). L’étiquette `v1.0.0` montre alors exactement le code de l’image. Un changement des fichiers `.github/workflows` entré avant la publication l’en empêcherait.
 
 ## 3. La protéger
 
