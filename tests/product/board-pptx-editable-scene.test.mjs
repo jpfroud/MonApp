@@ -119,8 +119,32 @@ test('unsupported rendering and invisible content produce explicit refusals', ()
     [{ text: 'surrogate \ud800' }, /caractère incompatible/u],
     [{ text: 'É'.repeat(limits.textUnits + 1) }, /trop long/u],
   ]) assert.throws(() => project([opening, { ...native, ...patch }]), match);
-  assert.throws(() => project([{ ...opening, fill: '#448996' }]), /arrière-plan n’est pas blanc/u);
   assert.throws(() => project([{ ...opening, text: 'Z'.repeat(161) }]), /Zone 1.*titre est trop long/u);
+});
+
+test('a coloured area keeps its colour as the slide background', async () => {
+  const colours = [['#F1FAF1', '#f1faf1'], ['#448996', '#448996'], ['#ff000080', '#ff7f7f'], ['#fff', undefined], ['transparent', undefined], [undefined, undefined]];
+  const slides = project(colours.map(([fill], index) => frame('zone-' + index, { fill })));
+  assert.deepEqual(slides.map(({ background }) => background), colours.map(([, background]) => background));
+  assert.throws(() => project([frame('A', { fill: 'var(--brand)' })]), /couleur/u);
+  const files = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()));
+  for (const [index, [, background]] of colours.entries()) {
+    assert.match(strFromU8(files[`ppt/slides/slide${index + 1}.xml`]),
+      new RegExp(`<p:bg><p:bgPr><a:solidFill><a:srgbClr val="${(background ?? '#ffffff').slice(1).toUpperCase()}"/>`, 'u'));
+  }
+});
+
+test('automatic ink stays readable on a dark area, and a chosen colour is kept', () => {
+  const dark = frame('A', { fill: '#33404b' });
+  const text = { type: 'text', shape: undefined, text: 'Lisible' };
+  const [{ shapes }] = project([dark, child('auto', dark.id, text), child('chosen', dark.id, { ...text, textColor: '#ffcc00' }),
+    child('glass', dark.id, { text: 'Verre', fill: '#ffffff10' }), child('body', dark.id, { text: 'Corps', fill: '#ffffff' })]);
+  const light = hex => [1, 3, 5].reduce((sum, at) => sum + Number.parseInt(hex.slice(at, at + 2), 16), 0) / 3;
+  const [auto, chosen, glass, body] = shapes.map(({ textColor }) => textColor);
+  assert.ok(light(auto) > 200);
+  assert.equal(chosen, '#ffcc00');
+  assert.ok(light(glass) > 200);
+  assert.ok(light(body) < 80);
 });
 
 test('presentation and scene budgets are bounded before serialization', () => {
