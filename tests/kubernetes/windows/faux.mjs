@@ -48,7 +48,8 @@ function remains(place, rest) {
   const posed = (family, version) => [`canevif-${version.replace(/[^0-9a-z]/gu, '0').padEnd(10, '0').slice(0, 10)}`, `${family}-postgres-mfb4hfc25d`, `${family}-postgres-sauvegarde-k48ckdhfd8`];
   if (file && !rest.includes('--dry-run=client')) {
     const family = file.includes(`kind: Service, name: ${old} `) ? old : 'canevif';
-    for (const one of [...posed(family, basename(dirname(name))), 'canevif-cles-script']) maps[one] = family === old ? 'canevif' : 'canevif-reglages';
+    // Le programme des clés n’est un texte du cluster que dans les versions d’avant le lot 87.
+    for (const one of [...posed(family, basename(dirname(name))), ...family === old ? ['canevif-cles-script'] : []]) maps[one] = family === old ? 'canevif' : 'canevif-reglages';
     for (const one of ['canevif-base', 'canevif-cles', `${family}-postgres-tls`]) secrets[one] ??= 'canevif-cles';
     there.cites = [...posed(family, basename(dirname(name))), `${family}-postgres-tls`, ...there.montes ?? []];
     return false;
