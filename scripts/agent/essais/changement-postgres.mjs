@@ -1,13 +1,14 @@
 // Changement d'image de PostgreSQL, puis retour, sur une installation jetable : rien ne se perd et chaque index de texte reste juste.
 //   SITE=http://127.0.0.1:4173 SQL='docker compose -p essai exec -T postgres' MONTER='…' REVENIR='…' node scripts/agent/essais/changement-postgres.mjs
 // SQL ouvre un terminal dans le conteneur de PostgreSQL ; MONTER et REVENIR changent de version et attendent qu'elle serve. Jamais sur de vraies données.
+// MEME_POSTGRES=1 : l'image de PostgreSQL ne change pas entre les deux versions, seul Canevif change ; tout le reste est comparé de la même façon.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { request } from '../../../tests/product/support.mjs';
 
-const { SITE: site, SQL: container, MONTER: forward, REVENIR: back } = process.env;
+const { SITE: site, SQL: container, MONTER: forward, REVENIR: back, MEME_POSTGRES: same } = process.env;
 const shell = (command, input = '') => execFileSync('bash', ['-c', command], { input, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = (text, base = 'canevif') => shell(`${container} psql --no-psqlrc -v ON_ERROR_STOP=1 -qAt ${base}`, text);
 const say = text => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
@@ -85,7 +86,7 @@ await fill(6);
 const former = await state('Avant');
 await change('Mise à jour', forward);
 const current = await state('Après');
-assert.notEqual(current, former);
+(same ? assert.equal : assert.notEqual)(current, former);
 assert.equal(sql(`SELECT count(*) FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid)`), '0');
 await fill(3);
 await state('Écrit par la nouvelle');
