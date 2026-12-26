@@ -392,6 +392,7 @@ Il n’est pas utile de les signaler.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.
+- **Objet lâché par une autre personne, serveur chargé** : il peut reparaître un instant à sa place de départ, puis se poser au bon endroit. Rien ne se perd.
 - **Serveur figé quelques secondes pendant que vous travaillez** : la page peut perdre sa liaison au réveil du serveur. Elle revient seule, sans rien perdre ni doubler. *En attendant* : continuer, rien n’est à recharger.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
