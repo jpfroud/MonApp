@@ -23,7 +23,7 @@ components: [../../../kubernetes/components/version-precedente, ../../../kuberne
 images:
   - { name: canevif, newName: ${2%:*}, newTag: ${2#*:} }
   - { name: canevif-precedent, newName: ${3%:*}, newTag: ${3#*:} }
-  - { name: quay.io/sclorg/postgresql-16-c9s, newName: canevif-postgres, newTag: epreuves }
+  - { name: quay.io/sclorg/postgresql-16-c10s, newName: canevif-postgres, newTag: epreuves }
 configMapGenerator:
   - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://$nom:$port'] }
 patches:

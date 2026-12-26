@@ -47,7 +47,7 @@ function compose(rest) {
     return finish();
   }
   if (verb === 'up') {
-    // cles.sh : la base a ses clés, pas ce service.
+    // first-keys.mjs : la base a ses clés, pas ce service.
     if (all.base && !all.volumes[`${service}-cles`]) return finish('Une installation à l’ancien nom est là', 1);
     all.volumes[`${service}-cles`] ??= ['mots de passe']; all.volumes[`${service}-data`] ??= [];
     all.base ??= { etapes: [], ecrits: [] };

@@ -257,6 +257,16 @@ oc patch deployment/canevif --type=json -p '[{"op":"replace","path":"/spec/templ
 | `organization-sso` | Le registre du [SSO obligatoire](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation), à préparer ensuite |
 | `sticky-reaction-counters`, `sticky-reaction-compensation`, `visitor-history-v13`, `facilitator-lock-v3` | Sur décision du propriétaire seulement |
 
+## Processeur nécessaire
+
+PostgreSQL 16.16 vient de CentOS 10, qui demande un processeur **x86-64-v3** : Intel Core depuis 2013, AMD depuis 2015. Des Pentium et Celeron plus récents n’y répondent pas, ni une machine virtuelle qui masque AVX2. Sur un cluster, le vérifier **avant** la mise à jour, sur le nœud de la base :
+
+```bash
+oc exec canevif-postgres-0 -- bash -c 'for f in avx2 bmi1 bmi2 f16c fma abm movbe; do grep -qw $f /proc/cpuinfo || echo "manque : $f"; done; echo vérifié'
+```
+
+Si quelque chose manque, garder la version en place, ou placer la base sur un autre nœud. Avec Docker, la mise à jour s’arrête d’elle-même et le dit : relancer la version d’avant, les données n’ont pas changé.
+
 ## Quand quelque chose ne va pas
 
 | Message | Cause et geste |
@@ -266,12 +276,14 @@ oc patch deployment/canevif --type=json -p '[{"op":"replace","path":"/spec/templ
 | `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau ou en créant un tableau, la page la redemande avec le même identifiant, sans doublon ; ailleurs, vérifier avant de recommencer |
 | « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé, un contrôle, une colonne obligatoire, un index ou l’étiquette d’un contrat manque ou reste coupé, après une maintenance ou une restauration partielle. Si les noms commencent par `application_`, lancer la [réparation](administration-generale.md#commandes-de-lexploitation), qui ferme aussi les accès gardés par un compte suspendu. Sinon, restaurer une sauvegarde complète |
 | « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
+| `CPU does not support x86-64-v3`, journal de PostgreSQL | [Processeur trop ancien](#processeur-nécessaire). Revenir à la version précédente |
 | `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
 
 - **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
 - **Changer un mot de passe** : modifier le Secret, redémarrer `canevif-postgres`, puis `canevif`.
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
-- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/` et `compose.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
+- **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/`, `compose.yaml` et `scripts/passage-ancien-nom.sh` ; un essai vérifie qu’elles restent égales. La surveillance quotidienne signale une image plus récente. Avant de la livrer, jouer `scripts/agent/preversion-essais/changement-postgres.mjs`, qui compare chaque table et relit chaque index. Une version majeure demande une sauvegarde puis une restauration.
+- **Copie interne des images** : depuis la 16.16, le nom est `quay.io/sclorg/postgresql-16-c10s`. Une surcouche qui remplace `postgresql-16-c9s` sous `images` ne remplace plus rien : y changer le nom.
 
 ## Changer le schéma
 

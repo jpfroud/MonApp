@@ -15,6 +15,3 @@ configMapGenerator:
     files: [postgres/canevif.conf, postgres/canevif.hba, postgres/comptes.sh]
   - name: canevif-postgres-sauvegarde
     files: [postgres/sauvegarder.sh]
-  - name: canevif-cles-script
-    files: [postgres/cles.sh, postgres/cles-kubernetes.sh]
-    options: { disableNameSuffixHash: true } # Un Job ne se modifie pas : son texte ne doit pas changer avec le script.

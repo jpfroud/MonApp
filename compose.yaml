@@ -2,30 +2,33 @@
 # Les mots de passe et le certificat sont fabriqués au premier démarrage, dans des volumes. Voir docs/operations/postgresql.md.
 # L’ancien volume d’une installation SQLite n’est ni lu ni effacé.
 x-postgres: &postgres
-  image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+  image: quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
 services:
   postgres-cles:
-    <<: *postgres
+    image: "${CANEVIF_IMAGE:-canevif-cles}"
+    build: { context: ., target: production }
+    command: ["node", "server/postgres/first-keys.mjs"]
     user: "0:0"
     network_mode: none
-    entrypoint: ["bash", "/cles.sh"]
-    tmpfs: [/tmp]
+    healthcheck: { disable: true }
     volumes:
-      - ./kubernetes/base/postgres/cles.sh:/cles.sh:ro
       - postgres-cles:/cles/base
       - sauvegardes:/cles/sauvegardes
       - schema-cles:/cles/schema
       - canevif-cles:/cles/service
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   postgres:
     <<: *postgres
     user: "26:0"
     # L’image exige un mot de passe d’administration : un tirage oublié aussitôt, puisque ce compte n’entre que de l’intérieur.
-    command: ["bash", "-c", "POSTGRESQL_ADMIN_PASSWORD=$$(openssl rand -hex 32) exec run-postgresql"]
+    command: ["bash", "-c", "POSTGRESQL_ADMIN_PASSWORD=$$(od -An -N32 -tx1 /dev/urandom | tr -dc 0-9a-f) exec run-postgresql"]
     stop_signal: SIGINT # Arrêt immédiat et propre ; SIGTERM attendrait le départ de Canevif.
     stop_grace_period: 60s
     restart: unless-stopped

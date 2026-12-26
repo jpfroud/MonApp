@@ -17,6 +17,7 @@ former=canevif_avant_$(date -u +%Y%m%d_%H%M%S)
 trap 'sql -c "DROP DATABASE IF EXISTS $fresh" || true' EXIT
 sql -c "DROP DATABASE IF EXISTS $fresh" -c "CREATE DATABASE $fresh OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C'"
 pg_restore --username=canevif_proprietaire --dbname="$fresh" --no-owner --no-privileges --exit-on-error --single-transaction "/sauvegardes/$name"
+psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 "$fresh" -c 'ALTER COLLATION pg_catalog."und-x-icu" REFRESH VERSION' # Comme à chaque démarrage : comptes.sh.
 # Une archive entière mais étrangère à Canevif s’arrête ici.
 [ "$(psql --no-psqlrc -At "$fresh" -c "SELECT count(*) > 0 FROM public.cv_schema")" = t ]
 sql <<SQL

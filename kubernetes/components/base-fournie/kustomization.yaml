@@ -4,7 +4,6 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 components: [../sans-sauvegarde]
 patches:
-  - { target: { kind: ConfigMap, name: canevif-cles-script }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-cles-script }, $patch: delete }' }
   - { target: { kind: ConfigMap, name: canevif-postgres$ }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres }, $patch: delete }' }
   - { target: { kind: ConfigMap, name: canevif-postgres-ca }, patch: '{ apiVersion: v1, kind: ConfigMap, metadata: { name: canevif-postgres-ca }, $patch: delete }' }
   - patch: |

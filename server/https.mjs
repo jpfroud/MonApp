@@ -34,7 +34,7 @@ function pair(cert, key) {
 
 const names = (certificate, name) => (isIP(name) ? certificate.checkIP(name) : certificate.checkHost(name)) !== undefined;
 
-async function makePair(name, now) {
+export async function makePair(name, now) {
   // Chargés ici : sans ce réglage, Canevif n’en a pas besoin.
   await import('reflect-metadata');
   const x509 = await import('@peculiar/x509');

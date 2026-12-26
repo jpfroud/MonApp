@@ -62,7 +62,7 @@ spec:
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: sauvegarde
-              image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+              image: quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96
               imagePullPolicy: IfNotPresent
               # La règle réseau n’admet un pod neuf qu’après quelques secondes : sans attente, chaque nouvel essai serait refusé de même.
               command: [bash, -c, 'for _ in {1..30}; do pg_isready -q && break; sleep 2; done; PGPASSWORD=$(cat /run/secrets/canevif-sauvegarde/backup-password) exec bash /outils/sauvegarder.sh']

@@ -35,7 +35,7 @@ test('chaque pod tourne sans privilège, sur une image nommée, et seul le Job d
     for (const { metadata, spec } of templates(objects)) {
       const keys = metadata.labels['app.kubernetes.io/name'] === 'canevif-cles';
       assert.deepEqual([spec.automountServiceAccountToken, spec.securityContext.runAsNonRoot, spec.securityContext.seccompProfile.type], [keys, true, 'RuntimeDefault'], name);
-      assert.ok(!spec.hostNetwork && !spec.hostPID && !spec.hostIPC && !spec.volumes.some(volume => volume.hostPath));
+      assert.ok(!spec.hostNetwork && !spec.hostPID && !spec.hostIPC && !spec.volumes?.some(volume => volume.hostPath));
       for (const container of [...spec.initContainers ?? [], ...spec.containers]) {
         const { privileged, allowPrivilegeEscalation, readOnlyRootFilesystem, capabilities } = container.securityContext;
         assert.deepEqual([privileged, allowPrivilegeEscalation, readOnlyRootFilesystem, capabilities.drop], [false, false, true, ['ALL']], container.name);
@@ -48,10 +48,16 @@ test('chaque pod tourne sans privilège, sur une image nommée, et seul le Job d
   assert.deepEqual(one(every.base, 'Role', 'canevif-cles').rules, [{ apiGroups: [''], resources: ['secrets'], verbs: ['create'] }], 'créer un Secret, jamais en lire un');
 });
 
-test('compose et Kubernetes ont la même image de PostgreSQL', () => {
-  const [, pinned] = /image: (quay\.io\/sclorg\/postgresql[^\s]+)/u.exec(readFileSync(new URL('../../compose.yaml', import.meta.url), 'utf8'));
-  const images = Object.values(every).flatMap(templates).flatMap(({ spec }) => spec.containers).map(({ image }) => image).filter(image => image.includes('postgresql'));
+test('compose, Kubernetes et le passage depuis l’ancien nom ont la même image de PostgreSQL, et aucune autre d’un tiers', () => {
+  const text = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const [, pinned] = /image: (quay\.io\/sclorg\/postgresql[^@\s]+@sha256:[a-f0-9]{64})/u.exec(text('compose.yaml'));
+  const images = Object.values(every).flatMap(templates).flatMap(({ spec }) => [...spec.initContainers ?? [], ...spec.containers]).map(({ image }) => image).filter(image => !/(?:^|\/)canevif(?:-precedent)?(?:[:@]|$)/u.test(image));
   assert.deepEqual([...new Set(images)], [pinned]);
+  assert.equal(/^postgres_image=(.+)$/mu.exec(text('scripts/passage-ancien-nom.sh'))[1], pinned);
+  // Elle n’a pas openssl : le Job des clés et son service de compose prennent celle de Canevif.
+  for (const [name, objects] of Object.entries(every)) for (const { spec } of objects.filter(({ kind, metadata }) => kind === 'Job' && metadata.name === 'canevif-cles')) {
+    assert.equal(spec.template.spec.containers[0].image, podOf(objects).containers.find(container => container.name === 'canevif').image, name);
+  }
 });
 
 test('aucun Secret, et aucune valeur secrète, dans ce qui se pose', () => {

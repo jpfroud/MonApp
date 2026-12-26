@@ -42,3 +42,9 @@ else
 SELECT 'ALTER ROLE canevif_sauvegarde NOLOGIN' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'canevif_sauvegarde') \gexec
 SQL
 fi
+# La base note la version des règles de tri du système et avertit à chaque connexion quand elles changent, ce que fait un changement d’image. Aucun index à refaire :
+# Canevif trie tout selon « C », qui ne change jamais, et aucun index ne dépend du classement « und-x-icu » (tests/postgres/tri.test.mjs).
+export PGOPTIONS='-c client_min_messages=error'
+psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 postgres -c 'ALTER DATABASE postgres REFRESH COLLATION VERSION' -c 'ALTER DATABASE template1 REFRESH COLLATION VERSION'
+psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 canevif -c 'ALTER COLLATION pg_catalog."und-x-icu" REFRESH VERSION'
+unset PGOPTIONS

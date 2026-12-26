@@ -55,7 +55,7 @@ Images de base et services, avec leurs propres mentions / Base images and servic
   https://github.com/nodejs/node/blob/main/LICENSE
 - Paquets Debian de l’image distroless / Debian packages of the distroless image: /usr/share/doc/*/copyright
   https://github.com/GoogleContainerTools/distroless (Apache-2.0)
-- PostgreSQL 16, image séparée / separate image: quay.io/sclorg/postgresql-16-c9s
+- PostgreSQL 16, image séparée / separate image: quay.io/sclorg/postgresql-16-c10s
   PostgreSQL License, CentOS Stream packages
 - LiveKit Server, image facultative du relais d’appels / optional call relay image: Apache-2.0
   https://github.com/livekit/livekit/blob/master/LICENSE

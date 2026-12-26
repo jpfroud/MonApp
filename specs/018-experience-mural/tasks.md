@@ -200,6 +200,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T98 [Lot 83](lots/83-passage-sans-perte.md) : un passage à la onzième qui échoue garde ce qui a été écrit, ou dit où c’est ; texte invisible d’un PDF tranché
 - [x] T100 [Lot 85](lots/85-ci-et-mises-a-jour.md) : surveillance quotidienne, mises à jour proposées, correctifs fusionnés seuls ; réglages GitHub à faire par le propriétaire
 - [x] T99 [Lot 84](lots/84-restes-ancien-nom.md) : après le passage, ce qui ne sert plus à l’ancien nom part seul ; les anciens volumes, avec `-EffacerAncienNom`
+- [x] T102 [Lot 87](lots/87-postgresql-16-16.md) : PostgreSQL 16.16, données et volume gardés, retour essayé
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

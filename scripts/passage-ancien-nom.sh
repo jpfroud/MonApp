@@ -14,7 +14,7 @@ set -euo pipefail
 dire() { printf '%s\n' "$*"; }
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 command -v jq > /dev/null || arreter 'jq est nécessaire.'
-postgres_image=quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+postgres_image=quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96
 
 # Dans le conteneur de copie. L’ancien est monté en lecture seule. Marque « commencée » d’abord, « finie » en dernier : PostgreSQL et l’essai suivant les lisent.
 read -r -d '' copie <<'COPIE' || true
@@ -50,7 +50,7 @@ passage_docker() {
   conteneur() { docker ps -aq --filter "label=com.docker.compose.project=$projet" --filter "label=com.docker.compose.service=$1" --filter 'label=com.docker.compose.oneoff=False' | head -1; }
   # Un conteneur fini retient ses volumes : l’exploitation ne pourrait pas les effacer.
   retirer_neuf() { compose rm --stop --force canevif schema postgres-cles > /dev/null 2>&1 || true; marquer; }
-  # Les nouveaux volumes ne doivent plus servir : cles.sh refuse alors un « docker compose up » lancé sans nouveau passage.
+  # Les nouveaux volumes ne doivent plus servir : first-keys.mjs refuse alors un « docker compose up » lancé sans nouveau passage.
   marquer() {
     ! docker volume inspect "${projet}_canevif-cles" > /dev/null 2>&1 || docker run --rm --network none --user 0:0 -v "${projet}_canevif-cles:/neuf" --entrypoint touch "$postgres_image" /neuf/.retour \
       || dire 'Ne pas lancer « docker compose up » avec la nouvelle version avant d’avoir effacé canevif-data et canevif-cles.' >&2

@@ -53,14 +53,15 @@ echo "Accepté : mise à jour de la huitième, $(grep -c configured <<< "$said")
 suite autre-stockage autre > "$trace" && { echo 'Un changement de stockage est passé.'; exit 1; }
 grep -qi 'immutable' "$trace" || { cat "$trace"; echo 'Refus inattendu.'; exit 1; }
 
-# Le Job des mots de passe, pour de vrai et deux fois : le second passage ne change rien.
+# Le Job des mots de passe, pour de vrai et deux fois : le second passage ne change rien. Il lui faut l’image de Canevif, construite ici si elle manque, puis copiée dans le nœud.
+docker image inspect canevif:a-choisir > /dev/null 2>&1 || docker build --quiet --target production --tag canevif:a-choisir ../.. > /dev/null
+docker save canevif:a-choisir | docker exec -i "${NOEUD:-canevif-control-plane}" ctr -n k8s.io images import - > /dev/null
 "$kubectl" create namespace canevif-cles > /dev/null
 "$kubectl" label namespace canevif-cles pod-security.kubernetes.io/enforce=restricted > /dev/null
 ici=("$kubectl" --namespace canevif-cles)
 secrets() { "${ici[@]}" get secrets -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.resourceVersion} {end}'; }
 for passage in 1 2; do
   "$kubectl" kustomize ../../kubernetes/base | "${ici[@]}" apply -l app.kubernetes.io/name=canevif-cles -f - > /dev/null
-  "$kubectl" kustomize ../../kubernetes/base | python3 -I -c 'import sys, yaml; print(yaml.safe_dump(next(d for d in yaml.safe_load_all(sys.stdin) if d and d["metadata"]["name"] == "canevif-cles-script")))' | "${ici[@]}" apply -f - > /dev/null
   "${ici[@]}" wait --for=condition=complete job/canevif-cles --timeout=300s > /dev/null || { "${ici[@]}" describe pods; exit 1; }
   "${ici[@]}" logs job/canevif-cles > "$trace" 2>&1
   [ "$passage" = 1 ] && premiers=$(secrets) || [ "$premiers" = "$(secrets)" ] || { echo 'Le second passage a changé un Secret.'; exit 1; }
