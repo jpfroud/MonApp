@@ -206,6 +206,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T103 Accepter `last_pong_timestamp` dans `server/board-call-signal.mjs`, avec un essai de reconnexion, puis prendre ensemble `livekit-client` 2.26.3 et LiveKit 1.14.1 ([lot 85](lots/85-ci-et-mises-a-jour.md)). Jusque-là, `livekit-client` ne se fusionne jamais seul
 - [ ] T104 Version 1.0.1 : cinq points mineurs de l’effacement de l’ancien nom ([lot 86](lots/86-depot-professionnel.md))
 - [ ] T105 Version 1.0.1 : un serveur calé quelques secondes lit d’un coup les messages en attente, dépasse sa limite et ferme la liaison (1008). La page revient seule, `tests/browser/stalled-server.spec.mjs` ; ne plus compter ce retard comme un abus
+- [ ] T106 Version 1.0.1 : page figée une fois sous WebKit après « Enregistrer les cellules », cause non établie ([relevé](lots/86-depot-professionnel.md#page-figée-une-fois-sous-webkit)). Si elle revient, relever la pile et le processeur du processus WebKit
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

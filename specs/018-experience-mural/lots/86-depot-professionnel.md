@@ -110,3 +110,15 @@ Mineurs laissés : `installer.ps1` suit toute redirection HTTPS ; à la premièr
 **Troisième gel, `f6d2ffe7`.** Seul changement : la liste d’EXC-07 passe dans un fichier de données. Le contrôle des accès à la base y prenait le nom du paquet `sqlite` pour du code, et la passe du second gel était rouge pour cela.
 
 **Quatrième gel, `2521c7e5`.** La passe du troisième, `51944163515`, était verte partout sauf un parcours, sous les trois moteurs : l’essai des ascenseurs n’attendait qu’un téléchargement, alors que l’export en PowerPoint modifiable refuse, avec un message, un tableau qui contient des flèches. Essai corrigé, produit inchangé. Le script Linux retire aussi `canevif-cles-script`.
+
+Tous les essais réels sont verts sur son image, `sha256:ad94262dba2bae296b3c7d3692abdd47cbef9143d4411c2f7adcb96cde8d5b62` : Docker, Kubernetes à un et à plusieurs pods, dixième → onzième → 1.0.0 → effacement → retour, script Linux compris.
+
+### Page figée une fois sous WebKit
+
+Passe `51951025403`, seul échec : `table-kanban.spec.mjs:361`, sous WebKit. **Non reproduit, cause non établie.**
+
+- **Relevé de la trace.** La page de la seconde personne vient d’enregistrer C2, remplit B4 et clique sur « Enregistrer les cellules ». Le clic n’est rendu qu’après 20,2 s. Ses demandes de fond, toutes les 3 s, s’arrêtent au même instant et ne reprennent pas avant la fin, 28 s plus tard. L’autre page continue normalement. L’enregistrement de B4 n’arrive jamais au serveur ; le texte en cours de la première personne est intact. Aucune erreur dans la console, aucun arrêt signalé par Playwright.
+- **Répétitions.** 120 sur 120 réussies sous WebKit, quatre à la fois, traces comprises, sur une machine chargée. Aucun autre échec de cet essai trouvé parmi les passes récentes.
+- **Lecture du code**, par un agent : aucune boucle ni aucun calcul long atteignable sur ce chemin. `App.tsx` et `Canvas.tsx` n’ont été lus que par extraits. Piste non écartée : une chaîne de rendus par microtâches (`src/use-command-queue.ts`), sans chemin trouvé. Un arrêt du processus WebKit lui-même est possible, sans preuve non plus.
+
+Avec l’accord du pilotage, le travail échoué est relancé une seule fois. S’il échoue de nouveau, la 1.0.0 n’est pas publiée.
