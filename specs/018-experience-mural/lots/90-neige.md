@@ -56,5 +56,22 @@ La première colonne est aussi prise en déplacement. Allumée, la neige ajoute 
 
 - La fluidité sur un vrai ordinateur, avec carte graphique, et sur un téléphone.
 - Le comportement de Mural au zoom n’a pas été mesuré : le nôtre est un choix.
-- L’arrêt onglet caché vient du navigateur, qui n’appelle plus la boucle ; aucun essai ne le joue.
-- Les exports ne lisent pas ce canevas ; aucun essai ne le vérifie.
+- L’onglet caché est imité : l’essai retient les images comme le fait le navigateur, sans cacher un vrai onglet.
+
+## Suite : la neige qui se pose
+
+**Demande.** Propriétaire, 26 décembre 2026 : « la neige s’accumulait en haut des post-it, sur mural? Est-ce que t’arrives à faire pareil? Bon, après, faut pas tout gâcher et faire des risques de régression ». Dans un commit à part, qui se retire seul (`git revert`).
+
+![Couche de neige sur des post-it, contenu inventé](90-neige/posee.png)
+
+- Une couche blanche se forme sur le bord haut de chaque post-it, avec un relief à lui, effilée aux coins. À peine visible après quelques secondes, environ 5 unités à vingt secondes, 8 au plus.
+- Elle suit le tableau. Celle d’un post-it choisi, pris ou modifié tombe ; les autres restent.
+- Pas de couche sur un post-it rond, tourné, translucide, lié à une source, trop petit à l’écran, ou serré contre un voisin, un titre de zone, une étiquette ou des réactions. Cent couches visibles au plus. Ni formes ni images.
+- Elle s’efface le temps d’un geste qui déplace beaucoup de choses, d’un déplacement fait par une autre personne, d’une recherche ou de la saisie d’un texte, puis revient.
+- Tout reste dans le canevas de la neige (`src/snow/snowbanks.ts`), en lecture seule. Le code de la neige ne se charge qu’allumée. À la première erreur, la neige s’éteint et le tableau continue.
+
+**Fluidité**, Chromium sans carte graphique, déplacement continu, moyenne de six passes alternées, sans puis avec la couche : 56,7 et 57,0 images par seconde avec 1 000 post-it ; 40,0 et 45,0 avec près de 1 000 liaisons en plus. L’écart est du bruit : pas de ralentissement mesurable.
+
+Remesuré le 27 décembre sur la branche de la 1.0.2, 1 000 post-it, six passes chacune : 60 images par seconde sans et avec la couche.
+
+**Contrôles.** `tests/product/snowbanks.test.mjs`, 6 essais, sur des objets gelés : une écriture échouerait. Deux parcours de plus dans `snow.spec.mjs`, sous les trois moteurs : pose, suivi, glisser d’un post-it sur un autre, objets enregistrés inchangés, aucun envoi ; export PNG identique octet pour octet, chargement à la demande, images retenues. Relecture indépendante : rien de bloquant ; voisin hors écran, titres de zone, réactions, texte en saisie, coût d’un grand déplacement et absence de garde corrigés. Ces corrections n’ont pas été relues. Suite produit rejouée le 27 décembre avec cette couche : 3 975 essais, 3 912 réussis, 58 ignorés, 5 écarts attendus et déjà connus.

@@ -1,7 +1,7 @@
 import { writtenPrefix } from '../server/former-name.mjs';
 import { heavyPicture } from './images/heavy-picture.ts';
 import { picturePixelLimit } from '../server/picture-size.mjs';
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
@@ -17,7 +17,8 @@ import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
-import Snow, { type SnowHandle } from './snow/Snow';
+import type { SnowHandle } from './snow/Snow';
+import type { SnowGround } from './snow/snowbanks';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
 import { boardBackgrounds, type BoardPaper, defaultBoardBackground } from './board-background';
@@ -55,7 +56,7 @@ import { isCompactBoard, isTouchScreen } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { gridAbove, othersOf, overGrid, wideForGridNotice } from './grid-others';
-import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameContentTop, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame, titledFrameBox } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -225,6 +226,8 @@ const selectionStrokeWidth = 1.45;
 const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
+/** Chargée quand on l’allume. Introuvable, elle manque sans rien casser. */
+const Snow = lazy(() => import('./snow/Snow').catch(() => ({ default: (() => null) as unknown as typeof import('./snow/Snow').default })));
 const MIN_ZOOM = 0.05;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
@@ -2698,6 +2701,29 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const snow = useRef<SnowHandle>(null);
+  /** Ce que la neige lit du tableau, sans rien y changer. */
+  const [snowGround] = useState(() => (): SnowGround => {
+    const { selectedIds, searchMatchIds, motions, typing: writing, syncedCopies, stickyReactionCounts } = current.current;
+    const action = interaction.current;
+    const move = action?.kind === 'move' ? action : undefined;
+    return {
+      ordered: orderedObjects.current, objects: objectsById.current, held: editing.current ? [...selectedIds, editing.current.object.id] : selectedIds,
+      moving: move && { ids: move.ids, x: move.end.x - move.start.x, y: move.end.y - move.start.y },
+      // Un texte, un nœud ou un tableau grandit pendant sa saisie, avant que sa taille soit enregistrée.
+      unsettled: Boolean([...writing?.overlay.byObject.keys() ?? [], ...editing.current ? [editing.current.object.id] : []].some(id => objectsById.current.get(id)?.type !== 'sticky')
+        || searchMatchIds || focusedFrame.current || tablePreview.current || motions?.overlay.active
+        || move && (move.gridDrag?.preview || move.ids.length > 100 || move.ids.some(id => ['frame', 'table'].includes(objectsById.current.get(id)?.type ?? '')))
+        || action && !['move', 'pan', 'marquee', 'zoom-area', 'laser', 'context-menu'].includes(action.kind)),
+      bounds: item => {
+        const object = item as BoardObject;
+        const box = object.type === 'frame' ? bounds(titledFrameBox(object)) : paintedObjectBounds(object, objectsById.current);
+        // Dessous se peignent les réactions d’un post-it, ou le nom du dernier éditeur.
+        return { ...box, height: box.height + (object.type !== 'sticky' ? 20 : stickyReactionCounts?.has(object.id) ? 48 : 0) };
+      },
+      openBelow: item => item.type === 'frame' ? frameContentTop(item as BoardObject) : item.type === 'rect' && !item.text ? item.y : undefined,
+      mirrored: id => Boolean(syncedCopies?.has(id)),
+    };
+  });
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const commentAnchors = useRef(new Map<string, CommentAnchor>());
@@ -11470,7 +11496,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.noteReaction && <NoteReactionButton surface={surface} read={reactionNoteAt} corner={noteCornerAt} {...props.noteReaction} handle={noteReactionButton}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
-      {props.snowing && <Snow view={viewport} boardFrame={pendingFrame} handle={snow}/>}
+      {props.snowing && <Suspense fallback={null}><Snow view={viewport} ground={snowGround} boardFrame={pendingFrame} handle={snow}/></Suspense>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}
