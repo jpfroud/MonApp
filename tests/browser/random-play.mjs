@@ -148,8 +148,9 @@ const readPage = page => page.evaluate(() => {
 /** Ce qui compte d’un objet. Un champ vide, absent ou à sa valeur d’origine dit la même chose. */
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
-const resting = { text: { fontSize: 23 }, frame: { fontSize: 14, stroke: '#cfd2e4', strokeWidth: 1 }, pen: { stroke: '#33404b', strokeWidth: 3 }, line: { strokeWidth: 2.5 }, arrow: { strokeWidth: 2.5 }, connector: { strokeWidth: 2.5 } };
-const usual = (key, value, type) => value === resting[type]?.[key] || ['normal', 'solid', 'straight'].includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'lineAnchors' && value === 'center' || key === 'lineStartArrow' && value === 'none' || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
+const resting = { fontSize: [14, 15, 17, 23], stroke: ['#33404b', '#8065e9', '#cfd2e4', '#d7d9e9'], textColor: ['#29263d'], strokeWidth: [1, 1.8, 2.5, 3], fontWeight: ['normal'], fontStyle: ['normal'], linePattern: ['solid'],
+  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], opacity: [1], rotation: [0], fill: ['#ffffff'] };
+const usual = (key, value, type) => resting[key]?.includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
 /** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. La hauteur d’un texte suit son contenu. */

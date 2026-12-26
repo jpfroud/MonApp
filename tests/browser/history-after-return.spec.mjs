@@ -81,3 +81,37 @@ for (const [name, object, change] of [
   for (let left = name.includes('verrouillés') ? 2 : 1; left > 0; left--) { await press(page, 'Control+z'); await page.waitForTimeout(300); }
   await expect.poll(state).toEqual(start);
 });
+
+test('un post-it changé en forme, supprimé puis remis, redevient un post-it', async ({ page }) => {
+  const { center, objects } = await boardWith(page, [{ id: randomUUID(), type: 'sticky', x: -80.25, y: -40.5, w: 160, h: 160, text: 'Ici' }]);
+  const types = async () => (await objects()).map(({ type }) => type);
+  await page.mouse.click(...center);
+  await page.getByRole('button', { name: 'Changer de type', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rectangle', exact: true }).click();
+  await expect.poll(types).toEqual(['rect']);
+  await undoReady(page);
+  await page.keyboard.press('Delete');
+  await expect.poll(types).toEqual([]);
+  await press(page, 'Control+z');
+  await expect.poll(types).toEqual(['rect']);
+  await press(page, 'Control+z');
+  await expect.poll(types).toEqual(['sticky']);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(types).toEqual(['rect']);
+});
+
+test('un post-it créé puis changé en forme se refait après avoir tout annulé', async ({ page }) => {
+  const { center, objects } = await boardWith(page, []);
+  const types = async () => (await objects()).map(({ type }) => type);
+  await page.mouse.move(...center);
+  await page.keyboard.press('Control+Alt+n');
+  await expect.poll(types).toEqual(['sticky']);
+  await undoReady(page);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...center);
+  await page.getByRole('button', { name: 'Changer de type', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rectangle', exact: true }).click();
+  await expect.poll(types).toEqual(['rect']);
+  for (const expected of [['sticky'], []]) { await press(page, 'Control+z'); await expect.poll(types).toEqual(expected); }
+  for (const expected of [['sticky'], ['rect']]) { await press(page, 'Control+Shift+z', redoReady); await expect.poll(types).toEqual(expected); }
+});

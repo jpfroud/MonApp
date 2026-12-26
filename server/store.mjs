@@ -4376,7 +4376,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const proof = preceding?.objectTypeConversion;
       const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
       shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined || proof?.shapeParagraph === true;
-      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
+      // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
+      const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
+      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
         || preceding.patch.type !== original.type || (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
