@@ -48,7 +48,7 @@ test('le détecteur voit une liste qui défile dans une fenêtre qui défile, et
 });
 
 test('aucune fenêtre ouverte par une commande du tableau n’a deux ascenseurs', async ({ page }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(900_000); // Une soixantaine de commandes, la page rouverte à chacune : plus de huit minutes sous WebKit en CI, sans marge à dix.
   await registerByApi(page, 'Anne Coquille');
   const { id } = await fullBoard(page);
   const [width, height] = sizes[0];
