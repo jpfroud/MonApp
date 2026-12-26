@@ -63,9 +63,16 @@ Aucune n’empêche The Unlicense pour le code de Canevif. Chacune garde ses con
 
 `enterprise-reviewer`, 26 décembre 2026, en visiteur : deux points bloquants (exemple Kubernetes qui vise OpenShift, pods jetables présentés comme joués par la CI) et cinq importants, corrigés dans les README. Une relecture humaine reste à faire.
 
-**Attend le propriétaire avant la 1.0.0 :** l’exception EXC-02 ne couvre que les préversions d’essai, jusqu’au 21 janvier 2027. Publier une version 1.0.0 avec cette faille demande un nouvel accord écrit.
+L’exception EXC-02 ne couvrait que les préversions d’essai ; EXC-06 porte l’accord écrit du propriétaire pour les versions 1.0.x ([contrôles](../../../docs/security/controls.md)).
+
+## Essai fragile corrigé
+
+`new-release.spec.mjs`, échec unique de la passe `51922451274`, sous WebKit. Défaut de l’essai, pas du produit : il avançait l’horloge 3 ms après l’envoi de la réponse, avant que la page l’ait lue et ait posé son minuteur suivant. Reproduit à coup sûr en retardant la réponse de 300 ms. L’essai attend maintenant que ce minuteur existe ; mêmes exigences, aucune pause. Cinq scénarios, six fois sous WebKit, une fois sous Chromium et Firefox : tous verts.
 
 ## Étape 2 · À faire
+
+Faire lire au bouton de publication la liste `accords` de `scripts/agent/bouton/accord.mjs` (EXC-06, versions 1.0.x).
+
 
 La ligne Windows du README devient la commande à coller, qui télécharge et vérifie seule, aussi pour Kubernetes à plusieurs pods. Le README dit le Kubernetes de Docker Desktop essayé par une personne : fait rapporté par la session parente, sans relevé dans le dépôt.
 
