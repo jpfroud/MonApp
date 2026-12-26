@@ -58,7 +58,7 @@ before(async () => {
     placeUpdater(publication, repository, folder);
     writeFileSync(join(folder, 'canevif-linux-amd64.tar'), version);
     writeFileSync(join(folder, 'canevif-kubernetes.ps1'), readFileSync(join(repository, 'scripts/windows/canevif-kubernetes.ps1'), 'utf8').replaceAll('@COURT@', version).replaceAll('@COMMIT@', commit)
-      .replace('AddMinutes(4)\n  while ($posee', 'AddSeconds(4)\n  while ($posee')); // La base muette de l’essai ne répondra jamais.
+      .replace('AddMinutes($minutes)', 'AddSeconds(4)')); // La base muette de l’essai ne répondra jamais.
     const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
     writeFileSync(join(folder, 'SHA256SUMS'), files.map(path => `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${relative(folder, path).split(sep).join('/')}\n`).join(''));
   }
@@ -232,7 +232,7 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   // Telle que la laisse une version d’avant la onzième.
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
-  change({ sessions: 3, espaces: { canevif: { volumes: [old], copies: [] } }, pose: { ...cluster().pose, famille: formerName } });
+  change({ sessions: 3, espaces: { canevif: { volumes: [old], copies: [], bases: [old] } }, pose: { ...cluster().pose, famille: formerName } });
 
   change({ copieRatee: true });
   const failed = await play('bbbbbbb');
@@ -276,7 +276,7 @@ test('une version qui a servi un instant puis est tombée : ce qui y a été éc
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
   const posed = cluster().pose;
-  const start = () => change({ tombe: '', refuse: '', baseMuette: '', espaces: { canevif: { volumes: [old], copies: [], ecrits: { [old]: 40 } } }, pose: { ...posed, version: a, famille: formerName } });
+  const start = () => change({ tombe: '', refuse: '', baseMuette: '', espaces: { canevif: { volumes: [old], copies: [], bases: [old], ecrits: { [old]: 40 } } }, pose: { ...posed, version: a, famille: formerName } });
 
   start();
   change({ tombe: b });
@@ -356,14 +356,111 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   change({ sauvegardeRatee: true, baseMuette: 'canevif-postgres-0', pose: posed, espaces: { canevif: { volumes: [old, 'canevif-postgres'], copies: [], ecrits, donnees: 'canevif', bases: ['canevif-postgres'] } } });
   await back();
 
-  // Base retirée après un arrêt brutal : la copie la refuse avant d’avoir touché aux volumes d’avant.
+  // Base retirée après un arrêt brutal, et trop abîmée pour se réparer : la copie la refuse avant d’avoir touché aux volumes d’avant.
   states();
-  change({ sauvegardeRatee: false, baseMuette: '', arretSale: true, pose: null, espaces: { canevif: { volumes: [old, 'canevif-postgres'], copies: [], ecrits, donnees: 'canevif', bases: [] } } });
+  change({ sauvegardeRatee: false, baseMuette: '', arretSale: 'abîmée', pose: null, espaces: { canevif: { volumes: [old, 'canevif-postgres'], copies: [], ecrits, donnees: 'canevif', bases: [] } } });
   await back();
+
+  // Seulement coupée net : relancée, elle se répare, et tout suit sans question.
+  states();
+  const stopped = { volumes: [old, 'canevif-postgres'], copies: [], donnees: 'canevif', bases: [] };
+  change({ arretSale: true, pose: null, espaces: { canevif: { ...stopped, ecrits } } });
+  const repaired = await play('bbbbbbb', '-Retour');
+  assert.equal(repaired.code, 0, repaired.output);
+  assert.ok(!repaired.output.includes('ATTENTION'), repaired.output);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().ecrits[old]], [a, formerName, 45], repaired.output);
+
+  // Accord donné, puis script tué pendant que l’ancienne version démarre : elle finit par servir, et quelqu’un y écrit. Rien ne se choisit seul.
+  const cut = async () => {
+    states();
+    change({ couper: a, baseMuette: 'canevif-postgres-0', arretSale: false, pose: null, espaces: { canevif: { ...stopped, ecrits, bases: ['canevif-postgres'] } } });
+    typed = 'OUI\n';
+    await play('bbbbbbb', '-Retour');
+    typed = '\n\n';
+    assert.deepEqual([cluster().pose.version, place().donnees, place().essai], [a, 'canevif', formerName]);
+    change({ baseMuette: '', espaces: { canevif: { ...place(), ecrits: { ...ecrits, [old]: 47 } } } });
+  };
+  const choose = async (word, ...options) => { typed = `${word}\n`; const chosen = await play('bbbbbbb', ...options); typed = '\n\n'; return chosen; };
+  await cut();
+  for (const options of [[], ['-Retour']]) {
+    const unsure = await play('bbbbbbb', ...options);
+    assert.equal(unsure.code, 1, unsure.output);
+    assert.match(unsure.output, /ATTENTION : un retour a été coupé[^]*Rien n'a changé/u);
+    assert.deepEqual([cluster().pose.version, place().essai, place().copies], [a, formerName, []], 'l’ancienne sert toujours');
+  }
+  // Une base muette ne se choisit pas : elle bloquerait la suite. La question revient.
+  change({ baseMuette: `${old}-0` });
+  const silent = await choose('ANCIENNE');
+  assert.equal(silent.code, 1, silent.output);
+  assert.match(silent.output, /ne répond pas[^]*NOUVELLE/u);
+  assert.deepEqual([place().donnees, place().essai], ['canevif', formerName]);
+  // Port pris, donc arrêt juste après la réponse : l’ancienne ne reçoit déjà plus rien.
+  change({ baseMuette: '' });
+  const halted = await choose('NOUVELLE');
+  assert.match(halted.output, /port \d+ est déjà pris/u);
+  assert.deepEqual([cluster().pose, place().donnees, place().essai, place().ecrits], [null, 'canevif', undefined, { [old]: 47, 'canevif-postgres': 45 }]);
+  await close();
+  const opened = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  const newer = await play('bbbbbbb');
+  await opened;
+  assert.equal(newer.code, 0, newer.output);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().essai, place().ecrits, place().copies], [b, 'canevif', undefined, { [old]: 47, 'canevif-postgres': 45 }, []], newer.output);
+  await cut();
+  const formerKept = await choose('ANCIENNE');
+  assert.equal(formerKept.code, 0, formerKept.output);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().essai, place().ecrits['canevif-postgres']], [b, 'canevif', undefined, 47], formerKept.output);
+  await cut();
+  const stays = await choose('ANCIENNE', '-Retour');
+  assert.equal(stays.code, 0, stays.output);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().essai, place().ecrits[old], place().copies], [a, formerName, undefined, 47, []], stays.output);
+
+  // Accord donné, mais l’ancienne version ne démarre pas non plus : ses données ne prennent jamais la place de celles d’aujourd’hui.
+  // Même si le cluster refuse aussi de la retirer.
+  for (const [broken, bases] of [[{ baseMuette: 'canevif-postgres-0', arretSale: false, retraitRate: true }, ['canevif-postgres']], [{ baseMuette: 'canevif-postgres-0', arretSale: false }, ['canevif-postgres']], [{ baseMuette: '', arretSale: 'abîmée' }, []]]) {
+    states();
+    change({ ...broken, refuse: a, pose: null, espaces: { canevif: { ...stopped, ecrits, bases } } });
+    typed = 'OUI\n';
+    const neither = await play('bbbbbbb', '-Retour');
+    typed = '\n\n';
+    assert.equal(neither.code, 1, neither.output);
+    assert.match(neither.output, /ne démarre pas non plus[^]*aujourd'hui sont dans le volume « canevif-postgres »/u);
+    assert.doesNotMatch(neither.output, /Rien n'a changé/u);
+    assert.deepEqual([cluster().pose, place().donnees, place().ecrits, place().bases], [null, 'canevif', ecrits, broken.retraitRate ? [old] : []], neither.output);
+    assert.equal(place().essai, broken.retraitRate ? formerName : undefined);
+    change({ retraitRate: false });
+    assert.ok(!place().copies.includes(`${old} > canevif-postgres`), neither.output);
+  }
+  // Et la mise à jour relancée les retrouve, sans rien copier.
+  change({ refuse: '', baseMuette: '', arretSale: false });
+  await close(); // Rien ne sert : le port est libre jusqu’à ce que Canevif soit posé.
+  const reopening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  const resumed = await play('bbbbbbb');
+  await reopening;
+  assert.equal(resumed.code, 0, resumed.output);
+  assert.deepEqual([cluster().pose.version, place().donnees, place().ecrits], [b, 'canevif', ecrits]);
+
+  // Un refus laisse tout en place, et ne relance ni ne copie rien derrière.
+  states();
+  change({ sauvegardeRatee: true, baseMuette: 'canevif-postgres-0', pose: posed, espaces: { canevif: { ...stopped, ecrits, bases: ['canevif-postgres'] } } });
+  const declined = await play('bbbbbbb', '-Retour');
+  assert.equal(declined.code, 1, declined.output);
+  assert.match(declined.output, /Canevif est arrêté[^]*sans option, elle relance la version bbbbbbb/u);
+  assert.doesNotMatch(declined.output, /Rien n'a changé/u);
+  assert.deepEqual([cluster().pose, place().donnees, place().copies], [null, 'canevif', []]);
+
+  // Le volume d’avant porte la marque d’une copie coupée : pas même la question.
+  states();
+  change({ incomplet: old, espaces: { canevif: { ...stopped, ecrits, bases: ['canevif-postgres'] } } });
+  typed = 'OUI\n';
+  const partial = await play('bbbbbbb', '-Retour');
+  typed = '\n\n';
+  assert.equal(partial.code, 1, partial.output);
+  assert.match(partial.output, /est incomplète/u);
+  assert.deepEqual([cluster().pose, place().donnees, place().ecrits], [null, 'canevif', ecrits], partial.output);
 
   // Une base qui répond, elle, ne se quitte pas sans sauvegarde.
   states();
-  change({ sauvegardeRatee: true, arretSale: false, pose: posed, espaces: { canevif: { volumes: [old, 'canevif-postgres'], copies: [], ecrits, donnees: 'canevif', bases: ['canevif-postgres'] } } });
+  change({ sauvegardeRatee: true, baseMuette: '', incomplet: '', arretSale: false, pose: posed, espaces: { canevif: { volumes: [old, 'canevif-postgres'], copies: [], ecrits, donnees: 'canevif', bases: ['canevif-postgres'] } } });
   assert.equal((await play('bbbbbbb', '-Retour')).code, 1);
   assert.deepEqual([cluster().pose.version, place().donnees], [b, 'canevif']);
 });

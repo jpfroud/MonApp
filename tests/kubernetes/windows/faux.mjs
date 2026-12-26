@@ -35,20 +35,31 @@ function renamed(place, rest) {
   if (verb === 'apply' && kind === '-k' && readFileSync(join(name, 'kustomization.yaml'), 'utf8').includes('namespace: canevif-pods')) place = 'canevif-pods';
   const there = (cluster.espaces ??= {})[verb === 'get' && kind === 'namespace' || verb === 'annotate' ? name : place] ??= { volumes: [], copies: [] };
   const pose = place === 'canevif-pods' ? cluster.pods : cluster.pose;
-  if (verb === 'annotate') { there.donnees = rest[3].split('=')[1]; return true; }
-  if (verb === 'get' && kind === 'namespace' && name === 'canevif') { say({ metadata: { annotations: there.donnees && { 'canevif/donnees': there.donnees } } }); return true; }
+  if (verb === 'annotate') {
+    const [, note, value] = /^canevif\/(donnees|essai)(?:=(\w+)|-)$/u.exec(rest[3]);
+    if (value) there[note] = value; else delete there[note];
+    return true;
+  }
+  if (verb === 'get' && kind === 'namespace' && name === 'canevif') { say({ metadata: { annotations: there.donnees && { 'canevif/donnees': there.donnees, ...there.essai && { 'canevif/essai': there.essai } } } }); return true; }
   if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name } }); return true; }
-  if (verb === 'get' && kind === 'pod') { say(name.startsWith('copie-') ? { status: { phase: cluster.copieRatee || cluster.arretSale && name === `copie-${cluster.formerName}-postgres` ? 'Failed' : 'Succeeded' } } : { metadata: { name } }); return true; }
+  const running = there.bases ??= [];
+  if (verb === 'get' && kind === 'pod') {
+    if (name.startsWith('copie-')) say({ status: { phase: cluster.copieRatee || cluster.arretSale && name === `copie-${cluster.formerName}-postgres` ? 'Failed' : 'Succeeded' } });
+    else if (name.startsWith('controle-')) say({ status: { phase: cluster.incomplet === name.slice('controle-'.length) ? 'Failed' : 'Succeeded' } });
+    else say(running.includes(name.replace(/-0$/u, '')) && { metadata: { name } });
+    return true;
+  }
   // Le compteur d’écritures de chaque base, qui suit ses données d’un volume à l’autre.
   const written = there.ecrits ??= {};
   if (verb === 'exec' && rest.some(word => /FROM (?:sessions|cv_meta)/u.test(word))) {
-    if (cluster.baseMuette === kind) fail('la base ne répond pas');
+    if (cluster.baseMuette === kind || !running.includes(kind.replace(/-0$/u, ''))) fail('la base ne répond pas');
     if (rest.includes('DELETE FROM sessions')) cluster.sessions = 0;
     if (rest.includes('SELECT sum(writes) FROM cv_meta')) say(String(written[kind.replace(/-0$/u, '')] ?? 0));
     return true;
   }
-  if (verb === 'delete' && kind === 'pod' && name.startsWith('copie-')) return true;
-  const running = there.bases ??= [];
+  if (verb === 'delete' && kind === 'pod' && /^(?:copie|controle)-/u.test(name)) return true;
+  // Le cluster ne répond plus dès que l’ancienne version a été refusée.
+  if (verb === 'delete' && kind.startsWith('deployment,') && cluster.retraitRate && running.includes(`${cluster.formerName}-postgres`)) fail('le cluster ne répond pas');
   if (verb === 'delete' && kind.startsWith('deployment,')) there.bases = running.filter(name => !new RegExp(`[(,]${name}[,)]`, 'u').test(rest.join(' ')));
   if (verb === 'get' && kind === 'statefulset') { say(running.includes(name) && { metadata: { name } }); return true; }
   if (verb === 'get' && ['deployment', 'service'].includes(kind) && pose && name !== (pose.famille ?? 'canevif')) return true;
@@ -60,6 +71,7 @@ function renamed(place, rest) {
     else {
       if (pose?.version && pose.famille) fail('l’ancienne version tourne encore');
       const [from, to] = object.spec.volumes.map(volume => volume.persistentVolumeClaim.claimName);
+      if (!to) return true; // Lecture seule : le contrôle d’un volume.
       for (const base of [from, to]) if (running.includes(base)) fail(`${base} tourne encore pendant sa copie`);
       there.copies.push(`${from} > ${to}`);
       if (!cluster.copieRatee && !(cluster.arretSale && to === `${cluster.formerName}-postgres`)) written[to] = written[from] ?? 0;
@@ -75,6 +87,9 @@ function renamed(place, rest) {
   if (!there.volumes.includes(volume)) there.volumes.push(volume);
   if (!running.includes(volume)) running.push(volume);
   cluster.famille = family;
+  // La base seule, sans l’application : coupée net, elle se répare en redémarrant, sauf si elle est abîmée.
+  if (place === 'canevif' && rest.includes('-l')) { if (cluster.arretSale !== 'abîmée') cluster.arretSale = false; return true; }
+  save(); // Posée, même si le cluster refuse ensuite l’application.
   return false;
 }
 function containers(name, version) { return { template: { spec: { containers: [{ name, image: `canevif:recette-${version}` }] } } }; }
@@ -124,7 +139,7 @@ function single(rest) {
   else if (verb === 'get' && kind === 'pods') say('');
   else if (verb === 'get' && kind === 'job') say({ status: { conditions: [{ type: cluster.sauvegardeRatee ? 'Failed' : 'Complete', status: 'True' }] } });
   else if (verb === 'create' && kind === 'job') say('job créé');
-  else if (verb === 'logs') say(cluster.arretSale && kind.startsWith('copie-') ? 'La base ne s est pas arretee proprement.' : 'Sauvegarde : dit par le journal');
+  else if (verb === 'logs') say(kind.startsWith('controle-') ? 'volume incomplet' : cluster.arretSale && kind.startsWith('copie-') ? 'La base ne s est pas arretee proprement.' : 'Sauvegarde : dit par le journal');
   else if (verb === 'delete') { if (kind.startsWith('deployment,')) { cluster.pose = null; save(); } }
   else if (verb === 'apply' && kind === '-k') {
     const version = basename(dirname(name)), text = readFileSync(join(name, 'kustomization.yaml'), 'utf8');

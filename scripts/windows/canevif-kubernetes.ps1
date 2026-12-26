@@ -264,11 +264,77 @@ function Donnees-Chez {
   return ''
 }
 function Noter-Donnees([string]$famille) { Kube @('annotate', 'namespace', $espace, "canevif/donnees=$famille", '--overwrite') | Out-Null }
+# Une version est posée avec d'autres données que celles d'aujourd'hui : posé avant elle, retiré une fois l'affaire réglée. Il survit à une coupure.
+function Noter-Essai([string]$famille) { Kube @('annotate', 'namespace', $espace, $(if ($famille) { "canevif/essai=$famille" } else { 'canevif/essai-' }), '--overwrite') | Out-Null }
+# Un retour accepté a été coupé : la version d'avant a pu servir depuis, sur ses anciennes données. Seule la personne sait lesquelles garder.
+function Trancher-Essai {
+  $lieu = Kube-Objet @('get', 'namespace', $espace)
+  if (-not $lieu -or -not $lieu.metadata.PSObject.Properties['annotations'] -or -not $lieu.metadata.annotations -or -not $lieu.metadata.annotations.PSObject.Properties['canevif/essai']) { return }
+  $essayee = $lieu.metadata.annotations.'canevif/essai'
+  $laissee = Donnees-Chez
+  if ($essayee -ne $laissee) {
+    Dire 'ATTENTION : un retour a été coupé pendant que la version d''avant démarrait. Elle a pu servir depuis, et il existe deux jeux de données :'
+    Dire "  ANCIENNE : celles d'avant la mise à jour, avec ce qui a été fait depuis ce retour, dans le volume « $essayee-postgres ». Un accès retiré entre la mise à jour et ce retour y marche encore."
+    Dire "  NOUVELLE : celles de la mise à jour, jusqu'à ce retour, dans le volume « $laissee-postgres ». Un accès retiré depuis ce retour y marche encore."
+    Dire 'Dans le doute, ne rien répondre, et ouvrir Canevif pour regarder. Rien ne sera effacé : l''autre jeu reste dans son volume, ou y est mis de côté dans un dossier « .avant-… ».'
+    $choix = Read-Host 'Taper ANCIENNE ou NOUVELLE'
+    if ($choix -ceq 'ANCIENNE') {
+      # Muette, elle ne se sauvegarderait pas : ni mise à jour ni retour ne passerait plus. Un retrait l'a peut-être seulement arrêtée.
+      $version = (Lire-Etat).avant
+      if (-not (Kube-Objet @('-n', $espace, 'get', 'statefulset', "$essayee-postgres")) -and $version -and (Famille-De $version) -eq $essayee) { Relancer-Base $version }
+      if (-not (Attendre-Base $essayee 4)) { throw "La base « $essayee-postgres » ne répond pas : ses données ne peuvent pas être choisies. Rien n'a changé : attendre et relancer la même commande, ou y répondre NOUVELLE." }
+      Noter-Donnees $essayee
+    } elseif ($choix -ceq 'NOUVELLE') {
+      # Arrêtée avant que la note parte : plus rien ne s'y écrit après la réponse, même si la suite échoue.
+      Retirer @($essayee, "$essayee-schema", "$essayee-postgres-sauvegarde", "$essayee-postgres")
+      Attendre-Sans-Pod @($essayee, "$essayee-schema", "$essayee-postgres")
+    } else { throw 'Rien n''a changé : relancer la même commande pour choisir.' }
+  }
+  Noter-Essai ''
+}
 # Chaque écriture de Canevif avance ce compteur, dans la même transaction, et la copie l'emporte. Vide : la base ne répond pas.
 $ecritures = '' # Celui de la base copiée, juste avant sa copie.
 function Compter-Ecritures([string]$famille) {
   $lu = Kube @('-n', $espace, 'exec', "$famille-postgres-0", '-c', 'postgres', '--', 'psql', '--no-psqlrc', '-q', '-At', '-v', 'ON_ERROR_STOP=1', 'canevif', '-c', 'SELECT sum(writes) FROM cv_meta') -Tolerer
   if ($LASTEXITCODE -eq 0 -and $lu -match '^\d+$') { return $lu } else { return '' }
+}
+# Un pod court : $source monté en lecture seule dans /de et, s'il est donné, $cible dans /vers. Avec le compte du pod qui se sert de ces volumes.
+function Jouer-Sur-Volumes([string]$nom, $pod, [string]$outil, [string]$commande, [string]$source, [string]$cible) {
+  $montes = @(@{ name = 'de'; mountPath = '/de'; readOnly = $true })
+  $volumes = @(@{ name = 'de'; persistentVolumeClaim = @{ claimName = $source } })
+  if ($cible) {
+    $montes += @{ name = 'vers'; mountPath = '/vers' }
+    $volumes += @{ name = 'vers'; persistentVolumeClaim = @{ claimName = $cible } }
+  }
+  Kube @('-n', $espace, 'delete', 'pod', $nom, '--ignore-not-found', '--wait=true') | Out-Null
+  Kube-Poser @{ apiVersion = 'v1'; kind = 'Pod'; metadata = @{ name = $nom; labels = @{ 'app.kubernetes.io/name' = 'canevif-copie' } }
+    spec = @{ restartPolicy = 'Never'; automountServiceAccountToken = $false; enableServiceLinks = $false; securityContext = $pod.securityContext
+      containers = @(@{ name = 'copie'; image = $outil; command = @('bash', '-c', $commande.Replace("`r", ''))
+          securityContext = @{ allowPrivilegeEscalation = $false; readOnlyRootFilesystem = $true; capabilities = @{ drop = @('ALL') } }
+          volumeMounts = $montes })
+      volumes = $volumes } }
+  $fin = (Get-Date).AddMinutes(30)
+  do {
+    Start-Sleep -Seconds 1
+    $phase = "$(Champ (Champ (Kube-Objet @('-n', $espace, 'get', 'pod', $nom)) 'status') 'phase')"
+  } while (@('Succeeded', 'Failed') -notcontains $phase -and (Get-Date) -lt $fin)
+  $journal = if ($phase -eq 'Succeeded') { '' } else { Kube @('-n', $espace, 'logs', $nom, '--tail=5') -Tolerer }
+  # Un échec garde son pod, pour qui veut le lire ; l'essai suivant l'efface.
+  if ($phase -eq 'Succeeded') { Kube @('-n', $espace, 'delete', 'pod', $nom, '--wait=true') | Out-Null }
+  return @{ phase = $phase; journal = $journal }
+}
+# Le volume de la base de $nom est-il entier ? Une copie coupée y laisse une marque, posée avant de rien déplacer. Sans réponse sûre, une erreur.
+function Base-Entiere([string]$nom) {
+  $volume = "$(Famille-De $nom)-postgres"
+  if (-not (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', $volume))) { return $false }
+  $prevus = @((Kube @('apply', '-k', (Dossier-De $nom), '--dry-run=client', '-o', 'json') | ConvertFrom-Json).items)
+  $pod = @($prevus | Where-Object { $_.kind -eq 'StatefulSet' })[0].spec.template.spec
+  $essai = Jouer-Sur-Volumes "controle-$volume" $pod $pod.containers[0].image 'if [ ! -e /de/.copie-en-cours ] && [ -s /de/userdata/PG_VERSION ] && [ -s /de/userdata/global/pg_control ]; then exit 0; fi; echo volume incomplet; exit 1' $volume ''
+  # Le pod raté retiendrait le volume.
+  Kube @('-n', $espace, 'delete', 'pod', "controle-$volume", '--ignore-not-found', '--wait=true') | Out-Null
+  if ($essai.phase -eq 'Succeeded') { return $true }
+  if ($essai.journal -match 'volume incomplet') { return $false }
+  throw "Le volume $volume n'a pas pu être contrôlé. $($essai.journal)"
 }
 # Arrête et retire les programmes de l'autre nom, puis en copie les volumes sous celui de cette version. Les volumes d'avant restent.
 function Amener-Donnees([string]$nom, [string]$famille) {
@@ -279,7 +345,11 @@ function Amener-Donnees([string]$nom, [string]$famille) {
   # L'application d'abord : aucune session ne s'ouvre après leur fermeture.
   Retirer @($autre, "$autre-schema", "$autre-postgres-sauvegarde")
   Attendre-Sans-Pod @($autre, "$autre-schema", "$autre-postgres-sauvegarde")
-  if ($chez -ne $autre) { Retirer @("$autre-postgres"); return }
+  if ($chez -ne $autre) {
+    Retirer @("$autre-postgres")
+    Dire "Un changement de version avait été coupé. Les données reprises sont celles du volume « $famille-postgres » ; si l'autre version a répondu un instant, ce qui y a été écrit est dans « $autre-postgres »."
+    return
+  }
   # Le navigateur garde l'ancien témoin : après un retour, il rouvrirait une session quittée depuis.
   $script:ecritures = ''
   if (Kube-Objet @('-n', $espace, 'get', 'pod', "$autre-postgres-0")) {
@@ -299,21 +369,8 @@ function Amener-Donnees([string]$nom, [string]$famille) {
     $pod = if ($lecteur.kind -eq 'CronJob') { $lecteur.spec.jobTemplate.spec.template.spec } else { $lecteur.spec.template.spec }
     $outil = @($prevus | Where-Object { $_.kind -eq 'StatefulSet' })[0].spec.template.spec.containers[0].image
     if (-not (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', $cible))) { Kube-Poser $volume }
-    $copie = "copie-$cible"
-    Kube @('-n', $espace, 'delete', 'pod', $copie, '--ignore-not-found', '--wait=true') | Out-Null
-    Kube-Poser @{ apiVersion = 'v1'; kind = 'Pod'; metadata = @{ name = $copie; labels = @{ 'app.kubernetes.io/name' = 'canevif-copie' } }
-      spec = @{ restartPolicy = 'Never'; automountServiceAccountToken = $false; enableServiceLinks = $false; securityContext = $pod.securityContext
-        containers = @(@{ name = 'copie'; image = $outil; command = @('bash', '-c', $copieDeVolume.Replace("`r", ''))
-            securityContext = @{ allowPrivilegeEscalation = $false; readOnlyRootFilesystem = $true; capabilities = @{ drop = @('ALL') } }
-            volumeMounts = @(@{ name = 'de'; mountPath = '/de'; readOnly = $true }, @{ name = 'vers'; mountPath = '/vers' }) })
-        volumes = @(@{ name = 'de'; persistentVolumeClaim = @{ claimName = $source } }, @{ name = 'vers'; persistentVolumeClaim = @{ claimName = $cible } }) } }
-    $fin = (Get-Date).AddMinutes(30)
-    do {
-      Start-Sleep -Seconds 1
-      $phase = "$(Champ (Champ (Kube-Objet @('-n', $espace, 'get', 'pod', $copie)) 'status') 'phase')"
-    } while (@('Succeeded', 'Failed') -notcontains $phase -and (Get-Date) -lt $fin)
-    if ($phase -ne 'Succeeded') { throw "Le volume $source n'a pas pu être copié. $(Kube @('-n', $espace, 'logs', $copie, '--tail=5') -Tolerer)" }
-    Kube @('-n', $espace, 'delete', 'pod', $copie, '--wait=true') | Out-Null
+    $essai = Jouer-Sur-Volumes "copie-$cible" $pod $outil $copieDeVolume $source $cible
+    if ($essai.phase -ne 'Succeeded') { throw "Le volume $source n'a pas pu être copié. $($essai.journal)" }
   }
   Noter-Donnees $famille
   Dire "  Copie faite et comparée. Les volumes d'avant, « $autre-… », restent dans le cluster."
@@ -327,35 +384,79 @@ function Attendre-Sans-Pod([string[]]$noms) {
     Start-Sleep -Seconds 1
   }
 }
+# La base seule, sans l'application.
+function Relancer-Base([string]$nom) {
+  $famille = Famille-De $nom
+  Kube @('apply', '-k', (Dossier-De $nom), '-l', "app.kubernetes.io/name in ($famille-postgres,$(if ($famille -eq $ancienNom) { 'canevif' } else { 'canevif-reglages' }))") | Out-Null
+}
+# Attend que la base réponde, et rend son compteur ; vide si elle reste muette. Une base qui redémarre peut rejouer son journal quelques minutes.
+function Attendre-Base([string]$famille, [int]$minutes) {
+  $compte = Compter-Ecritures $famille
+  $fin = (Get-Date).AddMinutes($minutes)
+  while (-not $compte -and (Get-Date) -lt $fin) { Start-Sleep -Seconds 3; $compte = Compter-Ecritures $famille }
+  return $compte
+}
+$arretDit = $false # Canevif est laissé arrêté, et le message dit où sont les données et quoi lancer : ne plus rien reposer ni copier derrière.
+function Arreter-La([string]$texte) { $script:arretDit = $true; throw $texte }
 # Remet $bonne après l'échec de $ratee. Si les données venaient de changer de nom, celles d'avant servent telles quelles, sauf si quelqu'un a écrit
 # depuis : un pod a pu servir un instant puis tomber. Les pods prêts à cet instant ne disent donc rien ; seule la base le sait.
 function Resservir([string]$ratee, [string]$bonne) {
   $famille = Famille-De $ratee
-  if ($famille -eq (Famille-De $bonne) -or (Donnees-Chez) -ne $famille) { Servir $bonne; return }
+  $avant = Famille-De $bonne
+  $relancer = if ($famille -eq $nouveauNom) { " ; sans option, elle relance la version $(Version-De $ratee) sur ces données" } else { '' }
+  $retrouver = "Rien n'est effacé : les données d'aujourd'hui sont dans le volume « $famille-postgres ». La même commande avec -Retour essaie de nouveau de revenir$relancer."
+  if ($famille -eq $avant -or (Donnees-Chez) -ne $famille) { Servir $bonne; return }
   # Arrêtée d'abord : plus rien ne s'écrit après le compte.
-  Retirer @($famille, "$famille-schema", "$famille-postgres-sauvegarde")
-  Attendre-Sans-Pod @($famille, "$famille-schema")
-  $compte = Compter-Ecritures $famille
+  # L'autre aussi, qu'un retour coupé a pu laisser.
+  Retirer @($famille, "$famille-schema", "$famille-postgres-sauvegarde", $avant, "$avant-schema", "$avant-postgres-sauvegarde", "$avant-postgres")
+  Attendre-Sans-Pod @($famille, "$famille-schema", $avant, "$avant-schema", "$avant-postgres")
   # Absente : jamais posée si la copie vient d'être faite, et personne n'a rien écrit ; sinon arrêtée proprement, ou la copie la refusera.
   $posee = [bool](Kube-Objet @('-n', $espace, 'get', 'statefulset', "$famille-postgres"))
-  # Une base qui redémarre peut rejouer son journal quelques minutes.
-  $fin = (Get-Date).AddMinutes(4)
-  while ($posee -and -not $compte -and (Get-Date) -lt $fin) { Start-Sleep -Seconds 3; $compte = Compter-Ecritures $famille }
+  $compte = if ($posee) { Attendre-Base $famille 4 } else { '' }
+  $sale = $false
   if (($compte -and $compte -ne $ecritures) -or (-not $posee -and -not $ecritures)) {
     if ($ecritures) { Dire 'La base a changé depuis la copie : ce qui y a été écrit est repris.' } else { Dire 'La base a pu changer depuis la copie : ses données sont reprises.' }
-    try { Servir $bonne; return }
-    catch {
-      # Seul refus d'avant toute copie (ancien-nom.ps1) : les volumes d'avant sont intacts, et peuvent servir. Après un autre échec, non.
-      if ("$_" -notmatch 'arretee proprement') { throw "$_ Rien n'est effacé : les données d'aujourd'hui sont dans le volume « $famille-postgres ». Relancer avec -Retour." }
-      $compte = ''
-      $posee = $true
+    foreach ($essai in 1, 2) {
+      try { Servir $bonne; return }
+      catch {
+        # Seul refus d'avant toute copie (ancien-nom.ps1) : les volumes d'avant sont intacts, et peuvent servir. Après un autre échec, non.
+        if ("$_" -notmatch 'arretee proprement') { throw "$_ Rien n'est effacé : les données d'aujourd'hui sont dans le volume « $(Donnees-Chez)-postgres ». Relancer avec -Retour." }
+      }
+      $sale = $true
+      if ($essai -eq 2) { break }
+      # Relancée seule, une base coupée net se répare d'elle-même ; elle peut ensuite s'arrêter proprement.
+      Dire 'La base s''est mal arrêtée : elle est relancée pour se réparer…'
+      Relancer-Base $ratee
+      # Autant que la sonde de démarrage de la base : un long journal n'est pas une base perdue.
+      $compte = Attendre-Base $famille 10
+      if (-not $compte) { break }
     }
   }
-  if ($posee -and -not $compte) {
-    Dire "ATTENTION : la base de la version qui ne démarre pas ne répond plus. On ne peut ni savoir si quelqu'un y a écrit, ni reprendre ses données."
+  if ($sale -or ($posee -and -not $compte)) {
+    if (-not (Base-Entiere $bonne)) { Arreter-La "Canevif est arrêté : la base de la version $(Version-De $ratee) ne peut pas être reprise, et celle d'avant, dans le volume « $avant-postgres », est incomplète, sans doute par une copie coupée. Ce que ce volume contenait est dans son dossier « .avant-… » le plus récent. $retrouver" }
+    if ($sale) {
+      Dire "ATTENTION : la base de la version qui ne démarre pas s'est mal arrêtée, et ne s'est pas réparée en dix minutes. Ses données ne peuvent pas être reprises."
+      if ($compte) { Dire 'Elle a répondu un moment : des données ont pu y être écrites, et manqueraient.' }
+    } else { Dire "ATTENTION : la base de la version qui ne démarre pas ne répond plus. On ne peut ni savoir si quelqu'un y a écrit, ni reprendre ses données." }
     Dire "Revenir quand même aux données d'avant la copie : ce qui a été écrit depuis y manquera, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marchera de nouveau."
     Dire "Rien ne sera effacé : ces écritures sont dans le volume « $famille-postgres », et la prochaine mise à jour les y mettra de côté, dans un dossier « .avant-… »."
-    if ((Read-Host 'Taper OUI pour revenir ainsi') -cne 'OUI') { throw "Canevif est arrêté, et rien n'est effacé. Avec -Retour, la question revient, ou les données d'aujourd'hui suivent si la base « $famille-postgres » répond de nouveau." }
+    if ((Read-Host 'Taper OUI pour revenir ainsi') -cne 'OUI') { Arreter-La "Canevif est arrêté. $retrouver" }
+    Retirer @("$famille-postgres")
+    Attendre-Sans-Pod @("$famille-postgres")
+    # L'accord vaut pour servir l'ancienne version, pas pour remplacer les données d'aujourd'hui. Elles restent donc la référence jusqu'à ce que
+    # l'ancienne serve : coupé ou raté ici, rien n'est copié par-dessus elles, et la question revient.
+    $script:arretDit = $true
+    Noter-Essai $avant
+    try { Servir $bonne -SansCopie; Noter-Donnees $avant; Noter-Essai '' }
+    catch {
+      $raison = "$_"
+      $reste = ''
+      # Retirée, elle ne reçoit plus rien, et ce message dit où regarder. Sinon la note reste, et la commande suivante demandera.
+      try { Retirer @($avant, "$avant-schema", "$avant-postgres-sauvegarde", "$avant-postgres"); Attendre-Sans-Pod @($avant); Noter-Essai '' } catch { $reste = " Des programmes de cette version peuvent rester : la commande suivante les retirera. $_" }
+      throw "Canevif est arrêté : la version $(Version-De $bonne) ne démarre pas non plus. $retrouver Si elle a répondu un instant, ce qui y a été écrit est dans le volume « $avant-postgres ».$reste $raison"
+    }
+    $script:arretDit = $false
+    return
   }
   Retirer @("$famille-postgres")
   Noter-Donnees (Famille-De $bonne)
@@ -363,10 +464,10 @@ function Resservir([string]$ratee, [string]$bonne) {
 }
 # Pose une version et attend qu'elle serve.
 $podsTouches = $false # Un schéma en échec laisse les pods comme ils étaient : il n'y a alors rien à remettre.
-function Servir([string]$nom) {
+function Servir([string]$nom, [switch]$SansCopie) {
   $famille = Famille-De $nom
   $script:podsTouches = -not $PlusieursPods -or (Donnees-Chez) -ne $famille
-  Amener-Donnees $nom $famille
+  if (-not $SansCopie) { Amener-Donnees $nom $famille }
   # Un Job ne se modifie pas. Ceux-ci sont finis ; leurs Secrets restent.
   Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', "$famille-schema", '--ignore-not-found') | Out-Null
   if ($PlusieursPods) {
@@ -521,6 +622,8 @@ function Installer {
   if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Le port doit être compris entre 1024 et 65535.' }
   $fichiers = Verifier-Fichiers
   $etat = Lire-Etat
+  En-Place | Out-Null
+  Trancher-Essai
   $enPlace = En-Place
   $choisi = $Port
   if (-not $portDonne -and $etat.actuelle) { $choisi = Port-De $etat.actuelle }
@@ -567,6 +670,8 @@ function Installer {
 function Revenir {
   $etat = Lire-Etat
   # Coupé pendant une copie des données, plus rien n'est en place, mais elles sont là.
+  En-Place | Out-Null
+  Trancher-Essai
   $enPlace = En-Place
   $chez = Donnees-Chez
   if (-not $etat.actuelle -or -not $etat.avant -or -not ($enPlace -or $chez)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
@@ -579,13 +684,16 @@ function Revenir {
   # Le fichier d'une version à l'ancien nom reste celui qu'elle a écrit.
   if ((Famille-De $etat.avant) -eq $nouveauNom) { Ecrire-Installation $etat.avant (Port-De $etat.avant) $etat.actuelle }
   # L'état ne change qu'une fois la version d'avant en service : coupé avant, -Retour reprend le même chemin.
+  # Rien ne sert, ou seulement ce qu'un retour coupé a laissé, et les données sont sous l'autre nom : leur base peut être muette.
+  $arretee = $change -and (-not $enPlace -or $chez -ne (Famille-En-Place))
   try {
-    # Rien ne sert, et les données sont sous l'autre nom : leur base peut être muette.
-    if (-not $enPlace -and $change) { Resservir $etat.actuelle $etat.avant } else { Servir $etat.avant }
+    if ($arretee) { Resservir $etat.actuelle $etat.avant } else { Servir $etat.avant }
   }
   catch {
     $raison = "$_"
+    if ($arretDit) { throw }
     if ($podsTouches) { Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'; try { Resservir $etat.avant $etat.actuelle } catch { throw "$_ Au départ : $raison" } }
+    elseif ($arretee) { throw "Canevif est arrêté, et rien n'est effacé. Relancer avec -Retour. $raison" }
     throw "Rien n'a changé. $raison"
   }
   $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle

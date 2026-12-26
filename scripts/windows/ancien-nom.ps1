@@ -20,11 +20,12 @@ garder=mode,timestamps,links
 if [ "$(id -u)" = 0 ]; then garder=$garder,ownership; chown --reference=/de /vers; chmod --reference=/de /vers; fi
 if [ -d /de/userdata ]; then
   [ ! -e /de/userdata/postmaster.pid ] && LC_ALL=C pg_controldata /de/userdata | grep -q '^Database cluster state: *shut down$' || { echo 'La base ne s est pas arretee proprement.' >&2; exit 4; }
+  # Avant de rien deplacer : une coupure a cet instant laisse la marque.
+  : > /vers/.copie-en-cours
   if [ -n "$(entrees /vers -print -quit)" ]; then
     cote="/vers/.avant-$(date -u +%Y%m%d-%H%M%S)"; mkdir "$cote"
     entrees /vers -exec mv -t "$cote" {} +
   fi
-  : > /vers/.copie-en-cours
   entrees /de -exec cp -R --no-dereference --preserve=$garder -t /vers {} +
   [ "$(releve /de | sha256sum)" = "$(releve /vers | sha256sum)" ] || { echo 'La copie differe de l original.' >&2; exit 5; }
   sync

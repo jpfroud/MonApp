@@ -297,8 +297,13 @@ jobs:
       - run: tests/kubernetes/api.sh
   kubernetes-windows:
     # Le script pour Docker Desktop, sous Windows PowerShell 5.1 puis PowerShell 7. kubectl et docker sont imités : le runner n’a pas Docker Desktop.
+    # Un travail par PowerShell : l’un après l’autre, ils approchaient de la durée permise.
     runs-on: windows-2025
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,10 +311,7 @@ jobs:
       - uses: ./.github/actions/setup-canevif
       - run: node --test tests/kubernetes/windows/script.mjs
         env:
-          POWERSHELL: powershell
-      - run: node --test tests/kubernetes/windows/script.mjs
-        env:
-          POWERSHELL: pwsh
+          POWERSHELL: ${{ matrix.shell }}
   docker-windows:
     # canevif.ps1, de la même façon. À part : les deux suites à la suite dépassaient la durée permise.
     runs-on: windows-2025
