@@ -77,7 +77,7 @@ const enter = async path => {
 };
 const board = async name => { try { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); return status === 201 ? { id: body.board.id, name } : undefined; } catch { return undefined; } };
 const missing = async list => { const lost = []; for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }).catch(() => ({ status: 0 })); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) lost.push(`${name} ${status}`); } return lost; };
-const until = async (what, right, limit = 400) => { const end = Date.now() + limit * 1000; while (Date.now() < end) { try { if (await right()) return true; } catch { /* Pas encore. */ } await delay(500); } check(what, false, 'jamais arrivé'); return false; };
+const until = async (what, right, limit = 400) => { let last; const end = Date.now() + limit * 1000; while (Date.now() < end) { try { if (await right()) return true; } catch (error) { last = error; } await delay(500); } check(what, false, `jamais arrivé ; ${last?.message ?? ''}`); return false; };
 const ready = async () => (await call(base, 'GET', '/api/ready')).status === 200;
 const version = () => quiet('-n', space, 'get', 'deployment', family(), '--ignore-not-found', '-o', 'jsonpath={.spec.template.spec.containers[0].image}');
 const short = from => /canevif-essai-(\w+)\.zip/u.exec(readdirSync(from).join(' '))[1];
@@ -208,6 +208,7 @@ try {
 kind: Kustomization
 namespace: ${space}
 resources: [../nouvelle/kubernetes/overlays/docker-desktop${several ? '-plusieurs-pods' : ''}]
+components: [../nouvelle/kubernetes/components/adresse]
 images: [{ name: canevif, newName: canevif, newTag: recette-${short(files)} }]
 configMapGenerator:
   - { name: canevif, behavior: merge, literals: ['CANEVIF_PUBLIC_ORIGIN=https://localhost:${port}'] }
@@ -244,7 +245,7 @@ patches:
     kube('-n', space, 'scale', `statefulset/${pg}`, '--replicas=0');
     await until('base arrêtée', () => !quiet('-n', space, 'get', 'pod', `${pg}-0`, '--ignore-not-found', '-o', 'name'));
     const repair = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'reparer' }, spec: { restartPolicy: 'Never', securityContext: JSON.parse(kube('-n', space, 'get', 'statefulset', pg, '-o', 'json')).spec.template.spec.securityContext,
-      containers: [{ name: 'r', image: kube('-n', space, 'get', 'statefulset', pg, '-o', 'jsonpath={.spec.template.spec.containers[0].image}'), command: ['mv', '/v/pg_control.essai', '/v/userdata/global/pg_control'], volumeMounts: [{ name: 'v', mountPath: '/v' }] }], volumes: [{ name: 'v', persistentVolumeClaim: { claimName: pg } }] } };
+      containers: [{ name: 'r', securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } }, image: kube('-n', space, 'get', 'statefulset', pg, '-o', 'jsonpath={.spec.template.spec.containers[0].image}'), command: ['mv', '/v/pg_control.essai', '/v/userdata/global/pg_control'], volumeMounts: [{ name: 'v', mountPath: '/v' }] }], volumes: [{ name: 'v', persistentVolumeClaim: { claimName: pg } }] } };
     writeFileSync(join(work, 'reparer.json'), JSON.stringify(repair));
     kube('-n', space, 'apply', '-f', join(work, 'reparer.json'));
     await until('fichier remis', () => kube('-n', space, 'get', 'pod', 'reparer', '-o', 'jsonpath={.status.phase}') === 'Succeeded');

@@ -227,7 +227,8 @@ test('une installation à l’ancien nom : données copiées une fois, échec sa
   const place = () => cluster().espaces.canevif;
   // Le port ne s’ouvre qu’une fois Canevif posé ; sinon le script l’attend 30 s à chaque lancement.
   const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
-  assert.equal((await install('aaaaaaa')).code, 0);
+  const placed = await install('aaaaaaa');
+  assert.equal(placed.code, 0, placed.output);
   await opening;
   // Telle que la laisse une version d’avant la onzième.
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
@@ -271,7 +272,8 @@ test('une version qui a servi un instant puis est tombée : ce qui y a été éc
   const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
   const place = () => cluster().espaces.canevif;
   const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
-  assert.equal((await install('aaaaaaa')).code, 0);
+  const placed = await install('aaaaaaa');
+  assert.equal(placed.code, 0, placed.output);
   await opening;
   const written = join(profile, 'Canevif-Kubernetes', uid, a, 'installation/kustomization.yaml');
   writeFileSync(written, readFileSync(written, 'utf8').replace('kind: Service, name: canevif', `kind: Service, name: ${formerName}`));
@@ -335,7 +337,8 @@ test('base neuve perdue : même après une mise à jour relancée ou une désins
   const [a, b] = ['aaaaaaa', 'bbbbbbb'].map(version => `${version}-${port}`), old = `${formerName}-postgres`;
   const place = () => cluster().espaces.canevif;
   const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
-  assert.equal((await install('bbbbbbb')).code, 0);
+  const begun = await install('bbbbbbb');
+  assert.equal(begun.code, 0, begun.output);
   await opening;
   const former = join(profile, 'Canevif-Kubernetes', uid, a, 'installation');
   mkdirSync(former, { recursive: true });
@@ -486,7 +489,8 @@ test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods
 
   // Deux installations : la question se pose, et rien ne change sans réponse.
   await close();
-  assert.equal((await install('aaaaaaa')).code, 0);
+  const placed = await install('aaaaaaa');
+  assert.equal(placed.code, 0, placed.output);
   const asked = await play('aaaaaaa', '-MettreAJour');
   assert.equal(asked.code, 1);
   assert.match(asked.output, /1\. Kubernetes à un pod, aaaaaaa[^]*2\. Kubernetes à plusieurs pods, bbbbbbb[^]*Rien n'a été fait/u);

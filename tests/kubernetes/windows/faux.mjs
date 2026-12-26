@@ -6,7 +6,16 @@ const [program, ...args] = process.argv.slice(2);
 const here = dirname(process.argv[1]);
 const file = join(here, 'cluster.json');
 const cluster = JSON.parse(readFileSync(file, 'utf8'));
-const save = () => { writeFileSync(`${file}.neuf`, JSON.stringify(cluster)); renameSync(`${file}.neuf`, file); };
+// Windows refuse de remplacer un fichier qu’un autre lit au même instant, et l’essai lit celui-ci en boucle : on insiste cinq secondes.
+const save = () => {
+  writeFileSync(`${file}.neuf`, JSON.stringify(cluster));
+  for (const start = Date.now(); ;) {
+    try { return renameSync(`${file}.neuf`, file); } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() - start > 5000) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+};
 const say = value => { if (value) process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value)); };
 const fail = text => { process.stderr.write(text); process.exit(1); };
 appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify([program, ...args])}\n`);
