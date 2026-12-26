@@ -10,8 +10,8 @@
 
 | Sujet | État | Où |
 |---|---|---|
-| Onzième préversion, `d26589d4` | Contrôlée le 25 décembre, passe `51856371375` verte, proposée par le bouton ; le propriétaire la publie. Ses retours passent en premier. Elle contient les lots 77 à 82 | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
-| Passage à la onzième qui échoue, Kubernetes seulement | Dans la onzième, ce qui s’écrit pendant que la nouvelle version sert un instant, puis tombe, reste dans les nouveaux volumes sans que le script le dise. Corrigé sur la branche ; **à décider : publier la onzième ainsi, ou une nouvelle préversion avec la correction** | [lot 83](../../specs/018-experience-mural/lots/83-passage-sans-perte.md) |
+| Onzième préversion corrigée, `17b1daab` | Contrôlée le 26 décembre, passe `51877660858` verte, proposée par le bouton ; le propriétaire la publie. Ses retours passent en premier. Elle contient les lots 77 à 83 et remplace `d26589d4`, jamais publiée | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Passage à la onzième qui échoue, Kubernetes seulement | Corrigé dans `17b1daab` et essayé en vrai cluster : rien de perdu sans que le script le dise. Relecture de sécurité par une personne à faire | [lot 83](../../specs/018-experience-mural/lots/83-passage-sans-perte.md) |
 | IA compatible OpenAI | Livrée dans `c0af0de1`. Aucun modèle d’entreprise essayé ; risque TM-080 à accepter par le propriétaire | [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
 | Anglais | Livré dans `c2e490e9`. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
