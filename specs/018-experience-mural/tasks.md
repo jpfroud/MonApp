@@ -212,6 +212,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T109 [Lot 88](lots/88-version-1-0-1.md) : préparer la 1.0.1. T105, T107 et la partie produit de T108 corrigées ; T106 et `connector-cells:51` sans cause établie ; T103 et T104 en partie
 - [x] T110 [Lot 89](lots/89-premieres-mises-a-jour.md) : avis sur les premières PR de Dependabot, `jose` 6.3.1, moins de bruit, CI continue essayée en vrai
 - [x] T111 [Lot 90](lots/90-neige.md) : de vrais flocons, qui tombent dans le tableau et le suivent
+- [ ] T113 Un outil glissé depuis la barre juste après une création peut ne rien poser : `drag-from-toolbar.spec.mjs:74`, une fois sous WebKit, passe 52015774399. Trace : appui et geste reçus, aucun aperçu. Cause probable, non prouvée : le tableau reprend le curseur et annule le geste (`onBlur`, `src/use-placement-drag.ts`). 89 répétitions réussies, dont 25 avec un direct ralenti
 - [ ] T112 [Lot 91](lots/91-version-1-0-1-gel.md) : geler, contrôler et préparer la 1.0.1
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
