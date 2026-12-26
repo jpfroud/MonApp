@@ -298,7 +298,7 @@ jobs:
   kubernetes-windows:
     # Le script pour Docker Desktop, sous Windows PowerShell 5.1 puis PowerShell 7. kubectl et docker sont imités : le runner n’a pas Docker Desktop.
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

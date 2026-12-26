@@ -2,7 +2,7 @@
 
 **But.** Tâche T95, onzième préversion. Demande du propriétaire, 25 décembre 2026 : « Quand l’application a été initialisée, elle a été initialisée avec le nom monapp et le nom canevif est venu après. Or, il reste encore des traces de monapp. Je vois ça par exemple dans les pods là, qui sont lancés. Il faut vraiment faire disparaître complètement cet ancien nom. »
 
-**État.** Livré sur la branche, pour la onzième préversion : renommage, coutures, passage et retour des installations, scripts Windows. Restent la passe complète de la CI et la préversion.
+**État.** Livré sur la branche, pour la onzième préversion : renommage, coutures, passage et retour des installations, scripts Windows. Passe complète verte et onzième préversion contrôlée le 25 décembre 2026 ([lot 04](04-preversion.md)). Un échec du passage pouvait perdre des écritures sans le dire : corrigé après elle, au [lot 83](83-passage-sans-perte.md).
 
 ## Ce que l’inventaire a montré
 
@@ -306,7 +306,7 @@ Partout, le compte, les tableaux, le jeton de lecture et le lien visiteur donné
 | ConfigMaps étiquetées `canevif-reglages` | `canevif`, comme le Deployment | `kubectl apply -l` poserait l’application avant le schéma | Aucun besoin |
 | Windows, Docker : la base reste en place, les petits volumes se complètent | Tout copier | Rien à perdre dans un sens ni dans l’autre | Script de la dixième |
 | Windows, Kubernetes : la base de destination se range dans `.avant-…` | L’écraser | Rien n’est effacé ; compter la place | L’effacer soi-même |
-| Guide, page et contrôles de la dixième laissés à l’ancien nom ; `guide-preversion-suivante.md` pour la suite | Tout renommer | Le bouton lit ces trois documents sur la branche et les publie avec la dixième : renommés, leurs commandes y seraient fausses | Retirer l’exception quand la onzième est contrôlée |
+| Guide, page et contrôles de la dixième laissés à l’ancien nom ; `guide-preversion-suivante.md` pour la suite | Tout renommer | Le bouton lit ces trois documents sur la branche et les publie avec la dixième : renommés, leurs commandes y seraient fausses | Fait : l’exception et les deux documents « suivante » sont retirés (`c0e3d603`) |
 | Copie de fichiers, base arrêtée | Réplique PostgreSQL | Plus simple à vérifier et à abandonner | Ancien volume intact |
 
 ## GSTACK REVIEW REPORT

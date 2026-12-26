@@ -28,6 +28,8 @@ Rien de spécial : `canevif.ps1` et `canevif-kubernetes.ps1` font le passage pen
 
 Pour revenir, utiliser **le script de la nouvelle version** : l’ancien ne connaît pas les nouveaux noms. Avec Kubernetes, chaque changement de sens range la base remplacée dans un dossier `.avant-…` du volume : prévoir la place, et l’effacer soi-même plus tard.
 
+Avec Kubernetes, si la nouvelle version ne démarre pas, celle d’avant est remise, avec ce qui a pu être écrit entre-temps. Si la nouvelle base ne répond plus, le script affiche **ATTENTION** et le nom du volume où regarder, puis demande un accord : revenir sans ces données ferait aussi revivre les accès retirés depuis. Ne pas effacer ce volume.
+
 ## Kubernetes et OpenShift
 
 Il faut `bash`, `jq`, `kubectl` ou `oc`, le droit de créer volumes, Jobs et règles réseau dans le projet, et la place d’un second jeu de volumes.
@@ -43,7 +45,7 @@ Il faut `bash`, `jq`, `kubectl` ou `oc`, le droit de créer volumes, Jobs et rè
 
 `CONTEXTE=` choisit le cluster, `ESPACE=` le projet s’il n’est pas dans la surcouche. Le script affiche le cluster et le garde jusqu’à la fin.
 
-Les nouveaux volumes, la nouvelle image et une sauvegarde relue sont prêts **avant** la coupure. Si une copie échoue ou si la nouvelle version ne répond pas (`ATTENTE=300` secondes), l’ancienne reprend seule. Si le poste s’éteint en plein passage ou en plein retour, lancer `revenir` : il repart de l’étape atteinte.
+Les nouveaux volumes, la nouvelle image et une sauvegarde relue sont prêts **avant** la coupure. Si une copie échoue ou si la nouvelle version ne répond pas (`ATTENTE=300` secondes), l’ancienne reprend seule. Si la nouvelle version a servi, même un instant, ce qui y a été écrit est rapporté dans l’ancienne avant qu’elle reprenne. Si sa base ne répond plus, rien ne peut l’être : le script s’arrête et dit quoi lancer. Si le poste s’éteint en plein passage ou en plein retour, lancer `revenir` : il repart de l’étape atteinte.
 
 | Le script s’arrête sur | Faire |
 |---|---|

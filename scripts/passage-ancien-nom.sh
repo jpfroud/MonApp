@@ -123,6 +123,8 @@ k() { "${KUBECTL:-kubectl}" ${CONTEXTE:+--context "$CONTEXTE"} -n "$espace" "$@"
 viser() { CONTEXTE=${CONTEXTE:-$("${KUBECTL:-kubectl}" config current-context 2> /dev/null || true)}; dire "Cluster : ${CONTEXTE:-celui de ce pod}."; }
 # Présent ou absent ; une erreur du cluster n’est jamais prise pour une absence.
 a() { local vu; vu=$(k get "$@" --ignore-not-found -o name) || arreter "le cluster ne répond pas, ou refuse de lire : $1."; [ -n "$vu" ]; }
+# Chaque écriture de Canevif avance ce compteur, dans la même transaction, et la copie l’emporte. Vide : la base ne répond pas.
+ecritures() { local lu essai; for essai in 1 2 3 4 5; do if lu=$(sql "$1" canevif -c 'SELECT sum(writes) FROM cv_meta' 2> /dev/null) && [[ $lu =~ ^[0-9]+$ ]]; then echo "$lu"; return 0; fi; [ "$essai" = 5 ] || sleep 3; done; }
 sql() { k exec "$1-0" -c postgres -- psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 "$2" "${@:3}"; }
 # Les objets à reposer au retour, sans ce que le cluster y a ajouté.
 propre='del(.status, .metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.managedFields, .metadata.generation, .metadata.ownerReferences, .spec.clusterIP, .spec.clusterIPs, .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])'
@@ -310,7 +312,7 @@ secours() {
 
 passer() {
   verifier
-  local volume image neuve genre attente=${ATTENTE:-300}
+  local volume image neuve genre copiees='' vues attente=${ATTENTE:-300}
   debut='' etape=prepare
   image=${IMAGE_COPIE:-$(jq -r '[.[] | select(.kind == "StatefulSet" or .kind == "CronJob") | .spec | (.jobTemplate.spec // .) | .template.spec.containers[0].image][0] // empty' <<< "$objets")}; image=${image:-$postgres_image}
   neuve=$(rendu_de '.kind == "Deployment"' | jq -r '.[0].spec.template.spec.containers[0].image')
@@ -361,6 +363,8 @@ passer() {
   # Aucune session d’avant ne revit après un retour.
   if [ "$base" = oui ]; then
     sql monapp-postgres canevif -c 'DELETE FROM sessions'
+    copiees=$(ecritures monapp-postgres)
+    [ -n "$copiees" ] || arreter 'l’ancienne base ne répond plus.'
     k scale statefulset/monapp-postgres --replicas=0 > /dev/null
     sans_pod monapp-postgres || arreter 'l’ancienne base ne s’arrête pas.'
   else rendu_de '.kind == "ConfigMap"' | poser; rendu_de '.kind == "Deployment"' | jq -c '.[0]' | fermer_sessions || arreter 'les sessions n’ont pas pu être fermées dans la base de l’organisation.'; fi
@@ -385,9 +389,25 @@ passer() {
   fi
   if ! servi canevif "$attente"; then
     k logs deployment/canevif -c canevif --tail 8 >&2 || true
-    # Aucun pod n’a été prêt. L’arrêter avant de le noter : ouvert plus tard, il recevrait des écritures que le retour ignorerait.
+    # L’arrêter avant de compter : ouvert plus tard, il recevrait des écritures que le retour ignorerait.
+    # Une version qui ne répond pas n’est pas à relancer si le retour échoue : notée à zéro.
+    noter autoscaler '[]'; noter pods_neufs 0
+    k delete horizontalpodautoscaler.autoscaling canevif --ignore-not-found > /dev/null
     k scale deployment/canevif --replicas=0 > /dev/null
     sans_pod canevif || arreter 'la nouvelle application ne s’arrête pas.'
+    # Un pod a pu servir entre deux regards, puis tomber : seule la base le sait. Celle de l’organisation est la même des deux côtés.
+    if [ "$base" = oui ]; then
+      vues=$(ecritures canevif-postgres)
+      if [ "$vues" != "$copiees" ]; then
+        [ -n "$vues" ] || arreter 'la nouvelle installation ne répond pas, sa base non plus : quelqu’un a pu y écrire. « revenir » rapporte ces écritures dès que la base canevif-postgres répond ; « revenir --donnees-du-passage » les laisse dans le volume canevif-postgres.'
+        dire 'La nouvelle installation ne répond pas, mais sa base a changé depuis la copie : retour avec ce qui y a été écrit.' >&2
+        trap 'dire "Retour pas commencé, et rien ne sert : lancer « revenir »." >&2' EXIT
+        # Pas d’accord à demander : les réglages d’avant servaient il y a quelques minutes, et les données sont celles d’aujourd’hui.
+        ESPACE=$espace tout_de_suite=oui
+        revenir
+        exit 1
+      fi
+    fi
     noter etape ouverture; etape=ouverture
     arreter 'la nouvelle installation ne répond pas.'
   fi
@@ -426,7 +446,8 @@ reglages_prevus() { rendu_de '.kind == "Deployment" and .metadata.name == "canev
 renoncer() {
   trap - EXIT
   if { [ "$base" = non ] || { k scale statefulset/monapp-postgres --replicas=0 > /dev/null && k delete service monapp-postgres --ignore-not-found > /dev/null; }; } \
-    && { [ "$pods_neufs" = 0 ] || k scale deployment/canevif --replicas="$pods_neufs" > /dev/null; } && poser <<< "$autoscaler"; then dire 'Retour abandonné : la nouvelle version reprend.' >&2
+    && { [ "$pods_neufs" = 0 ] || k scale deployment/canevif --replicas="$pods_neufs" > /dev/null; } && poser <<< "$autoscaler"; then
+    if [ "$pods_neufs" = 0 ]; then dire 'Retour interrompu, et rien ne sert : relancer « revenir ». Rien n’est effacé.' >&2; else dire 'Retour abandonné : la nouvelle version reprend.' >&2; fi
   else dire 'Retour interrompu, et le cluster ne répond pas : relancer « revenir » dès qu’il répond.' >&2; fi
 }
 
@@ -448,7 +469,8 @@ revenir() {
     prepare) arreter 'le passage n’avait pas commencé : l’ancienne installation n’a pas été touchée.' ;;
     *) arreter 'le passage a déjà été défait.' ;;
   esac
-  if a deployment canevif; then comparer <(reglages canevif) <(reglages monapp)
+  if [ "${tout_de_suite:-}" = oui ]; then :
+  elif a deployment canevif; then comparer <(reglages canevif) <(reglages monapp)
   elif [ "$etape" = passe ]; then accord 'le Deployment « canevif » n’existe plus : les réglages n’ont pas pu être comparés, et ceux d’avant le passage pourraient rouvrir un accès. Avec une base de l’organisation, les sessions ouvertes depuis restent valables.'; fi
   # Notés : un retour tué puis relancé les trouverait à zéro.
   if [ -z "$(etat pods_neufs)" ]; then
@@ -459,7 +481,7 @@ revenir() {
   trap renoncer EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM HUP
   if [ "$base" = oui ]; then # Les deux bases ensemble : chacune a son volume.
-    [ "$(k get statefulset canevif-postgres -o jsonpath='{.status.readyReplicas}')" = 1 ] || {
+    { [ "$(k get statefulset canevif-postgres -o jsonpath='{.status.readyReplicas}')" = 1 ] && [ -n "$(ecritures canevif-postgres)" ]; } || {
       [ $jour = non ] || arreter 'la nouvelle base ne répond pas : la réparer, ou relancer avec --donnees-du-passage, qui n’en a pas besoin.'
       jour=sans; }
     k scale statefulset/monapp-postgres --replicas=1 > /dev/null; anciens_objets | jq -c '[.[] | select(.kind == "Service" and .metadata.name == "monapp-postgres")]' | poser

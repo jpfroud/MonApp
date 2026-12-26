@@ -264,6 +264,12 @@ function Donnees-Chez {
   return ''
 }
 function Noter-Donnees([string]$famille) { Kube @('annotate', 'namespace', $espace, "canevif/donnees=$famille", '--overwrite') | Out-Null }
+# Chaque écriture de Canevif avance ce compteur, dans la même transaction, et la copie l'emporte. Vide : la base ne répond pas.
+$ecritures = '' # Celui de la base copiée, juste avant sa copie.
+function Compter-Ecritures([string]$famille) {
+  $lu = Kube @('-n', $espace, 'exec', "$famille-postgres-0", '-c', 'postgres', '--', 'psql', '--no-psqlrc', '-q', '-At', '-v', 'ON_ERROR_STOP=1', 'canevif', '-c', 'SELECT sum(writes) FROM cv_meta') -Tolerer
+  if ($LASTEXITCODE -eq 0 -and $lu -match '^\d+$') { return $lu } else { return '' }
+}
 # Arrête et retire les programmes de l'autre nom, puis en copie les volumes sous celui de cette version. Les volumes d'avant restent.
 function Amener-Donnees([string]$nom, [string]$famille) {
   $autre = if ($famille -eq $ancienNom) { $nouveauNom } else { $ancienNom }
@@ -275,11 +281,14 @@ function Amener-Donnees([string]$nom, [string]$famille) {
   Attendre-Sans-Pod @($autre, "$autre-schema", "$autre-postgres-sauvegarde")
   if ($chez -ne $autre) { Retirer @("$autre-postgres"); return }
   # Le navigateur garde l'ancien témoin : après un retour, il rouvrirait une session quittée depuis.
+  $script:ecritures = ''
   if (Kube-Objet @('-n', $espace, 'get', 'pod', "$autre-postgres-0")) {
     Kube @('-n', $espace, 'exec', "$autre-postgres-0", '-c', 'postgres', '--', 'psql', '--no-psqlrc', '-q', '-v', 'ON_ERROR_STOP=1', 'canevif', '-c', 'DELETE FROM sessions') | Out-Null
+    $script:ecritures = Compter-Ecritures $autre
   } elseif (Kube-Objet @('-n', $espace, 'get', 'statefulset', "$autre-postgres")) { throw "PostgreSQL ne répond pas : les sessions n'ont pas pu être fermées. Relancer la même commande dans une minute." }
-  Retirer @("$autre-postgres")
-  Attendre-Sans-Pod @("$autre-postgres")
+  # Celle d'arrivée aussi, si un essai manqué l'a laissée en marche : ses fichiers changeraient sous elle.
+  Retirer @("$autre-postgres", "$famille-postgres")
+  Attendre-Sans-Pod @("$autre-postgres", "$famille-postgres")
   # Ce que cette version va poser dit qui lit chaque volume, et avec quel compte.
   $prevus = @((Kube @('apply', '-k', (Dossier-De $nom), '--dry-run=client', '-o', 'json') | ConvertFrom-Json).items)
   foreach ($volume in @($prevus | Where-Object { $_.kind -eq 'PersistentVolumeClaim' })) {
@@ -318,14 +327,38 @@ function Attendre-Sans-Pod([string[]]$noms) {
     Start-Sleep -Seconds 1
   }
 }
-# Remet $bonne après l'échec de $ratee. Si les données venaient de changer de nom et que personne n'a pu y écrire, celles d'avant servent telles quelles.
+# Remet $bonne après l'échec de $ratee. Si les données venaient de changer de nom, celles d'avant servent telles quelles, sauf si quelqu'un a écrit
+# depuis : un pod a pu servir un instant puis tomber. Les pods prêts à cet instant ne disent donc rien ; seule la base le sait.
 function Resservir([string]$ratee, [string]$bonne) {
   $famille = Famille-De $ratee
-  if ($famille -ne (Famille-De $bonne) -and (Donnees-Chez) -eq $famille -and -not @(Pods-Prets $famille).Count) {
-    Retirer @($famille, "$famille-schema", "$famille-postgres-sauvegarde")
-    Attendre-Sans-Pod @($famille)
-    Noter-Donnees (Famille-De $bonne)
+  if ($famille -eq (Famille-De $bonne) -or (Donnees-Chez) -ne $famille) { Servir $bonne; return }
+  # Arrêtée d'abord : plus rien ne s'écrit après le compte.
+  Retirer @($famille, "$famille-schema", "$famille-postgres-sauvegarde")
+  Attendre-Sans-Pod @($famille, "$famille-schema")
+  $compte = Compter-Ecritures $famille
+  # Absente : jamais posée si la copie vient d'être faite, et personne n'a rien écrit ; sinon arrêtée proprement, ou la copie la refusera.
+  $posee = [bool](Kube-Objet @('-n', $espace, 'get', 'statefulset', "$famille-postgres"))
+  # Une base qui redémarre peut rejouer son journal quelques minutes.
+  $fin = (Get-Date).AddMinutes(4)
+  while ($posee -and -not $compte -and (Get-Date) -lt $fin) { Start-Sleep -Seconds 3; $compte = Compter-Ecritures $famille }
+  if (($compte -and $compte -ne $ecritures) -or (-not $posee -and -not $ecritures)) {
+    if ($ecritures) { Dire 'La base a changé depuis la copie : ce qui y a été écrit est repris.' } else { Dire 'La base a pu changer depuis la copie : ses données sont reprises.' }
+    try { Servir $bonne; return }
+    catch {
+      # Seul refus d'avant toute copie (ancien-nom.ps1) : les volumes d'avant sont intacts, et peuvent servir. Après un autre échec, non.
+      if ("$_" -notmatch 'arretee proprement') { throw "$_ Rien n'est effacé : les données d'aujourd'hui sont dans le volume « $famille-postgres ». Relancer avec -Retour." }
+      $compte = ''
+      $posee = $true
+    }
   }
+  if ($posee -and -not $compte) {
+    Dire "ATTENTION : la base de la version qui ne démarre pas ne répond plus. On ne peut ni savoir si quelqu'un y a écrit, ni reprendre ses données."
+    Dire "Revenir quand même aux données d'avant la copie : ce qui a été écrit depuis y manquera, et un accès retiré depuis (membre, lien, jeton, mot de passe) y marchera de nouveau."
+    Dire "Rien ne sera effacé : ces écritures sont dans le volume « $famille-postgres », et la prochaine mise à jour les y mettra de côté, dans un dossier « .avant-… »."
+    if ((Read-Host 'Taper OUI pour revenir ainsi') -cne 'OUI') { throw "Canevif est arrêté, et rien n'est effacé. Avec -Retour, la question revient, ou les données d'aujourd'hui suivent si la base « $famille-postgres » répond de nouveau." }
+  }
+  Retirer @("$famille-postgres")
+  Noter-Donnees (Famille-De $bonne)
   Servir $bonne
 }
 # Pose une version et attend qu'elle serve.
@@ -518,7 +551,7 @@ function Installer {
   catch {
     if (-not $enPlace -or -not $etat.servi -or -not $quittee -or $quittee -eq $nom) { throw }
     $raison = "$_"
-    if ($podsTouches) { Dire 'Cette version ne démarre pas : retour à celle d''avant…'; Resservir $nom $quittee }
+    if ($podsTouches) { Dire 'Cette version ne démarre pas : retour à celle d''avant…'; try { Resservir $nom $quittee } catch { throw "$_ Au départ : $raison" } }
     $etat.actuelle = $quittee; $etat.avant = $plusAvant
     Ecrire-Etat $etat
     throw "La version d'avant sert de nouveau, avec ses données. $raison"
@@ -538,14 +571,21 @@ function Revenir {
   $chez = Donnees-Chez
   if (-not $etat.actuelle -or -not $etat.avant -or -not ($enPlace -or $chez)) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
   Port-De $etat.avant | Out-Null
-  if ($enPlace -and $chez -eq (Famille-En-Place)) { Sauvegarder }
+  $change = $chez -eq (Famille-De $etat.actuelle) -and $chez -ne (Famille-De $etat.avant)
+  if ($enPlace -and $chez -eq (Famille-En-Place)) {
+    # Une base muette ne se sauvegarde pas : entre deux noms, Resservir l'attend, puis demande quoi faire.
+    try { Sauvegarder } catch { if (-not $change -or (Compter-Ecritures $chez)) { throw }; Dire "$_"; $enPlace = $false }
+  }
   # Le fichier d'une version à l'ancien nom reste celui qu'elle a écrit.
   if ((Famille-De $etat.avant) -eq $nouveauNom) { Ecrire-Installation $etat.avant (Port-De $etat.avant) $etat.actuelle }
   # L'état ne change qu'une fois la version d'avant en service : coupé avant, -Retour reprend le même chemin.
-  try { Servir $etat.avant }
+  try {
+    # Rien ne sert, et les données sont sous l'autre nom : leur base peut être muette.
+    if (-not $enPlace -and $change) { Resservir $etat.actuelle $etat.avant } else { Servir $etat.avant }
+  }
   catch {
     $raison = "$_"
-    if ($podsTouches) { Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'; Resservir $etat.avant $etat.actuelle }
+    if ($podsTouches) { Dire 'La version d''avant ne démarre pas : celle d''aujourd''hui est remise…'; try { Resservir $etat.avant $etat.actuelle } catch { throw "$_ Au départ : $raison" } }
     throw "Rien n'a changé. $raison"
   }
   $etat.actuelle, $etat.avant = $etat.avant, $etat.actuelle

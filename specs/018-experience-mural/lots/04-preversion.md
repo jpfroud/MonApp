@@ -42,8 +42,8 @@
 
 Par un agent, dans le code changé depuis `4b484701`, sauf une partie des modèles et de l’interface : **rien de bloquant ni d’important**. Deux points mineurs, à reprendre après la préversion :
 
-- `src/pdf-text.ts` écarte les textes transparents, pas ceux de la couleur du fond : invisibles, ils se copient depuis le PDF. Écrit dans le guide.
-- `canevif-kubernetes.ps1`, `Resservir` : si un nouveau pod a été prêt un instant puis est tombé, le script revient aux anciens volumes sans dire que des écritures ont pu rester dans les nouveaux. Lu dans le code, pas reproduit.
+- `src/pdf-text.ts` écarte les textes transparents, pas ceux de la couleur du fond : invisibles, ils se copient depuis le PDF. Écrit dans le guide. *Jugé depuis, [lot 83](83-passage-sans-perte.md) : comportement normal.*
+- `canevif-kubernetes.ps1`, `Resservir` : si un nouveau pod a été prêt un instant puis est tombé, le script revient aux anciens volumes sans dire que des écritures ont pu rester dans les nouveaux. Lu dans le code, pas reproduit. *Reproduit depuis, avec `d26589d4`, et corrigé sur la branche : [lot 83](83-passage-sans-perte.md). La onzième garde ce défaut.*
 
 ### Décisions prises en autonomie
 

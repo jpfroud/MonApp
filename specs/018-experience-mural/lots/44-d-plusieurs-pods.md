@@ -1,6 +1,6 @@
 # Lot 44, étape D · Plusieurs pods, sans coupure
 
-[Fiche du lot 44](44-plusieurs-pods.md) · [ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md). Rien n’est commencé. **D suit B2** : B2 gèle le schéma, et D l’étend.
+[Fiche du lot 44](44-plusieurs-pods.md) · [ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md). **Finie** : D1 à D8 livrées, éprouvées sur un Kubernetes jetable ([D8](44-d8-epreuves.md)). D suivait B2 : B2 gèle le schéma, et D l’étend. Le texte ci-dessous est le plan d’origine.
 
 **Le principe** : un tableau ouvert appartient à un pod, par un bail de 5 s. Les autres pods lui relaient les connexions et les demandes de ce tableau. Un petit canal PostgreSQL annonce droits, sessions et comptes ; une relecture toutes les 2 s rattrape une annonce perdue. Les postes de C restent, à l’intérieur de chaque pod.
 
