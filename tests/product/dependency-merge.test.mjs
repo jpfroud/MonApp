@@ -5,11 +5,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { refusals, reserved } from '../../scripts/ci/correctifs.mjs';
-import { choose, examine, merge, requiredJobs } from '../../scripts/ci/fusion.mjs';
+import { browserJobs, choose, examine, merge, requiredJobs } from '../../scripts/ci/fusion.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const lockText = readFileSync(`${root}pnpm-lock.yaml`, 'utf8'), manifestText = readFileSync(`${root}package.json`, 'utf8');
-const required = requiredJobs(readFileSync(`${root}.github/workflows/product.yml`, 'utf8'));
+const flow = readFileSync(`${root}.github/workflows/product.yml`, 'utf8'), browsers = browserJobs(flow), required = [...requiredJobs(flow), ...browsers];
+const now = Date.parse('2026-12-26'), daysAgo = days => new Date(now - days * 86_400_000).toISOString();
 const python = process.platform === 'win32' ? 'python' : 'python3';
 const parsed = text => spawnSync(python, ['-I', `${root}scripts/ci/verrou.py`], { input: text, encoding: 'utf8', maxBuffer: 1 << 28 });
 const before = { manifest: JSON.parse(manifestText), lock: JSON.parse(parsed(lockText).stdout) };
@@ -55,12 +56,21 @@ test('mineure, majeure, recul, préversion et 0.0.x sont refusés, même cachés
   assert.ok(refusals(zero, next).includes('essai : 0.0.x, tout peut changer'));
 });
 
-test('ce qui touche à l’authentification, au chiffrement, à la base ou aux appels reste à une personne, dépendances comprises', () => {
+test('ce qui touche à l’authentification, au chiffrement, à la base, aux appels ou aux outils de contrôle reste à une personne, dépendances comprises', () => {
   for (const name of Object.keys(reserved)) assert.ok(refusals(before, updated([[name, version(name), bump(version(name))]])).includes(`${name} : réservé à une personne`), name);
-  for (const name of ['oauth4webapi', 'asn1js', 'pg-protocol']) {
+  for (const name of ['oauth4webapi', 'asn1js', 'pg-protocol', 'postcss', 'playwright-core', 'axe-core']) {
     const found = Object.keys(before.lock.packages).find(key => key.startsWith(`${name}@`)).slice(name.length + 1);
     assert.ok(refusals(before, updated([[name, found, bump(found)]])).includes(`${name} : réservé à une personne`), name);
   }
+});
+
+test('un lien qui glisse entre deux versions déjà présentes est refusé', () => {
+  const shift = state => { state.lock.packages['ws@8.23.0'] = { resolution: { integrity } }; state.lock.snapshots['ws@8.23.0'] = {}; return state; };
+  const [old, next] = [shift(structuredClone(before)), shift(patch())];
+  assert.deepEqual(refusals(old, next), []);
+  const user = Object.keys(next.lock.snapshots).find(key => key.startsWith('livekit-client@'));
+  old.lock.snapshots[user].dependencies.ws = version('ws'); next.lock.snapshots[user].dependencies.ws = '8.23.0';
+  assert.ok(refusals(old, next).includes('les liens entre paquets changent'));
 });
 
 test('un verrou modifié autrement est refusé', () => {
@@ -85,13 +95,14 @@ const sha = 'a'.repeat(40), tip = 'b'.repeat(40), full = 'jpfroud/MonApp';
 const bot = { login: 'dependabot[bot]', id: 49699333, type: 'Bot' };
 const gateRule = { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'CI Success', integration_id: 15368 }] } };
 function github(edit = () => {}, after = patch()) {
-  const repo = { full_name: full }, gate = { name: 'CI Success', status: 'completed', conclusion: 'success', head_sha: sha, app: { id: 15368 } };
+  const repo = { full_name: full }, gate = { name: 'CI Success', status: 'completed', conclusion: 'success', head_sha: sha, app: { id: 15368 }, check_suite: { id: 70 } };
   const world = {
     pr: { number: 8, state: 'open', draft: false, user: bot, base: { ref: 'main', repo }, head: { ref: 'dependabot/npm_and_yarn/correctifs-1', sha, repo } },
     commits: [{ sha, author: bot, committer: { login: 'web-flow' }, commit: { verification: { verified: true, reason: 'valid' } } }],
     files: ['package.json', 'pnpm-lock.yaml'].map(filename => ({ filename, status: 'modified' })), reviews: [], rules: [gateRule], fork: tip,
-    runs: [{ id: 5, status: 'completed', conclusion: 'success', event: 'pull_request', path: '.github/workflows/product.yml', head_sha: sha, head_repository: repo }],
-    jobs: [...required, 'CI Success'].map(name => ({ name: name === 'e2e' ? 'e2e (chromium, 1)' : name === 'linux-container' ? 'linux-container / Docker' : name, conclusion: 'success' })),
+    runs: [{ id: 5, check_suite_id: 70, pull_requests: [{ number: 8, base: { ref: 'main' } }], status: 'completed', conclusion: 'success', event: 'pull_request', path: '.github/workflows/product.yml', head_sha: sha, head_repository: repo }],
+    statuses: [], publishedAt: () => daysAgo(8),
+    jobs: [...required, 'CI Success'].filter(name => name !== 'e2e').map(name => ({ name: name === 'linux-container' ? 'linux-container / Docker' : name, conclusion: 'success' })),
     checks: [gate, { name: 'quality', status: 'completed', conclusion: 'success', app: { id: 15368 } }], writes: [],
   };
   edit(world);
@@ -100,6 +111,7 @@ function github(edit = () => {}, after = patch()) {
     if (path === '') return { default_branch: 'main' };
     if (path === 'pulls/8') return structuredClone(world.pr);
     if (path === 'rules/branches/main') return world.rules;
+    if (path === `commits/${world.pr.head.sha}/status`) return { statuses: world.statuses };
     if (path === 'git/ref/heads/main') return { object: { sha: tip } };
     if (path === `compare/${tip}...${world.pr.head.sha}`) return { merge_base_commit: { sha: world.fork } };
     const [, file, ref] = path.match(/^contents\/(.+)\?ref=(\w+)$/u) ?? assert.fail(`lecture inattendue : ${path}`);
@@ -109,11 +121,11 @@ function github(edit = () => {}, after = patch()) {
     [/^actions\/workflows\/product\.yml\/runs\?head_sha=/u, () => world.runs], [/^actions\/runs\/\d+\/jobs$/u, () => world.jobs], [/^commits\/\w+\/check-runs$/u, () => world.checks]];
   const list = path => (lists.find(([name]) => (typeof name === 'string' ? name === path : name.test(path))) ?? assert.fail(`liste inattendue : ${path}`))[1]();
   const write = (path, { method, body }) => { world.writes.push([method, path, body]); return path.endsWith('/merge') ? { merged: world.merges !== false } : null; };
-  return { world, read, list, write };
+  return { world, read, list, write, now, publishedAt: (...asked) => world.publishedAt(...asked) };
 }
 
 test('une PR de Dependabot, verte et à jour, est choisie ; la fusion porte sur ce commit et relance la CI', () => {
-  assert.ok(required.length >= 10 && required.includes('e2e') && required.includes('security'), 'les travaux exigés sont lus');
+  assert.ok(browsers.length === 18 && required.includes('e2e') && required.includes('security'), 'les travaux exigés sont lus');
   const { world, ...api } = github();
   assert.deepEqual(examine(8, api).reasons, []);
   assert.deepEqual(choose(api).chosen, { number: 8, sha });
@@ -149,6 +161,12 @@ const refused = {
   'dernière passe rouge après une verte': [w => { w.runs.push({ ...w.runs[0], id: 6, conclusion: 'failure' }); }, /n’est pas verte/u],
   'passe lancée à la main': [w => { w.runs[0].event = 'workflow_dispatch'; }, /pas celle de cette PR/u],
   'bout en bout manquant': [w => { w.jobs = w.jobs.filter(job => !job.name.startsWith('e2e')); }, /e2e : contrôle manquant/u],
+  'une seule partie manquante': [w => { w.jobs = w.jobs.filter(job => job.name !== 'e2e (webkit, 6)'); }, /e2e \(webkit, 6\) : contrôle manquant/u],
+  'passe d’une autre PR, sur le même commit': [w => { w.runs.push({ ...w.runs[0], id: 6, pull_requests: [{ number: 9, base: { ref: 'autre' } }] }); }, /pas celle de cette PR/u],
+  'CI Success d’une autre passe': [w => { w.checks[0].check_suite.id = 71; }, /absent, en double/u],
+  'statut rouge d’un autre service': [w => { w.statuses = [{ context: 'autre', state: 'failure' }]; }, /autre : failure/u],
+  'version publiée la veille': [w => { w.publishedAt = () => daysAgo(1); }, /moins de 7 jours/u],
+  'date de publication inconnue': [w => { w.publishedAt = () => undefined; }, /moins de 7 jours/u],
   'travail ignoré': [w => { w.jobs[0].conclusion = 'skipped'; }, /: skipped/u],
   'CI Success absent': [w => { w.checks = w.checks.slice(1); }, /absent, en double/u],
   'CI Success écrit par une autre application': [w => { w.checks[0].app.id = 1; }, /absent, en double/u],
@@ -170,6 +188,10 @@ test('refus : mineure cachée, commit changé après le choix, panne, fusion ref
   assert.deepEqual(moved.world.writes, []);
   const broken = github();
   assert.match(choose({ ...broken, read: path => (path.startsWith('rules/') ? (() => { throw new Error('panne'); })() : broken.read(path)) }).lines.join(), /examen impossible/u);
+  const silent = github(w => { w.publishedAt = () => { throw new Error('registre muet'); }; });
+  assert.match(choose(silent).lines.join(), /examen impossible : registre muet/u);
+  assert.equal(merge(8, sha, silent).merged, false);
+  assert.deepEqual(silent.world.writes, []);
   const denied = github(w => { w.merges = false; });
   assert.equal(merge(8, sha, denied).merged, false);
   assert.equal(denied.world.writes.length, 1, 'la CI n’est pas relancée');

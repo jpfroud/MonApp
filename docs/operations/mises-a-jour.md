@@ -1,6 +1,6 @@
 # Mises à jour et surveillance
 
-Sans effet tant que les [réglages GitHub](reglages-github.md) ne sont pas faits. Choix et raisons : [ADR 0009](../adr/0009-mises-a-jour-et-surveillance.md).
+Rien de planifié ne tourne avant que la v3 soit dans la branche de référence, et rien ne se fusionne avant que celle-ci soit protégée : [réglages GitHub](reglages-github.md). Choix et raisons : [ADR 0009](../adr/0009-mises-a-jour-et-surveillance.md).
 
 ## Ce qui tourne
 
@@ -16,18 +16,19 @@ GitHub arrête les flux planifiés d’un dépôt public resté 60 jours sans ac
 
 ## Ce qui se fusionne seul
 
-Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
+Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis au moins sept jours, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
 
 | Reste à une personne | Pourquoi |
 |---|---|
 | Mineures et majeures, même cachées dans un groupe | Elles peuvent changer un comportement |
 | `jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, appels |
+| Outils d’essai et de construction : `@playwright/test`, `@axe-core/playwright`, `typescript`, `vite`, `@vitejs/plugin-react` | Ils jugent ou fabriquent ce qui est livré |
 | Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
 | Tout cas douteux ou illisible | Pas de fusion sans certitude |
 
 Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numéros jusqu’à la prochaine mise à jour des mentions ; l’image, elle, le refait à chaque construction.
 
-Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité n’attend pas.
+Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité est proposé sans délai ; s’il a moins de sept jours, une personne le fusionne.
 
 La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoir pourquoi une PR attend : **Actions**, **Fusion automatique des correctifs**, dernière passe. **Pour tout arrêter** : au même endroit, menu **…**, **Disable workflow**.
 
@@ -36,9 +37,9 @@ La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoi
 Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, se met à jour chaque jour, et se ferme quand tous les contrôles ont été joués sans rien trouver. Un commentaire prévient s’il y a du nouveau.
 
 - Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
-- Un défaut du code de Canevif, ou un secret, est seulement compté : le ticket est public.
+- « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
-- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version exacte acceptée. Aujourd’hui, seul EXC-02 est dans ce cas ([registre](../security/controls.md#exceptions)).
+- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui, seul EXC-02 est dans ce cas, pour les préversions de recette. La même faille reste donc signalée dans l’image reconstruite et dans le relais ([registre](../security/controls.md#exceptions)).
 
 | Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
 |---|---|---|

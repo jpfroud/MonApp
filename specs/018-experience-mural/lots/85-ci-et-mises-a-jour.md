@@ -13,9 +13,30 @@
 
 | Où | Constat du 26 décembre | Suite |
 |---|---|---|
-| Préversion publiée `17b1daab` | Node 24.23.0 : 4 failles hautes, corrigées par 24.24.0 le 9 décembre. Trivy ne les voyait pas ; le contrôle « aucune autre faille haute » d’EXC-02 était donc incomplet. Exposition de Canevif non étudiée | Corrigé sur la branche. **Il faut une nouvelle préversion** |
-| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. Exposition non étudiée | **Ouvert.** L’éditeur de l’image n’a pas encore publié 16.16 |
-| Relais d’appels, facultatif, jamais publié | 13 failles hautes | 4 corrigées ici. Les 9 autres sont dans LiveKit 1.13.11 ; 1.14.1, la dernière, en garde 6 |
+| Préversion publiée `17b1daab` | Node 24.23.0 : 4 failles hautes, corrigées par 24.24.0 le 9 décembre. Trivy ne les voyait pas ; le contrôle « aucune autre faille haute » d’EXC-02 était donc incomplet. Aucun chemin trouvé à travers Canevif, voir plus bas | Corrigé sur la branche. Partira dans la 1.0.0 |
+| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. D’après leurs titres, presque toutes demandent d’écrire soi-même du SQL, des extensions absentes ici ou un compte de la base ; Canevif n’offre rien de cela. Lu, pas essayé | **Ouvert.** L’éditeur de l’image n’a pas encore publié 16.16 |
+| Relais d’appels, facultatif, jamais publié | 13 failles hautes | 3 corrigées ici, plus CVE-2026-146838, sans correctif Debian. Les 9 autres sont dans LiveKit 1.13.11 ; 1.14.1, la dernière, en garde 6 |
+
+## Exposition aux failles de Node
+
+Lecture de l’[avis du 9 décembre](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases) et du code, sans essai d’attaque.
+
+| Faille | Demande | Canevif |
+|---|---|---|
+| CVE-2026-143941 | Un serveur HTTP/2 | HTTP/1.1 seulement (`server/https.mjs`) |
+| CVE-2026-143942 | Des certificats clients | Aucun n’est demandé |
+| CVE-2026-143943 | Un service joint par une adresse IPv6 écrite telle quelle, et un faux certificat d’une autorité admise | Seulement si l’exploitant règle ainsi l’IA ou la connexion d’entreprise |
+| CVE-2026-143948 | Une clé PEM envoyée par l’attaquant | Seul l’exploitant fournit des clés PEM ; la connexion d’entreprise lit des clés JWK |
+| CVE-2026-143937, moyenne | Clés partagées, avec plusieurs règles sur un même contexte | Une seule règle entre pods, sans ticket de session |
+| CVE-2026-143945, critique, `JSON.parse` | Node 26 | [Node 24 n’est pas touché](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability) |
+
+## CVE-2026-146838 : modules de conversion retirés
+
+Les 256 fichiers `gconv` de la glibc sont retirés de l’image et du relais : Node a sa propre conversion. `scripts/check-container.mjs`, joué par la CI, échoue s’il en reste un ; il échoue bien sur `17b1daab`. L’image nouvelle passe ses contrôles, base PostgreSQL, sauvegarde et SSO compris. Trivy continue de signaler la version du paquet : l’accord reste nécessaire, et n’est pas modifié ici.
+
+**Une autre image de base ?** Pas simple. Debian et ses dérivées ont la même glibc. Alpine s’en passe, mais Node n’y a pas de version officielle et l’image serait à requalifier entière. Retirer les modules est plus sûr.
+
+**Ce que Trivy ne voit pas.** Dans l’image : le programme Node, maintenant suivi par OSV ; le reste est composé de paquets Debian et npm qu’il lit. Dans l’image PostgreSQL : tout le système. Dans le relais : Node aussi ; LiveKit est lu.
 
 ## Mises à jour faites ici
 
@@ -40,8 +61,22 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 | Dependabot | Renovate | Ni compte, ni secret nouveau | ADR 0009 |
 | Fusion par l’API sur un commit exact | Auto-merge de GitHub | Un commit ajouté ne passe pas, et un réglage de moins | `fusion.mjs` |
 | `livekit-client` réservé à une personne | Le laisser fusionner | Un correctif aurait cassé la reconnexion malgré une CI verte | `reserved` dans `correctifs.mjs` |
-| EXC-02 vaut aussi pour l’image reconstruite et le relais | Une alerte permanente | Même bibliothèque, même version, même date ; ces images ne sont pas publiées | `trivyFlaws` |
+| EXC-02 ne couvre dans la surveillance que les préversions de recette | L’étendre à l’image reconstruite | L’accord écrit ne va pas plus loin ; le ticket gardera cette ligne jusqu’au nouvel accord | `trivyFlaws` |
+| Sept jours d’attente même pour un correctif de sécurité, sinon une personne | Fusion immédiate | Un paquet piraté se découvre d’ordinaire en quelques jours | `minimumAge` |
+| Outils d’essai et de construction réservés à une personne | Les laisser fusionner | Un outil piégé rendrait verte la CI qui le juge | `reserved` |
 | Bouton et surveillance partagent outil et accord (`accord.mjs`) | Deux copies | Un accord terminé finit partout le même jour | – |
 | CodeQL proposé, pas imposé | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
 | Pas de signature de l’image | `actions/attest` | Demande de nouveaux droits au bouton, posé sur la branche par défaut : à faire après le passage à `main` | – |
 
+## Contrôles
+
+- `tests/product/dependency-merge.test.mjs` : une fusion permise, plus de trente refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
+- `tests/product/daily-watch.test.mjs` : accord et sa date, ticket unique, muet et neutralisé, réglages, actions figées par SHA, droits des flux.
+- Les huit contrôles joués ici pour de vrai. Le tri lu sur la vraie PR nº 6 : refusée, car la branche n’est pas protégée.
+- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés sans nouvelle relecture. Une relecture humaine reste à faire.
+
+## Limites
+
+- **Jamais joué :** une vraie fusion automatique, un vrai ticket, un réveil planifié. GitHub ne les permet que depuis la branche de référence.
+- Une PR écrite par une personne peut modifier les contrôles qui la jugent : une seule personne maintient le dépôt, aucune seconde approbation n’est possible.
+- Un défaut signalé par l’analyse du code rend aussi rouge le travail `security`, visible de tous.

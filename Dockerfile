@@ -78,7 +78,8 @@ COPY --from=base /usr/local/bin/node /usr/local/bin/node
 COPY --from=base /usr/local/LICENSE ./licenses/NODE-LICENSE
 COPY --from=runtime-artifact /var/lib/canevif /var/lib/canevif
 USER 0:0
-RUN ["/usr/local/bin/node", "-e", "require('node:fs').chmodSync('/var/lib/canevif', 0o2770)"]
+# La conversion de caractères de la glibc ne sert pas à Node, qui a la sienne. Ses modules sont retirés : CVE-2026-146838 vit dans l’un d’eux.
+RUN ["/usr/local/bin/node", "-e", "const fs = require('node:fs'); fs.rmSync('/usr/lib/x86_64-linux-gnu/gconv', { recursive: true }); fs.chmodSync('/var/lib/canevif', 0o2770);"]
 USER 1000:0
 EXPOSE 4173
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \

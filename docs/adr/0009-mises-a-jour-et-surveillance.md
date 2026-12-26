@@ -33,7 +33,7 @@ Le propriétaire demande une CI qui cherche les failles régulièrement, un proj
 
 ## Conséquences
 
-- Un correctif qui emporte une mineure cachée attend une personne. C’est fréquent pour `vite`, mis à part.
+- Un correctif qui emporte une mineure cachée attend une personne. Les outils d’essai et de construction aussi : ils jugent ce qui se fusionne.
 - Une seule fusion à la fois : la branche avance, et les autres PR attendent que Dependabot les remette à jour, au plus tard la semaine suivante.
 - Une CI verte ne prouve pas tout. `livekit-client` 2.26.3, simple correctif, ajoute un paramètre que notre serveur refuse à la reconnexion d’un appel, et aucun essai ne le voyait. Il est réservé à une personne.
 - Trivy ne reconnaît pas le programme Node copié dans l’image, et ne lit pas les failles de CentOS Stream. Node et PostgreSQL sont donc aussi demandés à [OSV](https://osv.dev) ; le reste du système de l’image PostgreSQL n’est pas contrôlé.

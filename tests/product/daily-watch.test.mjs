@@ -8,20 +8,24 @@ import { fileURLToPath } from 'node:url';
 import { accepted } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
 import { late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
-import { controls, readings, report, settle } from '../../scripts/ci/ticket.mjs';
+import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
-const day = '2026-12-26', context = { todo: [], run: 1 };
+const day = '2026-12-26', context = { todo: [], run: 1, complete: 'verte' };
 
 test('l’accord EXC-02 ne couvre que sa faille, sa version, et jusqu’à sa date', () => {
   const flaw = { VulnerabilityID: accepted.id, PkgName: accepted.name, InstalledVersion: accepted.version, Severity: 'HIGH' };
-  const count = (change, when = day) => trivyFlaws({ Results: [{ Class: 'os-pkgs', Vulnerabilities: [{ ...flaw, ...change }] }] }, when).alerts.length;
+  const scan = found => ({ Results: [{ Class: 'os-pkgs', Type: 'debian', Vulnerabilities: [found] }, { Class: 'lang-pkgs', Type: 'node-pkg' }] });
+  const count = (change, when = day) => trivyFlaws(scan({ ...flaw, ...change }), when, { covers: true }).alerts.length;
   assert.equal(count({}), 0);
   assert.equal(count({}, accepted.until), 0);
   assert.equal(count({}, '2027-01-22'), 1, 'accord terminé');
   for (const change of [{ FixedVersion: '9' }, { Severity: 'CRITICAL' }, { PkgName: 'libc-bin' }, { InstalledVersion: '1' }, { VulnerabilityID: 'CVE-1' }]) assert.equal(count(change), 1, JSON.stringify(change));
   assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 janvier 2027')), 'le registre dit la même chose');
+  assert.equal(trivyFlaws(scan(flaw), day).alerts.length, 1, 'l’accord ne vaut que pour une préversion de recette');
   assert.throws(() => trivyFlaws({ Results: [] }, day), /n’a pas été lu/u);
+  assert.throws(() => trivyFlaws({ Results: [{ Class: 'os-pkgs' }] }, day), /n’ont pas été lus/u);
+  assert.throws(() => trivyFlaws(scan(flaw), day, { kind: 'gobinary' }), /n’ont pas été lus/u);
 });
 
 test('une faille de Node sans gravité connue compte comme haute', () => {
@@ -46,16 +50,17 @@ test('un relevé absent, illisible ou de la veille compte comme un contrôle non
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
-test('le ticket public compte les défauts de Canevif sans les décrire, et neutralise les textes', () => {
+test('le ticket public ne dit rien d’un défaut de Canevif, et neutralise les textes', () => {
   const { body } = report(withAlerts('statique', [{ id: 'server/secret.mjs:12', composant: 'injection', gravite: 'HIGH' }]), context);
-  assert.match(body, /1 défaut possible dans le code/u);
-  assert.doesNotMatch(body, /secret\.mjs|injection/u);
+  assert.match(body, /contrôle interne demande une lecture/u);
+  assert.doesNotMatch(body, /secret|injection|défaut|semgrep|scripts\//iu);
+  assert.equal(body.replace(/points:\S+/u, ''), report(withAlerts('secrets', [{}, {}]), context).body.replace(/points:\S+/u, ''), 'ni la nature, ni le nombre');
   const trapped = report(withAlerts('dependances', [{ id: 'CVE-1', composant: '@jpfroud](https://x.invalid) | <img src=x> \n# Titre', version: '1`', gravite: 'HIGH', corrige: null }]), context).body;
   assert.doesNotMatch(trapped, /\]\(https:\/\/x|\n# Titre|<img src=x> *\n|@jpfroud/u);
 });
 
 function tracker(issues = []) {
-  const calls = [], call = (path, { method = 'GET', body } = {}) => { if (method === 'GET') return issues; calls.push([method, path, body]); return null; };
+  const calls = [], call = (path, { method = 'GET', body } = {}) => { if (method === 'GET') return issues; calls.push([method, path, body]); return { number: 9 }; };
   return { calls, play: result => settle(result, call, (path, pick, get) => get(path)) };
 }
 const issue = (body, change = {}) => ({ number: 9, user: { login: 'github-actions[bot]' }, body, ...change });
@@ -65,7 +70,7 @@ test('un seul ticket : ouvert, mis à jour, complété, puis fermé seulement qu
   const two = report(withAlerts('dependances', [{ id: 'CVE-1', composant: 'a', gravite: 'HIGH' }, { id: 'CVE-2', composant: 'b', gravite: 'HIGH' }]), context);
   let turn = tracker();
   assert.equal(turn.play(one), 'ouvert');
-  assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['POST issues']);
+  assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['POST issues', 'PUT issues/9/lock']);
   turn = tracker([issue(one.body)]);
   assert.equal(turn.play(one), 'mis à jour');
   assert.deepEqual(turn.calls, [], 'rien de nouveau, rien d’écrit');
@@ -84,8 +89,13 @@ test('un seul ticket : ouvert, mis à jour, complété, puis fermé seulement qu
 });
 
 test('une passe complète rouge et un réglage absent sont signalés, un réglage illisible non', () => {
-  assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'failure' } }).points, ['passe-complete']);
-  assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'success' } }).points, []);
+  assert.deepEqual(report(clean(), { ...context, complete: 'rouge' }).points, ['passe-complete:rouge']);
+  const pass = (id, conclusion, sha, status = 'completed') => ({ id, conclusion, status, head_sha: sha });
+  assert.equal(passState([], 'a'), 'absente');
+  assert.equal(passState([pass(1, 'success', 'a'), pass(2, 'cancelled', 'a')], 'a'), 'rouge');
+  assert.equal(passState([pass(1, 'success', 'a')], 'b'), 'ancienne', 'la CI n’a pas été relancée après une fusion');
+  assert.equal(passState([pass(1, 'success', 'a'), pass(2, null, 'b', 'in_progress')], 'b'), 'verte');
+  assert.deepEqual(report(clean(), context).points, []);
   const rule = JSON.parse(read('docs/operations/regle-main.json'));
   const state = (rules, extra = {}) => settings(path => ({ '': { default_branch: 'main', ...extra }, 'rules/branches/main': rules, 'vulnerability-alerts': false, 'private-vulnerability-reporting': { enabled: true } })[path]).map(({ etat }) => etat);
   assert.deepEqual(state(rule.rules), ['en place', 'en place', 'en place', 'en place', ...Array(4).fill('illisible')], 'la règle à importer suffit');

@@ -17,9 +17,9 @@ updates:
       reserves:
         patterns: [jose, openid-client, '@peculiar/*', reflect-metadata, pg, livekit-client]
         update-types: [patch, minor]
-      # Leurs correctifs emportent souvent une mineure cachée : à part, pour ne pas retenir les autres.
-      construction:
-        patterns: [vite, '@vitejs/*']
+      # Outils qui jugent ou construisent : à une personne aussi.
+      outils:
+        patterns: [vite, '@vitejs/*', '@playwright/test', '@axe-core/*', typescript]
         update-types: [patch, minor]
       correctifs:
         update-types: [patch]
@@ -51,7 +51,7 @@ updates:
     directory: /
     patterns: ['*']
     multi-ecosystem-group: postgresql
-  # Semgrep, seul outil Python.
+  # Semgrep et ses dépendances, figées par empreinte.
   - package-ecosystem: pip
     directory: /.github/outils/semgrep
     schedule: { interval: weekly, day: monday, time: '04:00', timezone: Europe/Zurich }

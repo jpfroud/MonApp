@@ -15,6 +15,9 @@ COPY --chmod=0444 scripts/board-call-relay-supervisor.mjs ./board-call-relay-sup
 COPY --chmod=0444 scripts/board-call-relay-recovery-files.mjs ./board-call-relay-recovery-files.mjs
 COPY --chmod=0444 kubernetes/components/appels/group-call-init.mjs /opt/canevif/kubernetes/components/appels/group-call-init.mjs
 
+# La conversion de caractères de la glibc ne sert pas à Node, qui a la sienne. Ses modules sont retirés : CVE-2026-146838 vit dans l’un d’eux.
+RUN ["/usr/local/bin/node", "-e", "require('node:fs').rmSync('/usr/lib/x86_64-linux-gnu/gconv', { recursive: true });"]
+
 USER 10001:0
 RUN ["/usr/local/bin/node", "--input-type=module", "-e", "await import('./board-call-relay-supervisor.mjs'); await import('./board-call-relay-recovery-files.mjs');"]
 ENTRYPOINT ["/usr/local/bin/node", "/opt/canevif/scripts/board-call-relay-supervisor.mjs"]

@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { changes, refusals } from './correctifs.mjs';
+import { arrivals, changes, refusals } from './correctifs.mjs';
 import { actionsApp, api, branchPath, gateName, pages, protectedByGate, repository } from './github.mjs';
 
 const bot = { login: 'dependabot[bot]', id: 49699333, type: 'Bot' };
@@ -18,24 +18,40 @@ const sameBot = user => user?.login === bot.login && user.id === bot.id && user.
 /** Les travaux exigés par « CI Success », lus dans la branche de référence et non dans la PR. */
 export const requiredJobs = text => text.match(/name: CI Success\r?\n[^]*?needs: \[([^\]]+)\]/u)?.[1].split(',').map(name => name.trim()) ?? [];
 
+/** Les parties de bout en bout que ce fichier annonce : trois navigateurs, six parties. */
+export const browserJobs = text => {
+  const [, browsers] = text.match(/^ +browser: \[(.+)\]$/mu) ?? [], [, shards] = text.match(/^ +browser: .+\r?\n +shard: \[(.+)\]$/mu) ?? [];
+  return browsers && shards ? browsers.split(', ').flatMap(browser => shards.split(', ').map(shard => `e2e (${browser}, ${shard})`)) : [];
+};
+const minimumAge = 7;
+/** Date de publication au registre npm. Un piège se découvre d’ordinaire en quelques jours : Dependabot attend, sauf pour la sécurité ; ici, toujours. */
+function published(name, version) {
+  const answer = spawnSync('curl', ['--fail', '--silent', '--show-error', '--retry', '3', '--max-time', '60', `https://registry.npmjs.org/${name.replace('/', '%2f')}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (answer.status !== 0) throw new Error(`registre npm muet pour ${name}`);
+  return JSON.parse(answer.stdout).time?.[version];
+}
+
 /** La CI entière est verte sur ce commit exact, dans la dernière passe, sans rien d’ignoré, d’annulé ni d’en cours. */
-export function checkRefusals(sha, required, { read, list }) {
+export function checkRefusals(sha, required, { read, list, number, base }) {
   const runs = list(`actions/workflows/product.yml/runs?head_sha=${sha}`, answer => answer.workflow_runs).sort((a, b) => b.id - a.id), [last] = runs;
   if (!last) return ['la CI n’a pas été jouée sur ce commit'];
   if (runs.some(run => run.status !== 'completed')) return ['la CI n’est pas finie'];
-  if (last.head_sha !== sha || last.path !== workflow || last.event !== 'pull_request' || last.head_repository?.full_name?.toLowerCase() !== repository.toLowerCase()) return ['la dernière passe n’est pas celle de cette PR'];
+  if (last.head_sha !== sha || last.path !== workflow || last.event !== 'pull_request' || last.head_repository?.full_name?.toLowerCase() !== repository.toLowerCase()
+    || !last.pull_requests?.some(pr => pr.number === number && pr.base?.ref === base)) return ['la dernière passe n’est pas celle de cette PR'];
   if (last.conclusion !== 'success') return [`la CI n’est pas verte (${last.conclusion})`];
   const reasons = [];
   // Sans « filter », GitHub ne rend que la dernière tentative.
   const jobs = list(`actions/runs/${last.id}/jobs`, answer => answer.jobs);
-  if (!required.length) reasons.push('la liste des contrôles exigés est illisible');
+  if (!required.includes('e2e') || !required.some(name => name.startsWith('e2e ('))) reasons.push('la liste des contrôles exigés est illisible');
   for (const job of jobs) if (job.conclusion !== 'success') reasons.push(`${job.name} : ${job.conclusion ?? 'en cours'}`);
   for (const name of [...required, gateName]) if (!jobs.some(job => job.name === name || job.name.startsWith(`${name} (`) || job.name.startsWith(`${name} / `))) reasons.push(`${name} : contrôle manquant`);
   // Tous les contrôles du commit, y compris ceux d’autres flux.
   const checks = list(`commits/${sha}/check-runs`, answer => answer.check_runs);
+  const { statuses } = read(`commits/${sha}/status`);
+  for (const { context, state } of statuses) if (state !== 'success') reasons.push(`${context} : ${state}`);
   for (const check of checks) if (check.status !== 'completed' || check.conclusion !== 'success') reasons.push(`${check.name} : ${check.conclusion ?? 'en cours'}`);
   const gates = checks.filter(check => check.name === gateName);
-  if (gates.length !== 1 || gates[0].app?.id !== actionsApp || gates[0].head_sha !== sha) reasons.push(`${gateName} : absent, en double, ou écrit par un autre`);
+  if (gates.length !== 1 || gates[0].app?.id !== actionsApp || gates[0].head_sha !== sha || gates[0].check_suite?.id !== last.check_suite_id) reasons.push(`${gateName} : absent, en double, ou écrit par un autre`);
   return [...new Set(reasons)];
 }
 const parse = text => {
@@ -54,7 +70,8 @@ function contents(ref, read) {
 }
 
 /** Toutes les raisons de ne pas fusionner cette PR. Une liste vide autorise la fusion de ce commit, et de lui seul. */
-export function examine(number, { read = api, list = (path, pick) => pages(path, pick, read), required = requiredJobs(readFileSync(root + workflow, 'utf8')) } = {}) {
+const flow = readFileSync(root + workflow, 'utf8');
+export function examine(number, { read = api, list = (path, pick) => pages(path, pick, read), required = [...requiredJobs(flow), ...browserJobs(flow)], publishedAt = published, now = Date.now() } = {}) {
   const pr = read(`pulls/${number}`), sha = pr.head.sha, branch = read('').default_branch, reasons = [];
   const refuse = (wrong, reason) => { if (wrong) reasons.push(reason); };
   refuse(!sameBot(pr.user), 'la PR ne vient pas de Dependabot');
@@ -76,7 +93,12 @@ export function examine(number, { read = api, list = (path, pick) => pages(path,
   // Inutile de lire les fichiers d’une PR déjà refusée : elle n’est peut-être pas de Dependabot.
   if (reasons.length) return { reasons, sha };
   const [before, after] = [contents(tip, read), contents(sha, read)];
-  reasons.push(...refusals(before, after), ...checkRefusals(sha, required, { read, list }));
+  reasons.push(...refusals(before, after), ...checkRefusals(sha, required, { read, list, number, base: branch }));
+  // En dernier : ces lectures sortent de GitHub, et une PR refusée n’en a pas besoin.
+  if (!reasons.length) for (const [name, version] of arrivals(before, after)) {
+    const age = (now - Date.parse(publishedAt(name, version))) / 86_400_000;
+    refuse(!(age >= minimumAge), `${name} ${version} : publié depuis moins de ${minimumAge} jours, ou date inconnue`);
+  }
   return { reasons, sha, branch, changes: changes(before, after) };
 }
 const attempt = (number, options) => { try { return examine(number, options); } catch (error) { return { reasons: [`examen impossible : ${error.message}`] }; } };

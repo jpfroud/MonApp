@@ -1,7 +1,7 @@
 // Joue un contrôle de la surveillance quotidienne et écrit son relevé. Ne modifie rien, n’envoie rien de Canevif au-dehors.
 //   node scripts/ci/surveillance.mjs <dependances|secrets|statique|image|preversion|appels|postgresql|outils> <relevé.json>
 // Lancé par .github/workflows/surveillance.yml. Un contrôle qui n’a pas pu se jouer sort en erreur, sans relevé : le ticket le dit.
-// Le dépôt est public : un défaut du code de Canevif est compté, jamais décrit, ni ici ni dans les journaux.
+// Le dépôt est public : un défaut du code de Canevif, ou un secret, n’est ni décrit ni compté, ni ici ni dans les journaux.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,12 +36,13 @@ async function fetched(url, options) {
   }
 }
 
-/** Failles relevées par Trivy, accord EXC-02 retiré tant qu’il couvre exactement ce qui est trouvé. */
-export function trivyFlaws(scan, day) {
+/** Failles relevées par Trivy. `covers` : cette image est une préversion de recette, la seule que l’accord EXC-02 couvre. `kind` : les paquets qui doivent avoir été lus. */
+export function trivyFlaws(scan, day, { covers = false, kind = 'node-pkg' } = {}) {
   const results = scan.Results ?? [];
   // Une image lue de travers donnerait un relevé vide, qui passerait pour une image saine.
   if (!results.some(result => result.Class === 'os-pkgs')) throw new Error('le système de l’image n’a pas été lu');
-  const covered = flaw => flaw.VulnerabilityID === accepted.id && flaw.Severity === 'HIGH' && flaw.PkgName === accepted.name
+  if (!results.some(result => result.Type === kind)) throw new Error(`les paquets « ${kind} » de l’image n’ont pas été lus`);
+  const covered = flaw => covers && flaw.VulnerabilityID === accepted.id && flaw.Severity === 'HIGH' && flaw.PkgName === accepted.name
     && flaw.InstalledVersion === accepted.version && !flaw.FixedVersion && day <= accepted.until;
   const flaws = results.flatMap(result => result.Vulnerabilities ?? []);
   const alerts = flaws.filter(flaw => grave(flaw.Severity) && !covered(flaw))
@@ -80,10 +81,10 @@ function trivyScan(archive) {
 }
 const inImage = (image, command, ...args) => run('docker', ['run', '--rm', '--network', 'none', '--entrypoint', command, image, ...args]).stdout.trim();
 const nodeOf = (image, command = 'node') => inImage(image, command, '--version').match(/^v(\d+\.\d+\.\d+)$/u)?.[1] ?? failed('version de Node illisible');
-async function image(name, command) {
+async function image(name, options, command) {
   const archive = join(work, 'image.tar');
   run('docker', ['save', '--output', archive, name]);
-  return merged(trivyFlaws(trivyScan(archive), today), await program('node', nodeOf(name, command)));
+  return merged(trivyFlaws(trivyScan(archive), today, options), await program('node', nodeOf(name, command)));
 }
 function build(file, target) {
   const name = process.env.SURVEILLANCE_IMAGE || 'canevif:surveillance';
@@ -94,6 +95,9 @@ const semver = text => text.split('.').map(Number);
 const newer = (a, b) => { const [x, y] = [semver(a), semver(b)], at = x.findIndex((part, index) => part !== y[index]); return at >= 0 && x[at] > y[at]; };
 /** Un outil figé se signale quand il manque deux versions mineures, ou une majeure. */
 export const late = (current, latest) => newer(latest, current) && (semver(latest)[0] > semver(current)[0] || semver(latest)[1] - semver(current)[1] >= 2);
+
+/** Ni nature, ni nombre, ni endroit : journaux et relevés sont publics. */
+const internal = count => ({ alerts: count ? [{ id: 'interne', composant: 'interne', gravite: 'HIGH' }] : [], moindres: 0 });
 
 const controls = {
   dependances() {
@@ -110,18 +114,18 @@ const controls = {
     const { status, stdout, stderr } = run('scripts/agent/secrets.sh', ['--ci'], { codes: [0, 1], quiet: true });
     const text = stdout + stderr, count = Number(text.match(/leaks found: (\d+)/u)?.[1] ?? 0);
     if (status ? !count : !text.includes('no leaks found')) failed('Gitleaks n’a pas rendu de verdict');
-    return { alerts: Array.from({ length: count }, (_, index) => ({ id: `secret-${index + 1}`, composant: 'dépôt', gravite: 'CRITICAL' })), moindres: 0 };
+    return internal(count);
   },
   statique() {
     const report = join(work, 'semgrep.json');
     const { status, stdout } = run('scripts/ci/semgrep.sh', [report], { codes: [0, 1], quiet: true });
     const [, count, errors] = stdout.match(/^Semgrep : \d+ fichiers analysés, (\d+) alertes, (\d+) erreurs\.$/mu) ?? failed('Semgrep n’a pas rendu de verdict');
     if (Number(errors) || (status && !Number(count))) failed('analyse Semgrep incomplète');
-    return { alerts: Array.from({ length: Number(count) }, (_, index) => ({ id: `code-${index + 1}`, composant: 'code', gravite: 'HIGH' })), moindres: 0 };
+    return internal(Number(count));
   },
   image: () => image(build('Dockerfile', 'production')),
   // Relais d’appels, facultatif : LiveKit y est ajouté tel quel.
-  appels: () => image(build('Dockerfile.call-relay'), '/usr/local/bin/node'),
+  appels: () => image(build('Dockerfile.call-relay'), { kind: 'gobinary' }, '/usr/local/bin/node'),
   async preversion() {
     const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
     const releases = JSON.parse(run('gh', ['api', `repos/${repository}/releases?per_page=100`]).stdout)
@@ -137,7 +141,7 @@ const controls = {
     run('unzip', ['-qj', join(work, zip), inside, '-d', work]);
     const archive = join(work, 'canevif-linux-amd64.tar');
     const loaded = run('docker', ['load', '--quiet', '--input', archive]).stdout.match(/^Loaded image(?: ID)?: (\S+)$/mu)?.[1] ?? failed('image illisible');
-    return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today), await program('node', nodeOf(loaded))) };
+    return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today, { covers: /^recette-canevif-[0-9a-f]{7}$/u.test(tag) }), await program('node', nodeOf(loaded))) };
   },
   async postgresql() {
     const [pinned, name, digest] = read('compose.yaml').match(/(quay\.io\/sclorg\/postgresql-16-c9s)@(sha256:[0-9a-f]{64})/u) ?? failed('image PostgreSQL introuvable dans compose.yaml');

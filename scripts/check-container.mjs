@@ -197,6 +197,13 @@ async function start(imageId, data, networks, suffix, uid) {
   const service = { name, id, port };
   await ready(service);
   await docker(['container', 'exec', id, 'node', 'scripts/container-healthcheck.mjs']);
+  // CVE-2026-146838 : aucun module de conversion de la glibc ne doit rester, où qu’il soit.
+  assert.equal(await docker(['container', 'exec', id, 'node', '-e',
+    `const fs = require('node:fs'), found = [];
+    const visit = folder => { let list = []; try { list = fs.readdirSync(folder, { withFileTypes: true }); } catch (error) { if (error.code !== 'EACCES') throw error; }
+      for (const entry of list) { if (/gconv|^CP125\\d\\.so/i.test(entry.name)) found.push(folder + '/' + entry.name); else if (entry.isDirectory()) visit(folder + '/' + entry.name); } };
+    for (const folder of ['/usr', '/lib', '/lib64', '/etc']) visit(folder);
+    console.log(found.length)`]), '0', 'Un module de conversion de la glibc est resté dans l’image.');
   assert.deepEqual(JSON.parse(await docker(['container', 'exec', id, 'node', '--input-type=module', '-e',
     'await (' + runtimeProbe.toString() + ')()'])), {
     uid, gid: 0, noCapabilities: true, noNewPrivileges: true, readOnlyRoot: true, temporaryWritable: true,
