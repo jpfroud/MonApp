@@ -53,7 +53,13 @@ Un index trié selon le système devient faux, sans bruit, quand les règles cha
 | kind 1.35, un pod | 228, identiques | 841, dont 422 | 23 s, 28 s |
 | kind 1.35, plusieurs pods | 228, identiques | 841, dont 422 | 85 s, 88 s, un pod après l’autre ; Canevif a répondu 503 pendant 7 à 8 s, le temps que la base redémarre |
 
-L’image de `17b1daab` a été reconstruite depuis son commit : ce n’est pas le ZIP publié.
+L’image de `17b1daab` a été reconstruite depuis son commit. **Avec les vrais ZIP publiés** et les scripts Windows, joués sous PowerShell 7 :
+
+- `reste-ancien-nom.mjs`, dixième, puis onzième, puis cette version, puis retour et reprise, sur kind à un et à plusieurs pods : tableaux, jeton et lien visiteur gardés. Lancé ainsi, ses points sur l’effacement de l’ancien nom échouent : ils attendent que « retour » mène à la dixième, or il mène à la onzième.
+- Le même sans la onzième, pour ces points-là, à un et à plusieurs pods : aucun échec.
+- `script-windows.mjs … ancien-nom`, vrai Docker : aucun échec.
+
+L’ancien programme des clés, ConfigMap `canevif-cles-script`, quitte le cluster après la mise à jour, sauf si un programme le cite encore.
 
 **Autres contrôles joués ici**
 
