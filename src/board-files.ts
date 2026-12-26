@@ -53,9 +53,9 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
   image.src = source;
   try {
     try { await image.decode(); }
-    catch (error) {
+    catch {
       if (isPhotoType(type)) throw new Error(t('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.'));
-      throw error;
+      throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
     }
     const nativeWidth = vector?.width ?? image.naturalWidth;
     const nativeHeight = vector?.height ?? image.naturalHeight;
