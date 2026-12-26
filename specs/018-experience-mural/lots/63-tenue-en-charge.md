@@ -1,6 +1,6 @@
 # Lot 63 · 120 éditeurs, longues séances et plantages de Firefox
 
-**But.** Demande du propriétaire, 23 décembre 2026 : « Là je vais plus faire de recette, à toi de tester et continuer ». Tenir l’objectif du propriétaire : « au moins 120 éditeurs simultanés sur un même tableau », sur le code d’aujourd’hui et non sur les mesures anciennes de [product-recipe.md](../../../docs/quality/product-recipe.md). Tâche T78.
+**But.** Demande du propriétaire, 23 décembre 2026 : « Là je vais plus faire de recette, à toi de tester et continuer ». Tenir l’objectif du propriétaire : « au moins 120 éditeurs simultanés sur un même tableau », sur le code d’aujourd’hui et non sur les mesures anciennes de [product-recipe.md](../../../docs/interne/journal-des-essais.md). Tâche T78.
 
 1. **Mesurer** avec les bancs existants (`pnpm test:load`, `pnpm test:browser-load`) : 120 éditeurs, 5 000 objets, direct des gestes et de la saisie allumé, connecteurs façonnés, visiteurs compris ; puis mode privé, vote et présentation suivie à 120. Relever latence p50, p95, p99, opérations perdues, mémoire, processeur du serveur, fluidité dans un navigateur témoin. Nommer la machine : une mesure d’ici ne vaut pas mesure sur l’OpenShift du propriétaire.
 2. **Durée** : d’abord 5 minutes, puis une seule séance de 60 minutes quand le reste est corrigé. Mémoire du serveur et de la page stable, reconnexions, redémarrage du serveur en pleine séance.

@@ -14,7 +14,7 @@
 | Où | Constat du 26 décembre | Suite |
 |---|---|---|
 | Préversion publiée `17b1daab` | Node 24.23.0 : 4 failles hautes, corrigées par 24.24.0 le 9 décembre. Trivy ne les voyait pas ; le contrôle « aucune autre faille haute » d’EXC-02 était donc incomplet. Aucun chemin trouvé à travers Canevif, voir plus bas | Corrigé sur la branche. Partira dans la 1.0.0 |
-| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. D’après leurs titres, presque toutes demandent d’écrire soi-même du SQL, des extensions absentes ici ou un compte de la base ; Canevif n’offre rien de cela. Lu, pas essayé | **Ouvert.** L’éditeur de l’image n’a pas encore publié 16.16 |
+| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. D’après leurs titres, presque toutes demandent d’écrire soi-même du SQL, des extensions absentes ici ou un compte de la base ; Canevif n’offre rien de cela. Lu, pas essayé | **Réglé** par le [lot 87](87-postgresql-16-16.md) : PostgreSQL 16.16, aucune alerte |
 | Relais d’appels, facultatif, jamais publié | 13 failles hautes | 3 corrigées ici, plus CVE-2026-146838, sans correctif Debian. Les 9 autres sont dans LiveKit 1.13.11 ; 1.14.1, la dernière, en garde 6 |
 
 ## Exposition aux failles de Node
@@ -46,9 +46,8 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 
 | Mise à jour | Avis |
 |---|---|
-| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble, dans un petit lot. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
+| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble : tâche T103. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
 | `jose` 6.2.19, puis 6.3.1 | Oui, après lecture des changements : connexion d’entreprise |
-| PostgreSQL 16.16 | Dès que l’image paraît. Si elle tarde, choisir une autre image : le système de celle-ci ne se contrôle pas |
 | `@playwright/test` 1.66.1 | Oui, seul : il change les trois navigateurs, et la répartition des parties est à remesurer |
 | `typescript` 7.1.2, `@vitejs/plugin-react` 6.4.0 | Oui, sans urgence |
 | `lucide-react` 1.96.0 | Peu utile : des icônes changent de dessin, et la licence livrée est liée à la version |
@@ -65,15 +64,16 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 | Sept jours d’attente même pour un correctif de sécurité, sinon une personne | Fusion immédiate | Un paquet piraté se découvre d’ordinaire en quelques jours | `minimumAge` |
 | Outils d’essai et de construction réservés à une personne | Les laisser fusionner | Un outil piégé rendrait verte la CI qui le juge | `reserved` |
 | Bouton et surveillance partagent outil et accord (`accord.mjs`) | Deux copies | Un accord terminé finit partout le même jour | – |
-| CodeQL proposé, pas imposé | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
+| CodeQL chaque semaine, sans bloquer | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
 | Pas de signature de l’image | `actions/attest` | Demande de nouveaux droits au bouton, posé sur la branche par défaut : à faire après le passage à `main` | – |
 
 ## Contrôles
 
-- `tests/product/dependency-merge.test.mjs` : une fusion permise, plus de trente refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
+- `tests/product/dependency-merge.test.mjs` : une fusion permise, une quarantaine de refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
 - `tests/product/daily-watch.test.mjs` : accord et sa date, ticket unique, muet et neutralisé, réglages, actions figées par SHA, droits des flux.
 - Les huit contrôles joués ici pour de vrai. Le tri lu sur la vraie PR nº 6 : refusée, car la branche n’est pas protégée.
-- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés sans nouvelle relecture. Une relecture humaine reste à faire.
+- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés. Seconde relecture par un agent neuf : aucun bloquant, cinq importants. Quatre corrigés, sans troisième relecture ; reste le cinquième, déjà écrit en TM-069 : qui pousse sur `codex/canevif-suite-v3` choisit ce que le bouton de publication exécute. Une relecture humaine reste à faire.
+- **Trou trouvé et fermé :** Semgrep écartait sans le dire `src/App.tsx`, trop gros (1,6 Mo). Il est lu, sans signalement, et un fichier non lu fait maintenant échouer le contrôle.
 
 ## Limites
 

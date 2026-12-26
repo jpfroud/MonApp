@@ -67,7 +67,7 @@ function tracker(issues = []) {
   const calls = [], call = (path, { method = 'GET', body } = {}) => { if (method === 'GET') return issues; calls.push([method, path, body]); return { number: 9 }; };
   return { calls, play: result => settle(result, call, (path, pick, get) => get(path)) };
 }
-const issue = (body, change = {}) => ({ number: 9, user: { login: 'github-actions[bot]' }, body, ...change });
+const issue = (body, change = {}) => ({ number: 9, locked: true, user: { login: 'github-actions[bot]' }, body, ...change });
 
 test('un seul ticket : ouvert, mis à jour, complété, puis fermé seulement quand tout a été joué et réglé', () => {
   const one = report(withAlerts('dependances', [{ id: 'CVE-1', composant: 'a', gravite: 'HIGH' }]), context);
@@ -75,6 +75,9 @@ test('un seul ticket : ouvert, mis à jour, complété, puis fermé seulement qu
   let turn = tracker();
   assert.equal(turn.play(one), 'ouvert');
   assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['POST issues', 'PUT issues/9/lock']);
+  turn = tracker([issue(one.body, { locked: false })]);
+  turn.play(one);
+  assert.deepEqual(turn.calls.map(([method, path]) => `${method} ${path}`), ['PUT issues/9/lock'], 'un verrou manqué est reposé');
   turn = tracker([issue(one.body)]);
   assert.equal(turn.play(one), 'mis à jour');
   assert.deepEqual(turn.calls, [], 'rien de nouveau, rien d’écrit');
@@ -127,6 +130,10 @@ test('les flux GitHub : actions figées, droits déclarés, aucun code de PR ave
   assert.doesNotMatch(merge, /pnpm|npm install|setup-canevif|cache@/u, 'aucun paquet installé, aucun cache');
   assert.equal([...merge.matchAll(/ref: (.+)$/gmu)].every(([, ref]) => ref === '${{ github.sha }}'), true);
   assert.doesNotMatch(merge.slice(0, merge.indexOf('\n  fusionner:')), /: write/u, 'le choix ne peut rien écrire');
+  // Liste fermée : un droit d’écriture ajouté ailleurs, sur un flux qui joue le code des PR, se voit ici.
+  const writes = Object.fromEntries(flows.map(([name, text]) => [name, [...text.matchAll(/^ *([a-z-]+): write\b/gmu)].map(match => match[1]).sort()]).filter(([, list]) => list.length));
+  assert.deepEqual(writes, { 'codeql.yml': ['security-events'], 'fusion-correctifs.yml': ['actions', 'contents'], 'publication-preversion.yml': ['contents'], 'publier-preversion.yml': ['contents'], 'surveillance.yml': ['issues'] });
+  for (const [name, text] of flows) assert.doesNotMatch(text, /write-all/u, name);
   const daily = read(`${folder}/surveillance.yml`);
   assert.equal(daily.match(/: write/gu).length, 1);
   const [, matrix] = daily.match(/controle: \[(.+)\]/u);

@@ -35,7 +35,7 @@
 - [x] T014 Exécuter les tests ciblés, la recette des trois moteurs avec HTTPS et les contrôles du volume synthétique. Comparer fixe et bonus avec 40 000 membres distincts et des écritures concurrentes dans le budget de 12 secondes. Vérifier la limite de deux publications simultanées. SC-001–SC-007.
 - [ ] T015 Faire relire l’implémentation et les droits en indépendant. Relier la preuve effectivement observée aux exigences et à la recette produit. Passer la CI applicable avant toute livraison. FR-001–FR-009.
 
-La revue indépendante du code et des droits a été effectuée. La CI hébergée de la révision combinée reste à exécuter avant promotion. [Recette locale et preuves](../../docs/quality/product-recipe.md#quiz-de-présentation-avec-bonus-de-vitesse)
+La revue indépendante du code et des droits a été effectuée. La CI hébergée de la révision combinée reste à exécuter avant promotion. [Recette locale et preuves](../../docs/interne/journal-des-essais.md#quiz-de-présentation-avec-bonus-de-vitesse)
 
 ## Dépendances et ordre d’exécution
 

@@ -2,9 +2,10 @@
 // Rend les raisons de refuser la fusion automatique : une liste vide veut dire « uniquement des correctifs x.y.Z, aucun paquet réservé ».
 import { isDeepStrictEqual } from 'node:util';
 
-/** Restent à une personne, avec tout ce dont ils dépendent : authentification, chiffrement, base de données, appels, et les outils qui jugent ou construisent. */
+/** Restent à une personne, avec tout ce dont ils dépendent : tout ce que le serveur exécute, les appels, et les outils qui jugent ou construisent. Un essai vérifie que rien n’est oublié de `server/`. */
 export const reserved = {
   jose: 'authentification', 'openid-client': 'authentification', '@peculiar/x509': 'chiffrement', 'reflect-metadata': 'chiffrement', pg: 'base de données',
+  ws: 'liaisons en direct', fflate: 'archives ouvertes par le serveur',
   // Notre serveur filtre les paramètres que ce client envoie : 2.26.3 en ajoute un, et la reconnexion à un appel serait refusée.
   'livekit-client': 'appels',
   // Un outil d’essai ou de construction piégé rendrait verte la CI qui le juge.

@@ -20,9 +20,13 @@ export function api(path, { method = 'GET', body, missing, denied } = {}) {
 export function pages(path, list = answer => answer, read = api) {
   const all = [];
   for (let page = 1; page <= 10; page += 1) {
-    const batch = list(read(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
+    const answer = read(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`), batch = list(answer);
+    if (!Array.isArray(batch)) throw new Error(`Réponse inattendue pour ${path}`);
     all.push(...batch);
-    if (batch.length < 100) return all;
+    if (batch.length < 100) {
+      if (Number.isInteger(answer.total_count) && all.length !== answer.total_count) throw new Error(`Réponse incomplète pour ${path}`);
+      return all;
+    }
   }
   throw new Error(`Trop de réponses pour ${path}`);
 }

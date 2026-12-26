@@ -15,12 +15,12 @@ REQUIRED = [
     '.claude/agents/enterprise-reviewer.md','.claude/agents/enterprise-security-reviewer.md',
     'docs/engineering/constitution.md','docs/engineering/bootstrap.md','docs/engineering/workflow.md',
     'docs/engineering/ci-contract.md','docs/engineering/profiles.md',
-    'docs/project/brief.md','docs/project/decisions.md','docs/architecture/overview.md','docs/adr/0000-template.md',
+    'docs/interne/brief.md','docs/interne/decisions.md','docs/architecture/overview.md','docs/adr/0000-template.md',
     'docs/security/policy.md','docs/security/threat-model.md','docs/security/controls.md',
     'docs/operations/runbook.md','docs/quality/definition-of-done.md','docs/quality/release-checklist.md',
-    'docs/plans/current.md','specs/README.md',
+    'docs/interne/plan-en-cours.md','specs/README.md',
     '.github/workflows/starter-checks.yml','.github/dependabot.yml','scripts/check_ci_gate.py',
-    'templates/ci-gate.yml','scripts/test_hook.cjs',
+    'scripts/test_hook.cjs',
 ]
 
 def check(root=ROOT):

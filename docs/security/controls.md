@@ -5,15 +5,15 @@ Statuts : À définir / Configuré / Exécuté (résultat daté) / Bloquant vér
 | ID | Objectif | Outil / périmètre | Preuve / date / commit | Statut | Responsable |
 |---|---|---|---|---|---|
 | SEC-01 | Inventaire des dépendances et SCA | `pnpm audit --audit-level high`, inventaire CycloneDX des dépendances d’exécution | 2026-11-29, aucune vulnérabilité connue signalée. Le job security reprend la commande au seuil élevé. | Exécuté localement le 2026-11-29. Contrôle configuré en CI | Projet |
-| SEC-02 | Analyse statique de sécurité | Semgrep, règles JavaScript et TypeScript sur `server/` et `src/` | 2026-11-29, voir la [recette](../quality/product-recipe.md). Semgrep 1.187.0 est configuré en CI. | Exécuté localement le 2026-11-29. Contrôle configuré en CI | Projet |
+| SEC-02 | Analyse statique de sécurité | Semgrep, règles JavaScript et TypeScript sur `server/` et `src/` | 2026-11-29, voir la [recette](../interne/journal-des-essais.md). Semgrep 1.187.0 est configuré en CI. | Exécuté localement le 2026-11-29. Contrôle configuré en CI | Projet |
 | SEC-03 | Détection de secrets | Gitleaks 8.30.1, copie des fichiers destinés au dépôt | 2026-11-29, aucune fuite détectée sur le périmètre scanné. Le job security vérifie l’historique Git. | Exécuté localement le 2026-11-29. Contrôle configuré en CI | Projet |
 | SEC-04 | Authentification et refus d’autorisation | Intégration HTTP et WebSocket, ouverture de liens | [Tests de collaboration](../../tests/product/collaboration.test.mjs) · [Recette navigateur](../../tests/browser/board.spec.mjs) | Exécuté localement | Projet |
-| SEC-05 | SBOM, intégrité, provenance et système d’exploitation | CycloneDX et SHA-256 pour le build local. Le paquet Windows vérifie son manifeste. Provenance hébergée et scan du runtime Linux à qualifier | `.local/build-record/` · [Recette du paquet](../quality/product-recipe.md#lecture-dune-grille-synchronisée) | SBOM et empreintes générés localement | Projet |
+| SEC-05 | SBOM, intégrité, provenance et système d’exploitation | CycloneDX et SHA-256 pour le build local. Le paquet Windows vérifie son manifeste. Provenance hébergée et scan du runtime Linux à qualifier | `.local/build-record/` · [Recette du paquet](../interne/journal-des-essais.md#lecture-dune-grille-synchronisée) | SBOM et empreintes générés localement | Projet |
 | SEC-06 | DAST sur une préproduction autorisée | Périmètre à définir sur l’installation partagée | [Runbook](../operations/runbook.md) | À définir | Exploitant à désigner |
-| SEC-07 | Frontières architecturales | Vérification des droits par compte, organisation, espace et tableau au niveau des API et du protocole. Qualification des frontières sur l’installation partagée à poursuivre | [Modèle de menaces](threat-model.md) · [Architecture](../architecture/overview.md) · [Recette des droits](../quality/product-recipe.md) | Vérifications locales exécutées dans leur périmètre | Projet |
+| SEC-07 | Frontières architecturales | Vérification des droits par compte, organisation, espace et tableau au niveau des API et du protocole. Qualification des frontières sur l’installation partagée à poursuivre | [Modèle de menaces](threat-model.md) · [Architecture](../architecture/overview.md) · [Recette des droits](../interne/journal-des-essais.md) | Vérifications locales exécutées dans leur périmètre | Projet |
 | SEC-08 | Scan régulier des versions en service | Chaque jour : dépendances, secrets, code, image reconstruite, dernière préversion publiée, relais, PostgreSQL ([règles](../operations/mises-a-jour.md)). Le système de l’image PostgreSQL n’est pas lisible par Trivy | Joué localement le 2026-12-26 : [lot 85](../../specs/018-experience-mural/lots/85-ci-et-mises-a-jour.md) | Configuré. Sans effet tant que les [réglages GitHub](../operations/reglages-github.md) ne sont pas faits | Exploitant à désigner |
 | SEC-09 | Restrictions des agents, CI et secrets | CI à permissions minimales, actions épinglées. Protection de branche et egress à vérifier sur l’installation | [CI](../../.github/workflows/product.yml) | CI configurée. Exécution hébergée et protection effective à vérifier | Projet |
-| SEC-10 | Restauration et incident | Sauvegarde restaurée dans un test isolé et dans le paquet local. Exercice d’incident partagé à préparer | [Test de reprise](../../tests/product/recovery.test.mjs) · [Dernière recette](../quality/product-recipe.md#lecture-dune-grille-synchronisée) · [Runbook](../operations/runbook.md) | Restauration exécutée localement | Projet |
+| SEC-10 | Restauration et incident | Sauvegarde restaurée dans un test isolé et dans le paquet local. Exercice d’incident partagé à préparer | [Test de reprise](../../tests/product/recovery.test.mjs) · [Dernière recette](../interne/journal-des-essais.md#lecture-dune-grille-synchronisée) · [Runbook](../operations/runbook.md) | Restauration exécutée localement | Projet |
 
 ## Classement invité de quiz
 
@@ -39,6 +39,22 @@ TM-082. Exécuté localement le 2026-12-24 sur l’image construite. [Tests](../
 | **EXC-06** · scan de l’image | CVE-2026-146838, élevée, `libc6 2.41-12+deb13u6` | Même faille et même version de la bibliothèque qu’EXC-02. Debian ne prévoit pas de correctif pour trixie. Les modules de conversion `gconv`, où elle se trouve, sont retirés de l’image ; Trivy signale encore la version du paquet. **Images de la version 1.0 seulement.** Empreinte de l’image : à inscrire ici au gel de la 1.0.0 (lot 86). | Aucun module `gconv` : `scripts/check-container.mjs` échoue s’il en reste un. Aucune langue installée. Reconstruire dès que Debian publie un correctif. **Ne couvre ni Node, ni PostgreSQL, ni les risques TM-080 à TM-090, et ne remplace pas la relecture de sécurité par une personne.** Toute autre faille haute ou critique demande un nouvel accord | Exploitation | Propriétaire du projet, 26 décembre 2026, 8 h 59 UTC, par écrit dans la session de pilotage `session_01MM9mMaUuJZ12YuVwifManv`. Question : « Acceptez-vous la faille CVE-2026-146838, et elle seule, pour la version 1.0, jusqu’au 24 mars 2027 ? » Réponse : « Oui pour la version 1.0 » | 24 mars 2027, ou le jour du correctif Debian s’il vient avant |
 
 Les exceptions expirées bloquent la promotion jusqu'à réexamen. Un mécanisme automatique doit vérifier la date et la portée des exceptions dans les formats choisis par la stack ; ce modèle Markdown ne fait pas ce contrôle tout seul.
+
+### Relais d’appels · failles de LiveKit
+
+**Aucune exception, aucun accord.** Option éteinte par défaut, jamais livrée dans une préversion. Relevé du 26 décembre 2026 par Trivy : LiveKit 1.13.11, neuf alertes hautes, huit failles. La version 1.14.1, dernière parue, en garde cinq. **Ne pas ouvrir le relais à Internet en l’état.**
+
+| CVE | Effet, d’après l’avis | Reste en 1.14.1 |
+|---|---|---|
+| CVE-2026-97044 | Un nom d’hôte très long occupe le processeur | Oui |
+| CVE-2026-97048, CVE-2026-97049 | Des en-têtes piégés occupent la mémoire | Oui |
+| CVE-2026-97050 | Un JSON piégé occupe processeur et mémoire | Oui |
+| CVE-2026-97053 | Un proxy HTTPS peut lire des demandes sortantes | Oui |
+| CVE-2026-78669 | Un client HTTP/2 occupe le processeur | Non |
+| CVE-2026-78661 | Une page HTML piégée occupe le processeur | Non |
+| CVE-2026-116591 | Des données zstd piégées arrêtent le programme | Non |
+
+**Exposition, lue dans la configuration, pas essayée.** L’entrée HTTP de LiveKit n’écoute que dans le pod (`127.0.0.1`, imposé par `group-call-init.mjs`) : il faut une session Canevif et un ticket d’appel pour l’atteindre, et le serveur filtre les paramètres. Les ports du son et de l’image, et TURN s’il est réglé, sont ouverts directement par l’exploitant : ce sont eux qu’il ne faut pas publier. Effet probable : appels coupés ou pod ralenti, Canevif compris, car il est dans le même pod. Suivi par la [surveillance quotidienne](../operations/mises-a-jour.md) ; mise à jour : tâche T103.
 
 ### EXC-05 · failles de Caddy
 

@@ -90,7 +90,7 @@ Found a vulnerability? Follow [SECURITY.md](SECURITY.md#english) and do not open
 
 **Known vulnerability**: CVE-2026-146838, high, in the image’s C library, with no Debian fix. No locale installed in the image triggers it. [Details and deadline](docs/security/controls.md) (in French).
 
-**Good to know**: `linux/amd64` image only, so no Apple Silicon or ARM; no automatic PostgreSQL failover; group calls need a single pod; no email is sent; uploaded files are not scanned for viruses.
+**Good to know**: an [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) processor is required (Intel Core since 2013, AMD since 2015, with AVX2), so no Apple Silicon or ARM; no automatic PostgreSQL failover; group calls need a single pod; no email is sent; uploaded files are not scanned for viruses.
 
 ## Contribute
 

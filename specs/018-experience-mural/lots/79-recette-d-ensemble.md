@@ -18,7 +18,7 @@ Mural : documentation publique seulement (`https://support.mural.co/s/article/�
 
 ## Tranché par le pilotage
 
-Décisions A-79.1 à A-79.7 de `docs/project/decisions.md` : collage sous la souris, post-it proposés d’abord, même couleur de pastille pour tous, bandeau du mode privé plus court, « Rejoindre » gardé.
+Décisions A-79.1 à A-79.7 de `docs/interne/decisions.md` : collage sous la souris, post-it proposés d’abord, même couleur de pastille pour tous, bandeau du mode privé plus court, « Rejoindre » gardé.
 
 **Reste au propriétaire** : laisser les visiteurs écrire en mode privé (lot 62). Recommandé : un lot à part, avec revue de sécurité.
 

@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 # Fiches et journaux datés : leurs liens décrivent l'état du dépôt à leur date.
-HISTORY = ('specs/', '.specify/', '.agents/', '.claude/', 'docs/quality/product-recipe.md')
+HISTORY = ('specs/', '.specify/', '.agents/', '.claude/', 'docs/interne/journal-des-essais.md')
 LINK = re.compile(r'\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)|(?:src|srcset|href)="([^"]+)"')
 FENCE = re.compile(r'^(```|~~~).*?^\1', re.M | re.S)
 

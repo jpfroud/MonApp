@@ -1,6 +1,7 @@
 # Verdict sur un rapport Semgrep : semgrep.py <rapport> <code de sortie> <version attendue>. Un rapport douteux est un échec.
 import json
 from pathlib import Path, PurePosixPath
+import subprocess
 import sys
 
 try:
@@ -16,7 +17,7 @@ if not all(isinstance(value, list) for value in (findings, errors, scanned)):
     sys.exit("Rapport Semgrep incomplet.")
 if not all(isinstance(path, str) for path in scanned):
     sys.exit("Cibles Semgrep invalides.")
-roots = set()
+roots, read = set(), set()
 for target in scanned:
     path = PurePosixPath(target)
     if path.is_absolute():
@@ -27,6 +28,12 @@ for target in scanned:
     if len(path.parts) < 2 or ".." in path.parts:
         sys.exit("Une cible Semgrep ne désigne pas un fichier du projet.")
     roots.add(path.parts[0])
+    read.add(path.as_posix())
+# Un fichier trop gros ou écarté par une règle d’exclusion quitterait l’analyse sans bruit.
+tracked = subprocess.run(["git", "ls-files", "-z", "server", "src"], capture_output=True, text=True, check=True).stdout.split("\0")
+missed = [path for path in tracked if path.endswith((".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx")) and path not in read]
+if missed:
+    sys.exit(f"Semgrep n’a pas lu {len(missed)} fichiers, dont {missed[0]}.")
 print(f"Semgrep : {len(scanned)} fichiers analysés, {len(findings)} alertes, {len(errors)} erreurs.")
 for error in errors[:5]:
     if isinstance(error, dict):

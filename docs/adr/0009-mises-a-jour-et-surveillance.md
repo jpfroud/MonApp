@@ -18,7 +18,7 @@ Le propriétaire demande une CI qui cherche les failles régulièrement, un proj
 | Délai avant une version neuve | [Oui, sauf sécurité](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference) | Oui |
 | Fusion automatique | À écrire | Fournie |
 
-**CodeQL.** Essayé ici le 26 décembre avec les règles par défaut : 12 signalements dans le JavaScript, lus un par un, aucun défaut réel. Il suit les données d’une fonction à l’autre et lit aussi les flux GitHub, ce que Semgrep ne fait pas. Le rendre bloquant demanderait d’accepter ces 12 signalements : cette décision n’est pas à l’agent. Le réglage par défaut de GitHub ne bloque que sur du nouveau et garde les détails privés, sans fichier à entretenir : il est proposé au propriétaire.
+**CodeQL.** Essayé ici le 26 décembre avec les règles par défaut : 12 signalements dans le JavaScript, lus un par un, aucun défaut réel. Il suit les données d’une fonction à l’autre et lit aussi les flux GitHub, ce que Semgrep ne fait pas. Le rendre bloquant demanderait d’accepter ces 12 signalements : cette décision n’est pas à l’agent. Il est donc joué chaque semaine et à chaque entrée dans `main`, sans bloquer (`codeql.yml`). Ses résultats vont dans l’onglet Security, visible des seules personnes qui peuvent écrire dans le dépôt.
 
 **Revue des dépendances de GitHub.** Écartée : `pnpm audit` contrôle déjà tout le verrou sur chaque PR, et `scripts/build-record.mjs` refuse déjà une licence non prévue.
 

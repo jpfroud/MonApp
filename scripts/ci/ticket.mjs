@@ -79,6 +79,8 @@ export function settle({ points, body }, call = api, list = pages) {
   const ours = list('issues?state=open&creator=github-actions%5Bbot%5D', answer => answer, call)
     .filter(issue => !issue.pull_request && issue.user?.login === 'github-actions[bot]' && issue.body?.includes(marker)).sort((a, b) => a.number - b.number);
   const [issue] = ours;
+  // Personne d’autre n’y écrit : un commentaire pourrait donner de fausses consignes à qui traite le ticket.
+  const lock = number => call(`issues/${number}/lock`, { method: 'PUT', body: { lock_reason: 'resolved' } });
   if (!points.length) {
     for (const { number } of ours) {
       call(`issues/${number}/comments`, { method: 'POST', body: { body: 'Tout est réglé : les contrôles du jour ont tous été joués et ne trouvent plus rien. Les réglages de sécurité de GitHub, que ce contrôle ne peut pas lire, sont à regarder à part.' } });
@@ -88,10 +90,10 @@ export function settle({ points, body }, call = api, list = pages) {
   }
   if (!issue) {
     const opened = call('issues', { method: 'POST', body: { title, body } });
-    // Personne d’autre n’y écrit : un commentaire pourrait donner de fausses consignes à qui traite le ticket.
-    call(`issues/${opened.number}/lock`, { method: 'PUT', body: { lock_reason: 'resolved' } });
+    lock(opened.number);
     return 'ouvert';
   }
+  if (issue.locked !== true) lock(issue.number);
   const known = new Set(pointsOf(issue.body)), added = points.filter(point => !known.has(point));
   if (body !== issue.body) call(`issues/${issue.number}`, { method: 'PATCH', body: { title, body } });
   if (added.length) call(`issues/${issue.number}/comments`, { method: 'POST', body: { body: `${added.length} point(s) nouveau(x) aujourd’hui. La liste ci-dessus est à jour.` } });

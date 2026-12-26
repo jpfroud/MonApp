@@ -17,4 +17,4 @@
 - [x] T007 Qualifier séparément le format et le volume sur les deux images exactes. Conserver l’effet d’une édition par le prédécesseur et les limitations observées.
 - [x] T008 Revue indépendante, build, Node, navigateur, analyse des droits, contrôles d’image et documentation des résultats effectifs. Les validations de promotion suivent les exigences de profil.
 
-[Résultats de la recette locale](../../docs/quality/product-recipe.md#navigation-conditionnelle-du-prototype)
+[Résultats de la recette locale](../../docs/interne/journal-des-essais.md#navigation-conditionnelle-du-prototype)
