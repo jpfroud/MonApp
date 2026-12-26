@@ -46,7 +46,7 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 
 | Mise à jour | Avis |
 |---|---|
-| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble, dans un petit lot. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
+| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble : tâche T103. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
 | `jose` 6.2.19, puis 6.3.1 | Oui, après lecture des changements : connexion d’entreprise |
 | `@playwright/test` 1.66.1 | Oui, seul : il change les trois navigateurs, et la répartition des parties est à remesurer |
 | `typescript` 7.1.2, `@vitejs/plugin-react` 6.4.0 | Oui, sans urgence |
@@ -64,7 +64,7 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 | Sept jours d’attente même pour un correctif de sécurité, sinon une personne | Fusion immédiate | Un paquet piraté se découvre d’ordinaire en quelques jours | `minimumAge` |
 | Outils d’essai et de construction réservés à une personne | Les laisser fusionner | Un outil piégé rendrait verte la CI qui le juge | `reserved` |
 | Bouton et surveillance partagent outil et accord (`accord.mjs`) | Deux copies | Un accord terminé finit partout le même jour | – |
-| CodeQL proposé, pas imposé | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
+| CodeQL chaque semaine, sans bloquer | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
 | Pas de signature de l’image | `actions/attest` | Demande de nouveaux droits au bouton, posé sur la branche par défaut : à faire après le passage à `main` | – |
 
 ## Contrôles

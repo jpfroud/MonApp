@@ -40,6 +40,22 @@ TM-082. Exécuté localement le 2026-12-24 sur l’image construite. [Tests](../
 
 Les exceptions expirées bloquent la promotion jusqu'à réexamen. Un mécanisme automatique doit vérifier la date et la portée des exceptions dans les formats choisis par la stack ; ce modèle Markdown ne fait pas ce contrôle tout seul.
 
+### Relais d’appels · failles de LiveKit
+
+**Aucune exception, aucun accord.** Option éteinte par défaut, jamais livrée dans une préversion. Relevé du 26 décembre 2026 par Trivy : LiveKit 1.13.11, neuf alertes hautes, huit failles. La version 1.14.1, dernière parue, en garde cinq. **Ne pas ouvrir le relais à Internet en l’état.**
+
+| CVE | Effet, d’après l’avis | Reste en 1.14.1 |
+|---|---|---|
+| CVE-2026-97044 | Un nom d’hôte très long occupe le processeur | Oui |
+| CVE-2026-97048, CVE-2026-97049 | Des en-têtes piégés occupent la mémoire | Oui |
+| CVE-2026-97050 | Un JSON piégé occupe processeur et mémoire | Oui |
+| CVE-2026-97053 | Un proxy HTTPS peut lire des demandes sortantes | Oui |
+| CVE-2026-78669 | Un client HTTP/2 occupe le processeur | Non |
+| CVE-2026-78661 | Une page HTML piégée occupe le processeur | Non |
+| CVE-2026-116591 | Des données zstd piégées arrêtent le programme | Non |
+
+**Exposition, lue dans la configuration, pas essayée.** L’entrée HTTP de LiveKit n’écoute que dans le pod (`127.0.0.1`, imposé par `group-call-init.mjs`) : il faut une session Canevif et un ticket d’appel pour l’atteindre, et le serveur filtre les paramètres. Les ports du son et de l’image, et TURN s’il est réglé, sont ouverts directement par l’exploitant : ce sont eux qu’il ne faut pas publier. Effet probable : appels coupés ou pod ralenti, Canevif compris, car il est dans le même pod. Suivi par la [surveillance quotidienne](../operations/mises-a-jour.md) ; mise à jour : tâche T103.
+
 ### EXC-05 · failles de Caddy
 
 Relevé gardé pour mémoire. Aucune préversion publiée n’a contenu ni téléchargé Caddy ; seul un bloc de commandes d’essai l’a fait, et `canevif.ps1` le remplace. **Limite** : sur le seul PC qui a joué ce bloc, `canevif.ps1 -Retour` relance ce Caddy avec l’ancienne version, ouvert à ce PC seulement ; le script et le guide le disent.

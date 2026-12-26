@@ -15,7 +15,11 @@ updates:
     groups:
       # Un paquet entre dans le premier groupe qui lui convient.
       reserves:
-        patterns: [jose, openid-client, '@peculiar/*', reflect-metadata, pg, livekit-client]
+        patterns: [jose, openid-client, '@peculiar/*', reflect-metadata, pg]
+        update-types: [patch, minor]
+      # Seul, et jamais fusionné sans personne : notre serveur refuse un paramètre que 2.26.3 ajoute (tâche T103).
+      appels:
+        patterns: [livekit-client]
         update-types: [patch, minor]
       # Outils qui jugent ou construisent : à une personne aussi.
       outils:

@@ -9,6 +9,7 @@ Rien de planifié ne tourne avant que la v3 soit dans la branche de référence,
 | Chaque PR | Tous les contrôles, résumés par `CI Success` | `product.yml` |
 | Chaque jour | Failles et retards, même sans commit | `surveillance.yml` |
 | Le samedi | Passe complète : trois navigateurs, serveur, Kubernetes, Windows | `product.yml` |
+| Le dimanche, et à chaque entrée dans `main` | Analyse plus profonde du code, sans blocage, résultats privés dans l’onglet **Security** | `codeql.yml` |
 | Le lundi | Mises à jour proposées par Dependabot | `dependabot.yml` |
 | Après chaque CI verte d’une PR de Dependabot | Fusion des correctifs | `fusion-correctifs.yml` |
 

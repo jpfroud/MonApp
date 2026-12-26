@@ -27,7 +27,7 @@ Ouvrir [Advanced Security](https://github.com/jpfroud/MonApp/settings/security_a
 - **Dependabot alerts** et **Dependabot security updates** ;
 - la détection de secrets (**Secret scanning** ou **Secret Protection**), puis **Push protection**.
 
-Conseillé, au même endroit : **CodeQL analysis**, **Set up**, **Default**. Il montrera 12 signalements déjà lus, sans défaut réel ([détail](../adr/0009-mises-a-jour-et-surveillance.md)).
+Ne pas appuyer sur **Set up** à côté de **CodeQL analysis** : il est déjà fourni par un fichier, et l’onglet **Security** montrera ses 12 signalements, déjà lus, sans défaut réel.
 
 ## 5. Vérifier
 
