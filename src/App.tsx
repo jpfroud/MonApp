@@ -231,7 +231,6 @@ import { normalizeObjectLink } from '../server/object-link.mjs';
 import PrototypeLinkControl, { prototypeLinkDefinition, type PrototypeLinkDefinition, type PrototypeLinkSource } from './PrototypeLinkControl';
 import Presentation from './Presentation';
 import Celebration from './Celebration';
-import Snow from './snow/Snow';
 import { sourceLabel, stepLabel } from './outline/step-label';
 import StepInstruction from './presentation/StepInstruction';
 import type { InstructionContent } from './presentation/instruction-text';
@@ -21783,7 +21782,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (reached) setTool('select');
             return reached;
           }}
-          background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
+          snowing={snowing} background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
             let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');
@@ -21898,7 +21897,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </div>
         <BoardReactions reactions={shownReactions}/>
         <Celebration reactions={shownReactions}/>
-        {snowing && <Snow/>}
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} cursors={cursorLayer.overlay} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">{t('Chargement des objets du tableau…')}</p></div>}
         {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compactBoard ? t('Touchez le post-it, en bas, pour écrire votre première idée.') : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}

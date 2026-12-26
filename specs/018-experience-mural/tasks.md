@@ -211,6 +211,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T108 Version 1.0.1 : un texte validé pendant le mode privé, mais arrivé au serveur après sa fin, s’enregistre et se montre. Joindre à l’envoi la manche en cours, et le rendre à son auteur si elle est finie. Comprendre aussi l’échec local de `connector-cells.spec.mjs:51` ([relevé](lots/86-depot-professionnel.md#saisie-et-création-rejouées-sous-charge))
 - [ ] T109 [Lot 88](lots/88-version-1-0-1.md) : préparer la 1.0.1. T105, T107 et la partie produit de T108 corrigées ; T106 et `connector-cells:51` sans cause établie ; T103 et T104 en partie
 - [x] T110 [Lot 89](lots/89-premieres-mises-a-jour.md) : avis sur les premières PR de Dependabot, `jose` 6.3.1, moins de bruit, CI continue essayée en vrai
+- [x] T111 [Lot 90](lots/90-neige.md) : de vrais flocons, qui tombent dans le tableau et le suivent
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

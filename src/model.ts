@@ -1078,6 +1078,8 @@ export interface CanvasProps {
   onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onVideoRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onPresence: (point: Point | null) => void;
+  /** Neige devant les objets, pour soi seul. */
+  snowing?: boolean;
   onViewCenter?: (point: Point, zoom: number) => void;
   /** Faux quand le tableau a des objets et que la vue n’en montre aucun. */
   onContentInView?: (shown: boolean) => void;
