@@ -69,10 +69,11 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 
 ## Contrôles
 
-- `tests/product/dependency-merge.test.mjs` : une fusion permise, plus de trente refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
+- `tests/product/dependency-merge.test.mjs` : une fusion permise, une quarantaine de refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
 - `tests/product/daily-watch.test.mjs` : accord et sa date, ticket unique, muet et neutralisé, réglages, actions figées par SHA, droits des flux.
 - Les huit contrôles joués ici pour de vrai. Le tri lu sur la vraie PR nº 6 : refusée, car la branche n’est pas protégée.
-- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés sans nouvelle relecture. Une relecture humaine reste à faire.
+- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés. Seconde relecture par un agent neuf : aucun bloquant, cinq importants. Quatre corrigés, sans troisième relecture ; reste le cinquième, déjà écrit en TM-069 : qui pousse sur `codex/canevif-suite-v3` choisit ce que le bouton de publication exécute. Une relecture humaine reste à faire.
+- **Trou trouvé et fermé :** Semgrep écartait sans le dire `src/App.tsx`, trop gros (1,6 Mo). Il est lu, sans signalement, et un fichier non lu fait maintenant échouer le contrôle.
 
 ## Limites
 
