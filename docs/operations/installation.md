@@ -386,6 +386,8 @@ Il n’est pas utile de les signaler.
 
 - **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
 - **Cellule modifiée par deux personnes à la fois** : si la vôtre est refusée après que vous l’avez quittée, votre texte n’est plus que dans un message, qui s’efface. *En attendant* : le recopier avant de fermer ce message.
+- **Visiteur, dans une zone en grille** : après un post-it, **Tab** n’ouvre pas le suivant, et ce que l’on tape ensuite n’est pas écrit. Le premier texte est bien enregistré. *En attendant* : double-cliquer sur le post-it suivant.
+- **Visiteur qui tape pendant une coupure de sa liaison** (réseau, serveur redémarré) : les lettres tapées pendant la coupure ne sont pas prises, et rien ne le dit. Les membres ne sont pas concernés. *En attendant* : attendre le retour de « En direct » avant de continuer, puis relire sa note.
 
 **Une commande surprend**
 
@@ -396,8 +398,12 @@ Il n’est pas utile de les signaler.
 - **Cellule d’une copie liée, modifiée juste avant la fin du mode privé, liaison lente** : si elle arrive au serveur après la fin, elle s’enregistre et tout le monde la voit. Un texte écrit ailleurs, lui, vous revient. *En attendant* : ne pas écrire dans une copie liée, pendant le mode privé, ce qui doit rester privé.
 - **Stockage du navigateur bloqué dès l’ouverture d’un tableau** : le tableau reste en lecture, sans message. *En attendant* : fermer les autres onglets de Canevif, ou redémarrer le navigateur, puis rouvrir le tableau.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
+- **Outil glissé depuis la barre juste après avoir créé un objet, avec le moteur de Safari** : il est arrivé une fois, dans un essai automatique, que rien ne se pose. Cause non établie, rien ne se perd. *En attendant* : refaire le geste.
+- **Plusieurs objets déplacés ensemble, ou un même objet deux fois de suite** : chez les autres, une partie peut repasser un instant par son ancienne place, puis se poser au bon endroit. Rien ne se perd.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
+- **« Seuls les animateurs peuvent déverrouiller », réseau lent** : si l’on clique ailleurs juste après ce choix sur un objet déjà verrouillé, il peut se retrouver déverrouillé, sans message. *En attendant* : attendre que le cadenas change, et vérifier le verrou.
+- **Tout annuler puis tout rétablir après avoir créé une forme et écrit dedans** : la forme revient sans son texte, avec un message. *En attendant* : le réécrire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
