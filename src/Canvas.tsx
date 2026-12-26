@@ -7918,7 +7918,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     let failure = t('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
     if (!task.signal.aborted) {
       try {
-        if (gridId) {
+        // Un visiteur n’ajoute rien à une grille : la page lui rend le post-it vide suivant.
+        if (gridId && !current.current.freeNotesOverGrids) {
           if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {
@@ -11275,7 +11276,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
     && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
     && !richTextReadOnly && !edit.rich.conflicted
-    && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
+    && (!sequenceGrid || props.freeNotesOverGrids || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
