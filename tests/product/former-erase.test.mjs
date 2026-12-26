@@ -13,12 +13,12 @@ const item = (name, label, spec = {}) => ({ metadata: { name, labels: { 'app.kub
 const pod = more => ({ template: { spec: more } });
 const cards = ['canevif-aaaaaaaaaa', `${old}-postgres-bbbbbbbbbb`];
 
-function erase({ answer = 'EFFACER\n', step = 'passe', oldSize = 0, users = 3, stopped = 100, stuck = '', env = '', copied = 0, backup = 0, pods = [], after = '' } = {}) {
+function erase({ answer = 'EFFACER\n', step = 'passe', oldSize = 0, users = 3, stopped = 100, stuck = '', env = '', copied = 0, backup = 0, pods = [], jobs = [], after = '' } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'canevif-effacer-'));
   const objects = {
     deployment: [item(old, old, { replicas: 0, ...pod({ containers: [{ envFrom: [{ configMapRef: { name: cards[0] } }] }] }) }), item('canevif', 'canevif', { replicas: 1, ...pod({ containers: [{ envFrom: [{ configMapRef: { name: 'canevif-cccccccccc' } }] }] }) })],
     statefulset: [item(`${old}-postgres`, `${old}-postgres`, { replicas: oldSize, ...pod({ volumes: [{ configMap: { name: cards[1] } }] }) })],
-    cronjob: [item(`${old}-postgres-sauvegarde`, `${old}-postgres-sauvegarde`)], job: [], networkpolicy: [item(old, old)], poddisruptionbudget: [],
+    cronjob: [item(`${old}-postgres-sauvegarde`, `${old}-postgres-sauvegarde`)], job: jobs, networkpolicy: [item(old, old)], poddisruptionbudget: [],
     // Mêmes étiquettes, autres noms : ils sont à quelqu’un d’autre.
     persistentvolumeclaim: [item(`${old}-data`, old), item(`${old}-postgres`, `${old}-postgres`), item(`${old}-archives`, old), item('a-nous', old)],
     configmap: [...cards, 'canevif-cccccccccc', 'canevif-aaaaaaaaaa-a-nous'].map(name => item(name, 'canevif')), pod: pods,
@@ -35,6 +35,7 @@ arret_de_lancienne() { echo '${stopped}'; }
 k() {
   local genres=\${2:-}
   case "$*" in
+    'delete job -l app.kubernetes.io/name=canevif-copie'*) echo "$*" >> "$journal"; jq '.job |= map(select(.metadata.labels["app.kubernetes.io/name"] != "canevif-copie"))' "$fichier" > "$fichier.neuf"; mv "$fichier.neuf" "$fichier" ;;
     delete*) echo "$*" >> "$journal"
       if [ '${stuck}' != oui ]; then for un in "$@"; do case $un in */*) jq --arg g "\${un%%/*}" --arg n "\${un#*/}" 'if .[$g] then .[$g] |= map(select(.metadata.name != $n)) else . end' "$fichier" > "$fichier.neuf"; mv "$fichier.neuf" "$fichier" ;; esac; done; fi ;;
     'auth can-i'* | create*) ;;
@@ -71,6 +72,14 @@ test('a volume that stays is named, and the installation is not declared erased'
   assert.equal(status, 1, said);
   assert.match(said, /est encore là/u);
   assert.doesNotMatch(orders, /delete configmap canevif-passage/u);
+});
+
+test('what a failed check left behind does not pass for another program', () => {
+  const reads = item('controle-ancien', 'canevif-copie', pod({ volumes: [{ persistentVolumeClaim: { claimName: `${old}-postgres` } }] }));
+  const { status, said } = erase({ jobs: [reads] });
+  assert.equal(status, 0, said);
+  // Pendant un passage, une copie en cours n’est pas un reste.
+  assert.doesNotMatch(erase({ jobs: [reads], step: 'ouverture' }).orders, /canevif-copie/u);
 });
 
 test('a former database that ran after the copy goes only once someone looked at it', () => assert.match(erase({ stopped: 300, env: 'ANCIENNE_VUE=1' }).orders, /etape=efface/u));

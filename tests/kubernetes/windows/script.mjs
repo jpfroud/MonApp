@@ -587,6 +587,27 @@ test('-EffacerAncienNom : refuse au moindre doute, demande un accord exact, puis
   assert.deepEqual(leftovers(), []);
 });
 
+test('-EffacerAncienNom, après une version de plus au nouveau nom : le retour reste possible, et un refus ne promet pas une sortie qui n’existe pas', async () => {
+  const names = await former(), [data, base] = names;
+  for (const version of ['bbbbbbb', 'ccccccc']) { const done = await play(version); assert.equal(done.code, 0, done.output); }
+  const erase = async () => { typed = 'EFFACER\n'; const done = await play('ccccccc', '-EffacerAncienNom'); typed = '\n\n'; return done; };
+  const lus = { [base]: 'base=7723521651232981024\njour=26/12/2026 a 08:10 UTC\narret=1800000000\ncotes=0\netat=lu', [data]: 'cle=c1e\netat=lu' };
+  // L’ancienne base a servi depuis la copie : -Retour ne mène plus à elle.
+  change({ espaces: { canevif: { ...place(), lus, nee: 1799999999 } } });
+  const refused = await erase();
+  assert.equal(refused.code, 1, refused.output);
+  assert.match(refused.output, /a changé après le passage[^]*Les laisser : ils ne gênent pas/u);
+  assert.doesNotMatch(refused.output, /-Retour jusqu'au bout/u);
+  assert.deepEqual(place().volumes, [...names, 'canevif-postgres']);
+  change({ espaces: { canevif: { ...place(), nee: undefined } } });
+  const erased = await erase();
+  assert.equal(erased.code, 0, erased.output);
+  assert.deepEqual([place().volumes, state().avant], [['canevif-postgres'], `bbbbbbb-${port}`]);
+  const back = await play('ccccccc', '-Retour');
+  assert.equal(back.code, 0, back.output);
+  assert.deepEqual([cluster().pose.version, cluster().pose.famille, place().volumes], [`bbbbbbb-${port}`, 'canevif', ['canevif-postgres']]);
+});
+
 test('-MettreAJour reconnaît l’installation en place, à un ou plusieurs pods, et n’en crée pas une autre', async () => {
   publication.clear();
   publication.publish('1.0.1', '2026-12-26T10:00:00Z', join(root, '1.0.1'));

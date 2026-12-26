@@ -117,7 +117,14 @@ if [ -e /de/visitor-link-key ]; then cle=$(sha256sum < /de/visitor-link-key | cu
 echo etat=lu
 '@
 # Un retour complet remplace l'ancienne base par celle d'aujourd'hui, et met de côté ce qu'elle contenait : l'effacement le compte ensuite.
-function Retour-Entier { return "Pour continuer : lancer canevif-kubernetes.ps1$option -Retour jusqu'au bout, y regarder ce que vous voulez garder, relancer -Retour pour revenir ici, puis -EffacerAncienNom." }
+function Retour-Entier {
+  $gardee = (Lire-Etat).avant
+  $ancienne = $false
+  if ($gardee) { try { $ancienne = (Famille-De $gardee) -eq $ancienNom } catch { } }
+  # -Retour mène à une version au nouveau nom : il ne reprendrait jamais l'ancien volume, et le même refus reviendrait.
+  if (-not $ancienne) { return "La version gardée pour -Retour ne se sert plus de ces volumes : ce script ne peut donc ni les reprendre, ni les effacer sans risque. Les laisser : ils ne gênent pas Canevif et ne prennent que de la place." }
+  return "Pour continuer : lancer canevif-kubernetes.ps1$option -Retour jusqu'au bout, y regarder ce que vous voulez garder, relancer -Retour pour revenir ici, puis -EffacerAncienNom."
+}
 function Lire-Ancien-Volume([string]$volume, $pod, [string]$outil) {
   $lu = Jouer-Sur-Volumes "controle-$volume" $pod $outil $lectureDeVolume $volume ''
   Kube @('-n', $espace, 'delete', 'pod', "controle-$volume", '--ignore-not-found', '--wait=true') | Out-Null

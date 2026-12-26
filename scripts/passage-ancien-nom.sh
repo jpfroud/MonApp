@@ -616,6 +616,8 @@ effacer() {
   [ -n "$espace" ] || arreter 'donner l’espace de noms : ESPACE=…'
   a configmap canevif-passage || arreter "aucun passage fait par ce script dans « $espace » : rien n’a été effacé. Sous Windows : canevif-kubernetes.ps1 -EffacerAncienNom."
   a deployment canevif || arreter 'la nouvelle application n’existe pas : rien n’a été effacé.'
+  # Une fois passé, il ne reste d’une copie ou d’un contrôle raté que son Job : il cite l’ancien volume et passerait pour un autre programme.
+  case $(etat etape) in passe | efface) k delete job -l app.kubernetes.io/name=canevif-copie --cascade=foreground > /dev/null || arreter 'le reste d’un contrôle n’a pas pu être retiré : rien n’a été effacé.' ;; esac
   encore=$(doute); [ -z "$encore" ] || arreter "$encore : rien n’a été effacé."
   for droit in deployments statefulsets cronjobs jobs networkpolicies poddisruptionbudgets persistentvolumeclaims configmaps secrets; do
     k auth can-i delete "$droit" > /dev/null 2>&1 || arreter "droit manquant dans « $espace » : delete $droit. Rien n’a été effacé."
