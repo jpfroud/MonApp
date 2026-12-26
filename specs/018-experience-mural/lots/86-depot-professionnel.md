@@ -2,7 +2,7 @@
 
 **But.** Tâche T101. Demande du propriétaire, 26 décembre 2026 : « je pense qu'on peut partir sur une vraie version et mettre le repo à jour en niveau README comme si le produit était fini. Je ne veux plus de trucs de recettes ou des mots qui sont restés sur un repo de travail. Je veux quelque chose de professionnel qui montre en un clic, en un coup d'œil, ce que fait le projet, les commandes pour le tester rapidement, etc., etc. »
 
-**État.** Étape 1 livrée. Étape 2 : version 1.0.0 en cours de gel.
+**État.** Livrée, à publier par le propriétaire.
 
 ## Étape 1 · Résultat
 
@@ -122,3 +122,9 @@ Passe `51951025403`, seul échec : `table-kanban.spec.mjs:361`, sous WebKit. **N
 - **Lecture du code**, par un agent : aucune boucle ni aucun calcul long atteignable sur ce chemin. `App.tsx` et `Canvas.tsx` n’ont été lus que par extraits. Piste non écartée : une chaîne de rendus par microtâches (`src/use-command-queue.ts`), sans chemin trouvé. Un arrêt du processus WebKit lui-même est possible, sans preuve non plus.
 
 Avec l’accord du pilotage, le travail échoué est relancé une seule fois. S’il échoue de nouveau, la 1.0.0 n’est pas publiée.
+
+**Relancé le 26 décembre 2026 : vert**, 443 parcours réussis. La passe `51951025403` est verte entière, à sa seconde tentative.
+
+### Préparation du bouton, jouée contre le vrai GitHub
+
+Sans rien publier, sur une fusion simulée de la PR nº 5 : image gardée par GitHub reprise, empreinte recalculée et retrouvée au registre, passe citée verte, failles relevées de nouveau, cinq fichiers et leurs sommes. L’étiquette `v1.0.0` est prévue sur `2521c7e5` lui-même. L’ancien bouton et le nouveau préparent la même version. **Pas joué :** la mise en ligne, que GitHub réserve au propriétaire ; s’il refuse l’étiquette sur ce commit, elle va sur la branche par défaut et la page le dit.
