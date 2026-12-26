@@ -114,8 +114,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
     const sender = createMotionSender({
       ready: () => moves.current && Boolean(live.current),
       busy: () => false,
-      send: ({ at, kept, ...message }) => {
-        const motion = { type: 'visitor-motion' as const, ...message, ...(keeps.current && kept && { kept }), ...(timed.current && at !== undefined && { at }) };
+      send: ({ at, kept, dropped, ...message }) => {
+        const motion = { type: 'visitor-motion' as const, ...message, ...(keeps.current && { ...(kept && { kept }), ...(dropped && { dropped }) }), ...(timed.current && at !== undefined && { at }) };
         // Le serveur ferme la liaison d’un message plus long : un grand choix bouge à l’enregistrement.
         if (JSON.stringify(motion).length <= messageBytes) live.current?.send(motion);
       },

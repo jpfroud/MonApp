@@ -20,7 +20,8 @@ export type MotionShape = { kind: 'at' | 'turn' | 'scale' | 'stretch' | 'route';
 export type Motion = { ids: string[]; from: number[] } & MotionShape;
 /** `at` : heure du geste, dite par un serveur récent. */
 type StartedMotion = Motion & { id: number; key: number; at?: number };
-export type MotionFrame = { started: StartedMotion[]; moved: [id: number, values: MotionShape['values'], at?: number][]; ended: number[]; /** Gestes finis dont la place est gardée : l’objet y reste jusqu’à son enregistrement. */ kept?: number[]; reset?: boolean };
+export type MotionFrame = { started: StartedMotion[]; moved: [id: number, values: MotionShape['values'], at?: number][]; ended: number[]; /** Gestes finis dont la place est gardée : l’objet y reste jusqu’à son enregistrement. */ kept?: number[];
+  /** Gestes lâchés dont l’auteur attend la réponse : leur place enregistrée l’emporte dès qu’elle est peinte. */ dropped?: number[]; reset?: boolean };
 
 const handles = ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'] as const;
 export const scaleValues = (handle: SelectionHandle | SelectionSide, end: Point, { x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
@@ -150,7 +151,7 @@ export function motionStands(object: BoardObject, start: string | number[]) {
 export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay = 80, painting: () => () => boolean = () => () => true) {
   type Stream = StartedMotion & { shown: MotionShape; track: Track<MotionShape['values']>; heardAt: number; leaving?: boolean;
     /** Tracé d’une ligne au début du geste, tel que cette page le connaissait. */ route?: string;
-    /** Lâché à sa nouvelle place, que le tableau peint ne montre pas encore. */ unsaved?: boolean };
+    /** Lâché à sa nouvelle place, que le tableau peint ne montre pas encore. */ unsaved?: boolean; dropped?: boolean; /** Sa place enregistrée est peinte : il se retire. */ settled?: boolean };
   const streams = new Map<number, Stream>();
   /** Le premier mouvement d’un geste profite de ce que les autres ont appris du réseau. */
   const nextDelay = createDelays();
@@ -176,6 +177,10 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
         const anchor = positions.get(ids[0]);
         if (anchor && stream.kind === 'route') stream.route ??= JSON.stringify(anchor);
         if (stream.unsaved && (!anchor || mine.has(anchor.id) || motionStands(anchor, stream.route ?? from))) stream.unsaved = false;
+        if (stream.dropped && !stream.settled && anchor && !mine.has(anchor.id) && motionStands(anchor, stream.route ?? from)) {
+          stream.settled = stream.leaving = true;
+          leave([stream], () => true);
+        }
         if (shown.kind === 'places') {
           ids.forEach((id, index) => {
             const object = positions.get(id);
@@ -278,7 +283,7 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
 
   return {
     overlay, clear,
-    receive({ started, moved, ended, kept: saved = [], reset }: MotionFrame) {
+    receive({ started, moved, ended, kept: saved = [], dropped = [], reset }: MotionFrame) {
       const heardAt = performance.now();
       const kept = new Set(started.map(({ id }) => id));
       const gone = reset ? [...streams.keys()].filter(id => !kept.has(id)) : ended;
@@ -293,10 +298,13 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
       }
       for (const [id, values, at = heardAt] of moved) {
         const stream = streams.get(id);
-        if (!stream || !matches(stream, values)) continue;
+        // Sa place enregistrée est peinte : un rappel de l’ancienne ne l’y ramène pas.
+        if (stream) stream.heardAt = heardAt;
+        if (!stream || stream.dropped || !matches(stream, values)) continue;
         stream.track.push(values, at, heardAt);
-        Object.assign(stream, { values, heardAt });
+        stream.values = values;
       }
+      for (const id of dropped) { const stream = streams.get(id); if (stream) stream.dropped = true; }
       const leaving = gone.flatMap(id => streams.get(id) ?? []);
       for (const stream of leaving) Object.assign(stream, { leaving: true, unsaved: saved.includes(stream.id) });
       if (leaving.length) leave(leaving, painting());

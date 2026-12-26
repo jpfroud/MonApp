@@ -596,8 +596,9 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         const ended = [...motions.keys()].filter(id => !streams.has(id));
         const started = [];
         const moved = [];
+        const dropped = [];
         let bytes = 0;
-        for (const [id, { key, ids, from, kind, values, at }] of streams) {
+        for (const [id, { key, ids, from, kind, values, at, dropped: released }] of streams) {
           if (motions.get(id) === values) continue;
           const timed = at !== undefined;
           const entry = motions.has(id) ? timed ? [id, values, at] : [id, values] : { id, key, ids, from, kind, values, ...(timed && { at }) };
@@ -607,10 +608,11 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
           if (bytes + weight > motionBytes) { settled = false; break; }
           bytes += weight;
           (motions.has(id) ? moved : started).push(entry);
+          if (released) dropped.push(id);
         }
         if (!ended.length && !started.length && !moved.length) continue;
         const stays = ended.filter(id => board.keptMotions.has(id));
-        if (!offer(JSON.stringify({ type: 'visitor-motions', started, moved, ended, ...(stays.length && { kept: stays }), ...(ended.length && paintedFirst(boardId)) }))) { settled = false; continue; }
+        if (!offer(JSON.stringify({ type: 'visitor-motions', started, moved, ended, ...(stays.length && { kept: stays }), ...(dropped.length && { dropped }), ...(ended.length && paintedFirst(boardId)) }))) { settled = false; continue; }
         for (const id of ended) motions.delete(id);
         for (const { id, values } of started) motions.set(id, values);
         for (const [id, values] of moved) motions.set(id, values);

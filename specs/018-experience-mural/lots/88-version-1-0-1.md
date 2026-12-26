@@ -21,6 +21,8 @@
 
 `late-answers-screen.spec.mjs` relève chaque image de l’auteur et d’une autre personne, réponses retardées de 700 ms et 1,4 s : supprimer, annuler, rétablir, déplacer. Une seule transition à chaque fois, aucun défaut trouvé.
 
+**Régression de ce lot, corrigée avant publication.** La passe `52012595310` a montré qu’une note lâchée dans une grille restait, chez les autres, là où elle avait été lâchée tant que l’auteur attendait sa réponse. La page qui déplace annonce maintenant le lâcher (`dropped`) : la place enregistrée l’emporte dès qu’elle est peinte. Essai existant, `auto-grid-area.spec.mjs:250`, et deux essais produit nouveaux.
+
 ## Pas corrigé, ou pas établi
 
 - **T106, page figée sous WebKit : cause non établie.** Les fichiers partagés sont trop gros pour une lecture entière : un agent a lu les passages de ce chemin, pas tout `App.tsx` ni tout `Canvas.tsx`. File de commandes, reprises, effets et publication se terminent. Les deux défauts trouvés en chemin (`reach`, stockage local) sont corrigés, mais aucun n’explique le relevé. Pour trancher : un battement de la page et un autre d’un Worker, envoyés au serveur pendant ce parcours.

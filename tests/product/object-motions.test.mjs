@@ -308,6 +308,20 @@ test('une place lâchée se dit gardée, un geste abandonné non, et une base le
   assert.equal(abandoned.kept, undefined);
 });
 
+test('un geste lâché le dit une fois à tous, et à qui arrive ensuite', () => {
+  const motions = createObjectMotions();
+  assert.deepEqual(motionInput({ key: 1, dropped: true }, 20), { key: 1, dropped: true });
+  motions.update('jo', 'onglet', { key: 1, ids: ['a'], from: [0, 0, 1, 1, 0], kind: 'at', values: [5, 5] }, 0);
+  const [{ id }] = motions.flush(0, () => true).started;
+  motions.update('jo', 'ailleurs', { key: 1, dropped: true }, 50);
+  assert.equal(motions.flush(50, () => true), null);
+  motions.update('jo', 'onglet', { key: 1, dropped: true }, 100);
+  assert.deepEqual(motions.flush(100, () => true), { type: 'object-motions', started: [], moved: [[id, [5, 5]]], ended: [], dropped: [id] });
+  motions.update('jo', 'onglet', { key: 1, dropped: true }, 150);
+  assert.equal(motions.flush(150, () => true), null);
+  assert.deepEqual(motions.current().dropped, [id]);
+});
+
 test('a paused or expired move asks for no reading', () => {
   const motions = createObjectMotions();
   const begin = (owner, ids, time) => motions.update(owner, owner, { key: 1, ids, from: [0, 0, 1, 1, 0], kind: 'at', values: [1, 1] }, time);

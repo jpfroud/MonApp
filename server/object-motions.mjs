@@ -66,7 +66,7 @@ export function motionInput(input, byteLength) {
   if (key === undefined) return { ...kept };
   if (!Number.isSafeInteger(key) || key < 0) return undefined;
   if (ids === undefined) {
-    if (kind === undefined) return { key };
+    if (kind === undefined) return { key, ...(input.dropped === true && { dropped: true }) };
     return typeof kind === 'string' ? { key, kind, values } : undefined;
   }
   if (!Array.isArray(ids) || !ids.length || ids.length > motionIdLimit || !ids.every(id => typeof id === 'string' && idPattern.test(id))
@@ -103,6 +103,8 @@ export function createObjectMotions() {
     streams.delete(owner);
   }
   const start = ({ id, key, ids, from, kind, values, at }) => ({ id, key, ids, from, kind, values, ...(at !== undefined && { at }) });
+  /** Gestes lâchés, parmi ceux que montre cet envoi : la place enregistrée l’emporte dès qu’elle arrive. */
+  const droppedIn = given => { const dropped = given.filter(stream => stream.dropped).map(({ id }) => id); return dropped.length ? { dropped } : {}; };
   const shown = () => [...streams.values()].filter(({ published }) => published);
 
   return {
@@ -124,6 +126,8 @@ export function createObjectMotions() {
           if (!values) return;
           if (JSON.stringify(values) !== JSON.stringify(stream.values)) Object.assign(stream, { values, at, dirty: true });
         }
+        // Redit avec ses valeurs : un visiteur l’apprend aussi.
+        if (input.dropped && !stream.dropped) Object.assign(stream, { dropped: true, values: [...stream.values], dirty: true });
         stream.expiresAt = time + motionLifetime;
         return;
       }
@@ -145,6 +149,7 @@ export function createObjectMotions() {
     flush(time, allows) {
       const started = [];
       const moved = [];
+      const sent = [];
       for (const [owner, until] of pauses) if (until <= time) pauses.delete(owner);
       const interval = streams.size > crowd ? crowdInterval : 0;
       let room = frameLimit;
@@ -167,15 +172,16 @@ export function createObjectMotions() {
           started.push(start(stream));
         }
         Object.assign(stream, { dirty: false, published: true, sentAt: time });
+        sent.push(stream);
       }
       if (!started.length && !moved.length && !ended.size) return null;
       const kept = [...ended].flatMap(([id, kept]) => kept ? [id] : []);
-      const frame = { type: 'object-motions', started, moved, ended: [...ended.keys()], ...(kept.length && { kept }) };
+      const frame = { type: 'object-motions', started, moved, ended: [...ended.keys()], ...(kept.length && { kept }), ...droppedIn(sent) };
       ended.clear();
       return frame;
     },
     /** Tout ce que montrent les autres écrans, pour qui arrive ou a manqué un envoi. Seulement après `flush`, qui vient de le contrôler. */
-    current: () => ({ type: 'object-motions', reset: true, started: shown().map(start), moved: [], ended: [] }),
+    current: () => ({ type: 'object-motions', reset: true, started: shown().map(start), moved: [], ended: [], ...droppedIn(shown()) }),
     shown,
   };
 }

@@ -26,7 +26,7 @@ export type MotionSender = {
 export function createMotionSender({ ready, busy, send, awaits, current = () => undefined }: {
   ready: () => boolean;
   busy: () => boolean;
-  send: (message: { key?: number; ids?: string[]; from?: number[]; kind?: string; values?: Motion['values']; at?: number; kept?: true }) => void;
+  send: (message: { key?: number; ids?: string[]; from?: number[]; kind?: string; values?: Motion['values']; at?: number; kept?: true; dropped?: true }) => void;
   /** Le résultat du geste attend encore la réponse du serveur. */
   awaits: (ids: readonly string[]) => boolean;
   /** L’objet tel que cette page le montre, modifications en route comprises. */
@@ -117,7 +117,11 @@ export function createMotionSender({ ready, busy, send, awaits, current = () => 
       if (sent && now - signalled >= signalInterval && ready() && !busy()) { signalled = now; send({ key }); }
       settleTimer = window.setTimeout(settle, 50);
     };
-    settleTimer = window.setTimeout(settle, 0);
+    settleTimer = window.setTimeout(() => {
+      // Le bouton est lâché, l’enregistrement attend : les autres montreront sa vraie place dès qu’elle leur arrive, avant même cette page.
+      if (sent && awaits(ids) && ready()) send({ key, dropped: true });
+      settle();
+    }, 0);
   }
   return {
     isOwn: (key: number) => keys.includes(key),
