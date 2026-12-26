@@ -71,7 +71,7 @@
 
 - Le journal garde 100 suppressions récupérables par tableau : au-delà, le bouton dit « Récupérer 100 sur 105 ».
 - Supprimé, un objet d’une étape masquée montre dans le journal son type, sa forme et sa couleur, jamais son texte ; le type s’y lisait déjà avant ce lot.
-- La neige passe devant la barre de l’objet sélectionné, qui appartient au canevas ; elle ne prend aucun clic.
+- La neige passait devant la barre de l’objet sélectionné : levé par le [lot 90](90-neige.md), qui remplace ces flocons.
 - Le Firefox des essais plante pendant l’analyse axe d’`organization-guest-files` et d’`organization-space-colors` ; même plantage sur la branche sans ce lot.
 - Sans essai propre : réglages dans une organisation sans preuve SSO, dernier auteur pendant et après une manche anonyme, absence des réglages dans l’export, les versions, la recherche et l’API.
 - `board-dock-add` échouait par moments avant ce lot : un document posé à 135 px du centre. Il passe, une fois joué, depuis la fusion du lot 53, qui a changé cet essai.

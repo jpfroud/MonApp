@@ -17,6 +17,7 @@ import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
+import Snow, { type SnowHandle } from './snow/Snow';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
 import { boardBackgrounds, type BoardPaper, defaultBoardBackground } from './board-background';
@@ -2696,6 +2697,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const movingCovers = useRef<{ scene: readonly BoardObject[]; boxes: Map<string, Box[]> }>(undefined);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
+  const snow = useRef<SnowHandle>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const commentAnchors = useRef(new Map<string, CommentAnchor>());
@@ -4007,6 +4009,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     fileUploads.current?.refresh();
     placeMovingImages(camera);
     placeWorld(camera);
+    snow.current?.follow(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
       positionCommentPins(camera);
@@ -11445,6 +11448,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.noteReaction && <NoteReactionButton surface={surface} read={reactionNoteAt} corner={noteCornerAt} {...props.noteReaction} handle={noteReactionButton}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
+      {props.snowing && <Snow view={viewport} boardFrame={pendingFrame} handle={snow}/>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}
