@@ -17,14 +17,34 @@ async function updated(page) {
   });
   return () => reads;
 }
+/**
+ * Horloge jouée, et suivi du minuteur du prochain relevé : la page ne le pose qu’après avoir lu la réponse du précédent. Avancer l’horloge
+ * avant, c’est sauter par-dessus un minuteur qui n’existe pas encore ; le relevé attendu ne viendrait que douze minutes plus tard.
+ */
+async function playClock(page) {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const set = window.setTimeout, clear = window.clearTimeout;
+    const checks = new Set();
+    window.checkPlanned = () => checks.size === 1;
+    window.setTimeout = (act, delay, ...rest) => {
+      if (!(delay >= 10 * 60_000 && delay <= 12 * 60_000)) return set(act, delay, ...rest);
+      const id = set(() => { checks.delete(id); act(...rest); }, delay);
+      checks.add(id);
+      return id;
+    };
+    window.clearTimeout = id => { checks.delete(id); clear(id); };
+  });
+}
 /** Un relevé toutes les dix à douze minutes. */
 async function nextCheck(page, reads, wanted) {
+  await expect.poll(() => page.evaluate(() => window.checkPlanned())).toBe(true);
   await page.clock.fastForward(12 * 60_000 + 1000);
   await expect.poll(reads).toBe(wanted);
 }
 
 test('une page à jour ne dit rien, et une page dépassée l’apprend au second relevé, sans perdre une saisie', async ({ page }) => {
-  await page.clock.install();
+  await playClock(page);
   await registerByApi(page, 'Anne Version');
   const note = { id: randomUUID(), type: 'sticky', text: 'Idée', x: -100, y: -100, w: 200, h: 200 };
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Mise à jour', objects: [note] } })).json();
@@ -57,7 +77,7 @@ test('une page à jour ne dit rien, et une page dépassée l’apprend au second
 });
 
 test('un travail pas encore enregistré retient le rechargement, et « Plus tard » suffit pour cette page', async ({ page }) => {
-  await page.clock.install();
+  await playClock(page);
   await registerByApi(page, 'Bruno Version');
   await page.goto('/');
   await expect(page.locator('#create-board')).toBeVisible();
