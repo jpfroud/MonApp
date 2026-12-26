@@ -564,10 +564,10 @@ a_effacer() {
   for genre in deployment statefulset cronjob job networkpolicy poddisruptionbudget persistentvolumeclaim; do
     k get "$genre" -l "$anciens" -o json | jq -r --arg g "$genre" '.items[].metadata.name | select(test("^monapp(-|$)")) | select($g != "persistentvolumeclaim" or test("^monapp-(data|postgres|postgres-sauvegarde)$")) | $g + "/" + .' || return 1
   done
-  # Des réglages que seule l’ancienne version cite.
+  # Des réglages que seule l’ancienne version cite. « canevif-cles-script » n’était cité que par un Job fini : la 1.0.0 fabrique ses clés sans lui.
   cites=$(k get deployment,statefulset,cronjob -l "$anciens" -o json | jq '[.. | objects | (.configMapRef.name?, .configMap.name?) | strings]') || return 1
   servent=$(k get deployment,statefulset,cronjob,job,pod -o json | jq '[.items[] | select((.metadata.labels["app.kubernetes.io/name"] // "") | test("^monapp(-|$)") | not) | .. | objects | (.configMapRef.name?, .configMap.name?, .secretName?) | strings]') || return 1
-  k get configmap -l app.kubernetes.io/name=canevif -o json | jq -r --argjson c "$cites" --argjson s "$servent" '.items[].metadata.name | select(test("^(canevif|monapp-postgres|monapp-postgres-sauvegarde)-[0-9a-z]{10}$")) | . as $n | select(($c | index($n)) and ($s | index($n) | not)) | "configmap/" + .' || return 1
+  k get configmap -l app.kubernetes.io/name=canevif -o json | jq -r --argjson c "$cites" --argjson s "$servent" '.items[].metadata.name | select(. == "canevif-cles-script" or test("^(canevif|monapp-postgres|monapp-postgres-sauvegarde)-[0-9a-z]{10}$")) | . as $n | select((. == "canevif-cles-script" or ($c | index($n))) and ($s | index($n) | not)) | "configmap/" + .' || return 1
   # Seulement le certificat fabriqué par Canevif. Son contenu n’est pas lu.
   carte=$(k get secret -l app.kubernetes.io/name=canevif-cles --field-selector type=kubernetes.io/tls -o name) || return 1
   if grep -qx secret/monapp-postgres-tls <<< "$carte" && ! jq -e 'index("monapp-postgres-tls")' <<< "$servent" > /dev/null; then echo secret/monapp-postgres-tls; fi

@@ -11,7 +11,7 @@ const script = readFileSync(new URL('../../scripts/passage-ancien-nom.sh', impor
 const functions = script.slice(0, script.lastIndexOf('\ncase ${1:-} in'));
 const item = (name, label, spec = {}) => ({ metadata: { name, labels: { 'app.kubernetes.io/name': label } }, spec, status: { readyReplicas: spec.replicas ?? 0 } });
 const pod = more => ({ template: { spec: more } });
-const cards = ['canevif-aaaaaaaaaa', `${old}-postgres-bbbbbbbbbb`];
+const cards = ['canevif-aaaaaaaaaa', `${old}-postgres-bbbbbbbbbb`], keys = 'canevif-cles-script';
 
 function erase({ answer = 'EFFACER\n', step = 'passe', oldSize = 0, users = 3, stopped = 100, stuck = '', env = '', copied = 0, backup = 0, pods = [], jobs = [], after = '' } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'canevif-effacer-'));
@@ -21,7 +21,7 @@ function erase({ answer = 'EFFACER\n', step = 'passe', oldSize = 0, users = 3, s
     cronjob: [item(`${old}-postgres-sauvegarde`, `${old}-postgres-sauvegarde`)], job: jobs, networkpolicy: [item(old, old)], poddisruptionbudget: [],
     // Mêmes étiquettes, autres noms : ils sont à quelqu’un d’autre.
     persistentvolumeclaim: [item(`${old}-data`, old), item(`${old}-postgres`, `${old}-postgres`), item(`${old}-archives`, old), item('a-nous', old)],
-    configmap: [...cards, 'canevif-cccccccccc', 'canevif-aaaaaaaaaa-a-nous'].map(name => item(name, 'canevif')), pod: pods,
+    configmap: [...cards, keys, 'canevif-cccccccccc', 'canevif-aaaaaaaaaa-a-nous'].map(name => item(name, 'canevif')), pod: pods,
   };
   writeFileSync(join(folder, 'objets.json'), JSON.stringify(objects));
   const cluster = `
@@ -61,10 +61,16 @@ test('the written word erases the former installation, by name, and nothing else
   const { status, said, orders } = erase();
   assert.equal(status, 0, said);
   const gone = /^delete (deployment\/.*) --ignore-not-found/mu.exec(orders)[1].split(/\s+/u).sort();
-  assert.deepEqual(gone, [`configmap/${cards[0]}`, `configmap/${cards[1]}`, `cronjob/${old}-postgres-sauvegarde`, `deployment/${old}`, `networkpolicy/${old}`,
+  assert.deepEqual(gone, [`configmap/${cards[0]}`, `configmap/${keys}`, `configmap/${cards[1]}`, `cronjob/${old}-postgres-sauvegarde`, `deployment/${old}`, `networkpolicy/${old}`,
     `persistentvolumeclaim/${old}-data`, `persistentvolumeclaim/${old}-postgres`, `secret/${old}-postgres-tls`, `statefulset/${old}-postgres`]);
   for (const one of gone) assert.ok(said.includes(one), `annoncé avant : ${one}`);
   assert.ok(orders.indexOf('note etape=efface') < orders.indexOf('delete deployment/'), 'noté avant d’effacer');
+});
+
+test('the former program of the keys stays while a Job still reads it', () => {
+  const { status, said, orders } = erase({ jobs: [item('canevif-cles', 'canevif-cles', pod({ volumes: [{ configMap: { name: keys } }] }))] });
+  assert.equal(status, 0, said);
+  assert.doesNotMatch(orders, new RegExp(keys, 'u'));
 });
 
 test('a volume that stays is named, and the installation is not declared erased', () => {
