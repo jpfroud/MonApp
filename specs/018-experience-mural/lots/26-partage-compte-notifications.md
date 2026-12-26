@@ -1,6 +1,6 @@
 # Lot 26 · Inviter, être prévenu, régler son compte
 
-**But.** Faire entrer quelqu’un sans chercher, et que chacun soit prévenu. Lignes « 26 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 09, 11, 14 et 22, qui touchent la même fenêtre ; pas en même temps que le lot 36.
+**But.** Faire entrer quelqu’un sans chercher, et que chacun soit prévenu. Lignes « 26 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 09, 11, 14 et 22, qui touchent la même fenêtre ; pas en même temps que le lot 36.
 
 **Zone de l’interface.** « Partager », cloche, menu du compte. **Ce qui se voit le plus** : en HTTPS, donc dans l’application livrée, « Donner accès par e-mail » disparaît ; il reste un lien à usage unique, replié sous « Options avancées ».
 

@@ -1,6 +1,6 @@
 # Lot 37 · Documents sur le tableau
 
-**But.** Un document lâché sur le tableau y reste visible, à l’endroit choisi. Lignes « 37 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 25, qui touche le même dépôt de fichiers.
+**But.** Un document lâché sur le tableau y reste visible, à l’endroit choisi. Lignes « 37 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après le lot 25, qui touche le même dépôt de fichiers.
 
 **Zone de l’interface.** Dépôt de fichiers, fenêtre « Fichiers du tableau ». **Ce qui se voit le plus** : un document Word lâché sur le tableau est refusé sans aucun message.
 

@@ -2,7 +2,7 @@
 
 > Place d’une copie : remplacée par le [lot 70](70-retours-septieme.md). Tout objet se double à droite, à 24, et non plus à 28 ou en +28/+28.
 
-**But.** Régler un tableau à la souris, comme dans un tableur. Lignes « 31 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 20, qui fait naître les tableaux vides ; avant les lots 38 et 39.
+**But.** Régler un tableau à la souris, comme dans un tableur. Lignes « 31 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après le lot 20, qui fait naître les tableaux vides ; avant les lots 38 et 39.
 
 **Zone de l’interface.** Tableau posé sur le canevas. **Ce qui se voit le plus** : lignes et colonnes ont toutes la même taille, et un texte long déborde.
 

@@ -95,4 +95,4 @@ Un éditeur qui dispose des droits de copie ou d’export peut transmettre la d�
 - Génération de maquettes et passage documenté vers les outils de design et de code.
 - Widgets de données et widgets personnalisés, avec leurs capacités d’exécution, leurs droits et leurs critères de partage et de recette.
 
-Chaque suite conserve des cas utilisateurs, ses limites et sa preuve de recette. [Inventaire de parité](../../docs/project/feature-parity.md) · [Matrice de recette](matrice-recette.md)
+Chaque suite conserve des cas utilisateurs, ses limites et sa preuve de recette. [Inventaire de parité](../../docs/interne/perimetre-fonctionnel.md) · [Matrice de recette](matrice-recette.md)

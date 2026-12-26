@@ -1,6 +1,6 @@
 # Créer une zone autour de la sélection
 
-Extension du [regroupement dans un cadre](spec.md) et du [parcours de prise en main](../../docs/project/parite-usage-mural.md). Un éditeur sélectionne des post-it, des paragraphes, des formes, des images ou des cadres libres. Au clic droit, il crée une zone parente sans déplacer ses objets. Le geste s’inspire des [zones de Mural](https://www.mural.co/blog/product-release-notes).
+Extension du [regroupement dans un cadre](spec.md) et du [parcours de prise en main](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/parite-usage-mural.md). Un éditeur sélectionne des post-it, des paragraphes, des formes, des images ou des cadres libres. Au clic droit, il crée une zone parente sans déplacer ses objets. Le geste s’inspire des [zones de Mural](https://www.mural.co/blog/product-release-notes).
 
 ## Comportement attendu
 

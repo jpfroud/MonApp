@@ -1,6 +1,6 @@
 # Texte enrichi sur le canevas
 
-**État** · Spécification à relire · **Socle** · `140cb9801bbe67ad104c47fe1fc3fb6fa7e7cf8d` · [Parcours Mural](../../docs/project/parite-usage-mural.md)
+**État** · Spécification à relire · **Socle** · `140cb9801bbe67ad104c47fe1fc3fb6fa7e7cf8d` · [Parcours Mural](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/parite-usage-mural.md)
 
 ## Parcours et essais indépendants
 

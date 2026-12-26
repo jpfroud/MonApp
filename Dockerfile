@@ -27,8 +27,11 @@ FROM runtime-dependencies AS runtime-artifact
 COPY --from=build /opt/canevif/dist ./dist
 COPY server ./server
 COPY scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
+COPY LICENSE ./
 COPY scripts/build-record.mjs /tmp/canevif-build-record.mjs
+COPY scripts/third-party-notices.mjs /tmp/canevif-notices.mjs
 RUN pnpm list --prod --depth Infinity --json > /tmp/canevif-dependencies.json \
+    && node /tmp/canevif-notices.mjs < /tmp/canevif-dependencies.json \
     && node /tmp/canevif-build-record.mjs --container < /tmp/canevif-dependencies.json
 
 RUN mkdir -p /var/lib/canevif && chgrp 0 /var/lib/canevif && chmod 2770 /var/lib/canevif
@@ -37,6 +40,9 @@ FROM gcr.io/distroless/cc-debian13@sha256:183a1ca2168a459d8579d0cbaa83b70e85a574
 
 FROM ${CANEVIF_RUNTIME_IMAGE} AS production
 WORKDIR /opt/canevif
+LABEL org.opencontainers.image.title="Canevif" \
+    org.opencontainers.image.source="https://github.com/jpfroud/MonApp" \
+    org.opencontainers.image.licenses="Unlicense"
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4173 \
@@ -69,6 +75,7 @@ COPY --parents --from=cc [ \
 
 COPY --from=runtime-artifact /opt/canevif ./
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
+COPY --from=base /usr/local/LICENSE ./licenses/NODE-LICENSE
 COPY --from=runtime-artifact /var/lib/canevif /var/lib/canevif
 USER 0:0
 RUN ["/usr/local/bin/node", "-e", "require('node:fs').chmodSync('/var/lib/canevif', 0o2770)"]

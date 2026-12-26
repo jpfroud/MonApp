@@ -1,6 +1,6 @@
 # Lot 34 · Formes, liaisons et dessin
 
-**But.** Un croquis se manipule comme un objet, tout objet tourne, et les liaisons se règlent comme dans Mural. Lignes « 34 » du [relevé](../../../docs/project/ecarts-mural.md). Points 1 à 3 après le lot 29 ; pas en même temps que le lot 27, qui touche aussi `DrawBar.tsx`.
+**But.** Un croquis se manipule comme un objet, tout objet tourne, et les liaisons se règlent comme dans Mural. Lignes « 34 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Points 1 à 3 après le lot 29 ; pas en même temps que le lot 27, qui touche aussi `DrawBar.tsx`.
 
 **Zone de l’interface.** Outils Dessiner et Formes, barre des liaisons. **Ce qui se voit le plus** : chaque trait de crayon est un objet à part, qui ne s’agrandit pas.
 

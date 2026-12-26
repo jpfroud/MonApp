@@ -6,7 +6,7 @@
 
 **Statut** · Cadrage local
 
-**Demande** · Permettre de jouer un scénario de prototype dont la destination change selon un choix du lecteur. Cette tranche prolonge la [parité du prototypage](../../docs/project/feature-parity.md), les écrans liés et la [case interactive](../011-controles-prototype/spec.md).
+**Demande** · Permettre de jouer un scénario de prototype dont la destination change selon un choix du lecteur. Cette tranche prolonge la [parité du prototypage](../../docs/interne/perimetre-fonctionnel.md), les écrans liés et la [case interactive](../011-controles-prototype/spec.md).
 
 ## Scénarios utilisateur et recette
 

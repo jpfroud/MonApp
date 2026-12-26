@@ -6,7 +6,7 @@
 
 **Statut** Validé sur la dérivée locale sans SDK média
 
-**Périmètre** Tranche d’export prévue dans la [inventaire produit](../../docs/project/feature-parity.md) et la [spécification d’import de carte mentale](../001-tableau-collaboratif/spec.md#importer-une-carte-mentale-mermaid).
+**Périmètre** Tranche d’export prévue dans la [inventaire produit](../../docs/interne/perimetre-fonctionnel.md) et la [spécification d’import de carte mentale](../001-tableau-collaboratif/spec.md#importer-une-carte-mentale-mermaid).
 
 ## Parcours et scénarios d’acceptation
 

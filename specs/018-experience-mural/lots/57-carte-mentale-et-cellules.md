@@ -1,6 +1,6 @@
 # Lot 57 · Carte mentale et cellules, derniers gestes
 
-**But.** Fermer les rangs 4, 5, 6 et 9 de la [comparaison d’usage](../../../docs/project/usage-compare.md). Tâche T72. Référence : [reference-mural.md](../reference-mural.md), sections 15 à 17.
+**But.** Fermer les rangs 4, 5, 6 et 9 de la [comparaison d’usage](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md). Tâche T72. Référence : [reference-mural.md](../reference-mural.md), sections 15 à 17.
 
 1. **Carte mentale.** Le nœud se pose sous le pointeur, avec un texte d’attente sélectionné. Couleurs de branche et bout de flèche : ce qui ne dépend pas de l’option éteinte `CANEVIF_MIND_MAP_BRANCH_STYLES`, qui reste éteinte. Dire dans la fiche ce que l’option apporte de plus.
 2. **Clic droit dans une cellule.** Un menu court, propre à la cellule, avec « Coller » ; les commandes de ligne et de colonne passent par leur poignée. Aucune commande ne disparaît : la fiche dit où elle est passée.

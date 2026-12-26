@@ -10,7 +10,7 @@
 - Préversion et guide OpenShift, comme au [lot 04](04-preversion.md).
 - **Ne pas engager** la qualification longue ni la charge à 120 éditeurs : elles attendent la recette du propriétaire.
 
-**Résultat.** T22, T23 et T24 sont faites le 23 décembre 2026, hors quatrième préversion, suivie au [lot 04](04-preversion.md). La [recette du propriétaire](../../../docs/quality/recette-proprietaire.md) est prête à être jouée. Constats, corrections et trois lots proposés : [usage-compare.md](../../../docs/project/usage-compare.md).
+**Résultat.** T22, T23 et T24 sont faites le 23 décembre 2026, hors quatrième préversion, suivie au [lot 04](04-preversion.md). La [recette du propriétaire](../../../docs/quality/recette-proprietaire.md) est prête à être jouée. Constats, corrections et trois lots proposés : [usage-compare.md](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md).
 
 - Dézoom : `src/distant-text.ts`, `src/Canvas.tsx`. Zones : `src/grid-cover.ts`, `src/view-fit.ts`. Guide et touche du visiteur : `src/first-steps/`, `src/visitor/VisitorTools.tsx`.
 - Restes des zones : pas de teinte pendant un glisser depuis le panneau ; une position ou une largeur tapée dans les propriétés ne prend aucun post-it ; création refusée, avec un message, si une autre personne déplace un post-it recouvert.
@@ -24,7 +24,7 @@
 
 ## Comparaison d’usage, seconde partie
 
-Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de poids 2 et trois vidéos point par point : [usage-compare.md](../../../docs/project/usage-compare.md).
+Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de poids 2 et trois vidéos point par point : [usage-compare.md](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md).
 
 - Corrigé : pose d’un grand contenu montrée en entier (`src/Canvas.tsx`, `whole`), zone trop petite évitée (`src/unaimed-place.ts`), aperçu à l’enregistrement (`src/content-library/SaveToLibrary.tsx`), titres des modèles (`server/templates/`), en-tête du tableau dynamique, liens de l’accueil.
 - Relecture, `enterprise-reviewer`, en lecture seule : rien de bloquant. Trois importants corrigés, avec un essai chacun : grande zone encore recouverte quand la vue est dedans, vue trop éloignée qui ne s’écartait pas davantage, aperçu figé quand le plan masque un objet. Mineurs laissés : boutons d’en-tête d’un tableau dynamique sous 24 px quand on dézoome ; débordement horizontal des modèles non contrôlé par un essai.
