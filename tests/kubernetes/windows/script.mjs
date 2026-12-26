@@ -542,6 +542,7 @@ test('-EffacerAncienNom : refuse au moindre doute, demande un accord exact, puis
     ['retour coupé', { essai: formerName }, /retour à la version d'avant a été coupé/u],
     ['données notées ailleurs', { donnees: formerName }, /ne sont pas notées/u],
     ['programme d’avant', { restent: [`statefulset.apps/${base}`] }, /encore là : /u],
+    ['volume sans étiquette', { sansEtiquette: data }, /sans l'étiquette de Canevif/u],
     ['volume encore monté', { montes: [data] }, /se sert encore de/u],
     ['base dans un autre volume', { sert: 'ailleurs' }, /n'est pas dans le volume/u],
     ['aucun compte', { compte: '0|0' }, /aucun compte/u],

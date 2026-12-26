@@ -7829,6 +7829,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { ssoLease, snapshot: readSnapshot(boardId, userId, board, { includeWorkshopTimer: true }) };
       }, 'DEFERRED');
     },
+    boardRevision: boardId => statement.boardRevision.get(boardId)?.revision,
     liveAccess(boardId, principal) {
       return transaction(() => {
         const userId = principal.accountId;

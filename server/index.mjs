@@ -551,7 +551,7 @@ export function createCanevifServer({
   const previews = sharedLimits.budget('previews', { most: previewShare.time, window: previewShare.window, refuse: () => new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.') });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
-  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
+  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive, revision: store.boardRevision,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('Canevif visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,

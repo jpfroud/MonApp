@@ -22,13 +22,21 @@ Aucune de ces PR n’annonce une faille corrigée dans Canevif.
 - **Node 26 passait** parce que Dependabot nomme l’image `library/node` dans `Dockerfile.call-relay`, et `node` dans `Dockerfile`. Les deux noms sont écartés.
 - `livekit-client`, LiveKit et les mineures de `lucide-react` ne sont plus proposés jusqu’à une date écrite. Le ticket de surveillance rappelle cette date ; une exclusion sans date fait échouer le contrôle `outils`.
 - Six PR ouvertes ensemble demandaient plus de deux cents travaux, pour vingt places. Les PR de Dependabot passent maintenant l’une après l’autre, dans une file où aucune n’est annulée (`queue: max`).
+- La passe de Dependabot ne joue que neuf parcours navigateur à la fois, pour laisser des places à la surveillance. Une passe de nos propres PR peut encore la faire attendre.
 - Tout cela n’agit qu’une fois dans `main`.
+
+## Semgrep : trois mises à jour de sécurité impossibles
+
+Dependabot a signalé neuf alertes, dont une haute, dans `mcp`, `opentelemetry-api` et `wcmatch`, puis échoué : Semgrep 1.187.0 exige ces versions. Cet outil ne tourne que dans la CI, sur notre propre code ; rien n’en part dans Canevif.
+
+Semgrep passe à 1.190.0, qui règle `opentelemetry-api`. Il retient encore `mcp` et `wcmatch` : versions corrigées forcées dans `.github/outils/semgrep/forcees`. OSV ne trouve plus de faille dans le verrou. Ancienne et nouvelle versions lisent les mêmes 1230 fichiers et rendent les mêmes alertes : aucune sur Canevif, trois sur un fichier piégé.
 
 ## Décisions prises en autonomie
 
 | Décision | Autre option | Raison | Pour revenir |
 |---|---|---|---|
 | Une file pour Dependabot | Moins de PR ouvertes | Une limite basse, remplie par des PR qui attendent, bloquerait les correctifs | `concurrency` de `product.yml` |
+| Forcer `mcp` et `wcmatch` au-delà de ce que Semgrep demande | Laisser les alertes ouvertes | Le contrôle échoue si un fichier n’est pas lu, et le résultat est identique | Vider `forcees`, refaire le verrou |
 | File réservée au robot par son compte | Par le nom de branche | Un dépôt copié peut choisir ce nom | – |
 | Playwright après la 1.0.1 | Maintenant | Garder les mêmes navigateurs pour juger les corrections | Reprendre la PR nº 11 |
 
@@ -40,7 +48,9 @@ Aucune de ces PR n’annonce une faille corrigée dans Canevif.
 
 ## Automatisation, essayée en vrai
 
-- **Refus de fusionner :** lu en local sur les vraies PR nº 9 à 12, refusées car `main` n’exige pas « CI Success ». Le même tri, lancé dans GitHub le 26 décembre (passe 52005982539), est en cours.
-- **Ticket de surveillance :** lancé à la main sur `main` (passe 52005980468), en cours.
+- **Refus de fusionner, branche non protégée :** passe 52005982539, quatre PR npm refusées pour ce motif.
+- **Refus après la protection de `main` :** passes 52010125638 et 52010151026, réveillées seules par la fin d’une CI de Dependabot. Mineures, paquets réservés et CI inachevée sont nommés.
+- **Fusion d’un correctif :** jamais jouée. Aucune PR ouverte n’est faite de seuls correctifs permis.
+- **Ticket de surveillance :** passe 52005980468, lancée à la main sur `main`, en cours : elle a attendu derrière six passes de Dependabot.
 - **Réveil planifié :** pas encore observé ; le premier est attendu le 27 décembre à 3 h 41 UTC.
-- **Fusion d’un correctif :** jamais jouée. Il faut `main` protégée et une PR faite seulement de correctifs : il n’y en a aucune.
+- **Règle de `main` :** aucune approbation demandée, le propriétaire seul peut donc fusionner. Lu dans la règle et la [documentation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), pas encore essayé.

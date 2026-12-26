@@ -205,11 +205,13 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T102 [Lot 87](lots/87-postgresql-16-16.md) : PostgreSQL 16.16, données et volume gardés, retour essayé
 - [ ] T103 Accepter `last_pong_timestamp` dans `server/board-call-signal.mjs`, avec un essai de reconnexion, puis prendre ensemble `livekit-client` 2.26.3 et LiveKit 1.14.1 ([lot 85](lots/85-ci-et-mises-a-jour.md)). Jusque-là, `livekit-client` ne se fusionne jamais seul
 - [ ] T104 Version 1.0.1 : cinq points mineurs de l’effacement de l’ancien nom ([lot 86](lots/86-depot-professionnel.md))
-- [ ] T105 Version 1.0.1 : un serveur calé quelques secondes lit d’un coup les messages en attente, dépasse sa limite et ferme la liaison (1008). La page revient seule, `tests/browser/stalled-server.spec.mjs` ; ne plus compter ce retard comme un abus
+- [x] T105 Version 1.0.1 : un serveur calé quelques secondes lit d’un coup les messages en attente, dépasse sa limite et ferme la liaison (1008). La page revient seule, `tests/browser/stalled-server.spec.mjs` ; ne plus compter ce retard comme un abus
 - [ ] T106 Version 1.0.1 : page figée une fois sous WebKit après « Enregistrer les cellules », cause non établie ([relevé](lots/86-depot-professionnel.md#page-figée-une-fois-sous-webkit)). Si elle revient, relever la pile et le processeur du processus WebKit
-- [ ] T107 Version 1.0.1 : l’aperçu d’un objet déplacé par une autre personne se retire 80 ms après le lâcher (`settleDelay`, `src/motions/object-motions.ts`), même si l’enregistrement n’est pas arrivé : l’objet repasse alors par sa place de départ. Attendre l’enregistrement, sauf geste annulé
+- [x] T107 Version 1.0.1 : l’aperçu d’un objet déplacé par une autre personne se retire 80 ms après le lâcher (`settleDelay`, `src/motions/object-motions.ts`), même si l’enregistrement n’est pas arrivé : l’objet repasse alors par sa place de départ. Attendre l’enregistrement, sauf geste annulé
 - [ ] T108 Version 1.0.1 : un texte validé pendant le mode privé, mais arrivé au serveur après sa fin, s’enregistre et se montre. Joindre à l’envoi la manche en cours, et le rendre à son auteur si elle est finie. Comprendre aussi l’échec local de `connector-cells.spec.mjs:51` ([relevé](lots/86-depot-professionnel.md#saisie-et-création-rejouées-sous-charge))
+- [ ] T109 [Lot 88](lots/88-version-1-0-1.md) : préparer la 1.0.1. T105, T107 et la partie produit de T108 corrigées ; T106 et `connector-cells:51` sans cause établie ; T103 et T104 en partie
 - [x] T110 [Lot 89](lots/89-premieres-mises-a-jour.md) : avis sur les premières PR de Dependabot, `jose` 6.3.1, moins de bruit, CI continue essayée en vrai
+- [x] T111 [Lot 90](lots/90-neige.md) : de vrais flocons, qui tombent dans le tableau et le suivent
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

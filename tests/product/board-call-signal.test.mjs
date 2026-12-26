@@ -10,6 +10,7 @@ const v1 = '/signal/rtc/v1?access_token=' + token + '&join_request=YWJjZA%3D%3D'
 const validateV1 = v1.replace('/rtc/v1?', '/rtc/v1/validate?');
 const v0 = '/signal/rtc?access_token=' + token + '&auto_subscribe=1&sdk=js&version=2.26.2&protocol=15&client_protocol=1';
 const resumeV0 = v0 + '&reconnect=1&sid=synthetic-participant';
+const resumeAfterPong = resumeV0 + '&last_pong_timestamp=1798243200123';
 const validateV0 = resumeV0.replace('/rtc?', '/rtc/validate?');
 
 function request(kind, url, overrides = {}) {
@@ -54,6 +55,7 @@ test('only observed SDK routes reach the configured relay with their protocol fi
   const f = fixture();
   for (const [kind, original, path, protocol, version] of [
     ['upgrade', v0, '/rtc', 'ws:', 'v0'], ['upgrade', resumeV0, '/rtc', 'ws:', 'v0'],
+    ['upgrade', resumeAfterPong, '/rtc', 'ws:', 'v0'], ['validate', resumeAfterPong.replace('/rtc?', '/rtc/validate?'), '/rtc/validate', 'http:', 'v0'],
     ['validate', validateV0, '/rtc/validate', 'http:', 'v0'],
     ['upgrade', v1, '/rtc/v1', 'ws:', 'v1'], ['validate', validateV1, '/rtc/v1/validate', 'http:', 'v1'],
   ]) {
@@ -70,8 +72,8 @@ test('only observed SDK routes reach the configured relay with their protocol fi
     }), 'sent');
     assert.equal(await permit.forward(() => assert.fail('forwarded twice')), null);
   }
-  assert.equal(f.verifications.length, 5);
-  assert.equal(f.resolvers.length, 10);
+  assert.equal(f.verifications.length, 7);
+  assert.equal(f.resolvers.length, 14);
   for (const scope of f.resolvers) assert.deepEqual(Object.keys(scope), ['roomName', 'mediaIdentity', 'expiresAt']);
 });
 
@@ -85,6 +87,8 @@ test('unrecognized paths, request modes and ambiguous query parameters are rejec
     v1.replace('access_token', '%61ccess_token'), root + 'join_request=eA', root + 'access_token=',
     root + 'access_token=x%0A&join_request=eA', root + 'access_token=x&join_request=%XX',
     root + 'access_token=x&join_request=' + 'A'.repeat(33_000), v0 + '&sid=synthetic', v0 + '&reconnect=2',
+    v0 + '&last_pong_timestamp=1798243200123', resumeV0 + '&last_pong_timestamp=-1', resumeV0 + '&last_pong_timestamp=1e9', resumeV0 + '&last_pong_timestamp=' + '1'.repeat(20),
+    resumeAfterPong + '&last_pong_timestamp=2', v1 + '&last_pong_timestamp=1798243200123',
   ]) assert.equal(await f.signal.prepare(request('upgrade', url), 'upgrade'), null);
   assert.equal(await f.signal.prepare(request('upgrade', v1, { method: 'POST' }), 'upgrade'), null);
   assert.equal(await f.signal.prepare(request('upgrade', validateV1), 'upgrade'), null);

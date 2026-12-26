@@ -7,7 +7,8 @@ work=${RUNNER_TEMP:-$(mktemp -d)}
 report=${1:-$work/semgrep-canevif.json}
 version=$(sed -n 's/^semgrep==//p' .github/outils/semgrep/requirements.in)
 python3 -m venv "$work/semgrep"
-"$work/semgrep/bin/pip" install --quiet --require-hashes --requirement .github/outils/semgrep/requirements.txt
+# Le verrou est complet. « --no-deps » : deux paquets y dépassent, exprès, la version que Semgrep demande (fichier « forcees »).
+"$work/semgrep/bin/pip" install --quiet --no-deps --require-hashes --requirement .github/outils/semgrep/requirements.txt
 status=0
 "$work/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
   --strict --error --timeout 300 --max-target-bytes 5000000 --disable-nosem --json --output "$report" server src || status=$?

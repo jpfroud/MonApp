@@ -198,6 +198,10 @@ test('les outils figés à plusieurs endroits portent la même version', () => {
   const bases = paths => composedImages(paths.map(read)).filter(([, name]) => name.includes('postgres')).map(([reference]) => reference);
   assert.equal(bases(files).length, 1);
   assert.deepEqual(bases(files), bases(['compose.yaml']), 'Compose et Kubernetes ont la même base');
+  const lock = read('.github/outils/semgrep/requirements.txt').split(/\r?\n/u);
+  const forced = ['forcees', 'requirements.in'].flatMap(name => read(`.github/outils/semgrep/${name}`).split(/\r?\n/u).filter(line => line && !line.startsWith('#')));
+  assert.equal(forced.length, 3);
+  for (const line of forced) assert.ok(lock.includes(`${line} \\`), `${line} : absent du verrou de Semgrep`);
   assert.throws(() => composedImages(['  image: exemple.invalid/a:1\n']), /sans empreinte/u);
 });
 

@@ -9,7 +9,7 @@ const routes = new Map([
 const queryKeys = {
   v0: new Set(['access_token', 'reconnect', 'sid', 'auto_subscribe', 'sdk', 'version', 'protocol', 'client_protocol',
     'device_model', 'os', 'os_version', 'browser', 'browser_version', 'adaptive_stream', 'disable_ice_lite',
-    'subscriber_allow_pause', 'reconnect_reason', 'network']),
+    'subscriber_allow_pause', 'reconnect_reason', 'network', 'last_pong_timestamp']),
   v1: new Set(['access_token', 'join_request']),
 };
 const maxTargetLength = 32 * 1024;
@@ -61,6 +61,8 @@ function signalQuery(raw, version) {
   if (version === 'v1' && !/^[A-Za-z0-9_-]+={0,2}$/u.test(query.get('join_request') ?? '')) return null;
   if (query.has('reconnect') && query.get('reconnect') !== '1') return null;
   if (query.has('sid') && !query.has('reconnect')) return null;
+  // Heure du dernier signe du relais, en millisecondes : la page demande à la reprise ce qu’elle a manqué depuis.
+  if (query.has('last_pong_timestamp') && !(query.has('reconnect') && /^\d{1,19}$/u.test(query.get('last_pong_timestamp')))) return null;
   return query;
 }
 

@@ -253,13 +253,13 @@ test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -Eff
   await succeeds('bbbbbbb', ['-Retour']);
   assert.deepEqual([serves(), fake().arrete, old()], ['bbbbbbb', '', both]);
 
-  for (const [values, reason] of [[{ muet: true }, /ne répond pas/u], [{ tient: both[1] }, /conteneur se sert encore/u], [{ comptes: '' }, /base ne répond pas/u], [{ comptes: '0|0' }, /aucun compte/u], [{ sauvegardeRatee: true }, /disque plein/u]]) {
+  for (const [values, reason] of [[{ muet: true }, /ne répond pas/u], [{ sansEtiquette: both[0] }, /ne porte pas l'étiquette de Canevif/u], [{ tient: both[1] }, /conteneur se sert encore/u], [{ comptes: '' }, /base ne répond pas/u], [{ comptes: '0|0' }, /aucun compte/u], [{ sauvegardeRatee: true }, /disque plein/u]]) {
     change(values);
     const said = await play('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
     assert.equal(said.code, 1, said.output);
     assert.match(said.output, reason);
     assert.deepEqual(old(), both);
-    change({ muet: false, tient: '', comptes: '2|5', sauvegardeRatee: false });
+    change({ muet: false, sansEtiquette: '', tient: '', comptes: '2|5', sauvegardeRatee: false });
   }
   const { volumes } = fake();
   change({ volumes: { ...volumes, [both[1]]: [...volumes[both[1]], 'autre pièce'] } });

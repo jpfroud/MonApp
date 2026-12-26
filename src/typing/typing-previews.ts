@@ -25,11 +25,15 @@ const signalInterval = 2000;
 const busyBytes = 4096;
 /** Le texte enregistré arrive avant l’effacement ; ce délai laisse la page le peindre. */
 const settleDelay = 80;
+const longestPaint = 5000;
 const savingLimit = 4000;
 const nothing: ReadonlyMap<string, readonly TypingPreview[]> = new Map();
 
-/** Les aperçus reçus. `clear` les retire sur-le-champ : manche privée, coupure, nouvel état du tableau. */
-export function createTypingOverlay() {
+/**
+ * Les aperçus reçus. `clear` les retire sur-le-champ : manche privée, coupure, nouvel état du tableau. `painting` rend, à l’effacement,
+ * de quoi savoir si la page a peint tout ce qu’elle avait reçu : sinon l’ancien texte reviendrait un instant.
+ */
+export function createTypingOverlay(painting: () => () => boolean = () => () => true) {
   const overlay: TypingOverlay = { byObject: nothing };
   const previews = new Map<string, TypingPreview>();
   let timers = new Set<number>();
@@ -59,12 +63,17 @@ export function createTypingOverlay() {
       if (gone.length) {
         // Un aperçu revenu entre-temps n’est plus celui qui s’effaçait.
         const leaving = gone.map(id => previews.get(id));
-        const timer = window.setTimeout(() => {
+        const painted = painting();
+        const since = performance.now();
+        const leave = () => {
           timers.delete(timer);
+          if (!painted() && performance.now() - since < longestPaint) return wait();
           for (const preview of leaving) if (preview && previews.get(preview.id) === preview) previews.delete(preview.id);
           paint();
-        }, settleDelay);
-        timers.add(timer);
+        };
+        let timer: number;
+        const wait = () => { timers.add(timer = window.setTimeout(leave, settleDelay)); };
+        wait();
       }
       if (updates.length) paint();
     },

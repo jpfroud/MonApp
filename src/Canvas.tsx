@@ -3022,7 +3022,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const line = interaction.current === action ? objectsById.current.get(action.object.id) : undefined;
       const shape = line && heldShape(line, action);
       return shape && routeMotion(line, shape);
-    });
+    }, id => objectsById.current.get(id));
     if (!action || !['move', 'resize', 'turn', 'rotate-shape', 'spacing'].includes(action.kind)) return motions.finish();
     motions.follow(action, () => {
       if (interaction.current !== action) return undefined;
@@ -3039,7 +3039,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (action.kind === 'turn') return gestureMotion(before, after, { kind: 'turn', ids: action.selection.ids, center: action.center, angle: action.angle });
       return gestureMotion(before, after, { kind: 'places', main: action.kind === 'resize' || action.kind === 'rotate-shape' ? action.object.id : undefined });
-    });
+    }, id => objectsById.current.get(id));
   }
 
   function labelledLine(id: string) {

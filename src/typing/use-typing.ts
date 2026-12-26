@@ -4,11 +4,11 @@ import { createTypingOverlay, createTypingSender, type TypingPlace } from './typ
 
 /** Ce qui s’écrit dans le tableau : ce que tapent les autres, et ce que cette page montre de soi. */
 export function useTyping(socket: { current: WebSocket | null }, hidden: () => boolean, awaits: (objectId: string) => boolean,
-  kept: { userId: string; boardId: string; allowed: () => boolean }) {
-  const latest = useRef({ hidden, awaits, kept });
-  latest.current = { hidden, awaits, kept };
+  kept: { userId: string; boardId: string; allowed: () => boolean }, painting: () => () => boolean) {
+  const latest = useRef({ hidden, awaits, kept, painting });
+  latest.current = { hidden, awaits, kept, painting };
   const [typing] = useState(() => {
-    const received = createTypingOverlay();
+    const received = createTypingOverlay(() => latest.current.painting());
     const sender = createTypingSender({ connection: () => {
       const { current } = socket;
       return current?.readyState === WebSocket.OPEN
