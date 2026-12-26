@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accepted } from '../../scripts/agent/bouton/accord.mjs';
+import { accepted, accords } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
 import { composedImages, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
@@ -13,16 +13,20 @@ import { controls, passState, readings, report, settle } from '../../scripts/ci/
 const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
 const day = '2026-12-26', context = { todo: [], run: 1, complete: 'verte' };
 
-test('l’accord EXC-02 ne couvre que sa faille, sa version, et jusqu’à sa date', () => {
+test('chaque accord ne couvre que sa faille, ses images, et jusqu’à sa date', () => {
   const flaw = { VulnerabilityID: accepted.id, PkgName: accepted.name, InstalledVersion: accepted.version, Severity: 'HIGH' };
   const scan = found => ({ Results: [{ Class: 'os-pkgs', Type: 'debian', Vulnerabilities: [found] }, { Class: 'lang-pkgs', Type: 'node-pkg' }] });
-  const count = (change, when = day) => trivyFlaws(scan({ ...flaw, ...change }), when, { covers: true }).alerts.length;
+  const count = (change, when = day, label = 'recette-canevif-17b1daa') => trivyFlaws(scan({ ...flaw, ...change }), when, { label }).alerts.length;
   assert.equal(count({}), 0);
   assert.equal(count({}, accepted.until), 0);
   assert.equal(count({}, '2027-01-22'), 1, 'accord terminé');
   for (const change of [{ FixedVersion: '9' }, { Severity: 'CRITICAL' }, { PkgName: 'libc-bin' }, { InstalledVersion: '1' }, { VulnerabilityID: 'CVE-1' }]) assert.equal(count(change), 1, JSON.stringify(change));
+  for (const label of ['v1.0.0', '1.0.3']) assert.deepEqual([count({}, '2027-03-24', label), count({}, '2027-03-25', label), count({ FixedVersion: '9' }, day, label)], [0, 1, 1], label);
+  for (const label of ['', '0.1.0', '1.1.0', 'v1.0.0-rc.1', 'v10.0.0', 'recette-canevif-17b1daa-x']) assert.equal(count({}, day, label), 1, `« ${label} » n’est couvert par aucun accord`);
+  assert.deepEqual(accords.map(({ exception, until }) => [exception, until]), [['EXC-02', '2027-01-21'], ['EXC-06', '2027-03-24']]);
+  assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-06**') && line.includes(accepted.id) && line.includes('24 mars 2027')), 'EXC-06 est au registre');
   assert.ok(read('docs/security/controls.md').split('\n').some(line => line.startsWith('| **EXC-02**') && line.includes(accepted.id) && line.includes(accepted.version) && line.includes('21 janvier 2027')), 'le registre dit la même chose');
-  assert.equal(trivyFlaws(scan(flaw), day).alerts.length, 1, 'l’accord ne vaut que pour une préversion de recette');
+  assert.equal(trivyFlaws(scan(flaw), day).alerts.length, 1, 'sans étiquette, aucun accord');
   assert.throws(() => trivyFlaws({ Results: [] }, day), /n’a pas été lu/u);
   assert.throws(() => trivyFlaws({ Results: [{ Class: 'os-pkgs' }] }, day), /n’ont pas été lus/u);
   assert.throws(() => trivyFlaws(scan(flaw), day, { kind: 'gobinary' }), /n’ont pas été lus/u);

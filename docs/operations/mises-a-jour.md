@@ -39,7 +39,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 - Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
 - « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
-- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui, seul EXC-02 est dans ce cas, pour les préversions de recette. La même faille reste donc signalée dans l’image reconstruite et dans le relais ([registre](../security/controls.md#exceptions)).
+- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-02 pour les préversions de recette, EXC-06 pour la version 1.0. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
 
 | Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
 |---|---|---|

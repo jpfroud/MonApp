@@ -32,7 +32,7 @@ Lecture de l’[avis du 9 décembre](https://nodejs.org/en/blog/vulnerability/de
 
 ## CVE-2026-146838 : modules de conversion retirés
 
-Les 256 fichiers `gconv` de la glibc sont retirés de l’image et du relais : Node a sa propre conversion. `scripts/check-container.mjs`, joué par la CI, échoue s’il en reste un ; il échoue bien sur `17b1daab`. L’image nouvelle passe ses contrôles, base PostgreSQL, sauvegarde et SSO compris. Trivy continue de signaler la version du paquet : l’accord reste nécessaire, et n’est pas modifié ici.
+Les 256 fichiers `gconv` de la glibc sont retirés de l’image et du relais : Node a sa propre conversion. `scripts/check-container.mjs`, joué par la CI, échoue s’il en reste un ; il échoue bien sur `17b1daab`. L’image nouvelle passe ses contrôles, base PostgreSQL, sauvegarde et SSO compris. Trivy continue de signaler la version du paquet : l’accord reste nécessaire. Le propriétaire l’a donné pour la version 1.0 (EXC-06). Le bouton, lui, ne connaît encore qu’EXC-02 : à adapter avec la 1.0.0 (lot 86).
 
 **Une autre image de base ?** Pas simple. Debian et ses dérivées ont la même glibc. Alpine s’en passe, mais Node n’y a pas de version officielle et l’image serait à requalifier entière. Retirer les modules est plus sûr.
 
@@ -61,7 +61,7 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 | Dependabot | Renovate | Ni compte, ni secret nouveau | ADR 0009 |
 | Fusion par l’API sur un commit exact | Auto-merge de GitHub | Un commit ajouté ne passe pas, et un réglage de moins | `fusion.mjs` |
 | `livekit-client` réservé à une personne | Le laisser fusionner | Un correctif aurait cassé la reconnexion malgré une CI verte | `reserved` dans `correctifs.mjs` |
-| EXC-02 ne couvre dans la surveillance que les préversions de recette | L’étendre à l’image reconstruite | L’accord écrit ne va pas plus loin ; le ticket gardera cette ligne jusqu’au nouvel accord | `trivyFlaws` |
+| La surveillance suit la portée écrite des accords : EXC-02 pour les préversions de recette, EXC-06 pour les versions 1.0.x | Les étendre au relais | L’accord ne va pas plus loin | `accords` dans `accord.mjs` |
 | Sept jours d’attente même pour un correctif de sécurité, sinon une personne | Fusion immédiate | Un paquet piraté se découvre d’ordinaire en quelques jours | `minimumAge` |
 | Outils d’essai et de construction réservés à une personne | Les laisser fusionner | Un outil piégé rendrait verte la CI qui le juge | `reserved` |
 | Bouton et surveillance partagent outil et accord (`accord.mjs`) | Deux copies | Un accord terminé finit partout le même jour | – |

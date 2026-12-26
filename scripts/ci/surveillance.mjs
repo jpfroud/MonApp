@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { accepted, trivy } from '../agent/bouton/accord.mjs';
+import { accords, trivy } from '../agent/bouton/accord.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = path => readFileSync(join(root, path), 'utf8');
@@ -36,14 +36,14 @@ async function fetched(url, options) {
   }
 }
 
-/** Failles relevées par Trivy. `covers` : cette image est une préversion de recette, la seule que l’accord EXC-02 couvre. `kind` : les paquets qui doivent avoir été lus. */
-export function trivyFlaws(scan, day, { covers = false, kind = 'node-pkg' } = {}) {
+/** Failles relevées par Trivy. `label` : l’étiquette ou la version de l’image, d’où viennent les accords qui la couvrent. `kind` : les paquets qui doivent avoir été lus. */
+export function trivyFlaws(scan, day, { label = '', kind = 'node-pkg' } = {}) {
   const results = scan.Results ?? [];
   // Une image lue de travers donnerait un relevé vide, qui passerait pour une image saine.
   if (!results.some(result => result.Class === 'os-pkgs')) throw new Error('le système de l’image n’a pas été lu');
   if (kind && !results.some(result => result.Type === kind)) throw new Error(`les paquets « ${kind} » de l’image n’ont pas été lus`);
-  const covered = flaw => covers && flaw.VulnerabilityID === accepted.id && flaw.Severity === 'HIGH' && flaw.PkgName === accepted.name
-    && flaw.InstalledVersion === accepted.version && !flaw.FixedVersion && day <= accepted.until;
+  const covered = flaw => flaw.Severity === 'HIGH' && !flaw.FixedVersion && accords.some(({ id, name, version, until, covers }) =>
+    covers(label) && day <= until && flaw.VulnerabilityID === id && flaw.PkgName === name && flaw.InstalledVersion === version);
   const flaws = results.flatMap(result => result.Vulnerabilities ?? []);
   const alerts = flaws.filter(flaw => grave(flaw.Severity) && !covered(flaw))
     .map(flaw => ({ id: flaw.VulnerabilityID, composant: flaw.PkgName, version: flaw.InstalledVersion, gravite: flaw.Severity, corrige: flaw.FixedVersion || null }));
@@ -135,7 +135,8 @@ const controls = {
     if (Number(errors) || (status && !Number(count))) failed('analyse Semgrep incomplète');
     return internal(Number(count));
   },
-  image: () => image(build('Dockerfile', 'production')),
+  // Construite depuis le code du jour : son numéro de version dit si un accord la couvre.
+  image: () => image(build('Dockerfile', 'production'), { label: JSON.parse(read('package.json')).version }),
   // Relais d’appels, facultatif : LiveKit y est ajouté tel quel.
   appels: () => image(build('Dockerfile.call-relay'), { kind: 'gobinary' }, '/usr/local/bin/node'),
   async preversion() {
@@ -153,7 +154,7 @@ const controls = {
     run('unzip', ['-qj', join(work, zip), inside, '-d', work]);
     const archive = join(work, 'canevif-linux-amd64.tar');
     const loaded = run('docker', ['load', '--quiet', '--input', archive]).stdout.match(/^Loaded image(?: ID)?: (\S+)$/mu)?.[1] ?? failed('image illisible');
-    return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today, { covers: /^recette-canevif-[0-9a-f]{7}$/u.test(tag) }), await program('node', nodeOf(loaded))) };
+    return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today, { label: tag }), await program('node', nodeOf(loaded))) };
   },
   /** Toutes les images figées par Compose et Kubernetes : la base, et ce qui viendrait s’y ajouter. */
   async postgresql() {
