@@ -1,4 +1,4 @@
-// Un serveur calé quelques secondes lit ensuite d’un coup ce que la page a envoyé, dépasse sa limite de messages et ferme la liaison (1008).
+// Un serveur calé quelques secondes lit ensuite d’un coup ce que la page a envoyé : ce retard n’est pas un abus, et la liaison reste ouverte.
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -37,9 +37,10 @@ async function stage({ page: observer, browser, baseURL }, run) {
     await grantByApi(observer, board.id, address, 'editor');
     await writer.addInitScript(() => {
       window.closures = [];
+      window.live = [];
       const Native = window.WebSocket;
       window.WebSocket = class extends Native {
-        constructor(...given) { super(...given); this.addEventListener('close', event => window.closures.push(`${event.code} ${event.reason}`)); }
+        constructor(...given) { super(...given); window.live.push(this); this.addEventListener('close', event => window.closures.push(`${event.code} ${event.reason}`)); }
       };
     });
     const sent = new Set(), committed = [];
@@ -59,8 +60,16 @@ async function stage({ page: observer, browser, baseURL }, run) {
     const { least } = await run({
       writer, moved, written, place, find,
       async frozen(during) { process.kill(pid, 'SIGSTOP'); try { await during(); } finally { process.kill(pid, 'SIGCONT'); } },
-      async closed() {
-        await expect.poll(() => writer.evaluate(() => window.closures), { timeout: 15_000 }).toContain('1008 Message limit exceeded');
+      /** Le serveur a tout lu, sans prendre ce retard pour un abus. */
+      async caughtUp() {
+        await expect.poll(() => [...sent].filter(id => !committed.includes(id)).length, { timeout: 30_000 }).toBe(0);
+        expect(await writer.evaluate(() => window.closures), 'liaisons fermées').toEqual([]);
+        await expect(writer.locator('#connection-status')).toContainText('En direct');
+      },
+      /** Une vraie coupure, puis le retour. */
+      async cut() {
+        await writer.evaluate(() => window.live.at(-1).close());
+        await expect.poll(() => writer.evaluate(() => window.closures.length)).toBeGreaterThan(0);
         await expect(writer.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
       },
     });
@@ -84,8 +93,8 @@ async function drag(writer, from, steps = 240) {
   await writer.mouse.up();
 }
 
-test('serveur calé, puis liaison fermée pour trop de messages : le texte et le déplacement faits entre-temps sont enregistrés une fois', async ({ page, browser, baseURL }) => {
-  await stage({ page, browser, baseURL }, async ({ writer, moved, written, place, find, frozen, closed }) => {
+test('serveur calé : le texte et le déplacement faits entre-temps sont enregistrés une fois, sans coupure', async ({ page, browser, baseURL }) => {
+  await stage({ page, browser, baseURL }, async ({ writer, moved, written, place, find, frozen, caughtUp }) => {
     await writer.mouse.dblclick(place(written).x, place(written).y);
     await writer.keyboard.type('Avant. ');
     await writer.waitForTimeout(500);
@@ -94,7 +103,7 @@ test('serveur calé, puis liaison fermée pour trop de messages : le texte et le
       await writer.keyboard.press('Escape');
       await drag(writer, place(moved));
     });
-    await closed();
+    await caughtUp();
     await expect.poll(async () => (await find(written)).text, { timeout: 15_000 }).toBe(`Avant. ${phrase}`);
     await expect.poll(async () => { const { x, y } = await find(moved); return { x, y }; }, { timeout: 15_000 }).toEqual({ x: moved.x + 240, y: moved.y + 100 });
     return { least: 2 };
@@ -102,11 +111,11 @@ test('serveur calé, puis liaison fermée pour trop de messages : le texte et le
 });
 
 test('la frappe continue pendant la coupure et le retour : pas une lettre ne manque', async ({ page, browser, baseURL }) => {
-  await stage({ page, browser, baseURL }, async ({ writer, moved, written, place, find, frozen, closed }) => {
+  await stage({ page, browser, baseURL }, async ({ writer, moved, written, place, find, frozen, cut }) => {
     await frozen(() => drag(writer, place(moved), 330));
     await writer.mouse.dblclick(place(written).x, place(written).y);
     await writer.keyboard.type(phrase.repeat(3), { delay: 25 });
-    await closed();
+    await cut();
     await writer.keyboard.type('Fin.');
     await writer.keyboard.press('Escape');
     await expect.poll(async () => (await find(written)).text, { timeout: 15_000 }).toBe(`${phrase.repeat(3)}Fin.`);
@@ -114,15 +123,14 @@ test('la frappe continue pendant la coupure et le retour : pas une lettre ne man
   });
 });
 
-test('une longue file d’écritures en attente repart sans nouvelle fermeture en boucle', async ({ page, browser, baseURL }) => {
-  await stage({ page, browser, baseURL }, async ({ writer, moved, place, find, frozen, closed }) => {
+test('une longue file d’écritures en attente s’enregistre sans fermer la liaison', async ({ page, browser, baseURL }) => {
+  await stage({ page, browser, baseURL }, async ({ writer, moved, place, find, frozen, caughtUp }) => {
     await writer.mouse.click(place(moved).x, place(moved).y);
     await frozen(async () => {
       for (let turn = 0; turn < 200; turn += 1) { await writer.keyboard.press('ArrowRight'); await writer.mouse.move(700 + turn, 500); await writer.waitForTimeout(25); }
     });
-    await closed();
+    await caughtUp();
     await expect.poll(async () => (await find(moved)).x, { timeout: 30_000 }).toBe(moved.x + 200);
-    expect((await writer.evaluate(() => window.closures)).length, 'fermetures en boucle').toBeLessThanOrEqual(2);
     return { least: 200 };
   });
 });

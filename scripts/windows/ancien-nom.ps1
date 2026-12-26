@@ -223,7 +223,10 @@ for marque in .retour .copie-en-cours .copie-piece; do [ ! -e "/vers/$marque" ] 
 find /de -mindepth 1 -maxdepth 1 ! -name lost+found ! -name '.copie*' -print0 | while IFS= read -r -d '' piece; do
   nom=$(basename "$piece")
   [ -e "/vers/$nom" ] || { echo "manque : $nom" >&2; exit 1; }
-  case $nom in visitor-link-key | service-password | ca.crt) [ "$(sha256sum < "$piece")" = "$(sha256sum < "/vers/$nom")" ] || { echo "different : $nom" >&2; exit 1; } ;; esac
+  case $nom in visitor-link-key | service-password | ca.crt)
+    # Vide ou illisible des deux cotes, une cle n'est pas la meme : elle manque.
+    [ -s "$piece" ] && [ -s "/vers/$nom" ] || { echo "vide : $nom" >&2; exit 1; }
+    une=$(sha256sum < "$piece") && autre=$(sha256sum < "/vers/$nom") && [ "$une" = "$autre" ] || { echo "different : $nom" >&2; exit 1; } ;; esac
 done
 '@
 function Effacer-Docker {
@@ -237,6 +240,7 @@ function Effacer-Docker {
   Ranger-Conteneur -SansConseil
   $volumes = @(Volumes-Anciens)
   if (-not $volumes.Count) { Dire 'Aucun volume à l''ancien nom sur ce PC : il n''y a rien à effacer.'; return }
+  foreach ($volume in $volumes) { if (-not (Docker-Lancer @('volume', 'ls', '-q', '--filter', "name=^$volume`$", '--filter', "label=com.docker.compose.project=$projet"))) { throw "Rien n'a été effacé : le volume $volume ne porte pas l'étiquette de Canevif. Le regarder, et l'effacer soi-même s'il ne sert plus." } }
   $montes = Docker-Lancer @('inspect', '--format', '{{range .Mounts}}{{println .Name}}{{end}}', $sert)
   $montes = @($montes -split "`n" | ForEach-Object { $_.Trim() })
   foreach ($piece in @('data', 'cles')) { if ($montes -notcontains "${projet}_$nouveauNom-$piece") { throw "Rien n'a été effacé : Canevif ne se sert pas du volume ${projet}_$nouveauNom-$piece." } }

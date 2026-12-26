@@ -164,7 +164,7 @@ test('an editing guest sees and shows moves; a reading guest and a private round
   const guest = await server.guest(await server.link(owner, boardId));
   const live = await guest.live();
   live.send({ type: 'visitor-identity', name: 'Ana', animal: 'cat' });
-  assert.equal((await live.next(({ type }) => type === 'visitor-self')).motions, 1);
+  assert.equal((await live.next(({ type }) => type === 'visitor-self')).motions, 2);
   live.send({ type: 'visitor-motion-watch' });
   const member = await server.member(owner, boardId, '&objectMotions=1');
   member.send(started(11, [note], 30, 30));
@@ -284,6 +284,28 @@ test('a still move is repeated so that a lost ending cannot last, and two rooms 
   assert.equal(first.flush(motionReminder - 1, () => true), null);
   assert.deepEqual(first.flush(motionReminder, () => true).moved, [[id, [1, 2]]]);
   assert.notEqual(first.shown()[0].values, values, 'le rappel part aussi vers les visiteurs');
+});
+
+test('une place lâchée se dit gardée, un geste abandonné non, et une base lente n’efface pas le geste', () => {
+  const motions = createObjectMotions();
+  const move = (key, ids) => ({ key, ids, from: [0, 0, 1, 1, 0], kind: 'at', values: [5, 5] });
+  assert.deepEqual(motionInput({ kept: true }, 20), { kept: true });
+  assert.deepEqual(motionInput({ kept: 'oui' }, 20), {});
+  const source = { saving: 0 };
+  motions.update('jo', source, move(1, ['a']), 0);
+  const [{ id: first, kept }] = motions.flush(0, () => true).started;
+  assert.equal(kept, undefined);
+  // Le geste suivant remplace le premier, déjà lâché : les autres le laissent où il est.
+  motions.update('jo', source, { ...move(2, ['b']), kept: true }, 100);
+  const next = motions.flush(100, () => true);
+  assert.deepEqual([next.ended, next.kept, next.started[0].kept], [[first], [first], undefined]);
+  source.saving = 1;
+  assert.notEqual(motions.flush(100 + 3 * motionLifetime, () => true)?.ended.length, 1, 'son enregistrement attend encore la base');
+  source.saving = 0;
+  motions.update('jo', source, {}, 200 + 3 * motionLifetime);
+  const abandoned = motions.flush(200 + 3 * motionLifetime, () => true);
+  assert.equal(abandoned.ended.length, 1);
+  assert.equal(abandoned.kept, undefined);
 });
 
 test('a paused or expired move asks for no reading', () => {

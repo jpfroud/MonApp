@@ -15,6 +15,8 @@ import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createObjectMotions, motionInput } from './object-motions.mjs';
 import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
 import { createLivePace, quickInterval } from './live-pace.mjs';
+import { latePrivateWriting, writesLate } from './private-writing.mjs';
+import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
@@ -67,6 +69,7 @@ const laserMessageLimit = 2048;
 const laserStreamLimit = 16;
 /** Aperçus d’une personne retenus derrière ses propres écritures : une base lente ne les fait pas s’accumuler. */
 const heldPreviewLimit = 64;
+const messagesPerSecond = 120;
 /** Écritures d’un compte qui attendent la base, toutes ses connexions ensemble. */
 const waitingWriteLimit = 128;
 /** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
@@ -260,7 +263,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -1384,13 +1387,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const tabs = connectedUsers.get(client.session.user.id)?.size || 1;
     return Math.max(1, Math.min(waitingWriteLimit / tabs, waitingWorkLimit / client.writeTime));
   }
+  const standstill = createStandstill(messagesPerSecond);
   function intake(client, raw, binary) {
     const time = Date.now();
     if (time - client.messageWindow >= 1000) {
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    if (++client.messages > messagesPerSecond && !standstill.forgives(client.standstill)) return disconnect(client, 'Message limit exceeded');
     // Le tableau part vers un autre pod : sans accusé, la page renverra ce geste là-bas.
     if (client.room.moving) return;
     if (!client.inbox) return receive(client, raw, binary);
@@ -1520,7 +1524,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   /** Un geste refusé s’ignore sans réponse, comme un aperçu : son enregistrement dira ce qui ne va pas. */
   function receiveMotion(client, input, byteLength, at) {
-    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength, at);
+    if (!canEdit(client.role)) return;
+    // Une place refusée ne se garde pas : l’objet revient chez les autres comme chez son auteur.
+    const refused = input.kept && client.refusedWrite;
+    if (input.kept) client.refusedWrite = false;
+    moveObjects(client.room, client.session.user.id, client, refused ? { ...input, kept: undefined } : input, byteLength, at);
   }
 
   function flushMotions(room) {
@@ -1548,7 +1556,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (send(client, message, true) === ephemeralBackpressure) motionPending.add(client);
       else motionPending.delete(client);
     }
-    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown()) ?? true;
+    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown(), frame?.kept) ?? true;
     if (motions.idle && !motionPending.size && reachedGuests) room.motions = undefined;
   }
 
@@ -2017,6 +2025,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return closeBoard(client.boardId);
     }
     if (!expected) console.error('Canevif live operation:', error.code ?? error.name);
+    client.refusedWrite = true;
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
@@ -2303,6 +2312,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
       }
+      const late = input.privateRound === true && !client.room.privateRoundActive && writesLate(input);
+      delete input.privateRound;
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
@@ -2311,6 +2322,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
         || input.type === colorBatchType) {
         batchId = identifier(input.id);
+        if (late) throw latePrivateWriting();
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
         return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind, richCopyKind);
@@ -2327,6 +2339,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw invalid('Message inconnu.');
       }
       if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
+      if (late) throw latePrivateWriting(richCell ? 'rich_cell_private_workshop' : undefined);
       if (diagramMove) {
         requireEditor(client);
         const scope = writeScope(client, identifier(input.draftScope));
@@ -2837,7 +2850,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     }
     Object.assign(client, {
-      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
+      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), standstill: standstill.account(), creditWindow: Date.now(),
       presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
     });
     room.clients.add(client);
@@ -2875,7 +2888,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of connections) disconnect(client, reason, 1008, true, renewed);
   }
 
-  const timer = setInterval(flushPresence, presenceInterval);
+  const timer = setInterval(() => { standstill.beat(); flushPresence(); }, presenceInterval);
   const operationTimer = setInterval(() => {
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);

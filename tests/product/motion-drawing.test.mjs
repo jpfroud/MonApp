@@ -180,3 +180,54 @@ test('un clic juste après un lâcher n’oublie pas de terminer le geste préc�
   assert.deepEqual(sent, [sent[0], {}]);
   sender.close();
 });
+
+test('une place gardée attend que le tableau peint la montre ; un geste abandonné, que la page ait peint ce qu’elle avait reçu', async () => {
+  let painted = false;
+  const overlay = createMotionOverlay(() => false, 10, () => () => painted);
+  let scene = byId([note('a')]);
+  const x = () => { const positions = new Map(scene); overlay.overlay.apply(positions, none); return positions.get('a').x; };
+  const motion = { id: 1, key: 1, ids: ['a'], from: [0, 0, 100, 100, 0], kind: 'at', values: [90, 0], at: 0 };
+  const pause = () => new Promise(resolve => { setTimeout(resolve, 150); });
+  const drawn = () => { overlay.overlay.step(performance.now(), true); return x(); };
+  overlay.receive({ started: [motion], moved: [], ended: [] });
+  overlay.receive({ started: [], moved: [], ended: [1], kept: [1] });
+  painted = true;
+  await pause();
+  assert.equal(drawn(), 90, 'l’enregistrement n’est pas arrivé');
+  scene = byId([note('a', 100)]);
+  assert.equal(x(), 90);
+  await pause();
+  assert.equal(drawn(), 100);
+  // Une fois à sa place, le geste se retire de lui-même.
+  await new Promise(resolve => { setTimeout(resolve, 600); });
+  assert.equal(overlay.overlay.active, false);
+  scene = byId([note('a')]);
+  painted = false;
+  overlay.receive({ started: [{ ...motion, id: 2 }], moved: [], ended: [] });
+  overlay.receive({ started: [], moved: [], ended: [2] });
+  await pause();
+  assert.equal(drawn(), 90, 'la page n’a pas encore peint');
+  painted = true;
+  await pause();
+  assert.equal(drawn(), 0);
+  overlay.clear();
+});
+
+test('la fin d’un geste dit si l’objet a gardé sa place, même quand un autre geste suit aussitôt', async () => {
+  const sent = [];
+  let saving = true;
+  const objects = byId([note('a'), note('b', 500)]);
+  const shown = byId([note('a', 50), note('b', 500)]);
+  const sender = createMotionSender({ ready: () => true, busy: () => false, send: message => sent.push(message), awaits: () => saving, current: id => objects.get(id) });
+  sender.follow({}, () => ({ ids: ['a'], from: [0, 0, 100, 100, 0], kind: 'at', values: [50, 0] }), id => shown.get(id));
+  sender.finish();
+  // Sa réponse tarde : l’écran de l’auteur le montre déjà en place.
+  await new Promise(resolve => { setTimeout(resolve, 60); });
+  sender.follow({}, () => ({ ids: ['b'], from: [500, 0, 100, 100, 0], kind: 'at', values: [600, 0] }), id => objects.get(id));
+  assert.equal(sent.at(-1).kept, true);
+  sender.finish();
+  saving = false;
+  await new Promise(resolve => { setTimeout(resolve, 120); });
+  assert.deepEqual(sent.at(-1), {}, 'le second geste est abandonné');
+  sender.close();
+});

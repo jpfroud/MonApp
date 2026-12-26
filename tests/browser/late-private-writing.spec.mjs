@@ -1,0 +1,67 @@
+// Un texte écrit dans un objet commun pendant le mode privé, mais reçu par le serveur après sa fin, reste à son auteur.
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { serializeTableText } from '../../server/table-text.mjs';
+import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
+
+test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
+const late = 'Le mode privé est terminé : ce texte, écrit pendant qu’il durait';
+
+const item = { type: 'table', text: serializeTableText([['Un', 'Deux'], ['Trois', 'Quatre']]), x: -200, y: -100, w: 400, h: 200 };
+
+for (const leaves of [false, true]) test(`une cellule écrite en privé et arrivée trop tard ne se montre pas : son auteur la retrouve${leaves ? ', même s’il l’a quittée' : ', et choisit'}`, async ({ page, browser, baseURL }) => {
+  const id = randomUUID();
+  // Les envois de la page attendent sur un réseau lent, dans l’ordre.
+  let slow = false;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (slow) waiting.push(() => server.send(raw)); else server.send(raw); });
+    server.onMessage(raw => route.send(raw));
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const created = await page.request.post('/api/boards/import', { data: { name: 'Trop tard', objects: [{ id, ...item }] } });
+  const { board } = await created.json();
+  const context = await browser.newContext({ baseURL });
+  try {
+    const other = await context.newPage();
+    const received = [];
+    other.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+    await grantByApi(page, board.id, await registerByApi(other, 'Bruno Regard'), 'editor');
+    await openAtStartView(page, board.id);
+    await openAtStartView(other, board.id, undefined, page);
+    const path = `/api/boards/${board.id}`;
+    const round = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
+    await expect(page.getByText('Mode privé', { exact: false }).first()).toBeVisible();
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    const at = (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+    await page.mouse.dblclick(...at(-100, -50));
+    await page.keyboard.press('End');
+    await page.keyboard.type(' secret');
+    slow = true;
+    if (leaves) await page.mouse.click(...at(420, 300));
+    else await page.keyboard.press('Tab');
+    await expect.poll(() => waiting.length).toBeGreaterThan(0);
+    expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.round.id } })).status()).toBe(200);
+    await expect(page.getByTestId('private-mode-bar')).toHaveCount(0);
+    slow = false;
+    for (const send of waiting.splice(0)) send();
+    const editor = page.getByTestId('table-cell-editor');
+    const dialog = page.getByRole('dialog').filter({ hasText: late });
+    if (leaves) await expect(dialog).toContainText('secret');
+    else {
+      await expect(page.getByRole('status').filter({ hasText: late })).toBeVisible();
+      await expect(editor).toHaveValue('Un secret');
+    }
+    await other.waitForTimeout(500);
+    expect(received.filter(raw => raw.includes('secret')), 'reçu par l’autre personne').toEqual([]);
+    expect(JSON.stringify((await (await page.request.get(path)).json()).objects)).not.toContain('secret');
+    if (leaves) return;
+    // Il l’enregistre de nouveau, en connaissance de cause : tous le voient.
+    await editor.focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    await page.mouse.click(...at(420, 300));
+    await expect.poll(() => received.some(raw => raw.includes('Un secret!'))).toBe(true);
+  } finally { await context.close(); }
+});

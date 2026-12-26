@@ -123,6 +123,9 @@ effacer_docker() {
   tous=$(docker volume ls -q) || arreter 'Docker ne répond pas : rien n’a été effacé.'
   for nom in data cles; do if grep -qx "${projet}_monapp-$nom" <<< "$tous"; then vus+=("${projet}_monapp-$nom"); fi; done
   if [ ${#vus[@]} = 0 ]; then [ -z "$ancien" ] || arreter 'l’ancien conteneur est là sans ses volumes : rien n’a été effacé.'; dire 'Aucun volume à l’ancien nom : rien à effacer.'; return 0; fi
+  for nom in "${vus[@]}"; do
+    [ -n "$(docker volume ls -q --filter "name=^$nom\$" --filter "label=com.docker.compose.project=$projet")" ] || arreter "le volume $nom ne porte pas l’étiquette de Canevif : le regarder, et l’effacer soi-même s’il ne sert plus. Rien n’a été effacé."
+  done
   combien=$(compose exec -T postgres psql --no-psqlrc -q -At -v ON_ERROR_STOP=1 canevif -c "$compte_du_jour" < /dev/null) && [[ $combien =~ ^[1-9][0-9]*\ compte ]] || arreter 'la base ne répond pas, ou n’a aucun compte : rien n’a été effacé.'
   compose exec -T postgres bash /outils/sauvegarder.sh < /dev/null
   dire "En service : $combien. À effacer pour toujours : l’ancien conteneur et ${vus[*]}, qui gardent d’anciennes copies du mot de passe de la base et de la clé des liens visiteurs."
