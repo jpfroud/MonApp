@@ -118,7 +118,18 @@ const readPage = page => page.evaluate(() => {
   const canvas = document.querySelector('[data-testid="board-canvas"]');
   if (!canvas) return undefined;
   let node = canvas[Object.keys(canvas).find(key => key.startsWith('__reactFiber$'))];
-  while (node && !(Array.isArray(node.memoizedProps?.objects) && Array.isArray(node.memoizedProps?.selectedIds))) node = node.return;
+  while (node.return) node = node.return;
+  // React garde deux arbres : seul celui de la racine dit ce qui est affiché.
+  const found = fiber => {
+    for (; fiber; fiber = fiber.sibling) {
+      const { memoizedProps: props } = fiber;
+      if (Array.isArray(props?.objects) && Array.isArray(props.selectedIds) && 'layoutObjects' in props) return fiber;
+      const inside = found(fiber.child);
+      if (inside) return inside;
+    }
+    return undefined;
+  };
+  node = found(node.stateNode.current);
   if (!node) return undefined;
   const { objects, layoutObjects, selectedIds } = node.memoizedProps;
   let view;
@@ -136,8 +147,8 @@ const resting = { text: { fontSize: 23 }, frame: { fontSize: 14, stroke: '#cfd2e
 const usual = (key, value, type) => value === resting[type]?.[key] || ['normal', 'solid', 'straight'].includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
-/** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. */
-const content = object => JSON.stringify(fieldsOf(object).map(([key, value]) => [key, ['id', 'fromId', 'toId', 'groupId', 'frameParentId', 'mindMapParentId'].includes(key) ? '·' : value]));
+/** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. La hauteur d’un texte suit son contenu. */
+const content = object => JSON.stringify(fieldsOf(object).filter(([key]) => object.type !== 'text' || key !== 'h').map(([key, value]) => [key, ['id', 'fromId', 'toId', 'groupId', 'frameParentId', 'mindMapParentId'].includes(key) ? '·' : value]));
 export function differences(expected, actual, { sameIds = true } = {}) {
   const [first, second] = [expected, actual].map(list => new Map(list.map(object => [object.id, object])));
   const found = [];
@@ -170,11 +181,19 @@ const answerLimit = 20_000;
  */
 export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, log = () => {}, start }) {
   const problems = [];
-  const note = (kind, detail) => problems.push({ kind, detail });
+  const wire = [];
+  let trail;
+  const note = (kind, detail) => { trail ??= [...wire]; problems.push({ kind, detail }); };
   page.on('pageerror', error => note('erreur de page', `${error.message}\n${error.stack?.split('\n').slice(0, 6).join('\n')}`));
   page.on('console', message => { if (message.type() === 'error' && !/Failed to load resource|status of 4\d\d/u.test(message.text())) note('console', message.text().slice(0, 600)); });
   page.on('response', response => { if (response.status() >= 500) note('serveur', `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
   page.on('crash', () => note('page plantée', ''));
+  // Derniers messages du direct, pour comprendre un écart entre la page et le serveur.
+  const keep = way => ({ payload }) => { if (/"type":"(?:op|ops|ack|error|op-[a-z-]+)"/u.test(String(payload))) { wire.push(`${way} ${String(payload).slice(0, 700)}`); if (wire.length > 40) wire.shift(); } };
+  page.on('websocket', socket => { socket.on('framesent', keep('→')); socket.on('framereceived', keep('←')); });
+  page.on('requestfinished', request => { if (request.method() !== 'GET') keep(request.method())({ payload: `"type":"op" ${new URL(request.url()).pathname} ${request.postData()?.slice(0, 300)}` }); });
+  await page.reload();
+  await page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor({ timeout: 30_000 });
   const slowest = { time: 0, step: -1, name: '' };
   const canvas = page.getByTestId('board-canvas');
   const box = await canvas.boundingBox();
@@ -336,6 +355,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
       await page.waitForTimeout(60);
       const words = await answer(page.locator('.toast').allTextContents(), 'historique');
       for (const text of words) if (said.at(-1) !== text) said.push(text);
+      log(`    ${keys} : ${words.join(' | ')}`);
     }
     return count;
   };
@@ -393,5 +413,5 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     if (error instanceof Defect) note(error.kind, error.message);
     else note('essai interrompu', `${error.message.split('\n')[0]}\n${error.stack?.split('\n').slice(1, 4).join('\n')}`);
   }
-  return { problems, slowest, done };
+  return { problems, slowest, done, wire: trail ?? wire };
 }

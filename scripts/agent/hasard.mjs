@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 process.chdir(root);
 if (!process.env.CANEVIF_TEST_POSTGRES) throw new Error('Lancer par tests/postgres/with.sh node scripts/agent/hasard.mjs');
 const { values } = parseArgs({ options: { graines: { type: 'string', default: '1-6' }, objets: { type: 'string', default: '0,30' }, gestes: { type: 'string', default: '100' }, moteurs: { type: 'string', default: 'chromium' },
-  ensemble: { type: 'string', default: '3' }, port: { type: 'string', default: '7600' }, seulement: { type: 'string' }, tour: { type: 'string', default: '20' }, lent: { type: 'string', default: '1000' }, 'sans-extremes': { type: 'boolean' }, journal: { type: 'boolean' }, reduire: { type: 'string' } } });
+  ensemble: { type: 'string', default: '3' }, port: { type: 'string', default: '7600' }, seulement: { type: 'string' }, tour: { type: 'string', default: '20' }, lent: { type: 'string', default: '1000' }, 'sans-extremes': { type: 'boolean' }, journal: { type: 'boolean' }, reduire: { type: 'string' }, fois: { type: 'string', default: '1' } } });
 const engines = values.moteurs.split(',');
 if (engines.some(name => name !== 'chromium')) process.env.PLAYWRIGHT_BROWSERS_PATH = /PLAYWRIGHT_BROWSERS_PATH=(\S+)/u.exec(execFileSync('scripts/agent/engines.sh', { encoding: 'utf8' }))[1];
 process.env.FONTCONFIG_FILE ??= `${root}scripts/agent/fonts.conf`;
@@ -23,7 +23,7 @@ const playwright = await import('@playwright/test');
 const { playRandomly, randomScene } = await import('../../tests/browser/random-play.mjs');
 const installed = [globSync('/opt/pw-browsers/chromium_headless_shell-*/*/chrome-headless-shell').sort().at(-1), '/opt/pw-browsers/chromium'].find(path => path && existsSync(path));
 const [first, last = first] = values.graines.split('-').map(Number);
-const runs = engines.flatMap(engine => values.objets.split(',').map(Number).flatMap(count => Array.from({ length: last - first + 1 }, (_, at) => ({ engine, count, seed: first + at }))));
+const runs = engines.flatMap(engine => values.objets.split(',').map(Number).flatMap(count => Array.from({ length: (last - first + 1) * Number(values.fois) }, (_, at) => ({ engine, count, seed: first + at % (last - first + 1) }))));
 mkdirSync('.local', { recursive: true });
 const only = values.seulement && new Set(values.seulement.split(',').flatMap(part => { const [from, to = from] = part.split('-').map(Number); return Array.from({ length: to - from + 1 }, (_, at) => from + at); }));
 
@@ -75,10 +75,10 @@ async function worker(rank) {
   try {
     for (let run; (run = runs.shift());) {
       if (values.reduire) { await reduce(base, run); continue; }
-      const { problems, slowest, done, lines, time } = await play(base, run, only);
+      const { problems, slowest, done, lines, wire = [], time } = await play(base, run, only);
       console.log(`${problems.length ? '✘' : '✓'} ${run.engine} graine ${run.seed}, ${run.count} objets, ${done} gestes, ${time} s, le plus lent ${Math.round(slowest.time ?? 0)} ms (${slowest.step} ${slowest.name})`);
       for (const { kind, detail } of problems) console.log(`    ${kind} : ${detail.replaceAll('\n', '\n      ')}`);
-      appendFileSync('.local/hasard.jsonl', `${JSON.stringify({ ...run, steps: Number(values.gestes), done, slowest, problems, tail: problems.length ? lines.slice(-40) : [] })}\n`);
+      appendFileSync('.local/hasard.jsonl', `${JSON.stringify({ ...run, steps: Number(values.gestes), done, slowest, problems, tail: problems.length ? lines.slice(-40) : [], wire: problems.length ? wire : [] })}\n`);
     }
   } finally { server.kill(); }
 }
