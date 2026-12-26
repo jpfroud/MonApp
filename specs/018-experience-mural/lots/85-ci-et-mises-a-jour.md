@@ -36,7 +36,7 @@ Les 256 fichiers `gconv` de la glibc sont retirés de l’image et du relais : N
 
 **Une autre image de base ?** Pas simple. Debian et ses dérivées ont la même glibc. Alpine s’en passe, mais Node n’y a pas de version officielle et l’image serait à requalifier entière. Retirer les modules est plus sûr.
 
-**Ce que Trivy ne voit pas.** Dans l’image : le programme Node, maintenant suivi par OSV ; le reste est composé de paquets Debian et npm qu’il lit. Dans l’image PostgreSQL : tout le système. Dans le relais : Node aussi ; LiveKit est lu.
+**Ce que Trivy ne voit pas.** Dans l’image : le programme Node, maintenant suivi par OSV ; le reste est composé de paquets Debian et npm qu’il lit. Dans l’image PostgreSQL : tout le système, lu depuis par Grype (17 failles hautes ou critiques, étudiées par le lot 87, non acceptées). Dans le relais : Node aussi ; LiveKit est lu.
 
 ## Mises à jour faites ici
 

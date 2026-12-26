@@ -10,6 +10,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accords, trivy } from '../agent/bouton/accord.mjs';
 
+// Trivy ne connaît pas les failles de CentOS Stream ; Grype, si. Il ne lit que l’image de la base.
+const grype = 'anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77'; // 0.124.0
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = path => readFileSync(join(root, path), 'utf8');
 const today = (process.env.SURVEILLANCE_JOUR ? new Date(process.env.SURVEILLANCE_JOUR) : new Date()).toISOString().slice(0, 10);
@@ -69,6 +71,38 @@ async function program(name, version) {
   // Témoin : une base muette, ou un nom changé, ne doit pas passer pour « aucune faille ».
   if (!(await ask({ node: '20.0.0', postgresql: '16.0.0' }[name])).vulns?.length) failed(`OSV ne connaît plus ${name}`);
   return osvFlaws(await ask(version), name, version);
+}
+/**
+ * Failles du système d’une image CentOS Stream, relevées par Grype. `studied` : failles-etudiees.json. Une faille étudiée reste une alerte, marquée :
+ * personne ne l’a acceptée. Une autre version du paquet, ou un correctif paru depuis, la rend de nouveau ordinaire.
+ */
+export function grypeFlaws(scan, day, studied = []) {
+  const { status } = scan.descriptor?.db ?? {}, age = (Date.parse(day) - Date.parse(status?.built)) / 86_400_000;
+  if (!status?.valid || !(age <= 5)) throw new Error('la base de Grype est absente ou trop vieille');
+  // Une image de cette taille a toujours des failles mineures : aucune veut dire qu’elle n’a pas été lue.
+  if (scan.distro?.name !== 'centos' || !scan.matches?.some(({ artifact }) => artifact.type === 'rpm')) throw new Error('le système de l’image n’a pas été lu');
+  const bare = version => version.replace(/^\d+:/u, ''), found = new Map();
+  let moindres = 0, memes = 0;
+  for (const { vulnerability: { id, severity, fix }, artifact } of scan.matches) {
+    // PostgreSQL lui-même se demande à OSV : Grype confond ici deux numérotations.
+    if (artifact.name.startsWith('postgresql')) continue;
+    // Une gravité inconnue compte comme haute.
+    if (['Medium', 'Low', 'Negligible'].includes(severity)) { moindres += 1; continue; }
+    const version = bare(artifact.version), fixes = (fix?.versions ?? []).map(bare);
+    // Red Hat corrige dans « 9.el10_3 » ce que CentOS porte déjà sous « 9.el10 ». « 9.el10_3.1 » est un correctif de plus : il manque.
+    if (fixes.length && fixes.every(fixed => fixed.startsWith(`${version}_`) && /^\d+$/u.test(fixed.slice(version.length + 1)))) { memes += 1; continue; }
+    const composant = artifact.upstreams?.[0]?.name ?? artifact.name, corrige = fixes.join(', ') || null;
+    found.set(`${id} ${composant}`, { id, composant, version, gravite: severity === 'Critical' ? 'CRITICAL' : 'HIGH', corrige,
+      ...(studied.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version && flaw.corrige === corrige) && { etudiee: true }) });
+  }
+  return { alerts: [...found.values()], moindres, memes };
+}
+function grypeScan(archive) {
+  const database = join(resolve(process.env.GRYPE_CACHE || work), 'grype');
+  mkdirSync(database, { recursive: true });
+  const options = ['--env', 'GRYPE_DB_CACHE_DIR=/db', '--env', 'GRYPE_CHECK_FOR_APP_UPDATE=false', '--volume', `${database}:/db`];
+  if (!process.env.TRIVY_BASE_PRETE) run('docker', ['run', '--rm', ...options, grype, 'db', 'update']);
+  return JSON.parse(run('docker', ['run', '--rm', '--network', 'none', ...options, '--env', 'GRYPE_DB_AUTO_UPDATE=false', '--volume', `${archive}:/image.tar:ro`, grype, 'docker-archive:/image.tar', '--output', 'json']).stdout);
 }
 const merged = (...parts) => ({ alerts: parts.flatMap(part => part.alerts), moindres: parts.reduce((sum, part) => sum + part.moindres, 0), accordees: parts.reduce((sum, part) => sum + (part.accordees ?? 0), 0) });
 
@@ -162,13 +196,13 @@ const controls = {
     const pinned = composedImages(files.map(read)), entretien = [], parts = [], versions = [];
     for (const [reference, name, tag, digest] of pinned) {
       run('docker', ['pull', '--quiet', reference]);
+      const archive = join(work, 'image.tar');
+      run('docker', ['save', '--output', archive, reference]);
       if (/postgres/u.test(name)) {
         const version = inImage(reference, 'postgres', '--version').match(/ (\d+\.\d+)(?: |$)/u)?.[1] ?? failed('version de PostgreSQL illisible');
         versions.push(version);
-        parts.push(await program('postgresql', `${version}.0`));
+        parts.push(await program('postgresql', `${version}.0`), grypeFlaws(grypeScan(archive), today, JSON.parse(read('scripts/ci/failles-etudiees.json'))));
       } else {
-        const archive = join(work, 'autre.tar');
-        run('docker', ['save', '--output', archive, reference]);
         parts.push(trivyFlaws(trivyScan(archive), today, { kind: null }));
       }
       const latest = run('docker', ['buildx', 'imagetools', 'inspect', `${name}:${tag ?? 'latest'}`, '--format', '{{.Manifest.Digest}}']).stdout.trim();
@@ -176,7 +210,6 @@ const controls = {
       if (latest !== digest) entretien.push({ composant: `image ${name.split('/').at(-1)}`, version: digest.slice(7, 19), propose: latest.slice(7, 19), ouvre: true });
     }
     if (!versions.length) failed('image PostgreSQL introuvable');
-    // Trivy ne connaît pas les failles de CentOS Stream : le système de cette image n’est PAS contrôlé. Reste à suivre ses reconstructions.
     return { objet: `PostgreSQL ${[...new Set(versions)].join(', ')}`, ...merged(...parts), entretien };
   },
   async outils() {
@@ -189,6 +222,7 @@ const controls = {
     const pins = [
       ['Gitleaks', read('scripts/agent/secrets.sh').match(/^version=(\S+)/mu)[1], tags('https://github.com/gitleaks/gitleaks')],
       ['Trivy', read('scripts/agent/bouton/accord.mjs').match(/^export const trivy = .*\/\/ (\S+)$/mu)[1], tags('https://github.com/aquasecurity/trivy')],
+      ['Grype', read('scripts/ci/surveillance.mjs').match(/^const grype = .*\/\/ (\S+)$/mu)[1], tags('https://github.com/anchore/grype')],
       ['pnpm', pnpm[0].slice(5), (await (await fetched('https://registry.npmjs.org/-/package/pnpm/dist-tags')).json())[`latest-${pnpm[1]}`]],
       ['Node de la CI', node, line[0].version.slice(1)],
     ];
