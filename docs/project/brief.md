@@ -6,7 +6,7 @@ Le cadrage du 2026-11-29 et la directive de réalisation en autonomie sont consi
 
 Canevif est un espace de travail visuel où une équipe peut réfléchir, dessiner, animer un atelier, présenter ses décisions et poursuivre le travail sur le même tableau. Une personne doit pouvoir passer de la prise de notes à la modélisation ou à la planification sans recréer son contenu dans un autre outil.
 
-La cible est la parité des usages documentés de Miro, avec les facilités d’animation de Mural comme repère complémentaire. Les modèles de tableaux et leur catalogue sont différés. Les objets et formats nécessaires pour reconstruire les mêmes parcours restent dans le périmètre. L’inventaire suit les fonctionnalités natives, les surfaces spécialisées et les dépendances partenaires. [Périmètre fonctionnel](feature-parity.md)
+La cible est la parité des usages documentés de Miro, avec les facilités d’animation de Mural comme repère complémentaire. Les modèles de tableaux et leur catalogue sont différés. Les objets et formats nécessaires pour reconstruire les mêmes parcours restent dans le périmètre. L’inventaire suit les fonctionnalités natives, les surfaces spécialisées et les dépendances partenaires. [Périmètre fonctionnel](../interne/perimetre-fonctionnel.md)
 
 La fluidité doit se vérifier lorsque plus de 100 personnes modifient effectivement le même tableau. Le premier seuil proposé est de 120 éditeurs actifs en même temps. La navigation à la souris et au trackpad, les déplacements d’objets, l’interpolation des curseurs distants et les transitions des panneaux doivent rester lisibles et réactifs sous cette charge. [Protocole de validation](../plans/current.md)
 

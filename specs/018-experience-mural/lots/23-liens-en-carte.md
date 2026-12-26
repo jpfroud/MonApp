@@ -1,6 +1,6 @@
 # Lot 23 · Liens en carte
 
-**But.** Une adresse collée devient une carte lisible, et tout lien s’ouvre d’un clic. Lignes « 23 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 16, qui décide de ce que devient un collage ; avant les lots 25 et 40. Aucune sortie réseau.
+**But.** Une adresse collée devient une carte lisible, et tout lien s’ouvre d’un clic. Lignes « 23 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après le lot 16, qui décide de ce que devient un collage ; avant les lots 25 et 40. Aucune sortie réseau.
 
 **Zone de l’interface.** Collage et objets qui portent un lien. **Ce qui se voit le plus** : l’adresse d’un site ou d’une vidéo collée donne un simple texte de 320 px.
 

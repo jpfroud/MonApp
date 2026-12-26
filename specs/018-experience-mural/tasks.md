@@ -2,7 +2,7 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 et T34 le sont sur la [passe des trois moteurs](https://github.com/jpfroud/MonApp/actions/runs/51223295954) de `00f76c4e`. Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 et T34 le sont sur la [passe des trois moteurs](https://github.com/jpfroud/MonApp/actions/runs/51223295954) de `00f76c4e`. Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/interne/ecarts-fonctionnels.md).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
@@ -21,7 +21,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | livré, écarts dans la fiche |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
-| [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
+| [17 Audit des écarts avec Mural](../../docs/interne/ecarts-fonctionnels.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
 | [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | livré ; premier essai réel par le propriétaire |
 | [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
@@ -59,6 +59,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [81 Le texte suit son contenant](lots/81-texte-et-contenant.md) | T96 | 79 | `medium` | livré dans la dixième |
 | [82 Dernier tour des écarts](lots/82-dernier-tour.md) | T97 | 80, 81 | `medium` | livré dans la onzième |
 | [83 Un passage qui échoue ne perd rien](lots/83-passage-sans-perte.md) | T98 | 80 | `medium` | livré sur la branche ; pas dans la onzième |
+| [86 Un dépôt professionnel et la version 1.0.0](lots/86-depot-professionnel.md) | T101 | 84 et 85 pour l’étape 2 | `medium` | étape 1 livrée |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | A à D livrées et éprouvées sur un Kubernetes jetable ; reste la recette sur OpenShift |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -197,6 +198,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T97 Lot 82 : dernier tour des écarts ; visiteur, copie répétée, PDF cherchable, frappe mise en forme, relevé relu
 - [x] T98 [Lot 83](lots/83-passage-sans-perte.md) : un passage à la onzième qui échoue garde ce qui a été écrit, ou dit où c’est ; texte invisible d’un PDF tranché
 - [x] T99 [Lot 84](lots/84-restes-ancien-nom.md) : après le passage, ce qui ne sert plus à l’ancien nom part seul ; les anciens volumes, avec `-EffacerAncienNom`
+- [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture
 

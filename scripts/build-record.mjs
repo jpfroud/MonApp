@@ -79,7 +79,7 @@ mkdirSync(destination, { recursive: true });
 const bom = {
   bomFormat: 'CycloneDX', specVersion: '1.5', version: 1,
   metadata: {
-    timestamp: new Date().toISOString(), component: { type: 'application', name: root.name, version: root.version },
+    timestamp: new Date().toISOString(), component: { type: 'application', name: root.name, version: root.version, licenses: [{ license: { id: 'Unlicense' } }] },
   },
   components: [...components.values()].sort((left, right) => left.purl.localeCompare(right.purl)),
 };
@@ -87,7 +87,7 @@ const bomPath = `${destination}/sbom.json`;
 writeFileSync(bomPath, JSON.stringify(bom, null, 2) + '\n');
 const buildPath = `${destination}/build.json`;
 const containerFiles = process.argv.includes('--container') ? [
-  'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
+  'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
 ] : [];
 const releaseFiles = [
   ...files('dist'), ...files('server'), 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',

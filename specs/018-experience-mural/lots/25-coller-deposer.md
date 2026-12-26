@@ -1,6 +1,6 @@
 # Lot 25 · Coller et déposer : images et textes
 
-**But.** Ce qu’on colle ou qu’on lâche arrive où on le lâche, sous la forme attendue. Lignes « 25 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 16 et 23, qui touchent le même collage ; avant le lot 37.
+**But.** Ce qu’on colle ou qu’on lâche arrive où on le lâche, sous la forme attendue. Lignes « 25 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 16 et 23, qui touchent le même collage ; avant le lot 37.
 
 **Zone de l’interface.** Presse-papiers, dépôt de fichiers, images sur le tableau. **Ce qui se voit le plus** : sur un tableau neuf, la première image lâchée fait sauter la vue et tombe ailleurs.
 

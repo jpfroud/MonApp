@@ -1,6 +1,6 @@
 # Lot 19 · Bibliothèque de contenu
 
-**But.** Garder un contenu et le reposer dans n’importe quel tableau, comme dans Mural. Lignes « 19 » du [relevé](../../../docs/project/ecarts-mural.md). En parallèle de tous les lots : aucune table nouvelle, donc inutile d’attendre le lot 14. Le choix que le lot 12 voulait soumettre au propriétaire est fait ici.
+**But.** Garder un contenu et le reposer dans n’importe quel tableau, comme dans Mural. Lignes « 19 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). En parallèle de tous les lots : aucune table nouvelle, donc inutile d’attendre le lot 14. Le choix que le lot 12 voulait soumettre au propriétaire est fait ici.
 
 **Zone de l’interface.** Barre de gauche et clic droit. **Ce qui se voit le plus** : l’outil n’existe pas, tout contenu se refait dans chaque tableau.
 

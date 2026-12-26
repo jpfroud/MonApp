@@ -21,7 +21,7 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
   t.after(() => rm(directory, { recursive: true, force: true }));
   const files = [
     'dist/index.html', 'server/index.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-    'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
+    'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'scripts/container-healthcheck.mjs', 'scripts/container-storage.mjs', 'scripts/prepare-organization-sso.mjs',
   ];
   for (const file of files) {
     await mkdir(dirname(join(directory, file)), { recursive: true });

@@ -1,6 +1,6 @@
 # Lot 39 · Tableau dynamique et planificateur sur le canevas
 
-**But.** Suivre un travail sans quitter le tableau : colonnes d’état, en-têtes toujours visibles, liens cliquables. Lignes « 39 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 13, 31 et 33 ; pas en même temps que le lot 38.
+**But.** Suivre un travail sans quitter le tableau : colonnes d’état, en-têtes toujours visibles, liens cliquables. Lignes « 39 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 13, 31 et 33 ; pas en même temps que le lot 38.
 
 **Zone de l’interface.** Panneau « Tableaux et zones », tableau posé sur le canevas. **Ce qui se voit le plus** : aucun planificateur « À faire, En cours, Fait » à poser.
 

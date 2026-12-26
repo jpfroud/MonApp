@@ -77,6 +77,8 @@ if [ -f openshift/rendering.mjs ]; then cp --parents openshift/rendering.mjs "$p
 if [ -f server/former-installation.mjs ]; then cp --parents scripts/passage-ancien-nom.sh docs/operations/passage-ancien-nom.md "$package"; fi
 # Un commit d’avant le lot 72 n’a pas le script Windows. L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 if [ -f scripts/windows/canevif.ps1 ]; then cp compose.https.yaml "$package"; fi
+# La licence et celles des composants, à partir de la version 1.0.0.
+if [ -f THIRD-PARTY-NOTICES.txt ]; then cp LICENSE THIRD-PARTY-NOTICES.txt "$package"; fi
 for script in scripts/windows/*.ps1; do
   [ ! -f "$script" ] || sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g" "$script" > "$package/$(basename "$script")"
 done

@@ -1,6 +1,6 @@
 # Lot 55 · Voir bouger en direct, poser à côté
 
-**But.** Travailler à plusieurs sans surprise. Rangs 2 et 4 de la [comparaison d’usage](../../../docs/project/usage-compare.md).
+**But.** Travailler à plusieurs sans surprise. Rangs 2 et 4 de la [comparaison d’usage](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md).
 
 1. **Objet déplacé, redimensionné ou tourné par une autre personne** : il bouge pendant le geste, pas seulement au lâcher. Message éphémère, jamais écrit en base ni dans l’historique ; la position enregistrée reste celle du lâcher. Geste abandonné ou connexion perdue : l’objet revient à sa place.
 2. **Droits et secret** : le serveur vérifie le droit de modifier et le verrou, borne la taille et le débit, et ne diffuse qu’à ceux qui peuvent voir l’objet. Rien pendant une manche privée ni pour une étape masquée. Un lecteur ou un visiteur sans droit d’écrire ne peut rien émettre.

@@ -1,6 +1,6 @@
 # Lot 29 · Déplacer, dupliquer, aligner
 
-**But.** Les gestes à la souris de Mural qui ne marchent pas, ou pas partout. Lignes « 29 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 16 (tirer une sélection par le vide), 20 (glisser depuis la barre) et le point 2 du lot 33, sans lequel Ctrl+D refuse un tableau rangé dans une zone ; pas en même temps que 27, 38 et 41.
+**But.** Les gestes à la souris de Mural qui ne marchent pas, ou pas partout. Lignes « 29 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 16 (tirer une sélection par le vide), 20 (glisser depuis la barre) et le point 2 du lot 33, sans lequel Ctrl+D refuse un tableau rangé dans une zone ; pas en même temps que 27, 38 et 41.
 
 **Zone de l’interface.** Déplacement et zoom sur le tableau. **Ce qui se voit le plus** : aucun repère d’alignement n’apparaît, car ils sont éteints au départ.
 

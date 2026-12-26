@@ -532,7 +532,7 @@ Le propriétaire de l’organisation peut donner un rôle sur un espace privé �
 
 Sur une instance HTTPS qui autorise les liens visiteurs, le propriétaire d’un tableau personnel peut créer et copier un lien depuis la fenêtre **Partager**, sans ouvrir ses options avancées. Dans une session de navigateur neuve, le destinataire confirme l’ouverture et consulte le tableau sans saisir d’adresse e-mail ni créer de compte. Le lien peut être réutilisé jusqu’à son expiration ou son retrait, dans la limite de sessions prévue. Le tableau indique clairement le rôle de lecture. Les autres tableaux et les actions réservées aux membres restent hors de cette session.
 
-La contribution sans compte fait partie de la cible de parité. Elle demande une autorisation explicite, une portée d’écriture sur un tableau et une recette de révocation en direct. [Critères de parité](../../docs/project/parite-usage-mural.md#parcours-prioritaire--rejoindre-un-tableau-sans-compte)
+La contribution sans compte fait partie de la cible de parité. Elle demande une autorisation explicite, une portée d’écriture sur un tableau et une recette de révocation en direct. [Critères de parité](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/parite-usage-mural.md#parcours-prioritaire--rejoindre-un-tableau-sans-compte)
 
 ### Protéger un lien visiteur
 
@@ -737,7 +737,7 @@ Un membre ajoute plusieurs conditions locales et choisit de retenir les lignes q
 - Les contrôles ont des libellés, un focus visible et des variantes pour le mouvement réduit. Une liste d’objets donne accès à la sélection sans pointeur.
 - Le premier incrément doit être qualifié à 120 éditeurs actifs sur un tableau à partir de 5 000 objets. Le compte rendu précise les navigateurs, le réseau, la durée et les seuils mesurés.
 
-Le plan actif décrit les critères d’acceptation, les cas de refus et les objectifs de charge. La carte de parité fixe la portée des incréments suivants. [Critères](../../docs/plans/current.md) · [Parité](../../docs/project/feature-parity.md)
+Le plan actif décrit les critères d’acceptation, les cas de refus et les objectifs de charge. La carte de parité fixe la portée des incréments suivants. [Critères](../../docs/plans/current.md) · [Parité](../../docs/interne/perimetre-fonctionnel.md)
 
 ### Lire les dates d’une grille en chronologie
 

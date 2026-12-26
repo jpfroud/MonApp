@@ -1,6 +1,6 @@
 # Lot 54 · Une seule façon de présenter
 
-**But.** Présenter seul ou à plusieurs suit le même plan, comme dans Mural. Rangs 1, 5 à 9 de la [comparaison d’usage](../../../docs/project/usage-compare.md).
+**But.** Présenter seul ou à plusieurs suit le même plan, comme dans Mural. Rangs 1, 5 à 9 de la [comparaison d’usage](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md).
 
 1. **Un seul ordre** : la présentation commune suit le plan quand il existe, sinon les zones. Un seul bouton « Présenter » ; faire suivre les autres est un choix fait là, pas une seconde commande ailleurs.
 2. **Plan** : volet vide avec un bouton d’ajout ; « étape » partout au lieu de « repère ».

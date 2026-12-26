@@ -1,6 +1,6 @@
 # Recette produit — Canevif 0.1
 
-Recette locale sous Windows, avec des identités et des contenus synthétiques. Le périmètre est la première version du tableau collaboratif et les parcours déjà implémentés. [Spécification](../../specs/001-tableau-collaboratif/spec.md) · [Critères](../plans/current.md) · [Inventaire de parité](../project/feature-parity.md)
+Recette locale sous Windows, avec des identités et des contenus synthétiques. Le périmètre est la première version du tableau collaboratif et les parcours déjà implémentés. [Spécification](../../specs/001-tableau-collaboratif/spec.md) · [Critères](../plans/current.md) · [Inventaire de parité](../interne/perimetre-fonctionnel.md)
 
 ## Navigation conditionnelle du prototype
 

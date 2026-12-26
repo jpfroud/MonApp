@@ -1,6 +1,6 @@
 # Lot 28 · Premiers pas, aide, mini-carte et clavier
 
-**But.** Se repérer dès la première ouverture, et tout faire au clavier. Lignes « 28 » du [relevé](../../../docs/project/ecarts-mural.md). Points 1 à 4 : en parallèle de tous les lots. Point 5 : après les lots 20 et 29.
+**But.** Se repérer dès la première ouverture, et tout faire au clavier. Lignes « 28 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Points 1 à 4 : en parallèle de tous les lots. Point 5 : après les lots 20 et 29.
 
 **Zone de l’interface.** Menu Aide, mini-carte, première ouverture d’un tableau. **Ce qui se voit le plus** : une personne neuve arrive sur un tableau vide, sans aucun guide.
 
