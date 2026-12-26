@@ -1,0 +1,349 @@
+/** Les gestes au hasard des pages de together-storm.spec.mjs, puis la lecture de ce qui en reste. */
+import { expect } from '@playwright/test';
+
+const canvasOf = page => page.getByTestId('board-canvas');
+const editorOf = page => page.getByTestId('canvas-text-editor');
+const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
+
+export async function enter(person, board) {
+  const { page } = person;
+  if (person.visitor) {
+    await page.goto(person.address);
+    const door = page.getByRole('button', { name: 'Entrer en visiteur', exact: true });
+    await expect(door.or(canvasOf(page))).toBeVisible({ timeout: 60_000 });
+    if (await door.isVisible()) {
+      await page.getByLabel('Votre nom (facultatif)').fill(person.name).catch(() => {});
+      await door.click();
+    }
+  } else await page.goto(`/?board=${board}`);
+  await expect(canvasOf(page)).toBeVisible({ timeout: 60_000 });
+  await expect(live(page)).toBeAttached({ timeout: 60_000 });
+  await page.evaluate(() => window.storm.watch());
+}
+
+/** Une page qui ne répond plus est un défaut à dire, pas une attente sans fin. */
+export const within = (work, limit, what) => {
+  let timer;
+  return Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`sans réponse : ${what}`)), limit); })]).finally(() => clearTimeout(timer));
+};
+
+const watchFrames = `(() => {
+  // Chaque état montré par objet, image par image.
+  const last = new Map(); const seen = window.storm.scene = [];
+  const tick = () => {
+    const objects = window.storm.objects();
+    if (objects) {
+      const now = new Set();
+      for (const { id, x, y, text, fill } of objects) { now.add(id); const state = JSON.stringify([x, y, text, fill]); if (last.get(id) !== state) { last.set(id, state); seen.push([Date.now(), id, state]); } }
+      for (const id of last.keys()) if (!now.has(id)) { last.delete(id); seen.push([Date.now(), id, null]); }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})()`;
+
+export async function storm({ people, server, board, seed, turns, accidents, random, pause }) {
+  const start = Date.now();
+  if (process.env.STORM_TELL) setInterval(() => console.log(Math.round((Date.now() - start) / 1000), JSON.stringify(journal.slice(-3))), 10_000).unref();
+  const journal = [], frames = {}, logs = {}, said = {};
+  const note = (who, kind, more) => journal.push({ at: Date.now() - start, who, kind, ...more });
+  let marks = 0;
+  for (const person of people) {
+    const sent = frames[person.name] = [];
+    logs[person.name] = { scene: [], painted: [] };
+    said[person.name] = [];
+    person.view = { x: 0, y: 0, zoom: 1 };
+    person.page.on('websocket', socket => {
+      if (!/\/live(?:\?|$)/u.test(socket.url())) return;
+      sent.push([Date.now() - start, 'open']);
+      socket.on('framesent', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === 'view') person.view = message.view;
+        else if (!['cursor', 'motion', 'typing', 'laser', 'object-motion'].includes(message.type)) sent.push([Date.now() - start, '>', message]);
+      });
+      socket.on('framereceived', ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (/^(?:op|ops|error|snapshot)/u.test(message.type)) sent.push([Date.now() - start, '<', message.type === 'snapshot' ? { type: 'snapshot', revision: message.revision } : message]);
+      });
+      socket.on('close', () => sent.push([Date.now() - start, 'close']));
+    });
+    person.page.on('request', request => { if (person.visitor && request.method() === 'POST') sent.push([Date.now() - start, 'post', request.url().replace(server.origin, ''), request.postDataJSON?.()]); });
+    person.page.on('response', async response => { if (person.visitor && response.request().method() === 'POST') sent.push([Date.now() - start, 'answer', response.status(), await response.text().then(text => text.slice(0, 600), () => '?')]); });
+    person.page.on('pageerror', error => note(person.name, 'pageerror', { text: String(error.stack ?? error).slice(0, 600) }));
+    person.page.on('dialog', dialog => { note(person.name, 'dialog', { text: dialog.message() }); void dialog.accept().catch(() => {}); });
+    await person.context.addInitScript(watchFrames);
+  }
+  await Promise.all(people.map(person => enter(person, board)));
+
+  /** Ce que la page a relevé disparaît avec elle : à prendre avant chaque rechargement. */
+  async function collect(person) {
+    const seen = await within(person.page.evaluate(() => ({ scene: window.storm.scene, said: window.storm.said, painted: window.storm.log, start: performance.timeOrigin })), 10_000, 'relevé')
+      .catch(error => note(person.name, 'mute', { text: String(error).slice(0, 200) }));
+    if (!seen) return;
+    logs[person.name].scene.push(seen.scene.map(([at, ...rest]) => [at - start, ...rest]));
+    logs[person.name].painted.push(seen.painted.map(([at, ...rest]) => [Math.round(at + seen.start - start), ...rest]));
+    said[person.name].push(...seen.said.map(([at, text]) => [at - start, text]));
+  }
+
+  async function act(person, dice) {
+    const { page, name } = person;
+    const box = await canvasOf(page).boundingBox();
+    if (!box) return note(name, 'nothing', { why: 'pas de tableau' });
+    const at = (x, y) => [box.x + box.width / 2 + (x - person.view.x) * person.view.zoom, box.y + box.height / 2 + (y - person.view.y) * person.view.zoom];
+    const inside = ([x, y]) => x > box.x + 110 && x < box.x + box.width - 60 && y > box.y + 110 && y < box.y + box.height - 110;
+    const all = await page.evaluate(() => window.storm.objects() ?? []);
+    const middle = object => [object.x + object.w / 2, object.y + object.h * 0.8];
+    const covers = (object, [x, y]) => x > object.x - 10 && x < object.x + object.w + 10 && y > object.y - 10 && y < object.y + object.h + 10;
+    const reachable = all.filter((object, index) => object.type === 'sticky' && inside(at(...middle(object))) && !all.slice(index + 1).some(above => covers(above, middle(object))));
+    const target = reachable.length ? dice.pick(reachable) : undefined;
+    const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5 });
+    const mark = () => `${name[0].toLowerCase()}${++marks}`;
+    const type = async () => {
+      if (!await editorOf(page).waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) return undefined;
+      const text = mark();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(` ${text}`, { delay: dice.pick([0, 20, 90]) });
+      if (dice.next() < 0.3) await pause(dice.between(100, 2500));
+      if (dice.next() < 0.7) await page.keyboard.press('Escape'); else await page.mouse.click(...at(-470, 330));
+      return text;
+    };
+    await page.keyboard.press('Escape').catch(() => {});
+    if (kind === 'create') {
+      const place = [dice.between(-430, 430), dice.between(-210, 210)];
+      if (all.some(object => covers(object, place)) || !inside(at(...place))) return note(name, 'nothing', { why: 'place prise' });
+      await page.mouse.dblclick(...at(...place));
+      if (!await editorOf(page).waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) return note(name, 'create', { place, refused: true });
+      const text = `§${mark()}`;
+      await page.keyboard.type(text, { delay: dice.pick([0, 20]) });
+      await page.keyboard.press('Escape');
+      return note(name, 'create', { mark: text.slice(1), place });
+    }
+    if (kind === 'undo' || kind === 'redo') {
+      await canvasOf(page).focus();
+      await page.keyboard.press(kind === 'undo' ? 'Control+z' : 'Control+Shift+z');
+      return note(name, kind);
+    }
+    if (!target) return note(name, 'nothing', { why: 'aucun objet' });
+    const point = at(...middle(target));
+    if (kind === 'write') {
+      await page.mouse.dblclick(...point);
+      const text = await type();
+      return note(name, 'write', { mark: text, id: target.id, over: target.text });
+    }
+    if (kind === 'move') {
+      const [dx, dy] = [dice.between(-200, 200), dice.between(-130, 130)];
+      const end = at(middle(target)[0] + dx, middle(target)[1] + dy);
+      if (!inside(end)) return note(name, 'nothing', { why: 'hors de la vue' });
+      await page.mouse.move(...point);
+      await page.mouse.down();
+      await page.mouse.move(...end, { steps: dice.pick([2, 6, 15]) });
+      if (dice.next() < 0.3) await pause(dice.between(50, 1500));
+      await page.mouse.up();
+      return note(name, 'move', { id: target.id, text: target.text, from: [target.x, target.y], by: [dx, dy] });
+    }
+    await page.mouse.click(...point);
+    if (kind === 'erase') {
+      await canvasOf(page).focus();
+      await page.keyboard.press('Delete');
+      return note(name, 'erase', { id: target.id, text: target.text });
+    }
+    if (kind === 'colour') {
+      const control = page.getByRole('button', { name: 'Couleur du post-it', exact: true });
+      if (!await control.isVisible()) return note(name, 'colour', { refused: true });
+      await control.click({ timeout: 1500 }).catch(() => {});
+      const colour = dice.pick(['Menthe', 'Rose', 'Bleu']);
+      const choice = page.getByRole('button', { name: new RegExp(`Appliquer la couleur ${colour}`, 'u') }).first();
+      const done = await choice.click({ timeout: 1500 }).then(() => true, () => false);
+      return note(name, 'colour', { id: target.id, colour, done });
+    }
+    return note(name, 'look', { id: target.id });
+  }
+
+  const weathers = {
+    calm: () => () => 0,
+    slow: dice => { const base = dice.between(100, 900); return () => base * (0.7 + Math.random() * 0.6); },
+    rough: () => () => Math.random() < 0.08 ? Math.random() * 5000 : Math.random() * 400,
+  };
+  let ended = false;
+  const storms = people.map(async (person, index) => {
+    const dice = random(seed * 1000 + index);
+    for (let turn = 0; turn < turns; turn++) {
+      if (dice.next() < 0.2) { const weather = dice.pick(Object.keys(weathers)); person.line.delay = weathers[weather](dice); note(person.name, 'weather', { weather }); }
+      const accident = accidents ? dice.weigh({ none: 90, cut: 3, offline: 3, reload: 2, asleep: 2 }) : 'none';
+      if (accident === 'cut') { note(person.name, 'cut'); person.line.home = dice.between(0, server.pods.length - 1); person.line.cut(); }
+      if (accident === 'offline') {
+        const length = dice.between(300, 6000);
+        note(person.name, 'offline', { length });
+        await person.context.setOffline(true); person.line.down = true; person.line.cut();
+        setTimeout(() => { person.line.down = false; void person.context.setOffline(false).catch(() => {}); }, length);
+      }
+      if (accident === 'reload') {
+        note(person.name, 'reload');
+        await collect(person);
+        person.line.down = false;
+        await person.context.setOffline(false);
+        await enter(person, board).catch(error => note(person.name, 'closed', { text: String(error).slice(0, 300) }));
+      }
+      if (accident === 'asleep') {
+        note(person.name, 'asleep');
+        const session = await person.context.newCDPSession(person.page);
+        await session.send('Page.setWebLifecycleState', { state: 'frozen' });
+        await pause(dice.between(1000, 9000));
+        await session.send('Page.setWebLifecycleState', { state: 'active' });
+        await session.detach();
+      }
+      await within(act(person, dice), 45_000, 'geste').catch(error => note(person.name, 'failed', { text: String(error).split('\n')[0].slice(0, 300) }));
+      await pause(dice.pick([0, 50, 300, 900, 2000]));
+    }
+  });
+  const houses = (async () => {
+    const dice = random(seed * 1000 + 999);
+    if (!accidents) return;
+    for (;;) {
+      for (let wait = dice.between(6, 25) * 10; wait > 0 && !ended; wait--) await pause(100);
+      if (ended) return;
+      const index = dice.between(0, server.pods.length - 1);
+      const accident = dice.weigh({ freeze: 5, kill: 3, leave: 3 });
+      const length = dice.pick([400, 1500, 3500, 7000, 12_000]);
+      note('serveur', accident, { index, length: accident === 'freeze' ? length : undefined });
+      if (accident === 'freeze') { server.freeze(index); await pause(length); server.thaw(index); }
+      else { await server.stop(index, accident === 'kill' ? 'SIGKILL' : 'SIGTERM'); await pause(dice.pick([0, 1000, 5000])); await server.start(index); }
+      note('serveur', 'back', { index });
+    }
+  })();
+  await Promise.all(storms);
+  ended = true;
+  await houses;
+  note('fin', 'calm');
+  for (const person of people) { person.line.delay = () => 0; person.line.down = false; await person.context.setOffline(false); }
+  const shown = {};
+  const same = async () => {
+    const saved = await savedScene(people[0], board);
+    const different = [];
+    for (const person of people) {
+      const state = await within(person.page.evaluate(() => ({ objects: window.storm.objects(), status: window.storm.status() })), 10_000, 'état').catch(error => ({ error: String(error) }));
+      shown[person.name] = state;
+      const gap = difference(state.objects, saved);
+      if (gap.length || !/En direct/u.test(state.status ?? '')) different.push(`${person.name} (${state.status}) : ${gap.slice(0, 6).join(' ; ')}`);
+    }
+    return different;
+  };
+  let different = ['jamais comparé'];
+  // Deux lectures d’accord à une seconde d’écart : une écriture encore en route ne passe pas pour un écart, ni l’inverse.
+  for (let agreed = 0, limit = Date.now() + 45_000; agreed < 2 && Date.now() < limit;) {
+    different = await same().catch(error => [String(error).slice(0, 300)]);
+    agreed = different.length ? 0 : agreed + 1;
+    await pause(1000);
+  }
+  for (const person of people) {
+    await collect(person);
+    // Un texte rendu à son auteur n’est pas perdu : il est dans un champ de la page.
+    person.kept = await person.page.evaluate(() => [...document.querySelectorAll('textarea:not([data-testid="canvas-text-editor"]), input, [role="dialog"], [role="alert"], [role="status"]')].map(node => node.value ?? node.textContent).join('\n')).catch(() => '');
+  }
+  return { journal, frames, logs, said, different, shown };
+}
+
+async function savedScene(person, board) {
+  const response = await person.page.request.get(`/api/boards/${board}`, { timeout: 10_000 });
+  return (await response.json()).objects;
+}
+const fields = ['type', 'x', 'y', 'w', 'h', 'text', 'fill', 'color', 'locked', 'parentId', 'groupId'];
+function difference(shown, saved) {
+  if (!shown || !saved) return ['illisible'];
+  const gaps = [];
+  const left = new Map(shown.map(object => [object.id, object]));
+  for (const object of saved) {
+    const other = left.get(object.id);
+    left.delete(object.id);
+    if (!other) gaps.push(`manque ${object.text}`);
+    else for (const field of fields) if ((object[field] ?? null) !== (other[field] ?? null)) gaps.push(`${object.text} ${field} : ${JSON.stringify(other[field])} au lieu de ${JSON.stringify(object[field])}`);
+  }
+  for (const object of left.values()) gaps.push(`en trop ${object.text}`);
+  return gaps;
+}
+
+const words = text => new Set(String(text ?? '').split(/\s+/u).filter(Boolean));
+
+export function judge({ people, result, history, stored, initial }) {
+  const problems = [], notes = [];
+  for (const line of result.different) problems.push(`écran différent : ${line}`);
+  for (const { who, kind, text } of result.journal) {
+    if (kind === 'pageerror') problems.push(`erreur dans la page de ${who} : ${text}`);
+    if (kind === 'failed' && /sans réponse/u.test(text)) problems.push(`page de ${who} sans réponse : ${text}`);
+    if (kind === 'closed') problems.push(`tableau pas rouvert par ${who} : ${text}`);
+  }
+  // Ce qu’une page a reçu comme enregistré l’est, au même rang.
+  const byRevision = new Map(history.map(row => [row.revision, row]));
+  let confirmed = 0;
+  for (const [name, frames] of Object.entries(result.frames)) for (const [, way, message, more] of frames) {
+    if (way === 'answer' && message === 200) {
+      const { operationId, revision } = JSON.parse(/^\{"operationId":"[^"]+","revision":\d+/u.exec(more ?? '')?.[0].concat('}') ?? '{}');
+      if (operationId && byRevision.get(revision)?.operation_id !== operationId) problems.push(`${name} a reçu la réponse de ${operationId} au rang ${revision}, absente de la base`);
+    }
+    if (way !== '<') continue;
+    for (const { op, revision } of message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : []) {
+      confirmed++;
+      if (byRevision.get(revision)?.operation_id !== op.id) problems.push(`${name} a reçu l’opération ${op.id} au rang ${revision}, absente de la base`);
+    }
+  }
+  // L’histoire de chaque texte.
+  const texts = new Map(initial.map(object => [object.id, object.text])), places = new Map(initial.map(object => [object.id, [[object.x, object.y]]]));
+  const removed = new Map(), written = new Set();
+  const names = new Map(people.filter(({ id }) => id).map(({ id, name }) => [id, name]));
+  const authorOf = mark => people.find(({ name }) => name[0].toLowerCase() === mark.replace('§', '')[0])?.name;
+  for (const { payload, user_id: user, revision } of history) {
+    const op = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    const id = op.objectId ?? op.object?.id;
+    const before = words(texts.get(id));
+    let after = before;
+    if (op.kind === 'create') { after = words(op.object.text); texts.set(id, op.object.text); places.set(id, [...places.get(id) ?? [], [op.object.x, op.object.y]]); }
+    if (op.kind === 'update' && op.patch?.text !== undefined) { after = words(op.patch.text); texts.set(id, op.patch.text); }
+    if (op.kind === 'update' && (op.patch?.x !== undefined || op.patch?.y !== undefined)) { const last = places.get(id)?.at(-1) ?? []; places.set(id, [...places.get(id) ?? [], [op.patch.x ?? last[0], op.patch.y ?? last[1]]]); }
+    if (op.kind === 'delete') { removed.set(id, revision); places.set(id, [...places.get(id) ?? [], null]); continue; }
+    if (op.kind === 'create') removed.delete(id);
+    for (const mark of after) written.add(mark);
+    if (op.kind === 'update') for (const mark of before) if (!after.has(mark) && !mark.startsWith('§n')) {
+      const by = names.get(user) ?? 'visiteur';
+      const author = authorOf(mark);
+      if (by !== author && !(by === 'visiteur' && people.find(({ name }) => name === author)?.visitor)) problems.push(`« ${mark} » de ${author} effacé par ${by} au rang ${revision} : ${[...before].join(' ')} → ${[...after].join(' ')}`);
+    }
+  }
+  const finals = stored.map(({ id, payload }) => ({ id, ...(typeof payload === 'string' ? JSON.parse(payload) : payload) }));
+  const counted = new Map();
+  for (const { text } of finals) for (const mark of String(text ?? '').split(/\s+/u).filter(Boolean)) counted.set(mark, (counted.get(mark) ?? 0) + 1);
+  for (const [mark, count] of counted) if (count > 1) problems.push(`« ${mark} » est ${count} fois sur le tableau`);
+  // Chaque texte validé arrive en base, ou revient à la personne qui l’a tapé.
+  let kept = 0;
+  for (const { who, kind, mark, at } of result.journal) {
+    if (!mark || kind !== 'write' && kind !== 'create') continue;
+    const full = kind === 'create' ? `§${mark}` : mark;
+    if (written.has(full)) { kept++; continue; }
+    const person = people.find(({ name }) => name === who);
+    const told = person.kept.includes(mark) || result.said[who].some(([, text]) => text.includes(mark));
+    const later = result.said[who].filter(([time]) => time > at - 4000 && time < at + 20_000).map(([, text]) => text);
+    (told ? notes : problems).push(`« ${full} » de ${who} (${kind}, ${at} ms) jamais enregistré${told ? ', rendu à son auteur' : ` ; la page a dit : ${JSON.stringify(later)}`}`);
+  }
+  // Un état quitté ne revient pas à l’écran, sauf si la base y est revenue.
+  for (const [name, { scene }] of Object.entries(result.logs)) for (const part of scene) {
+    const shown = new Map();
+    for (const [at, id, state] of part) {
+      const list = shown.get(id) ?? [];
+      shown.set(id, list);
+      list.push([at, state && JSON.stringify(JSON.parse(state).slice(0, 2))]);
+    }
+    for (const [id, list] of shown) {
+      const steps = list.filter(([, place], index) => place !== list[index - 1]?.[1]);
+      const saved = (places.get(id) ?? []).map(place => JSON.stringify(place));
+      for (const place of new Set(steps.map(([, place]) => place))) {
+        if (!place) continue;
+        const shownTimes = steps.filter(([, other]) => other === place);
+        const savedTimes = saved.filter((other, index) => other === place && saved[index - 1] !== place).length;
+        if (shownTimes.length > Math.max(1, savedTimes)) notes.push(`RETOUR ${name} : ${texts.get(id)} à ${place} montré ${shownTimes.length} fois (${shownTimes.map(([at]) => at)}), en base ${savedTimes} ; suite ${steps.map(([at, other]) => `${at}:${other}`).join(' ')}`);
+      }
+    }
+  }
+  const messages = {};
+  for (const [name, list] of Object.entries(result.said)) for (const [, text] of list) (messages[text] ??= new Set()).add(name);
+  return { problems, notes, messages: Object.fromEntries(Object.entries(messages).map(([text, who]) => [text, [...who].join(', ')])),
+    summary: `${result.journal.length} gestes, ${kept} textes gardés, ${history.length} écritures, ${confirmed} reçues, ${problems.length} défauts, ${notes.length} remarques` };
+}
