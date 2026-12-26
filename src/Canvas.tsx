@@ -7931,7 +7931,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { canEdit, writingReturns, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // L’écriture revient dans un instant : la personne quitte le champ, et son texte part à ce moment-là.
-    if (!canEdit && writingReturns && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
+    if (!canEdit && writingReturns && !onDraftKept && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
       surface.current?.focus({ preventScroll: true });
       return;
     }
@@ -7976,7 +7976,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       return;
     }
-    if (save && !rich && !current.current.canEdit && current.current.writingReturns) {
+    // Un invité retrouve ce texte dans son brouillon, plus bas.
+    if (save && !rich && !current.current.canEdit && current.current.writingReturns && !current.current.onDraftKept && !current.current.notePermissions?.preserveDraft) {
       notifyRichDraftDirty(value !== (object.text ?? '')); // La page retient un départ tant que ce texte n’est pas parti.
       return;
     }

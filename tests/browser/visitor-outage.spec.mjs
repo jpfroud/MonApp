@@ -63,6 +63,68 @@ test('a cut keeps what is being typed on a line, and nothing typed is lost', asy
   });
 });
 
+test('typing goes on through a short cut, in a note, a line and a table cell', async ({ browser }) => {
+  const [first, aside] = [note('Avant', -400, -80), note('À côté', 400, 180)];
+  let moves = 0;
+  const line = { id: newId(), type: 'connector', x: -180, y: 150, w: 360, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 360, y: 0 }], text: 'lien' };
+  const table = { id: newId(), type: 'table', x: 60, y: -120, w: 300, h: 120, text: serializeTableText([['a', 'b'], ['c', 'd']]) };
+  await visiting(browser, { objects: [first, line, table, aside] }, async ({ board, guest, object, stage, member }) => {
+    /** La liaison tombe au milieu d’une phrase et revient d’elle-même : la personne n’a rien remarqué, elle continue. */
+    async function through(open, id, end) {
+      await open();
+      await guest.keyboard.press('ControlOrMeta+End');
+      await guest.keyboard.type(' début');
+      board.hooks.refuseLive = true;
+      board.liveSockets.at(-1).destroy();
+      await expect(live(guest)).toHaveCount(0);
+      // Quelqu’un change le tableau : la page le relit sans attendre le retour de la liaison.
+      const reread = guest.waitForResponse(response => response.url().includes('/api/visitors/board') && response.ok(), { timeout: 20_000 });
+      await member.write(aside.id, { x: aside.x + ++moves });
+      await reread;
+      await guest.keyboard.type(' et suite');
+      board.hooks.refuseLive = false;
+      await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+      await guest.keyboard.type(' puis fin');
+      await guest.keyboard.press(end);
+      await expect.poll(async () => (await object(id)).text).toContain('début et suite puis fin');
+      await expect(lost(guest)).toHaveCount(0);
+    }
+    await through(() => stage.dblclick(-320, 0), first.id, 'Escape');
+    await stage.click(-100, 150);
+    await through(() => guest.keyboard.press('Enter'), line.id, 'Escape');
+    await stage.click(135, -90);
+    await through(() => stage.dblclick(135, -90), table.id, 'Tab');
+  });
+});
+
+test('a link withdrawn during a cut gives the text back and saves nothing', async ({ browser }) => {
+  const first = note('Avant', -80, -80);
+  const board = await visitorBoard(browser, { objects: [first] });
+  try {
+    const { address, id } = await board.link();
+    const guest = await board.open();
+    const writes = board.watchWrites(guest);
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    const stage = await canvasStage(guest);
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('ControlOrMeta+End');
+    board.hooks.refuseLive = true;
+    await guest.context().setOffline(true);
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await guest.keyboard.type(' écrit sans liaison');
+    expect((await board.revoke(id)).ok()).toBe(true);
+    board.hooks.refuseLive = false;
+    await guest.context().setOffline(false);
+    await expect(guest.getByTestId('board-canvas')).toHaveCount(0, { timeout: 20_000 });
+    await expect(lost(guest)).toHaveValue('Avant écrit sans liaison');
+    expect(writes).toEqual([]);
+    expect((await board.scene()).objects).toMatchObject([{ id: first.id, text: 'Avant' }]);
+  } finally { await board.close(); }
+});
+
 test('a server that no longer offers the command gives the open text back', async ({ browser }) => {
   const first = note('Avant', -80, -80);
   await visiting(browser, { objects: [first] }, async ({ board, guest, writes, object, stage }) => {

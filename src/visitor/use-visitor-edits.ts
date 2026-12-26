@@ -472,6 +472,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
+    /** L’écriture n’est arrêtée que par une coupure de la liaison, qui se rétablit seule. */
+    returns: permission?.writable === true && !connection,
     scope, objects: scene.objects, formats: scene.formats, shownFormats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, shapes: snapshot?.contribution?.handRoutes === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
