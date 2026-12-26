@@ -272,7 +272,7 @@ export async function workshops({ entries, from, people, seats = 24 }) {
       if (stage.filter(({ shown }) => shown.canControl).length !== 1) failures.push('plusieurs onglets animent');
       veiled = false;
       command('shared-presentation-veil', { id, step: stage[0].shown.step, veiled: false });
-      await until(() => stage.every(({ shown }) => shown.frameId === secret && !shown.veiled), 'fin de la pause');
+      await until(() => stage.every(({ shown }) => shown?.frameId === secret && !shown.veiled), 'fin de la pause');
       for (const [index, person] of people.entries()) {
         const { data } = await call(person, `/api/boards/${roundBoard}/private-workshop`);
         if (data.round?.id !== round || data.notes?.length !== 1 || data.notes[0].text !== `Confidence ${index}`) failures.push(`la note privée ${index} ne se relit pas`);
