@@ -92,13 +92,9 @@ Trivy ne lit pas CentOS Stream. Grype, base du 26 décembre 2026, si, mais compa
 
 **Retirer ces paquets ?** Pas sans fabriquer, publier et surveiller notre propre image : ils font partie de celle de l’éditeur, qui n’a pas de variante réduite. PostgreSQL a besoin des quatre premiers. Racine en lecture seule, aucun privilège, aucune sortie réseau : les autres dorment.
 
-### Accord proposé, pas donné
+### Accord du propriétaire
 
-Brouillon pour le registre. **Rien n’est accepté tant que le propriétaire n’a pas répondu par écrit.**
-
-| ID | Risque | Portée | Mitigation | Approbateur | Fin |
-|---|---|---|---|---|---|
-| **EXC-07, en attente d’accord** | Les 17 failles du tableau ci-dessus, et elles seules : 16 hautes, une critique (CVE-2026-144304) | `quay.io/sclorg/postgresql-16-c10s@sha256:def1cb88216122bcce23b276c45b826260cdd750c2670bf56555b0296f270d96` seulement ; une autre empreinte demande un nouveau relevé | Compte sans droits, racine en lecture seule, aucun privilège, aucune sortie réseau, seul Canevif joint la base. Prendre l’image reconstruite dès qu’un correctif y entre | En attente | À fixer par le propriétaire |
+Donné par écrit le 26 décembre 2026 pour ces 17 failles, cette image et les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe : [EXC-07](../../../docs/security/controls.md#exceptions). La surveillance l’applique (`accordBase` dans `scripts/agent/bouton/accord.mjs`). Toute autre faille haute ou critique, ou une autre image, demande un nouvel accord.
 
 **Une image à nous ?** Techniquement simple, une étape qui retire `vim`, `pip`, `cryptsetup-libs`, `dbus`, `expat` et `sqlite-libs` avec Python et `dnf` qui les emploient : 9 failles sur 17 partiraient, la critique comprise. Resteraient les 8 des quatre paquets que PostgreSQL charge. Il faudrait la publier et la reconstruire à chaque correctif. Pas essayé.
 

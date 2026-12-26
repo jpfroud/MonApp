@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accepted, accords } from '../../scripts/agent/bouton/accord.mjs';
+import { accepted, accordBase, accords } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
 import { composedImages, grypeFlaws, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
@@ -58,7 +58,33 @@ test('le système de la base : la même construction est écartée, un correctif
   for (const status of [undefined, { valid: false, built: day }, { valid: true, built: '2026-12-01' }, { valid: true }]) assert.throws(() => grypeFlaws({ ...scan(match('1', [])), descriptor: { db: { status } } }, day), /base de Grype/u);
   const { points, body } = report(withAlerts('postgresql', [{ id: 'CVE-2026-1', composant: 'zstd', gravite: 'HIGH', etudiee: true }]), context);
   assert.equal(points.length, 1, 'le ticket reste ouvert');
-  assert.match(body, /1 déjà étudiées[^]+Personne ne les a acceptées/u);
+  assert.match(body, /1 déjà étudiées[^]+Aucun accord ne les couvre ici/u);
+});
+
+test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et jusqu’à sa date, rien d’autre', () => {
+  const studied = JSON.parse(read('scripts/ci/failles-etudiees.json'));
+  assert.equal(new Set(accordBase.flaws.map(({ id }) => id)).size, 17);
+  const status = { valid: true, built: day }, ours = { image: accordBase.image, label: '1.0.0' };
+  const match = ({ id, composant, version, corrige }, change = {}) => ({ vulnerability: { id, severity: accordBase.critical.includes(id) ? 'Critical' : 'High', fix: { versions: corrige ? [corrige] : [] }, ...change },
+    artifact: { name: composant, type: 'rpm', version, upstreams: [{ name: composant }] } });
+  const every = studied.filter(({ id }) => accordBase.flaws.some(flaw => flaw.id === id));
+  const play = (matches, change = {}, when = day, list = studied) => grypeFlaws({ distro: { name: 'centos' }, descriptor: { db: { status: { ...status, built: when } } }, matches }, when, list, { ...ours, ...change });
+  const result = (...given) => { const { alerts, accordees } = play(...given); return [alerts.length, accordees]; };
+  assert.deepEqual(result(every.map(flaw => match(flaw))), [0, 17]);
+  assert.deepEqual(result(every.map(flaw => match(flaw)), {}, accordBase.until), [0, 17]);
+  assert.deepEqual(result(every.map(flaw => match(flaw)), {}, '2027-03-25'), [17, 0], 'accord terminé');
+  for (const change of [{ label: '1.1.0' }, { label: '' }, { label: '1.0.0-rc.1' }, { image: '' }, { image: accordBase.image.replace('def1', 'def2') }]) assert.deepEqual(result(every.map(flaw => match(flaw)), change), [17, 0], JSON.stringify(change));
+  const zstd = every.find(({ composant }) => composant === 'zstd');
+  for (const [flaw, change] of [[{ ...zstd, id: 'CVE-2026-1' }], [{ ...zstd, version: '1.5.5-10.el10' }], [{ ...zstd, corrige: '1.5.5-10.el10_3' }], [{ ...zstd, composant: 'autre' }], [zstd, { severity: 'Critical' }]]) {
+    assert.deepEqual(result([match(flaw, change)]), [1, 0], JSON.stringify([flaw, change]));
+  }
+  // Étudier une faille de plus ne l’accepte pas.
+  const more = { ...zstd, id: 'CVE-2026-1' };
+  assert.deepEqual(result([match(more)], {}, day, [...studied, more]), [1, 0]);
+  assert.ok(read('compose.yaml').includes(accordBase.image), 'l’image livrée est celle de l’accord');
+  const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith('| **EXC-07**'));
+  for (const part of [accordBase.image, '24 mars 2027', ...accordBase.flaws.map(({ id }) => id.slice(9))]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  assert.ok(!accords.some(({ exception }) => exception === 'EXC-07'), 'jamais pour l’image de Canevif');
 });
 
 const clean = () => Object.keys(controls).map(name => ({ name, reading: { controle: name, jour: day, alertes: [], moindres: 0 } }));
