@@ -1,6 +1,6 @@
 # Lot 38 · Tableaux : objets dans les cellules
 
-**But.** Poser un post-it, une image, une icône ou une forme dans une cellule, et qu’ils suivent le tableau. Lignes « 38 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 31, dont il emploie les tailles, et 33 ; pas en même temps que 29, 39 et 41.
+**But.** Poser un post-it, une image, une icône ou une forme dans une cellule, et qu’ils suivent le tableau. Lignes « 38 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 31, dont il emploie les tailles, et 33 ; pas en même temps que 29, 39 et 41.
 
 **Zone de l’interface.** Tableau posé sur le canevas. **Ce qui se voit le plus** : on déplace le tableau, les post-it posés dessus restent en arrière.
 

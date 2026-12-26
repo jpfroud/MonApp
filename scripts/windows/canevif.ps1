@@ -9,9 +9,12 @@ Canevif @COURT@ sur un PC Windows, avec Docker Desktop. Depuis le dossier du ZIP
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau NOM-DU-PC   ouvrir aussi aux autres PC du réseau, sous ce nom ou cette adresse ;
                                                                           -Reseau localhost referme
   powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee   ne plus laisser créer de compte ; ouverte rouvre
+  powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom   effacer les volumes d'avant la onzième préversion, après accord :
+                                                                          plus de retour à la dixième
 
 Les données sont dans PostgreSQL, dans les volumes Docker « canevif-app_… ». Une installation d'avant PostgreSQL garde les siennes dans
-« canevif-donnees » : elles ne sont ni reprises, ni modifiées. Aucune commande d'ici ne supprime un volume.
+« canevif-donnees » : elles ne sont ni reprises, ni modifiées. Aucune commande d'ici ne supprime un volume
+dont Canevif se sert.
 Le reste, IA, réseau, certificat : GUIDE-ESSAI-BASCULE.md.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Installer')]
@@ -25,6 +28,7 @@ param(
   [Parameter(ParameterSetName = 'MettreAJour', Mandatory = $true)][switch]$MettreAJour,
   [Parameter(ParameterSetName = 'Administrer', Mandatory = $true)][switch]$Administrer,
   [Parameter(ParameterSetName = 'Sauvegarder', Mandatory = $true)][switch]$Sauvegarder,
+  [Parameter(ParameterSetName = 'EffacerAncienNom', Mandatory = $true)][switch]$EffacerAncienNom,
   # Accepte sans question de partir d'une base vide, ou de quitter les données d'aujourd'hui pour celles d'avant PostgreSQL.
   [Parameter(ParameterSetName = 'Installer')][Parameter(ParameterSetName = 'Retour')][switch]$Oui,
   [Parameter(ParameterSetName = 'Installer')][string]$Reseau = '',
@@ -312,13 +316,16 @@ function Arreter-Canevif([string]$cote) {
   Compose $cote @('stop', (Service-De $cote)) | Out-Null
   foreach ($nom in @($nouveauNom, $ancienNom)) { if (Conteneur-Tourne "$projet-$nom-1") { Docker-Lancer @('stop', '-t', '40', "$projet-$nom-1") | Out-Null } }
 }
+function Outil-De([string]$cote) {
+  if ([IO.File]::ReadAllText((Join-Path (Join-Path $racine $cote) 'compose.yaml')) -notmatch 'image: (\S+@sha256:[0-9a-f]{64})') { throw 'compose.yaml ne nomme pas l''image de PostgreSQL.' }
+  return $Matches[1]
+}
 # Entre l'ancien nom et le nouveau, la base reste où elle est ; deux petits volumes changent de nom. Canevif est arrêté. Sans danger à rejouer.
 function Suivre-Donnees([string]$de, [string]$cote) {
   $vers = Service-De $cote
   if ($de -eq $vers) { return }
   $lieu = Join-Path $racine $cote
-  if ([IO.File]::ReadAllText((Join-Path $lieu 'compose.yaml')) -notmatch 'image: (\S+@sha256:[0-9a-f]{64})') { throw 'compose.yaml ne nomme pas l''image de PostgreSQL.' }
-  $outil = $Matches[1]
+  $outil = Outil-De $cote
   $script = Join-Path $lieu 'copie-de-volume.sh'
   Ecrire-Fichier $script $copieDeVolume.Replace("`r", '')
   foreach ($piece in @('data', 'cles')) {
@@ -498,6 +505,7 @@ function Installer {
   Ecrire-Etat $etat
   Effacer-Archives $neuf $script:archives
   Ranger $etat
+  Ranger-Conteneur
 
   $origine = Origine-De $neuf
   Dire ''
@@ -556,6 +564,7 @@ function Revenir {
   if ($etat.actuelle -ne 'ancien') { Effacer-Archives $etat.actuelle $script:archives }
   Dire "Version d'avant relancée : $(Origine-De $etat.actuelle)"
   if ($etat.actuelle -eq 'ancien' -and (Conteneur-Existe $ancienHttps)) { Dire 'Elle se sert de l''ancien serveur HTTPS, Caddy, qui a une faille connue : un programme qui atteint ce port peut fortement ralentir ce PC. Ne pas y rester plus que nécessaire.' }
+  if ($cible -ne 'ancien' -and (Service-De $cible) -eq $nouveauNom) { Ranger-Conteneur }
   Dire 'canevif.ps1 -Retour ramène à la version que vous venez de quitter.'
 }
 
@@ -633,7 +642,7 @@ try {
     # Une opération coupée se termine par l'installation qui suit, au lieu d'être défaite ici.
     if ($suivante) { $script:defaire = $null }
     elseif ($etat.encours) { throw 'Une mise à jour ou un retour a été interrompu. Relancer canevif.ps1 sans option, depuis le dossier de la version voulue.' }
-  } elseif ($Retour) { Revenir } else { Installer }
+  } elseif ($Retour) { Revenir } elseif ($EffacerAncienNom) { Effacer-Docker } else { Installer }
 } catch {
   $script:codeDeSortie = 1
   Dire ''

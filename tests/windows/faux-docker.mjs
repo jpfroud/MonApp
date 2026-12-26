@@ -55,6 +55,9 @@ function compose(rest) {
     if (command.at(-1) === 'postgres') return finish();
     if (all.abimee === version) return finish('unhealthy', 1);
     if (all.canevif?.sert && all.canevif.service !== service) return finish('deux Canevif sur une base', 1);
+    // L’ancien service, sous un autre nom, laisse son conteneur arrêté.
+    if (all.canevif && all.canevif.service !== service) all.arrete = all.canevif.service;
+    if (all.arrete === service) all.arrete = '';
     all.canevif = { service, image: settings['x-canevif'].image, sert: true, environnement: settings.services[service].environment, montages: volumes, acces: settings['x-canevif'] };
     return finish();
   }
@@ -72,6 +75,7 @@ function compose(rest) {
     return finish(`Sauvegarde : ${name}`);
   }
   if (line.includes('restaurer.sh')) { all.base = structuredClone(all.copies[command.at(-1)]); return finish('L’ancienne base : canevif_avant_20260101_000000'); }
+  if (line.includes('count(*) FROM users')) return finish(all.comptes === undefined ? '2|5' : all.comptes, all.comptes === '' ? 1 : 0);
   if (line.includes('DELETE FROM sessions')) { all.sessions = 0; return finish(); }
   if (line.includes('sha256sum')) return finish(`${createHash('sha256').update(JSON.stringify(all.copies[basename(command.at(-1))])).digest('hex')}  x`);
   if (line.includes(' rm -f ')) { delete all.copies[basename(command.at(-1))]; return finish(); }
@@ -88,22 +92,36 @@ else if (verb === 'load') finish('Loaded image');
 else if (verb === 'image') finish(line.includes('Labels') ? JSON.stringify({ 'org.opencontainers.image.revision': all.commits[args.at(-1)] }) : line.includes('Env') ? '["PATH=/bin"]' : 'sha256:connue');
 else if (verb === 'volume') {
   const name = /canevif-app_([\w-]+)/u.exec(args.at(-1))[1];
+  if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
   if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) ? name : '');
 } else if (verb === 'run') {
+  // La comparaison de deux volumes : ce que l’un a et que l’autre n’a pas.
+  if (line.includes('/comparer.sh')) {
+    const [from, to] = ['de', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}:ro`, 'u').exec(line)[1]]);
+    const missing = from.find(piece => !to.includes(piece));
+    finish(missing ? `manque : ${missing}` : '', missing ? 1 : 0);
+  } else {
   // La copie d’un volume : ce qui manque s’ajoute.
   const [from, to] = ['de:ro', 'vers'].map(place => all.volumes[new RegExp(`canevif-app_(\\S+):/${place}(?: |$)`, 'u').exec(line)[1]]);
   if (all.canevif?.sert) finish('Canevif tourne encore', 1);
   else { to.push(...from.filter(piece => !to.includes(piece))); finish(); }
+  }
 }
+else if (verb === 'rm') { if (args.at(-1) === `canevif-app-${all.arrete}-1`) { all.arrete = ''; finish(); } else finish('conteneur inconnu ou en marche', 1); }
 else if (verb === 'ps') {
   // cmd.exe retire « ^ » d’un argument sans guillemets.
+  const volume = /volume=canevif-app_(\S+)/u.exec(line)?.[1];
+  if (volume) finish(all.tient === volume || (all.arrete && volume.startsWith(all.arrete)) ? 'abc123' : '');
+  else {
   const names = [...line.matchAll(/name=\^?\/\?(\S+?)\$/gu)].map(found => found[1]), every = args[1] === '-aq';
   const served = all.canevif && (every || all.canevif.sert);
-  const there = { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres, [`canevif-app-${all.canevif?.service}-1`]: served };
+  const there = { canevif: all.ancien && (every || all.ancien.sert), 'canevif-app-postgres-1': all.postgres, [`canevif-app-${all.canevif?.service}-1`]: served && !(line.includes('health=healthy') && all.muet), [`canevif-app-${all.arrete || '-'}-1`]: every };
   // Plusieurs noms : l’un ou l’autre suffit, comme avec le vrai docker.
   finish(names.some(name => there[name]) ? 'abc123' : '');
+  }
 } else if (verb === 'inspect') {
   if (args.at(-1) === 'canevif-app-postgres-1') finish(JSON.stringify({ 'com.docker.compose.project.working_dir': all.postgres.dossier }));
+  else if (line.includes('.Mounts')) finish(['data', 'cles'].map(piece => `canevif-app_${all.canevif.service}-${piece}`).join('\n'));
   else if (line.includes('PortBindings')) finish('{"4173/tcp":[{"HostIp":"127.0.0.1","HostPort":"8443"}]}');
   else if (line.includes('range')) finish(old[0].Config.Env.join('\n'));
   else if (line.includes('json .Config.Env')) finish(JSON.stringify(old[0].Config.Env));

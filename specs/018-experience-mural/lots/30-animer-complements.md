@@ -1,6 +1,6 @@
 # Lot 30 · Animer : réactions, vote, mode privé, laser
 
-**But.** Ce que les lots 05 à 07 ont laissé de différent, vu avec quatre personnes en séance. Lignes « 30 » du [relevé](../../../docs/project/ecarts-mural.md). **Le point 1 se lance seul, juste après le lot 20** : il corrige une fuite et n’emploie aucun droit nouveau. La suite après les lots 08, 09 et 14, dont il emploie les droits.
+**But.** Ce que les lots 05 à 07 ont laissé de différent, vu avec quatre personnes en séance. Lignes « 30 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). **Le point 1 se lance seul, juste après le lot 20** : il corrige une fuite et n’emploie aucun droit nouveau. La suite après les lots 08, 09 et 14, dont il emploie les droits.
 
 **Zone de l’interface.** Menu Animer, réactions, vote. **Ce qui se voit le plus** : au lancement du mode privé, qui est en train d’écrire ne voit plus son texte, et sa note reste lisible de tous.
 

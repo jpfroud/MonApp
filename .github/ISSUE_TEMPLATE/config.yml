@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Faille de sécurité / Security vulnerability
+    url: https://github.com/jpfroud/MonApp/security/policy
+    about: Jamais dans un ticket public. / Never in a public issue.

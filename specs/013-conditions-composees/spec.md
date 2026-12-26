@@ -39,4 +39,4 @@ Une sélection complète peut être dupliquée ou collée dans un autre tableau 
 
 ## Hypothèses et décisions de cadrage
 
-Le premier cas composé est une conjonction de deux cases. Les variantes d’interface, variables et expressions générales restent dans le périmètre global et suivront des parcours dédiés. L’inspecteur réutilise ses sélecteurs accessibles avec des libellés de destination adaptés à la règle. Les preuves utilisent des comptes et des tableaux synthétiques. [Navigation à une case](../012-navigation-conditionnelle/spec.md) · [Périmètre global](../../docs/project/feature-parity.md)
+Le premier cas composé est une conjonction de deux cases. Les variantes d’interface, variables et expressions générales restent dans le périmètre global et suivront des parcours dédiés. L’inspecteur réutilise ses sélecteurs accessibles avec des libellés de destination adaptés à la règle. Les preuves utilisent des comptes et des tableaux synthétiques. [Navigation à une case](../012-navigation-conditionnelle/spec.md) · [Périmètre global](../../docs/interne/perimetre-fonctionnel.md)

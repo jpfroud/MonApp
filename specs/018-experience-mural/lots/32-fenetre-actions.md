@@ -1,6 +1,6 @@
 # Lot 32 · Fenêtre Actions
 
-**But.** Taper une demande courante et la voir faite, comme avec l’éclair de Mural. Lignes « 32 » du [relevé](../../../docs/project/ecarts-mural.md). En parallèle de tous les lots, sauf le 35, qui refait la même fenêtre `CommandDialog` pour l’export. Commentaires en nombre : après le lot 08. Bibliothèque (19), guide et documentation (28) : une entrée chacun, quand ils existent.
+**But.** Taper une demande courante et la voir faite, comme avec l’éclair de Mural. Lignes « 32 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). En parallèle de tous les lots, sauf le 35, qui refait la même fenêtre `CommandDialog` pour l’export. Commentaires en nombre : après le lot 08. Bibliothèque (19), guide et documentation (28) : une entrée chacun, quand ils existent.
 
 **Zone de l’interface.** Éclair et Ctrl+/. **Ce qui se voit le plus** : « ajouter 10 post-it » ne trouve rien.
 

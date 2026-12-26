@@ -1,6 +1,6 @@
 # Lot 33 · Zones et grilles
 
-**But.** Lever les refus et les surprises qui restent dans les zones. Lignes « 33 » du [relevé](../../../docs/project/ecarts-mural.md). Le point 2 passe avant les lots 29 et 38 ; pas en même temps que 38, 39 et 41.
+**But.** Lever les refus et les surprises qui restent dans les zones. Lignes « 33 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Le point 2 passe avant les lots 29 et 38 ; pas en même temps que 38, 39 et 41.
 
 **Zone de l’interface.** Zones libres et en grille. **Ce qui se voit le plus** : un post-it rangé dans une grille ne peut pas être supprimé.
 

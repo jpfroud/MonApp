@@ -1,6 +1,6 @@
 # Lot 42 · Texte des autres visible pendant la frappe
 
-**But.** À plusieurs, voir une idée s’écrire au lieu de la voir surgir à la fin, et ne jamais effacer les mots d’un autre. Demandé par la session parente le 22 décembre 2026 ; le lot 20 laisse ce sujet de côté. Lignes « 42 » du [relevé](../../../docs/project/ecarts-mural.md). **Le point 1 se lance seul, juste après le lot 20** : il corrige une perte de texte. La suite après le lot 24 et le point 1 du lot 30.
+**But.** À plusieurs, voir une idée s’écrire au lieu de la voir surgir à la fin, et ne jamais effacer les mots d’un autre. Demandé par la session parente le 22 décembre 2026 ; le lot 20 laisse ce sujet de côté. Lignes « 42 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). **Le point 1 se lance seul, juste après le lot 20** : il corrige une perte de texte. La suite après le lot 24 et le point 1 du lot 30.
 
 **Zone de l’interface.** Tout texte du tableau, vu par les autres. **Ce qui se voit le plus** : pendant qu’une personne écrit, sa note reste vide chez les autres, et rien ne dit que quelqu’un écrit.
 

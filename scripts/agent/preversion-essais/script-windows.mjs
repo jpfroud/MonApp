@@ -1,11 +1,13 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
-//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises|versions> [<dossier d’une version plus ancienne>]
+//   node scripts/agent/preversion-essais/script-windows.mjs <dossier des quatre fichiers> <neuf|suite|pannes|coupures|remises|versions|ancien-nom> [<dossier d’une version plus ancienne>]
 // « versions » demande aussi pwsh et curl dans le PATH : la commande du guide y est collée telle quelle, vers des versions servies d’ici.
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
 // puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
 // une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
+// « ancien-nom », depuis la dixième préversion : tout conteneur ou volume qui garde l’ancien nom est prévu, puis l’effacement avec accord n’en laisse
+// aucun ; ensuite la même chose par passage-ancien-nom.sh. Demande pwsh et jq (lot 84).
 // pour les autres modes, la version plus ancienne est sur SQLite.
 import { sealedName } from '../../../server/former-name.mjs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -18,7 +20,7 @@ import { call, docker, handOut, note, remove, sticky, stillOpen } from './banc.m
 import { publishHere } from './publication.mjs';
 
 const [files, mode, oldFiles] = process.argv.slice(2);
-if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises', 'versions'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
+if (!files || !['neuf', 'suite', 'pannes', 'coupures', 'remises', 'versions', 'ancien-nom'].includes(mode) || mode !== 'neuf' && !oldFiles) throw new Error('Usage : script-windows.mjs <dossier> <neuf|suite|pannes|coupures> [<dossier d’une version sur SQLite>]');
 const project = 'label=com.docker.compose.project=canevif-app';
 const mine = () => [...docker('ps', '-aq', '--filter', project).split('\n'), ...docker('ps', '-aq', '--filter', 'name=^/?canevif(-(avant|https|remplace|preparation|copie))?$').split('\n')].filter(Boolean);
 const volumes = () => [...docker('volume', 'ls', '-q', '--filter', project).split('\n'), docker('volume', 'ls', '-q', '--filter', 'name=^canevif-donnees$')].filter(Boolean);
@@ -66,13 +68,14 @@ function play(folder, args, env = {}, input = '') {
   return { status, text: stdout + stderr };
 }
 /** Par le pwsh de cette machine, sans la bloquer : les versions sont servies d’ici, et l’image de PowerShell n’a pas curl. */
-const playHere = (folder, script, ...args) => new Promise((resolve, reject) => {
-  const child = spawn('pwsh', ['-NoProfile', '-File', script, ...args], { cwd: folder, env: { ...process.env, DEJA: '', XDG_DATA_HOME: join(work, 'profil'), PATH: `${work}/bin:${process.env.PATH}` } });
+const spoken = (program, args, folder, input = '') => new Promise((resolve, reject) => {
+  const child = spawn(program, args, { cwd: folder, env: { ...process.env, DEJA: '', XDG_DATA_HOME: join(work, 'profil'), PATH: `${work}/bin:${process.env.PATH}` } });
   let text = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', part => { text += part; });
-  child.stdin.end();
+  child.stdin.end(input);
   child.on('error', reject).on('close', status => resolve({ status, text }));
 });
+const playHere = (folder, script, ...args) => spoken('pwsh', ['-NoProfile', '-File', script, ...args], folder);
 /** La même version sous un autre numéro : une mise à jour entre deux versions sur PostgreSQL. `broken` : son serveur ne démarre pas. */
 function another(short, broken) {
   const folder = join(work, short), commit = short.padEnd(40, '0');
@@ -328,6 +331,74 @@ try {
     check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:recette-${site.next}` && await finds(after) && tidy(), onward.text);
     await open('version suivante');
     await site.close();
+  } else if (mode === 'ancien-nom') {
+    const left = () => [...docker('ps', '-a', '--filter', project, '--format', '{{.Names}}').split('\n'), ...volumes()].filter(name => name.includes(sealedName)).sort();
+    const two = ['cles', 'data'].map(piece => `canevif-app_${sealedName}-${piece}`);
+    const only = (label, expected) => { const seen = left(); check(label, seen.join() === expected.join(), `reste : ${seen.join(', ')}`); };
+    const run = (args, input) => spoken('pwsh', ['-NoProfile', '-File', join(current, 'canevif.ps1'), ...args], current, input);
+    let known, given;
+    const whole = async label => check(`${label} : données, jeton et lien visiteur d’avant`, await finds(known) && !await stillOpen(secure, given));
+    const steady = () => docker('inspect', '--format', '{{.State.StartedAt}}', app);
+    const first = await spoken('pwsh', ['-NoProfile', '-File', join(older, 'canevif.ps1')], older);
+    known = await works('De la dixième');
+    given = await handOut(secure, known.who.headers, known.board);
+    check('dixième installée', first.status === 0 && left().length > 2, first.text);
+    const updated = await run([]);
+    check('mise à jour', updated.status === 0, updated.text);
+    only('après la mise à jour : les deux petits volumes, et rien d’autre', two);
+    await whole('mise à jour');
+    const back = await run(['-Retour']);
+    check('retour', back.status === 0 && served() === image(older), back.text);
+    await whole('retour');
+    const again = await run(['-Retour']);
+    check('reprise', again.status === 0 && served() === image(current), again.text);
+    only('après un aller-retour : les deux petits volumes, et rien d’autre', two);
+    for (const answer of ['', 'effacer\n', 'OUI\n']) {
+      const refused = await run(['-EffacerAncienNom'], answer);
+      check(`effacement sans l’accord exact (« ${answer.trim()} ») : refusé`, refused.status === 1 && refused.text.includes('Rien n\'a été effacé') && refused.text.includes(`volume ${two[1]}`), refused.text);
+    }
+    only('après un refus : tout est là', two);
+    const since = steady(), erased = await run(['-EffacerAncienNom'], 'EFFACER\n');
+    note('réponse', erased.text);
+    check('effacement accepté, Canevif jamais arrêté', erased.status === 0 && steady() === since, erased.text);
+    only('après l’effacement : plus aucun conteneur ni volume à l’ancien nom', []);
+    await whole('après l’effacement');
+    const no = await run(['-Retour']);
+    check('le retour à la dixième se refuse, et rien ne change', no.status === 1 && served() === image(current), no.text);
+    const relaunched = await run([]);
+    check('relancé', relaunched.status === 0, relaunched.text);
+    await whole('relancé');
+    clean();
+
+    // Une exploitation avec Docker Compose, sans les scripts Windows.
+    const compose = ['-p', 'canevif-app', '-f', 'compose.yaml', '-f', 'compose.https.yaml', '-f', 'essai.yaml'];
+    // L’image est déjà chargée : rien ne se construit.
+    for (const [folder, service] of [[older, sealedName], [current, 'canevif']]) writeFileSync(join(folder, 'essai.yaml'), `services: { ${service}: { image: "${image(folder)}", build: !reset null } }\n`);
+    const start = (folder, tag) => spoken('env', [`CANEVIF_IMAGE=${tag}`, 'docker', 'compose', ...compose, 'up', '--detach', '--wait'], folder);
+    const pass = (action, input) => spoken('env', [`CANEVIF_IMAGE=${image(current)}`, 'SANS_CONSTRUCTION=1', 'bash', 'scripts/passage-ancien-nom.sh', 'docker', action, ...compose], current, input);
+    const refusal = async (label, input = 'EFFACER\n') => { const before = left(), refused = await pass('effacer', input); check(`${label} : effacement refusé, rien ne part`, refused.status === 1 && refused.text.includes('rien n’a été effacé') && left().join() === before.join(), refused.text); };
+    const old = await start(older, image(older));
+    known = await works('De la dixième, avec Compose');
+    given = await handOut(secure, known.who.headers, known.board);
+    check('dixième avec Compose', old.status === 0, old.text);
+    await refusal('avant le passage');
+    const passed = await pass('passer');
+    check('passage', passed.status === 0, passed.text);
+    await whole('passage');
+    const returned = await pass('revenir', 'OUI\n');
+    check('retour', returned.status === 0 && served() === image(older), returned.text);
+    await refusal('ancienne version en service');
+    for (const name of ['data', 'cles']) docker('volume', 'rm', `canevif-app_canevif-${name}`);
+    const second = await pass('passer');
+    check('second passage', second.status === 0, second.text);
+    for (const answer of ['', 'effacer\n']) await refusal(`sans l’accord exact (« ${answer.trim()} »)`, answer);
+    const at = steady(), gone = await pass('effacer', 'EFFACER\n');
+    note('réponse', gone.text);
+    check('effacement accepté, Canevif jamais arrêté', gone.status === 0 && steady() === at, gone.text);
+    only('après l’effacement : plus aucun conteneur ni volume à l’ancien nom', []);
+    await whole('après l’effacement');
+    const never = await pass('revenir', 'OUI\n');
+    check('« revenir » se refuse', never.status === 1 && served() === image(current), never.text);
   } else if (mode === 'remises') {
     const bad = another('2222222', true);
     play(current, []);

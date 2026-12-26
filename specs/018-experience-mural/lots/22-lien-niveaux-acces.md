@@ -1,6 +1,6 @@
 # Lot 22 · Lien avec niveaux d’accès
 
-**But.** Un lien envoyé ouvre le tableau aux bonnes personnes, sans les inviter une par une. Lignes « 22 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 14 ; avant le lot 26, qui touche la même fenêtre.
+**But.** Un lien envoyé ouvre le tableau aux bonnes personnes, sans les inviter une par une. Lignes « 22 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après le lot 14 ; avant le lot 26, qui touche la même fenêtre.
 
 **Zone de l’interface.** Fenêtre « Partager ». **Ce qui se voit le plus** : la personne qui ouvre le lien reçoit une demande d’accès au lieu du tableau.
 

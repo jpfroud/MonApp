@@ -230,6 +230,54 @@ test('à l’ancien nom : retour refusé s’il rouvre l’inscription, version 
   assert.equal(serves(), 'bbbbbbb');
 });
 
+test('après le passage, seuls deux petits volumes gardent l’ancien nom ; -EffacerAncienNom les efface, après accord et sans doute', async () => {
+  const old = () => Object.keys(fake().volumes).filter(name => name.includes(formerName)).sort(), both = [`${formerName}-cles`, `${formerName}-data`];
+  const refuses = async (reason, input = 'EFFACER\n') => {
+    const said = await fails('bbbbbbb', ['-EffacerAncienNom'], input);
+    assert.match(said, reason);
+    assert.match(said, /Rien n'a été effacé/u);
+    assert.deepEqual(old(), both);
+    assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)));
+    return said;
+  };
+  await succeeds('aaaaaaa', ['-Inscription', 'fermee']);
+  assert.match(await succeeds('aaaaaaa', ['-EffacerAncienNom']), /rien à effacer/u);
+  age();
+  await refuses(/ancienne version qui sert/u);
+  assert.match(await succeeds('bbbbbbb'), /conteneur canevif-app-\S+-1[^]*-EffacerAncienNom/u);
+  assert.deepEqual([fake().arrete, old()], ['', both], 'le conteneur arrêté part seul, les volumes restent');
+  await succeeds('bbbbbbb', ['-Retour']);
+  assert.deepEqual([serves(), fake().canevif.service], ['aaaaaaa', formerName]);
+  await refuses(/ancienne version qui sert/u);
+  await succeeds('bbbbbbb', ['-Retour']);
+  assert.deepEqual([serves(), fake().arrete, old()], ['bbbbbbb', '', both]);
+
+  for (const [values, reason] of [[{ muet: true }, /ne répond pas/u], [{ tient: both[1] }, /conteneur se sert encore/u], [{ comptes: '' }, /base ne répond pas/u], [{ comptes: '0|0' }, /aucun compte/u], [{ sauvegardeRatee: true }, /disque plein/u]]) {
+    change(values);
+    const said = await play('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
+    assert.equal(said.code, 1, said.output);
+    assert.match(said.output, reason);
+    assert.deepEqual(old(), both);
+    change({ muet: false, tient: '', comptes: '2|5', sauvegardeRatee: false });
+  }
+  const { volumes } = fake();
+  change({ volumes: { ...volumes, [both[1]]: [...volumes[both[1]], 'autre pièce'] } });
+  await refuses(/manque : autre pièce/u);
+  change({ volumes });
+  for (const answer of ['', '\n', 'oui\n', 'effacer\n']) assert.match(await refuses(/À LIRE/u, answer), /2 compte\(s\) et 5 tableau\(x\)/u);
+  assert.equal(state().avant.startsWith('aaaaaaa'), true, 'un refus garde le retour');
+
+  const said = await succeeds('bbbbbbb', ['-EffacerAncienNom'], 'EFFACER\n');
+  assert.match(said, /dixième préversion[^]*ne sera plus possible[^]*Effacé/u);
+  assert.deepEqual([old(), Object.keys(fake().volumes).sort(), serves()], [[], ['canevif-cles', 'canevif-data'], 'bbbbbbb']);
+  assert.deepEqual(calls().filter(call => call.startsWith('volume rm')), [`volume rm canevif-app_${both[1]} canevif-app_${both[0]}`]);
+  assert.ok(!calls().some(call => /\bvolume prune|down\b|--force/u.test(call)));
+  await fails('bbbbbbb', ['-Retour']);
+  assert.equal(serves(), 'bbbbbbb');
+  await succeeds('bbbbbbb');
+  assert.match(await succeeds('bbbbbbb', ['-EffacerAncienNom']), /rien à effacer/u);
+});
+
 const update = ['-MettreAJour'];
 const loaded = () => calls().some(call => /^load\b|\bup\b/u.test(call));
 const beside = () => readdirSync(root).filter(name => name.startsWith('canevif-')).sort();

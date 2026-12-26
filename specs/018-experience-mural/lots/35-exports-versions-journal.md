@@ -1,6 +1,6 @@
 # Lot 35 · Exports, versions et journal
 
-**But.** Un export complet et net, des versions utiles à toute l’équipe. Lignes « 35 » du [relevé](../../../docs/project/ecarts-mural.md). **Le point 1 corrige une perte de contenu : il se lance seul, tout de suite.** La suite après le lot 09, qui touche le journal et les versions ; pas en même temps que le lot 32 (même fenêtre).
+**But.** Un export complet et net, des versions utiles à toute l’équipe. Lignes « 35 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). **Le point 1 corrige une perte de contenu : il se lance seul, tout de suite.** La suite après le lot 09, qui touche le journal et les versions ; pas en même temps que le lot 32 (même fenêtre).
 
 **Zone de l’interface.** Exporter, Versions, Journal. **Ce qui se voit le plus** : le PDF et le PowerPoint laissent de côté, sans le dire, tout ce qui est hors d’une zone.
 

@@ -1,4 +1,4 @@
-# Écarts avec Mural
+# Écarts fonctionnels avec Mural
 
 Relevé du 22 décembre 2026, relu ligne à ligne dans le code le 25 décembre. Demande du propriétaire : « Que ce soit un vrai clone de Mural. »
 
@@ -107,7 +107,7 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 
 Tous livrés ; l’ordre et l’effort ne servent plus qu’à l’historique.
 
-Fiches de trente lignes au plus dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/), une par zone de l’interface. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès. **Ordre** : vague de lancement. **Visibilité** : 1 pour le lot dont un écart se voit le plus tôt.
+Fiches de trente lignes au plus dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots), une par zone de l’interface. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès. **Ordre** : vague de lancement. **Visibilité** : 1 pour le lot dont un écart se voit le plus tôt.
 
 | Ordre | Visibilité | Lot | Écarts 1 / 2 / 3 | Après | Pas en même temps que | Effort conseillé |
 |---|---|---|---|---|---|---|
@@ -456,7 +456,7 @@ Vu à 390 × 844, gestes au doigt simulés.
 
 ## Les cinquante gestes, essayés à la main le 22 décembre
 
-Rejoués depuis : voir l’[usage comparé](usage-compare.md).
+Rejoués depuis : voir l’[usage comparé](https://github.com/jpfroud/MonApp/blob/544bd85a2301d912e1625ef48988d746d773a5f0/docs/project/usage-compare.md).
 
 « Bon » : même geste et même résultat que dans la documentation de Mural. Le numéro renvoie au lot qui traite l’écart. « — » : sans objet au doigt.
 

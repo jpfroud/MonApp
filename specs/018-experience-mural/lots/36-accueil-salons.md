@@ -1,6 +1,6 @@
 # Lot 36 · Accueil et salons
 
-**But.** Créer un tableau en un clic, et qu’il ne perde jamais son salon. Lignes « 36 » du [relevé](../../../docs/project/ecarts-mural.md). **Le point 1 corrige une perte : à faire en premier.** Après le lot 15 ; pas en même temps que les lots 18 et 26.
+**But.** Créer un tableau en un clic, et qu’il ne perde jamais son salon. Lignes « 36 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). **Le point 1 corrige une perte : à faire en premier.** Après le lot 15 ; pas en même temps que les lots 18 et 26.
 
 **Zone de l’interface.** Accueil. **Ce qui se voit le plus** : un tableau dupliqué ou restauré quitte son salon, puis « Déplacer » échoue avec une erreur 404.
 

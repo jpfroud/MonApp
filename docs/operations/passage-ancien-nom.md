@@ -1,11 +1,11 @@
 # Passer aux ressources nommées « canevif »
 
-**Vaut à partir de la onzième préversion, pas encore publiée.** Jusqu’à la dixième, les pods, volumes et services s’appellent `monapp`. La onzième les nomme `canevif`. Kubernetes et Docker ne savent pas renommer un volume : `scripts/passage-ancien-nom.sh` le copie, vérifie la copie, puis démarre la nouvelle version.
+**Vaut à partir de la onzième préversion, `17b1daa`.** Jusqu’à la dixième, les pods, volumes et services s’appellent `monapp`. La onzième les nomme `canevif`. Kubernetes et Docker ne savent pas renommer un volume : `scripts/passage-ancien-nom.sh` le copie, vérifie la copie, puis démarre la nouvelle version.
 
 | Gardé | Changé |
 |---|---|
 | Comptes, mots de passe, tableaux, versions, liens visiteurs, jetons de connecteur, sauvegardes, clés | Tout le monde se reconnecte une fois |
-| Les anciens volumes, jamais modifiés ni effacés par le script | Les réglages `MONAPP_*` deviennent `CANEVIF_*` ; un ancien nom oublié empêche le démarrage et le message donne le nouveau |
+| Les anciens volumes, jamais modifiés ; effacés seulement [si vous le demandez](#effacer-ce-qui-reste-de-lancien-nom) | Les réglages `MONAPP_*` deviennent `CANEVIF_*` ; un ancien nom oublié empêche le démarrage et le message donne le nouveau |
 
 Une seule coupure, le temps de la copie. Les mises à jour suivantes n’en ont pas besoin. Une version plus ancienne que la neuvième passe d’abord par la dixième.
 
@@ -26,7 +26,7 @@ Ajouter à la fin les options habituelles de `docker compose` (`-p`, `-f`, `--en
 
 Rien de spécial : `canevif.ps1` et `canevif-kubernetes.ps1` font le passage pendant la mise à jour, puis le retour avec leur commande habituelle. Tout le monde se reconnecte, et une inscription fermée le reste.
 
-Pour revenir, utiliser **le script de la nouvelle version** : l’ancien ne connaît pas les nouveaux noms. Avec Kubernetes, chaque changement de sens range la base remplacée dans un dossier `.avant-…` du volume : prévoir la place, et l’effacer soi-même plus tard.
+Pour revenir, utiliser **le script de la nouvelle version** : l’ancien ne connaît pas les nouveaux noms. Avec Kubernetes, chaque changement de sens range la base remplacée dans un dossier `.avant-…` du volume : prévoir la place, et l’effacer soi-même plus tard. Ceux des anciens volumes partent avec eux.
 
 Avec Kubernetes, si la nouvelle version ne démarre pas, celle d’avant est remise, avec ce qui a pu être écrit entre-temps. Si la nouvelle base ne répond plus, le script affiche **ATTENTION** et le nom du volume où regarder, puis demande un accord : revenir sans ces données ferait aussi revivre les accès retirés depuis. Ne pas effacer ce volume. Si l’ancienne version ne démarre pas non plus, les données d’aujourd’hui restent la référence : rien n’est copié par-dessus. Une base seulement coupée net est relancée et se répare seule, sans question.
 
@@ -75,11 +75,48 @@ Un texte pas encore envoyé, gardé par le navigateur, n’est pas retrouvé par
 
 Revenir à la dixième, pas à la neuvième : celle-ci afficherait en texte brut les tableaux et graphiques modifiés depuis.
 
-## Après quelques semaines
+## Effacer ce qui reste de l’ancien nom
 
 **Ne pas relancer l’ancienne version à la main**, ni par un outil qui repose une ancienne surcouche : elle ne sait pas que la nouvelle sert déjà. Mettre cet outil à jour avant le passage.
 
-Quand un retour n’est plus envisagé, effacer soi-même les anciens objets : Deployment, StatefulSet, CronJob et volumes `monapp*`, puis le Secret `canevif-passage-objets`. Avec Docker : l’ancien conteneur, et les volumes `…_monapp-data` et `…_monapp-cles`, qui gardent des mots de passe. Ils contiennent tous les comptes et tous les tableaux du jour du passage.
+### Ce qui part seul, sous Windows
+
+**À partir de la préversion qui suit `17b1daa`.** Dès qu’une mise à jour ou un retour a réussi, le script retire ce qui ne sert plus à rien, et le dit. Si vous avez déjà la onzième, cela se fait à votre prochaine mise à jour.
+
+| Installation | Part seul | Reste |
+|---|---|---|
+| Kubernetes | Les anciens réglages (ConfigMaps `monapp-postgres-…`, `monapp-postgres-sauvegarde-…`, et les `canevif-…` des versions passées), le certificat `monapp-postgres-tls` | Les volumes `monapp-data`, `monapp-postgres` et `monapp-postgres-sauvegarde`. À plusieurs pods, les deux derniers |
+| Docker | L’ancien conteneur arrêté, `canevif-app-monapp-1` | Les volumes `canevif-app_monapp-data` et `canevif-app_monapp-cles` |
+
+`-Retour` marche toujours : il refait ce qui est parti.
+
+### Effacer aussi les volumes
+
+Avec Kubernetes, les anciens volumes contiennent tous les comptes, tous les tableaux et les sauvegardes du jour du passage. Avec Docker, ils gardent un mot de passe et une clé ; vos tableaux n’y sont pas.
+
+**Après cela, revenir à la dixième préversion n’est plus possible.** Attendre d’être sûr de la nouvelle version.
+
+| Installation | Commande |
+|---|---|
+| Windows, Kubernetes | `powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1 -EffacerAncienNom`, avec `-PlusieursPods` si vous l’aviez mis |
+| Windows, Docker | `powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -EffacerAncienNom` |
+| OpenShift, Kubernetes | `ESPACE=mon-projet KUBECTL=oc scripts/passage-ancien-nom.sh effacer` |
+| Docker sous Linux | `scripts/passage-ancien-nom.sh docker effacer` |
+
+1. Le script vérifie que Canevif sert bien, depuis ses propres volumes, et que rien ne manque.
+2. Il fait une sauvegarde de vos données d’aujourd’hui et la relit.
+3. Il écrit la liste de ce qui va partir, et combien de comptes et de tableaux servent. **Lire ces nombres** : s’ils surprennent, ne pas continuer.
+4. Il attend le mot `EFFACER`, en majuscules. Toute autre réponse n’efface rien.
+
+Canevif continue de servir pendant ce temps. Au moindre doute, le script refuse et dit pourquoi : un retour coupé, une base vide ou incomplète, un programme qui se sert encore d’un ancien volume. Ne pas effacer à la main pour passer outre.
+
+**Si l’ancienne version a servi de son côté après le passage**, ce qui y a été écrit n’est que là : avec Kubernetes, le script compare les dates et refuse.
+
+- Sous Windows : lancer `-Retour`, regarder, relancer `-Retour` pour revenir. L’ancienne base est alors mise de côté dans son volume, et partira avec lui.
+- Ailleurs : une fois sûr qu’il n’y a rien à garder, relancer avec `ANCIENNE_VUE=1`.
+- Si le script ne peut pas comparer, il affiche la date du dernier arrêt de l’ancienne base. Après la date de votre mise à jour, ne pas continuer.
+
+Sur OpenShift et Docker sous Linux, rien ne part avant cette commande : tant qu’un retour est possible, l’ancienne installation arrêtée sert à le faire.
 
 ## Durées mesurées
 

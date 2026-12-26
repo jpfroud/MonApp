@@ -1,6 +1,6 @@
 # Lot 59 · Façonner un connecteur à la main
 
-**But.** Demande du propriétaire en recette, 23 décembre 2026, vidéo à l’appui : « permettre l’édition des connecteurs aussi facilement que sur la vidéo Mural. » Tâche T74. Relevé des gestes : [référence](../reference-mural.md), section 18. Écart connu et non comblé : « tirer un segment ne change rien » ([écarts](../../../docs/project/ecarts-mural.md)).
+**But.** Demande du propriétaire en recette, 23 décembre 2026, vidéo à l’appui : « permettre l’édition des connecteurs aussi facilement que sur la vidéo Mural. » Tâche T74. Relevé des gestes : [référence](../reference-mural.md), section 18. Écart connu et non comblé : « tirer un segment ne change rien » ([écarts](../../../docs/interne/ecarts-fonctionnels.md)).
 
 1. **Survol.** Le trait entier se colore, large à viser (au moins 12 px à tout zoom, 24 au doigt).
 2. **Un clic** choisit le connecteur : une pastille pleine à chaque bout et sa barre d’objet. Pas de cadre.

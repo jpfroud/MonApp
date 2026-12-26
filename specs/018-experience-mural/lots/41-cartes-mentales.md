@@ -1,6 +1,6 @@
 # Lot 41 · Cartes mentales
 
-**But.** Construire une carte au clavier ou par des boutons autour des nœuds, et la déplacer d’un bloc. Lignes « 41 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 20 et 29 ; pas en même temps que 33 et 38, qui touchent aussi la suppression et le déplacement.
+**But.** Construire une carte au clavier ou par des boutons autour des nœuds, et la déplacer d’un bloc. Lignes « 41 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 20 et 29 ; pas en même temps que 33 et 38, qui touchent aussi la suppression et le déplacement.
 
 **Zone de l’interface.** Carte mentale sur le canevas. **Ce qui se voit le plus** : sur un nœud choisi, Tab et Entrée n’ajoutent rien, et un nœud neuf peut en recouvrir un autre.
 

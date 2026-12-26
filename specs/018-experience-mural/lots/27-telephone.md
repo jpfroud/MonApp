@@ -1,6 +1,6 @@
 # Lot 27 · Téléphone et tablette
 
-**But.** Au doigt, choisir, coller, dessiner et suivre quelqu’un sans buter. Lignes « 27 » du [relevé](../../../docs/project/ecarts-mural.md). Après le lot 20, qui pose la note d’un toucher et refait la barre du bas ; pas en même temps que le lot 29.
+**But.** Au doigt, choisir, coller, dessiner et suivre quelqu’un sans buter. Lignes « 27 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après le lot 20, qui pose la note d’un toucher et refait la barre du bas ; pas en même temps que le lot 29.
 
 **Zone de l’interface.** L’application à 390 px. **Ce qui se voit le plus** : on ne peut ni choisir plusieurs objets, ni coller, ni rétablir.
 

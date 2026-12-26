@@ -1,6 +1,6 @@
 # Lot 40 · Barre d’objet, menus et verrous
 
-**But.** Finir ce qui se fait sur un objet choisi : verrou, croquis, vidage, type, taille, couleur. Lignes « 40 » du [relevé](../../../docs/project/ecarts-mural.md). Après les lots 13, 16 et 23, qui touchent les mêmes menus.
+**But.** Finir ce qui se fait sur un objet choisi : verrou, croquis, vidage, type, taille, couleur. Lignes « 40 » du [relevé](../../../docs/interne/ecarts-fonctionnels.md). Après les lots 13, 16 et 23, qui touchent les mêmes menus.
 
 **Zone de l’interface.** Barre d’objet et clic droit. **Ce qui se voit le plus** : rien ne signale un objet verrouillé tant qu’on ne le choisit pas.
 

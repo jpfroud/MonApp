@@ -13,7 +13,7 @@
 | Frappe d'un collègue | Son gras, ses couleurs et ses listes se voient pendant qu'il écrit |
 | Cloche | Un groupe « 30 derniers jours », comme Mural |
 | Téléphone | Boutons des barres à 44 px de haut ; le point de connexion n'est plus coupé en deux |
-| Relevé des écarts | Relu ligne à ligne dans le code : ce qui reste est en tête de [`ecarts-mural.md`](../../../docs/project/ecarts-mural.md) |
+| Relevé des écarts | Relu ligne à ligne dans le code : ce qui reste est en tête de [`ecarts-mural.md`](../../../docs/interne/ecarts-fonctionnels.md) |
 
 **Pas construit : les voix d'un vote sur l'image et le PDF.** Les pages d'aide « [Voting sessions](https://support.mural.co/s/article/voting-sessions) » et « [Export and download](https://support.mural.co/s/article/export-and-download-your-mural-s-content) » n'en disent rien. Le CSV donne déjà les nombres. À regarder devant Mural.
 

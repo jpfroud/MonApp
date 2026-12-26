@@ -572,6 +572,8 @@ Modèle à suivre : la onzième corrigée, `17b1daab`, plus haut.
    node $e/script-windows.mjs <dossier> versions <dossier d’une version PostgreSQL plus ancienne>
    KUBECONFIG=… node $e/script-kubernetes.mjs <dossier> <dossier d’une version PostgreSQL plus ancienne>        # puis avec « pods »
    KUBECONFIG=… node $e/passage-rate.mjs <dossier> <dossier d’avant le changement de nom> servi   # puis servi pods, sauvegarde, muette, sale, linux
+   KUBECONFIG=… node $e/reste-ancien-nom.mjs <dossier> <dossier de 4b484701> un <dossier de 17b1daab>   # puis pods ; puis les deux avec SCRIPT=linux, sans le dernier dossier
+   node $e/script-windows.mjs <dossier> ancien-nom <dossier de 4b484701>
    IMAGE=$image NODE_IMAGE=kindest/node:v1.34.3 tests/kubernetes/epreuves.sh prepare   # puis joue, puis efface
    ```
 

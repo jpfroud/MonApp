@@ -1,0 +1,72 @@
+# Lot 86 · Un dépôt professionnel et la version 1.0.0
+
+**But.** Tâche T101. Demande du propriétaire, 26 décembre 2026 : « je pense qu'on peut partir sur une vraie version et mettre le repo à jour en niveau README comme si le produit était fini. Je ne veux plus de trucs de recettes ou des mots qui sont restés sur un repo de travail. Je veux quelque chose de professionnel qui montre en un clic, en un coup d'œil, ce que fait le projet, les commandes pour le tester rapidement, etc., etc. »
+
+**État.** Étape 1 livrée. Étape 2 après les lots 84 et 85.
+
+## Étape 1 · Résultat
+
+- README court en français et en anglais, avec six captures réelles : `node scripts/agent/captures.mjs` les refait. Noms et contenus inventés. L’application n’a pas de thème sombre : captures claires seulement, sans animation.
+- Guide d’utilisation dans les deux langues, écrit depuis l’aide de l’application par `node scripts/user-guide.mjs`. Un essai échoue s’il n’est plus à jour. Il remplace la longue liste de l’ancien README, dont plusieurs noms de commandes n’existaient plus.
+- CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, CHANGELOG, `docs/README.md` par public, modèles de tickets.
+- The Unlicense, choisie par le propriétaire (D-007). `THIRD-PARTY-NOTICES.txt` est refait par la construction de l’image avec ses dépendances exactes. La licence de Node.js est ajoutée à l’image.
+- Un essai suit chaque lien relatif et chaque ancre des documents (`tests/starter/test_links.py`), hors spécifications et journal daté.
+
+### Commandes citées dans le README
+
+| Commande | Jouée ? |
+|---|---|
+| `docker compose up --build` | En deux temps, le bac à sable imposant un proxy : image construite depuis le même `Dockerfile`, puis `compose.yaml` démarré avec elle par `scripts/check-compose-postgres.sh` |
+| `canevif.ps1`, `canevif-kubernetes.ps1` | Pas dans ce lot. La CI les joue sous un vrai Windows, avec Docker et Kubernetes imités |
+| `kubectl apply -k` | Pas dans ce lot. La CI valide chaque surcouche et joue un cluster jetable |
+| `pnpm install`, `pnpm dev` | Oui : la page et `/api/health` répondent |
+
+## Licences tierces
+
+Aucune n’empêche The Unlicense pour le code de Canevif. Chacune garde ses conditions sur sa part.
+
+| Composant | Licence | Ce qu’elle demande |
+|---|---|---|
+| 82 paquets livrés : MIT, ISC, BSD-3-Clause, 0BSD, Zlib, Apache-2.0 | Permissives | Joindre les textes et mentions |
+| `dompurify` | MPL-2.0 **ou** Apache-2.0 | Apache-2.0 retenue |
+| Lucide, Tabler Icons | ISC et MIT | Joindre les textes |
+| Twemoji | CC BY 4.0 | **Créditer** et signaler les changements : fait dans l’aide et les mentions. Qui réutilise les émojis doit le faire aussi |
+| Polices Noto | OFL 1.1 | Ne pas les vendre seules ; garder la licence avec elles |
+| Liberation et Foxit, dans pdf.js | OFL 1.1 et BSD | Joindre les textes |
+| Node.js, paquets Debian de l’image | MIT et autres, dont la GPL avec exception pour `libstdc++` | Textes présents dans l’image. Qui redistribue l’image reprend ces obligations |
+| PostgreSQL, LiveKit | PostgreSQL License, Apache-2.0 | Images séparées, non incluses dans celle de Canevif |
+| Spec Kit, GStack, type Route d’OpenShift | MIT, MIT, Apache-2.0 | Dans le dépôt seulement ; textes ajoutés |
+| Outils de développement (`axe-core`, `lightningcss`) | MPL-2.0 | Non livrés |
+
+## Inventaire des restes d’un dépôt de travail
+
+| Où | Décision |
+|---|---|
+| `START-HERE.md`, `FIRST-PROMPT.md`, `docs/references.md`, `docs/engineering/reuse.md`, `docs/quality/bootstrap-report.md`, `parite-usage-mural.md`, `usage-compare.md`, deux modèles de `templates/` | Retirés, accord de la session parente. Les liens mènent au commit `544bd85a` |
+| `ecarts-mural.md`, `feature-parity.md` | Déplacés dans `docs/interne/` |
+| Parcours d’essai du propriétaire | Remplacé par un renvoi ; ce qui attend une décision est dans `docs/interne/en-attente.md` |
+| Application : textes affichés | Rien à changer. « Pilotage » y désigne la conduite d’une présentation, « recette » la cuisine et un livrable |
+| Commentaires du code : « lot 44, étape D » (30 fichiers) | Étape 2. `server/postgres/schema/` est gelé et ne change pas |
+| `templates/ci-gate.yml`, `docs/plans`, `docs/project`, `docs/quality/product-recipe.md`, `browser-probes.md` | Étape 2 : cités par des fichiers des lots 84 et 85 |
+| « recette » et « préversion » dans l’exploitation, `kubernetes/README.md`, scripts, flux de publication, guide et page | Étape 2 |
+| `specs/` | Reste : méthode de travail et preuves |
+
+## Décisions prises en autonomie
+
+| Choix | Autres options | Raison, retour en arrière |
+|---|---|---|
+| Guide d’utilisation tiré de l’aide | Réécrire l’ancienne liste | Les noms des commandes y sont déjà vérifiés par un essai |
+| Contrôle de structure : fichiers retirés remplacés par les nouveaux | Le supprimer | Il exige maintenant licence, sécurité, contribution et guides |
+| Mentions tierces non comparées en CI | Échouer si elles vieillissent | Bloquerait chaque mise à jour automatique ; l’image refait les siennes |
+
+## Relecture
+
+`enterprise-reviewer`, 26 décembre 2026, en visiteur : deux points bloquants (exemple Kubernetes qui vise OpenShift, pods jetables présentés comme joués par la CI) et cinq importants, corrigés dans les README. Une relecture humaine reste à faire.
+
+**Attend le propriétaire avant la 1.0.0 :** l’exception EXC-02 ne couvre que les préversions d’essai, jusqu’au 21 janvier 2027. Publier une version 1.0.0 avec cette faille demande un nouvel accord écrit.
+
+## Étape 2 · À faire
+
+La ligne Windows du README devient la commande à coller, qui télécharge et vérifie seule, aussi pour Kubernetes à plusieurs pods. Le README dit le Kubernetes de Docker Desktop essayé par une personne : fait rapporté par la session parente, sans relevé dans le dépôt.
+
+Version 1.0.0, publication, mise à jour depuis `17b1daa`, messages des scripts, déplacements ci-dessus.

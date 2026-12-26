@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural checks for the starter, not proof of product readiness."""
+"""Structure attendue du dépôt. Ne prouve pas que le produit est prêt."""
 import json
 from pathlib import Path
 
@@ -8,18 +8,19 @@ REQUIRED = [
     '.agents/skills/starter-bootstrap/SKILL.md','.agents/skills/starter-resume/SKILL.md',
     '.claude/skills/starter-bootstrap/SKILL.md','.claude/skills/starter-resume/SKILL.md',
     'docs/engineering/active-profile.md','docs/engineering/codex.md',
-    'README.md','START-HERE.md','FIRST-PROMPT.md','AGENTS.md','CLAUDE.md',
+    'README.md','README.en.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md','CODE_OF_CONDUCT.md','LICENSE','THIRD-PARTY-NOTICES.txt',
+    'docs/README.md','docs/utilisation.md','docs/user-guide.md','docs/interne/README.md','docs/interne/en-attente.md','AGENTS.md','CLAUDE.md',
     'starter.project.json','.claude/settings.json','.claude/hooks/enterprise-context.cjs',
     '.claude/skills/enterprise-bootstrap/SKILL.md','.claude/skills/enterprise-resume/SKILL.md',
     '.claude/agents/enterprise-reviewer.md','.claude/agents/enterprise-security-reviewer.md',
     'docs/engineering/constitution.md','docs/engineering/bootstrap.md','docs/engineering/workflow.md',
-    'docs/engineering/ci-contract.md','docs/engineering/profiles.md','docs/engineering/reuse.md',
+    'docs/engineering/ci-contract.md','docs/engineering/profiles.md',
     'docs/project/brief.md','docs/project/decisions.md','docs/architecture/overview.md','docs/adr/0000-template.md',
     'docs/security/policy.md','docs/security/threat-model.md','docs/security/controls.md',
     'docs/operations/runbook.md','docs/quality/definition-of-done.md','docs/quality/release-checklist.md',
-    'docs/quality/bootstrap-report.md','docs/plans/current.md','specs/README.md','docs/references.md',
+    'docs/plans/current.md','specs/README.md',
     '.github/workflows/starter-checks.yml','.github/dependabot.yml','scripts/check_ci_gate.py',
-    'templates/ci-gate.yml','templates/acceptance-scenarios.md','scripts/test_hook.cjs',
+    'templates/ci-gate.yml','scripts/test_hook.cjs',
 ]
 
 def check(root=ROOT):

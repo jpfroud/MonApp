@@ -1,4 +1,4 @@
-# Instructions de projet — AI Production Starter
+# Instructions de projet pour les agents
 
 ## Mission et autorité
 
@@ -19,7 +19,7 @@
 | `docs/engineering/cloud-sessions.md` | Toute session Claude Code : une sous-session par lot, sous une session parente légère |
 | `docs/engineering/ci-contract.md` | Configuration de CI, dépendances, tests, packaging |
 | `docs/engineering/profiles.md` | Choix explicite du niveau de rigueur |
-| `docs/engineering/reuse.md` | Capitalisation et évolution du socle |
+| `docs/README.md` et `docs/interne/` | Sommaire par public ; écarts, périmètre, décisions et essais en attente |
 | `docs/project/brief.md` | Vision, périmètre et contraintes métier |
 | `docs/project/decisions.md` | Arbitrages et inconnues |
 | `docs/architecture/overview.md` et `docs/adr/` | Architecture, données, interfaces et décisions |

@@ -8,6 +8,7 @@
 | D-004 | Stratégie de versions des outils agentiques | Ouvert | Auto-update stable ou mises à jour contrôlées | — | — |
 | D-005 | Plateforme CI et promotion des versions | Ouvert | GitHub/GitLab/autre | — | — |
 | D-006 | Utilisation de Codex avec GStack en mode consultatif | Validé | Directive explicite de poursuivre en autonomie après communication du mode consultatif sous Windows | Appliquer les revues GStack et conserver la preuve autonome de la recette et de la CI | Directive de l’utilisateur, 2026-11-29 |
+| D-007 | Licence du projet | Validé | AGPL, tous droits réservés, MIT-0, Unlicense. [Licences des composants](../../specs/018-experience-mural/lots/86-depot-professionnel.md#licences-tierces) | The Unlicense : le code de Canevif est placé dans le domaine public. Les composants tiers gardent leur licence | Propriétaire, 26 décembre 2026 : « Mettre Unlicense » |
 
 Les décisions techniques structurantes deviennent un ADR. Ne jamais remplir le validateur au nom de l'utilisateur.
 
@@ -43,7 +44,7 @@ Consigne du propriétaire, 22 décembre 2026 : prendre le choix recommandé et l
 
 ## Décisions prises en autonomie dans les lots
 
-Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **Aucune n’est validée par le propriétaire** ; celles qui attendent son choix sont réunies dans le [guide de recette](../quality/recette-proprietaire.md#à-décider-par-vous). Une ligne par décision, abrégée : la fiche donne la raison et le retour en arrière. Les lots 08 à 11 et 13 à 16 gardent les leurs dans leur fiche ; le lot 44 n’en a pas.
+Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **Aucune n’est validée par le propriétaire** ; celles qui attendent son choix sont réunies dans le [guide de recette](../interne/en-attente.md#à-décider-par-vous). Une ligne par décision, abrégée : la fiche donne la raison et le retour en arrière. Les lots 08 à 11 et 13 à 16 gardent les leurs dans leur fiche ; le lot 44 n’en a pas.
 
 ### [Lot 18 · Administration avancée](../../specs/018-experience-mural/lots/18-administration-avancee.md)
 
