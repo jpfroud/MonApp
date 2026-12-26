@@ -131,6 +131,7 @@ export function pageProbe() {
   };
   const said = [];
   const storm = window.storm = { said, painted: new Map(), log: [], watching: false,
+    privately: () => Boolean(props()?.placePrivateNote),
     objects: () => props()?.objects, canEdit: () => props()?.canEdit, status: () => document.querySelector('#connection-status')?.textContent };
   // Les notes d’essai ont chacune un repère « §nom » : là où il est peint, là est l’objet pour la personne.
   let frame = new Map(), before = new Map();

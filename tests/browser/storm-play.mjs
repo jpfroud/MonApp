@@ -56,7 +56,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
   const note = (who, kind, more) => journal.push({ at: Date.now() - start, who, kind, ...more });
   let marks = 0;
   for (const person of people) {
-    const sent = frames[person.name] = [];
+    const sent = frames[person.name] = [], heard = person.heard = [];
     logs[person.name] = { scene: [], painted: [] };
     said[person.name] = [];
     person.view = { x: 0, y: 0, zoom: 1 };
@@ -70,6 +70,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       });
       socket.on('framereceived', ({ payload }) => {
         const message = JSON.parse(String(payload));
+        if (/§|"text"/u.test(payload)) heard.push([Date.now() - start, String(payload)]);
         if (/^(?:op|ops|error|snapshot)/u.test(message.type)) sent.push([Date.now() - start, '<', message.type === 'snapshot' ? { type: 'snapshot', revision: message.revision } : message]);
       });
       socket.on('close', () => sent.push([Date.now() - start, 'close']));
@@ -77,6 +78,11 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     person.page.on('request', request => { if (person.visitor && request.method() === 'POST') sent.push([Date.now() - start, 'post', request.url().replace(server.origin, ''), request.postDataJSON?.()]); });
     person.page.on('response', async response => { if (person.visitor && response.request().method() === 'POST') sent.push([Date.now() - start, 'answer', response.status(), await response.text().then(text => text.slice(0, 600), () => '?')]); });
     person.page.on('requestfailed', request => { const { pathname } = new URL(request.url()); if (!pathname.startsWith('/api/')) note(person.name, 'missing', { text: `${pathname} ${request.failure()?.errorText}` }); });
+    person.page.on('response', async response => {
+      if (!/\/api\/(?:boards|visitors)\//u.test(response.url())) return;
+      const at = Date.now() - start, text = await response.text().catch(() => '');
+      if (text.includes('§')) heard.push([at, text]);
+    });
     person.page.on('pageerror', error => note(person.name, 'pageerror', { text: String(error.stack ?? error).slice(0, 600) }));
     person.page.on('dialog', dialog => { note(person.name, 'dialog', { text: dialog.message() }); void dialog.accept().catch(() => {}); });
     await person.context.addInitScript(watchFrames);
@@ -107,10 +113,11 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const covers = (object, [x, y]) => x > object.x - 10 && x < object.x + object.w + 10 && y > object.y - 10 && y < object.y + object.h + 10;
     const reachable = all.filter((object, index) => object.type === 'sticky' && inside(at(...middle(object))) && !all.slice(index + 1).some(above => covers(above, middle(object))));
     const target = reachable.length ? dice.pick(reachable) : undefined;
+    const hidden = await page.evaluate(() => window.storm.privately());
     const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5 });
     const mark = () => `${name[0].toLowerCase()}${++marks}`;
     /** Le champ est ouvert et reçoit les touches ; un champ laissé ouvert ailleurs ne compte pas. */
-    const opened = () => page.waitForFunction(() => document.activeElement?.dataset?.testid === 'canvas-text-editor' && !document.activeElement.readOnly, undefined, { timeout: 2500 }).then(() => true, () => false);
+    const opened = () => page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.dataset.testid !== 'canvas-typing-field' && !document.activeElement.readOnly, undefined, { timeout: 2500 }).then(() => true, () => false);
     const type = async () => {
       if (!await opened()) return undefined;
       const text = mark();
@@ -129,7 +136,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       const text = `§${mark()}`;
       await page.keyboard.type(text, { delay: dice.pick([0, 20]) });
       await page.keyboard.press('Escape');
-      return note(name, 'create', { mark: text.slice(1), place });
+      return note(name, 'create', { mark: text.slice(1), place, hidden });
     }
     if (kind === 'undo' || kind === 'redo') {
       await canvasOf(page).focus();
@@ -141,7 +148,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     if (kind === 'write') {
       await page.mouse.dblclick(...point);
       const text = await type();
-      return note(name, 'write', { mark: text, id: target.id, over: target.text });
+      return note(name, 'write', { mark: text, id: target.id, over: target.text, hidden });
     }
     if (kind === 'move') {
       const [dx, dy] = [dice.between(-200, 200), dice.between(-130, 130)];
@@ -227,9 +234,54 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       note('serveur', 'back', { index });
     }
   })();
+  /** La personne propriétaire anime : manche privée, vote, droit retiré puis rendu. Ses demandes passent par son réseau, comme sa page. */
+  const lead = (async () => {
+    if (!accidents) return;
+    const [owner] = people, dice = random(seed * 1000 + 998), path = `/api/boards/${board}`;
+    const call = (address, data, method = 'post') => owner.page.request[method](address, { headers: { 'X-Canevif-Account': owner.id, Origin: server.origin }, data, timeout: 20_000 });
+    const until = async work => { for (let left = 40; left; left--) { const answer = await work().catch(() => undefined); if (answer && (answer.ok() || [404, 409].includes(answer.status()))) return answer; await pause(1000); } throw new Error('animation sans réponse'); };
+    const calm = async (low, high) => { for (let wait = dice.between(low, high) * 10; wait > 0 && !ended; wait--) await pause(100); };
+    try {
+      while (!ended) {
+        await calm(3, 9);
+        if (ended) return;
+        const kind = dice.weigh({ private: 4, vote: 3, role: 3 });
+        if (kind === 'private') {
+          const answer = await call(`${path}/private-workshop`, { action: 'start', anonymous: false, allowOthersToClose: false }).catch(() => undefined);
+          const round = answer?.ok() && (await answer.json()).round;
+          note('animation', 'private-start', { id: round?.id });
+          if (round) {
+            await calm(5, 14);
+            // Fin demandée : ce qui se montre après cet instant n’est plus privé.
+            note('animation', 'private-stop', { id: round.id });
+            await until(() => call(`${path}/private-workshop`, { action: 'close', roundId: round.id }));
+          } else {
+            // La réponse a pu se perdre après l’enregistrement.
+            const state = await until(() => call(`${path}/private-workshop`, undefined, 'get'));
+            const lost = (await state.json()).round;
+            if (lost) { note('animation', 'private-stop', { id: lost.id }); await until(() => call(`${path}/private-workshop`, { action: 'close', roundId: lost.id })); }
+          }
+          note('animation', 'private-end');
+        } else if (kind === 'vote') {
+          const id = crypto.randomUUID();
+          note('animation', 'vote-start', { id });
+          await call(`${path}/voting`, { action: 'start', id, name: 'Choix', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null }).catch(() => {});
+          await calm(3, 8);
+          note('animation', 'vote-stop', { id });
+          await until(() => call(`${path}/voting`, { action: 'close', id }));
+        } else if (people[1] && !people[1].visitor) {
+          note('animation', 'role-viewer');
+          await until(() => call(`${path}/share`, { userId: people[1].id, role: 'viewer', expectedRole: 'editor' }, 'patch'));
+          await calm(2, 6);
+          await until(() => call(`${path}/share`, { userId: people[1].id, role: 'editor', expectedRole: 'viewer' }, 'patch'));
+          note('animation', 'role-editor');
+        }
+      }
+    } catch (error) { note('animation', 'failed', { text: String(error).slice(0, 200) }); }
+  })();
   await Promise.all(storms);
   ended = true;
-  await houses;
+  await Promise.all([houses, lead]);
   note('fin', 'calm');
   for (const person of people) { person.line.delay = () => 0; person.line.down = false; await person.context.setOffline(false); }
   const shown = {};
@@ -328,7 +380,9 @@ export function judge({ people, result, history, stored, initial }) {
   const finals = stored.map(({ id, payload }) => ({ id, ...(typeof payload === 'string' ? JSON.parse(payload) : payload) }));
   const counted = new Map();
   for (const { text } of finals) for (const mark of String(text ?? '').split(/\s+/u).filter(Boolean)) counted.set(mark, (counted.get(mark) ?? 0) + 1);
-  for (const [mark, count] of counted) if (count > 1) problems.push(`« ${mark} » est ${count} fois sur le tableau`);
+  // Écrire sur une note commune pendant une manche en pose une copie privée à côté, montrée à la fin.
+  const copied = new Set(result.journal.filter(({ hidden, over }) => hidden && over).flatMap(({ over }) => [...words(over)]));
+  for (const [mark, count] of counted) if (count > 1 && !copied.has(mark)) problems.push(`« ${mark} » est ${count} fois sur le tableau`);
   // Chaque texte validé arrive en base, ou revient à la personne qui l’a tapé.
   let kept = 0;
   for (const { who, kind, mark, at } of result.journal) {
@@ -347,6 +401,19 @@ export function judge({ people, result, history, stored, initial }) {
     const later = result.said[who].filter(([time]) => time > at - 4000 && time < at + 20_000).map(([, text]) => text);
     (told ? notes : problems).push(`« ${full} » de ${who} (${kind}, ${at} ms) jamais enregistré${told ? ', rendu à son auteur' : ` ; la page a dit : ${JSON.stringify(later)}`}`);
   }
+  // Écrit pendant la manche privée : rien n’en arrive chez une autre personne avant la demande de fin.
+  let secrets = 0;
+  for (const { who, mark, at, hidden, kind } of result.journal) {
+    if (!mark || !hidden) continue;
+    const stop = result.journal.find(other => other.kind === 'private-stop' && other.at > at)?.at;
+    if (stop === undefined) continue;
+    secrets++;
+    for (const other of people) if (other.name !== who) {
+      const leak = other.heard.find(([time, text]) => time < stop && holds(text, mark));
+      if (leak) problems.push(`PRIVÉ : « ${mark} » de ${who} (${kind}, ${at} ms) reçu par ${other.name} à ${leak[0]} ms, avant la fin (${stop} ms)`);
+    }
+  }
+  for (const { who, text } of result.journal.filter(({ who, kind }) => who === 'animation' && kind === 'failed')) problems.push(`${who} : ${text}`);
   // Un état quitté ne revient pas à l’écran, sauf si la base y est revenue.
   for (const [name, { scene }] of Object.entries(result.logs)) for (const part of scene) {
     const shown = new Map();
@@ -369,5 +436,5 @@ export function judge({ people, result, history, stored, initial }) {
   const messages = {};
   for (const [name, list] of Object.entries(result.said)) for (const [, text] of list) (messages[text] ??= new Set()).add(name);
   return { problems, notes, messages: Object.fromEntries(Object.entries(messages).map(([text, who]) => [text, [...who].join(', ')])),
-    summary: `${result.journal.length} gestes, ${kept} textes gardés, ${history.length} écritures, ${confirmed} reçues, ${problems.length} défauts, ${notes.length} remarques` };
+    summary: `${result.journal.length} gestes, ${kept} textes gardés, ${history.length} écritures, ${confirmed} reçues, ${secrets} privés, ${problems.length} défauts, ${notes.length} remarques` };
 }
