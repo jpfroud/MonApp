@@ -15,14 +15,9 @@ async function boardWith(page, objects) {
 
 const press = async (page, keys, ready = undoReady) => { await ready(page); await page.keyboard.press(keys); };
 
-test('un post-it écrit en gras, annulé jusqu’au tableau vide puis rétabli, retrouve son texte', async ({ page }) => {
-  const { center, objects } = await boardWith(page, []);
+/** Annuler jusqu’au tableau vide, puis rétablir : le texte écrit revient. */
+async function writtenAgain(page, objects) {
   const texts = async () => (await objects()).map(({ text = '' }) => text);
-  await page.mouse.dblclick(...center);
-  await page.keyboard.insertText('Première idée');
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('Control+b');
-  await page.keyboard.press('Escape');
   await expect.poll(texts).toEqual(['Première idée']);
   await press(page, 'Control+z');
   await expect.poll(texts).toEqual(['']);
@@ -32,6 +27,28 @@ test('un post-it écrit en gras, annulé jusqu’au tableau vide puis rétabli, 
   await expect.poll(texts).toEqual(['']);
   await press(page, 'Control+Shift+z', redoReady);
   await expect.poll(texts).toEqual(['Première idée']);
+}
+
+test('un post-it écrit en gras, annulé jusqu’au tableau vide puis rétabli, retrouve son texte', async ({ page }) => {
+  const { center, objects } = await boardWith(page, []);
+  await page.mouse.dblclick(...center);
+  await page.keyboard.insertText('Première idée');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Escape');
+  await writtenAgain(page, objects);
+});
+
+for (const bold of [false, true]) test(`une forme écrite${bold ? ' en gras' : ''}, annulée puis rétablie, retrouve son texte`, async ({ page }) => {
+  const { center, objects } = await boardWith(page, []);
+  await page.mouse.move(...center);
+  await page.keyboard.press('Control+Alt+o');
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  await page.mouse.dblclick(...center);
+  await page.keyboard.insertText('Première idée');
+  if (bold) { await page.keyboard.press('Control+a'); await page.keyboard.press('Control+b'); }
+  await page.keyboard.press('Escape');
+  await writtenAgain(page, objects);
 });
 
 for (const [name, object, change] of [

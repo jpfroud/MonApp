@@ -132,8 +132,8 @@ const readPage = page => page.evaluate(() => {
 /** Ce qui compte d’un objet. Un champ vide, absent ou à sa valeur d’origine dit la même chose. */
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
-const resting = { text: { fontSize: 23 }, frame: { fontSize: 14 }, pen: { stroke: '#33404b', strokeWidth: 3 }, line: { strokeWidth: 2.5 }, arrow: { strokeWidth: 2.5 }, connector: { strokeWidth: 2.5 } };
-const usual = (key, value, type) => value === resting[type]?.[key] || value === 'normal' || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
+const resting = { text: { fontSize: 23 }, frame: { fontSize: 14, stroke: '#cfd2e4' }, pen: { stroke: '#33404b', strokeWidth: 3 }, line: { strokeWidth: 2.5 }, arrow: { strokeWidth: 2.5 }, connector: { strokeWidth: 2.5 } };
+const usual = (key, value, type) => value === resting[type]?.[key] || ['normal', 'solid', 'straight'].includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
 /** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. */

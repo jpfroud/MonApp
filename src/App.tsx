@@ -4323,6 +4323,13 @@ function replayTextResize(operation: BoardOperation, state: SyncState): BoardOpe
     expectedFrameLayout: { ...guard, x: current.x, y: current.y, textResize: { ...textResize, h: current.h } } };
 }
 
+/** Un objet encore vide n’a pas de texte, ou un texte vide s’il en a eu un : l’étape qui l’écrit vise l’un comme l’autre. */
+function replayEmptyText(operation: BoardOperation, state: SyncState): BoardOperation {
+  if (operation.kind !== 'update' || operation.expectedText !== null && operation.expectedText !== '') return operation;
+  const current = getProjectedObject(state, operation.objectId);
+  return current && !current.text ? { ...operation, expectedText: current.text ?? null } : operation;
+}
+
 /** Un objet que l’on a soi-même rétabli a une nouvelle génération : l’étape qui l’avait créé vise celle-ci. */
 function replayDeletion(operation: BoardOperation, state: SyncState): BoardOperation {
   if (operation.kind !== 'delete' || operation.expectedCreatedRevision === undefined) return operation;
@@ -10996,8 +11003,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const scope = view.scope;
     if (!scope || sync.draftScope !== draftScope || sync.revision < observedRevision) return;
     const order = sync.historyOrder;
+    const from = direction === 'undo' ? after : before;
+    const current = sync.objects.get(objectId);
     const saved = await writeRichText(scope, view.epoch, objectId, observedRevision,
-      direction === 'undo' ? after : before, direction === 'undo' ? before : after, direction);
+      !from.text && current && !current.text ? { ...from, text: current.text ?? null } : from, direction === 'undo' ? before : after, direction);
     if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== scope) return;
     if (typeof saved === 'string') {
       const setHistory = direction === 'undo' ? setUndoHistory : setRedoHistory;
@@ -12370,7 +12379,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (unavailable) { setNotice(unavailable); return; }
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.undo, entry.redo, entry.ranks, 'undo', currentAreaScene().objects) : entry.undo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
+    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextResize(replayOperation(body, members), sync), sync), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
@@ -12502,7 +12511,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let redone = { ...entry, ...(entry.follows && { follows: sync.historyOrder }), order: ++sync.historyOrder };
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
+    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextResize(replayOperation(body, members), sync), sync), sync));
     let operations = replayed;
     let copies: ReadonlyMap<string, string> | undefined;
     const creationBatch = entry.atomic && replayed.every(operation => operation.kind === 'create');
