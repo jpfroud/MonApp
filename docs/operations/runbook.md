@@ -43,7 +43,7 @@ Désactiver `CANEVIF_LIVE_BOARD_EMBEDS` ou revenir à un paquet antérieur ferme
 
 Servir `/sw.js`, `/offline.html`, `/manifest.webmanifest` et les icônes depuis le même paquet que le site. Laisser le navigateur revalider le service worker et le manifeste quand le paquet change. Les ressources avec empreinte dans `/assets` conservent leur cache public immuable. 
 
-Avant un retour à un paquet antérieur aux copies de cadres de groupe, laisser les onglets synchroniser leurs actions groupées. Les brouillons chiffrés de création et de suppression groupées utilisent les messages `op-batch-create` et `op-batch-delete` et demandent un paquet compatible pour être rejoués. Les copies déjà confirmées utilisent le stockage d’objets du tableau. [Rejeu des copies](../quality/product-recipe.md#copies-du-contenu-dun-cadre-pour-les-groupes)
+Avant un retour à un paquet antérieur aux copies de cadres de groupe, laisser les onglets synchroniser leurs actions groupées. Les brouillons chiffrés de création et de suppression groupées utilisent les messages `op-batch-create` et `op-batch-delete` et demandent un paquet compatible pour être rejoués. Les copies déjà confirmées utilisent le stockage d’objets du tableau. [Rejeu des copies](../interne/journal-des-essais.md#copies-du-contenu-dun-cadre-pour-les-groupes)
 
 ## Contribution visiteur par lien
 
@@ -304,7 +304,7 @@ Exécuter une restauration en environnement isolé et un exercice de retour arri
 
 ### Création de notes depuis un script
 
-`CANEVIF_BOARD_NOTE_API=1` autorise le propriétaire d’un tableau personnel à créer des jetons d’écriture à durée limitée. Sur une installation partagée, ajouter l’option à l’environnement du conteneur avec l’origine HTTPS canonique et les cookies sécurisés. Sans origine publique, les routes de jetons s’utilisent uniquement sur l’interface de boucle locale. Appliquer le changement au prochain démarrage. La désactivation ferme les routes et les anciens jetons conservent leur échéance d’une heure. Si une sauvegarde restaurée pourrait contenir des jetons encore valides, attendre leur expiration ou les retirer avant de rouvrir l’API. [Contrat de création](../project/api-lecture.md#création-de-notes-par-un-script)
+`CANEVIF_BOARD_NOTE_API=1` autorise le propriétaire d’un tableau personnel à créer des jetons d’écriture à durée limitée. Sur une installation partagée, ajouter l’option à l’environnement du conteneur avec l’origine HTTPS canonique et les cookies sécurisés. Sans origine publique, les routes de jetons s’utilisent uniquement sur l’interface de boucle locale. Appliquer le changement au prochain démarrage. La désactivation ferme les routes et les anciens jetons conservent leur échéance d’une heure. Si une sauvegarde restaurée pourrait contenir des jetons encore valides, attendre leur expiration ou les retirer avant de rouvrir l’API. [Contrat de création](api-lecture.md#création-de-notes-par-un-script)
 
 ## Rétention des archives d’organisation
 

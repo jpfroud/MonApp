@@ -51,7 +51,7 @@ Les tâches sont ordonnées par parcours. `[P]` indique des fichiers disjoints e
 ## Phase 6 · Revue et preuves
 
 - [x] T020 [P] Soumettre le diff prototype à une revue indépendante des droits, des imports/restaurations et du rendu obsolète. Tracer les conclusions et risques dans `specs/011-controles-prototype/matrice-recette.md`. A01–A08.
-- [x] T021 Rejouer les trois moteurs, la suite produit applicable et les régressions de versions et de cadres. Lier le build exact, les résultats effectifs et les limites dans `docs/quality/product-recipe.md` et `docs/plans/current.md`. Garder ouverts les cas sans preuve et les suites du prototypage. SC-001–SC-004.
+- [x] T021 Rejouer les trois moteurs, la suite produit applicable et les régressions de versions et de cadres. Lier le build exact, les résultats effectifs et les limites dans `docs/interne/journal-des-essais.md` et `docs/interne/plan-en-cours.md`. Garder ouverts les cas sans preuve et les suites du prototypage. SC-001–SC-004.
 
 ## Dépendances et exécution
 

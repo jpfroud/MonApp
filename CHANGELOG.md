@@ -18,7 +18,11 @@ Première version numérotée.
 ### Exploiter
 
 - Installation par Docker Compose, par deux scripts Windows, ou par Kustomize sur Kubernetes et OpenShift.
-- PostgreSQL 16 est la seule base. Un ou plusieurs pods.
+- PostgreSQL 16.16 est la seule base. Un ou plusieurs pods.
+- **Un processeur x86-64-v3, avec AVX2, est nécessaire** : [comment le vérifier avant de mettre à jour](docs/operations/postgresql.md#processeur-nécessaire).
+- Node.js 24.24.0.
+- Une mise à jour retire seule les restes de l’ancien nom. `-EffacerAncienNom` efface aussi, sur demande, les anciens volumes.
+- Arrêt mesuré pour la mise à jour de PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods.
 - Connexion d’entreprise OpenID Connect, annuaire SCIM, journal d’audit, administration générale.
 - IA compatible OpenAI, absente tant qu’elle n’est pas réglée.
 

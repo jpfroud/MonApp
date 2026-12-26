@@ -44,7 +44,7 @@ Consigne du propriétaire, 22 décembre 2026 : prendre le choix recommandé et l
 
 ## Décisions prises en autonomie dans les lots
 
-Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **Aucune n’est validée par le propriétaire** ; celles qui attendent son choix sont réunies dans le [guide de recette](../interne/en-attente.md#à-décider-par-vous). Une ligne par décision, abrégée : la fiche donne la raison et le retour en arrière. Les lots 08 à 11 et 13 à 16 gardent les leurs dans leur fiche ; le lot 44 n’en a pas.
+Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **Aucune n’est validée par le propriétaire** ; celles qui attendent son choix sont réunies dans le [guide de recette](en-attente.md#à-décider-par-vous). Une ligne par décision, abrégée : la fiche donne la raison et le retour en arrière. Les lots 08 à 11 et 13 à 16 gardent les leurs dans leur fiche ; le lot 44 n’en a pas.
 
 ### [Lot 18 · Administration avancée](../../specs/018-experience-mural/lots/18-administration-avancee.md)
 

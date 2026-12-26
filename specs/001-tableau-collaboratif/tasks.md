@@ -9,9 +9,9 @@
 - [x] T007 Relire le changement et consigner les limites et les preuves de recette.
 - [x] T008 Vérifier le centrage, les liens directs soumis aux droits du tableau et la persistance des styles des formes.
 - [ ] T009 Atteindre les objectifs de rendu de la recette de référence à 120 éditeurs et qualifier une installation partagée.
-  - [x] Permettre l’affectation des 120 comptes à 120 pages Chromium de sondes. Vérifier la répartition à froid sans ouvrir de connexion, les plafonds et le refus des déclarations incohérentes, puis la synchronisation, les acquittements et la convergence sur un passage entièrement navigateur en boucle locale. [Protocole des sondes](../../docs/quality/browser-probes.md#lancer-la-charge-et-lire-la-preuve) · [Reçu du conducteur](../../.local/preuve-charge-distribuee/RECU-FINAL.json)
+  - [x] Permettre l’affectation des 120 comptes à 120 pages Chromium de sondes. Vérifier la répartition à froid sans ouvrir de connexion, les plafonds et le refus des déclarations incohérentes, puis la synchronisation, les acquittements et la convergence sur un passage entièrement navigateur en boucle locale. [Protocole des sondes](../../docs/interne/sondes-navigateur.md#lancer-la-charge-et-lire-la-preuve) · [Reçu du conducteur](../../.local/preuve-charge-distribuee/RECU-FINAL.json)
   - [x] Exécuter un diagnostic à 60 éditeurs dans Chromium sur un seul poste, avec 5 000 objets. Conserver les preuves d’écriture et de convergence, les seuils dépassés par page et la capacité du poste générateur. [Diagnostic à 60 pages](https://github.com/jpfroud/monapp/blob/70040ccd/docs/plans/current.md#recette-distribuée-à-120-sessions-navigateur)
-  - [ ] Mesurer les 120 sessions navigateur sur plusieurs postes physiques vérifiés, avec la charge et les seuils de la recette de référence. Rapprocher les preuves de placement, les créneaux émis, la mesure graphique, les écritures confirmées et la convergence. Conserver la recette de l’installation partagée et la qualification distincte des appels de groupe sur sa cible. [Recette de référence](../../docs/quality/product-recipe.md#charge-du-serveur-et-rendu)
+  - [ ] Mesurer les 120 sessions navigateur sur plusieurs postes physiques vérifiés, avec la charge et les seuils de la recette de référence. Rapprocher les preuves de placement, les créneaux émis, la mesure graphique, les écritures confirmées et la convergence. Conserver la recette de l’installation partagée et la qualification distincte des appels de groupe sur sa cible. [Recette de référence](../../docs/interne/journal-des-essais.md#charge-du-serveur-et-rendu)
 - [x] T010 Copier, couper, coller et dupliquer la sélection. Vérifier les relations, l’annulation et la lecture seule.
 - [x] T011 Enregistrer une version nommée et la restaurer dans un tableau privé. Vérifier les droits, l’intégrité et la compatibilité des données.
 - [x] T012 Comparer le rendu avant et après optimisation à charge identique et conserver les mesures sur l’artefact testé.
@@ -83,7 +83,7 @@
 - [x] T078 Provisionner des groupes SCIM et leurs membres directs. Vérifier la découverte, les mises à jour, le cloisonnement d’annuaire et l’absence de modification partielle après une référence invalide.
 - [x] T079 Attribuer un accès de tableau d’organisation à un groupe d’annuaire. Vérifier les droits directs simultanés, la révocation en cours d’édition, les portées de brouillon et la remise en service d’un tableau archivé.
 - [x] T080 Filtrer le journal d’audit par dates UTC, acteur, action et objet concerné. Exporter le même périmètre en CSV et vérifier les droits, le cloisonnement, la pagination et les octets téléchargés.
-- [x] Lecture incrémentale de l’audit d’organisation. La page bornée, les refus à chaque lecture, la purge réelle, l’ancienne sauvegarde et l’aller-retour local avec T269 ont passé la [recette Linux R4](../../docs/quality/product-recipe.md#reprise-de-la-lecture-du-journal).
+- [x] Lecture incrémentale de l’audit d’organisation. La page bornée, les refus à chaque lecture, la purge réelle, l’ancienne sauvegarde et l’aller-retour local avec T269 ont passé la [recette Linux R4](../../docs/interne/journal-des-essais.md#reprise-de-la-lecture-du-journal).
 - [x] T081 Exporter le texte du tableau ou d’une sélection en CSV, y compris le contenu des cadres sélectionnés. Vérifier la lisibilité des formats riches et la protection des cellules tableur.
 - [x] T082 Exiger une phrase secrète sur un lien visiteur choisi par le propriétaire. Vérifier le défi, le stockage, la révocation, la reprise et le comportement d’un paquet antérieur.
 - [x] T083 Insérer les résultats agrégés d’une activité clôturée sous forme de grilles ou de notes. Vérifier les droits, l’absence d’insertion partielle, le rejeu et la reprise du lot.
@@ -252,13 +252,13 @@
 
 - [x] Ajouter les oracles Node de syntaxe, limites, ordre topologique et géométrie ainsi que les parcours navigateur bibliothèque et tableau.
 - [x] Utiliser le même répartiteur pour les deux entrées Mermaid et produire des nœuds natifs. Vérifier sans nouveau stockage ni nouvelle route.
-- [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/quality/product-recipe.md#import-de-cartes-mentales-mermaid)
+- [x] Vérifier Chromium, Firefox et WebKit, la régression des autres dialectes, les droits et l’historique collaboratif. Les 18 cas par moteur et la revue indépendante sont consignés. [Recette](../../docs/interne/journal-des-essais.md#import-de-cartes-mentales-mermaid)
 
 ## Import en lot de fichiers Mermaid
 
 - [x] Ajouter les oracles de lecture UTF-8, de limite et d’annulation. Préparer la recette d’un lot mixte avec des fichiers refusés et une réponse perdue.
 - [x] Relier les extensions Mermaid au lecteur et au répartiteur communs dans le lot. Garder les aperçus, l’ordre, les plafonds et le contrat serveur en vigueur.
-- [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/quality/product-recipe.md#import-en-lot-de-fichiers-mermaid)
+- [x] Vérifier les rapports Node et les parcours navigateur sur Chromium, Firefox et WebKit avec les régressions PDF et Visio dans le build du lot. La revue indépendante confirme les droits, les plafonds et le rejeu atomique. [Recette](../../docs/interne/journal-des-essais.md#import-en-lot-de-fichiers-mermaid)
 - [ ] Rejouer ces parcours et ceux des JPEG Visio sur les ressources de l’image R5 complète.
 
 ## Bornes des barres de la chronologie de grille

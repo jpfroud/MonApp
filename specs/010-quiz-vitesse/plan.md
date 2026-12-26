@@ -31,7 +31,7 @@
 | Intégrité et exploitation | Tester migration, acceptation à T−1 ms, refus à T, version concurrente, worker interrompu, sauvegarde et retour sur des données synthétiques. Aucun changement de plateforme ou de prérequis opérationnel. |
 | Revue et qualité | Faire relire ce plan indépendamment. Les tâches d’implémentation, de revue sécurité et de recette se poursuivent après validation du cadrage. La règle D-006 s’applique au mode consultatif de Codex. |
 
-[Constitution](../../.specify/memory/constitution.md) · [Décisions du projet](../../docs/project/decisions.md) · [Cycle de développement](../../docs/engineering/workflow.md)
+[Constitution](../../.specify/memory/constitution.md) · [Décisions du projet](../../docs/interne/decisions.md) · [Cycle de développement](../../docs/engineering/workflow.md)
 
 ## Structure du changement
 

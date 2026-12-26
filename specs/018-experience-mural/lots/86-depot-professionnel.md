@@ -47,7 +47,7 @@ Aucune n’empêche The Unlicense pour le code de Canevif. Chacune garde ses con
 | Parcours d’essai du propriétaire | Remplacé par un renvoi ; ce qui attend une décision est dans `docs/interne/en-attente.md` |
 | Application : textes affichés | Rien à changer. « Pilotage » y désigne la conduite d’une présentation, « recette » la cuisine et un livrable |
 | Commentaires du code : « lot 44, étape D » (30 fichiers) | Étape 2. `server/postgres/schema/` est gelé et ne change pas |
-| `templates/ci-gate.yml`, `docs/plans`, `docs/project`, `docs/quality/product-recipe.md`, `browser-probes.md` | Étape 2 : cités par des fichiers des lots 84 et 85 |
+| `templates/ci-gate.yml`, `docs/plans`, `docs/project`, `docs/interne/journal-des-essais.md`, `browser-probes.md` | Étape 2 : cités par des fichiers des lots 84 et 85 |
 | « recette » et « préversion » dans l’exploitation, `kubernetes/README.md`, scripts, flux de publication, guide et page | Étape 2 |
 | `specs/` | Reste : méthode de travail et preuves |
 
@@ -69,11 +69,36 @@ L’exception EXC-02 ne couvrait que les préversions d’essai ; EXC-06 porte l
 
 `new-release.spec.mjs`, échec unique de la passe `51922451274`, sous WebKit. Défaut de l’essai, pas du produit : il avançait l’horloge 3 ms après l’envoi de la réponse, avant que la page l’ait lue et ait posé son minuteur suivant. Reproduit à coup sûr en retardant la réponse de 300 ms. L’essai attend maintenant que ce minuteur existe ; mêmes exigences, aucune pause. Cinq scénarios, six fois sous WebKit, une fois sous Chromium et Firefox : tous verts.
 
-## Étape 2 · À faire
+## Étape 2 · Reprise
 
-Faire lire au bouton de publication la liste `accords` de `scripts/agent/bouton/accord.mjs` (EXC-06, versions 1.0.x).
+**Fait :** documents internes déplacés dans `docs/interne/`, `templates/` retiré, processeur et PostgreSQL 16.16 dits dans les README et les nouveautés.
 
+### La mise à jour depuis la onzième, lue dans son code (`17b1daab`)
 
-La ligne Windows du README devient la commande à coller, qui télécharge et vérifie seule, aussi pour Kubernetes à plusieurs pods. Le README dit le Kubernetes de Docker Desktop essayé par une personne : fait rapporté par la session parente, sans relevé dans le dépôt.
+`scripts/windows/mise-a-jour.ps1` de la onzième ne prend une publication que si :
 
-Version 1.0.0, publication, mise à jour depuis `17b1daa`, messages des scripts, déplacements ci-dessus.
+- son étiquette est exactement `recette-canevif-<sha7>` ;
+- sa page contient `<!-- canevif:controlee -->` et elle n’est pas un brouillon ;
+- `SHA256-TELECHARGEMENTS.txt` et `canevif-essai-<sha7>.zip` sont sous cette étiquette ;
+- `compare/<sha7 installé>...<sha7>` répond `ahead`.
+
+Une publication `v1.0.0` seule serait donc invisible : la onzième répondrait « déjà à jour ». Les images s’appellent `canevif:recette-<sha7>` et l’état commence par `<sha7>-`, dans les deux scripts, retour compris.
+
+### Conception retenue
+
+1. **Deux publications, un seul bouton.** La vraie : `v1.0.0`, `canevif-1.0.0.zip`, marquée dernière version. Un relais, marqué préversion : `recette-canevif-<sha7>`, avec le même ZIP sous le nom `canevif-essai-<sha7>.zip`, une page de deux lignes qui renvoie à la vraie, et la marque. Le relais est mis en ligne après la vraie : s’il échoue, la 1.0.0 reste installable par la commande à coller.
+2. **L’identifiant interne reste `<sha7>`** : image, état, dossiers et `-Retour` ne changent pas. Les scripts affichent « 1.0.0 », par un nouveau repère `@NUMERO@`.
+3. **`-MettreAJour` de la 1.0.0** cherche les étiquettes `vX.Y.Z` et lit le commit dans la page, jamais dans l’étiquette : GitHub pose celle du bouton sur la branche par défaut, `compare` serait faux. Le numéro sert à l’ordre, `compare` entre commits confirme.
+4. **Processeur contrôlé avant l’arrêt** : une fois l’image neuve chargée, et avant d’arrêter quoi que ce soit, lire `/proc/cpuinfo` depuis elle avec Node, sur le nœud de la base pour Kubernetes. Drapeaux : [liste](../../../docs/operations/postgresql.md#processeur-nécessaire).
+
+### À faire
+
+- `package.json` en 1.0.0, étiquette OCI de version, `accords` lus par `scripts/agent/bouton/preparer.mjs` (EXC-06 pour `v1.0.x` ; le relais porte la même image et doit relever du même accord, pas d’EXC-02), bouton « Publier une version », surveillance du lot 85 à relire avec le relais.
+- Deux publications dans `publier.mjs`, et leurs essais dans `tests/product/preversion-button.test.mjs` et `tests/windows/fausse-publication.mjs`.
+- Page et guide de la 1.0.0 : nouveautés, installer, mettre à jour, revenir, sommes, SBOM, durée d’arrêt (lot 87).
+- README : la commande à coller pour Windows, avec Docker, Kubernetes et plusieurs pods. Elle télécharge et vérifie seule. Aujourd’hui `mise-a-jour.ps1` lancé seul refuse un PC sans Canevif : il doit y proposer l’installation.
+- Retirer « recette » et « préversion » de l’exploitation, de `kubernetes/README.md`, des scripts et des flux ; « lot NN » des commentaires du code. `server/postgres/schema/` est gelé et ne change pas.
+- **Essai obligatoire** avec le vrai ZIP de `17b1daa` : commande à coller, puis `-MettreAJour`, puis `-Retour`, avec Docker, à un pod et à plusieurs. Données comparées.
+- Passe complète verte, gel, empreinte de l’image dans EXC-06, message à la session parente. Ne rien publier, ne pas changer `PREVERSION_COMMIT` sans elle.
+
+**Point à trancher par la session parente :** `PREVERSION_COMMIT` désigne la version que le bouton propose ; la consigne d’ouverture interdit d’y toucher, le gel de la 1.0.0 le demande.

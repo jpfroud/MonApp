@@ -12,7 +12,7 @@
 | Sauvegarde : `scripts/backup.mjs`, un fichier `.sqlite` | `pg_dump` dans le conteneur, un fichier à copier sur le PC |
 | Port 4173, <http://localhost:4173> | Inchangé ; PostgreSQL n’est jamais joignable depuis le PC |
 
-**Ses données ne sont pas reprises** ([A-023](../../../docs/project/decisions.md), 24 décembre : « Pas besoin de reprendre les données. »). La nouvelle installation s’ouvre vide : il recrée son compte et ses tableaux. Un tableau à garder s’exporte avant depuis l’ancienne version, puis s’importe.
+**Ses données ne sont pas reprises** ([A-023](../../../docs/interne/decisions.md), 24 décembre : « Pas besoin de reprendre les données. »). La nouvelle installation s’ouvre vide : il recrée son compte et ses tableaux. Un tableau à garder s’exporte avant depuis l’ancienne version, puis s’importe.
 
 **Son ancien volume reste intact.** Rien ne l’efface jamais. `canevif.ps1 -Retour` relance l’ancienne version sur `canevif-donnees` : elle retrouve ses données d’avant, pas ce qui a été fait depuis.
 

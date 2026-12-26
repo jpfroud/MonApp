@@ -16,7 +16,7 @@
 | Anglais | Livré dans `c2e490e9`. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
 | PostgreSQL et plusieurs pods | Étapes A à D finies, D1 à D8 comprises. Éprouvé à 120 personnes sur un Kubernetes jetable ; reste la recette sur l’OpenShift du propriétaire | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md), [épreuves](../../specs/018-experience-mural/lots/44-d8-epreuves.md) |
-| Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../interne/perimetre-fonctionnel.md) |
+| Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](perimetre-fonctionnel.md) |
 | Charge à 120 éditeurs | Une heure sans perte sur une machine d’essai ; à refaire sur l’OpenShift du propriétaire | [lot 63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) |
 
 **Jamais essayé :** vrai OpenShift, téléphone, Safari, lecteur d’écran, vrai Mural, vrai fournisseur d’identité. Liste complète dans la recette.
@@ -29,4 +29,4 @@
 
 **Interdit sans son accord :** fusionner, déployer, toucher à des données réelles, activer une option éteinte (réactions V2, `sqlite-v3`, administration à plusieurs, administration générale), dépenser, accepter un risque à sa place.
 
-Les plans précédents sont dans l’historique Git de ce fichier. Les décisions sont dans [decisions.md](../project/decisions.md).
+Les plans précédents sont dans l’historique Git de ce fichier. Les décisions sont dans [decisions.md](decisions.md).

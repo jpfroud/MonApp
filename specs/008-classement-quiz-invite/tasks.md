@@ -26,7 +26,7 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 ## US3 · Reprendre le quiz sans dévoiler une publication incomplète
 
 - [x] T013 [US3] Tester l’arrêt avant et après le commit, la concurrence entre deux publications et la révocation au dernier contrôle dans `tests/product/activity-audience-ranking-store.test.mjs` et `tests/product/activity-audience-runtime.test.mjs`. Confirmer le caractère terminal du lien consommé et la stabilité du résultat figé.
-- [x] T014 [US3] Exercer les allers-retours sur les images Linux exactes compatibles et une restauration séparée en suivant `specs/008-classement-quiz-invite/quickstart.md`. Rejouer un retrait postérieur à la sauvegarde avant de réexposer les résultats. Conserver les preuves A08 dans `docs/quality/product-recipe.md`, avec résultat visible uniquement dans la bonne portée et classements membre et invité séparés.
+- [x] T014 [US3] Exercer les allers-retours sur les images Linux exactes compatibles et une restauration séparée en suivant `specs/008-classement-quiz-invite/quickstart.md`. Rejouer un retrait postérieur à la sauvegarde avant de réexposer les résultats. Conserver les preuves A08 dans `docs/interne/journal-des-essais.md`, avec résultat visible uniquement dans la bonne portée et classements membre et invité séparés.
 - [x] T015 [US3] Renouveler la mesure à 2 000 sièges, 20 manches et sous coédition en utilisant `tests/product/activity-audience-limits.test.mjs` et le [banc de capacité local](../../.local/charge-classement-invite/README.md). Mesurer attente, calcul et confirmation. Le résultat conserve la voie SQL directe pour le barème fixe. [Reçu du candidat `d19628a`](../../.local/recette-classement-invite-fixe/recu-capacite-d19628a.json)
 
 ## US4 · Appliquer le bonus de vitesse à une manche invitée
@@ -39,8 +39,8 @@ La première livraison du parcours regroupe US1 à US3 au barème fixe. US4 ajou
 
 ## Qualification et activation
 
-- [ ] T018 Consolider résultats, limites et version exacte dans `docs/plans/current.md` et `docs/quality/product-recipe.md`. Faire relire l’implémentation, vérifier les tests des trois moteurs, la chaîne CI, les analyses de dépendances, de code et de secrets ainsi que l’image et le SBOM.
-- [ ] T019 Consigner les décisions de confidentialité, de retrait, de conservation, de sauvegardes et de maintenance dans `docs/project/decisions.md` et `docs/security/controls.md`. Documenter dans `docs/operations/runbook.md` la preuve des retraits à réappliquer après restauration ou la désactivation du classement quand cette preuve manque. Garder l’activation réelle conditionnée à ces validations, à la recette sur la cible et à l’autorisation de promotion.
+- [ ] T018 Consolider résultats, limites et version exacte dans `docs/interne/plan-en-cours.md` et `docs/interne/journal-des-essais.md`. Faire relire l’implémentation, vérifier les tests des trois moteurs, la chaîne CI, les analyses de dépendances, de code et de secrets ainsi que l’image et le SBOM.
+- [ ] T019 Consigner les décisions de confidentialité, de retrait, de conservation, de sauvegardes et de maintenance dans `docs/interne/decisions.md` et `docs/security/controls.md`. Documenter dans `docs/operations/runbook.md` la preuve des retraits à réappliquer après restauration ou la désactivation du classement quand cette preuve manque. Garder l’activation réelle conditionnée à ces validations, à la recette sur la cible et à l’autorisation de promotion.
 
 ## Dépendances et organisation
 

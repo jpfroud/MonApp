@@ -4,7 +4,7 @@ Repères pour travailler sur la [spécification 018](spec.md) sans relire les gr
 
 ## Règles d’édition
 
-- `src/App.tsx` (17 700 lignes), `src/Canvas.tsx` (7 900), `src/app.css`, `src/model.ts`, `src/canvas.css`, `src/board-svg.ts`, `src/connection-line.ts`, `src/sticky-appearance.ts`, `src/board-visio-export.ts` et `docs/plans/current.md` sont en **CRLF**, comme plusieurs fichiers de `server/`. `git ls-files --eol <fichier>` le dit ; `mixed` veut dire que les deux sont mélangés (`server/store.mjs`, `src/OrganizationActivityAudience.tsx`) : garder la fin de chaque ligne. Un diff qui touche tout le fichier est une erreur.
+- `src/App.tsx` (17 700 lignes), `src/Canvas.tsx` (7 900), `src/app.css`, `src/model.ts`, `src/canvas.css`, `src/board-svg.ts`, `src/connection-line.ts`, `src/sticky-appearance.ts`, `src/board-visio-export.ts` et `docs/interne/plan-en-cours.md` sont en **CRLF**, comme plusieurs fichiers de `server/`. `git ls-files --eol <fichier>` le dit ; `mixed` veut dire que les deux sont mélangés (`server/store.mjs`, `src/OrganizationActivityAudience.tsx`) : garder la fin de chaque ligne. Un diff qui touche tout le fichier est une erreur.
 - TypeScript strict, `lib` ES2022 : pas de `findLast`. `node --test` charge les `.ts`, pas les `.tsx`. Un test qui charge un `.ts` aux imports sans extension reprend le motif `registerHooks` de `tests/product/line-end.test.mjs`.
 - Textes de l’interface en français. L’utilisateur lit « zone », jamais « cadre » ; le type reste `frame` dans les données.
 

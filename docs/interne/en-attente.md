@@ -4,7 +4,7 @@ Extrait du parcours d’essai le 26 décembre 2026. « Vous » désigne le propr
 
 ## À décider par vous
 
-Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
+Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choix faits en route sont dans le [registre des décisions](decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
 
 ### Options livrées éteintes
 

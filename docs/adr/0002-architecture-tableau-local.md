@@ -16,4 +16,4 @@ Canvas 2D permet de dessiner des primitives et du texte avec le runtime du navig
 
 Les critères portent sur le rendu navigateur, la permission cliente et serveur, la convergence sous charge et la récupération d’une base. Les preuves et les seuils ouverts sont conservés avec le résultat. Les tests de la version locale guident tout changement ultérieur du moteur ou du stockage.
 
-[Architecture](../architecture/overview.md) · [Recette](../quality/product-recipe.md)
+[Architecture](../architecture/overview.md) · [Recette](../interne/journal-des-essais.md)
