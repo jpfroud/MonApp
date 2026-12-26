@@ -97,3 +97,10 @@ L’exception EXC-02 ne couvrait que les préversions d’essai ; EXC-06 porte l
 Sécurité et regard de visiteur, par des agents en lecture seule, 26 décembre 2026. Trouvé et corrigé : l’empreinte de l’image était lue dans un nom de fichier, pas calculée ; une passe rouge aurait suffi ; les failles de Node et les modules `gconv` n’étaient pas contrôlés au clic ; après une première installation ratée, la ligne à coller refusait d’installer. Pas de seconde relecture. **Une relecture humaine reste à faire.**
 
 Mineurs laissés : `installer.ps1` suit toute redirection HTTPS ; à la première installation sur plusieurs nœuds, le contrôle du processeur ne porte que sur l’un d’eux ; aucune approbation GitHub en plus du compte du propriétaire.
+
+**Effacement de l’ancien nom**, relu par un agent neuf après les corrections du lot 84 : rien de bloquant. Le chemin `4b48470` → `17b1daa` → 1.0.0 → effacement → retour à `17b1daa` est correct à la lecture. Deux points importants, des refus sans issue dite et sans perte de données, trouvés après le gel :
+
+- Windows : après un retour vers `4b48470` coupé, puis la 1.0.0, le script conseille un `-Retour` qui ne lève pas le refus (`Retour-Entier`, `ancien-nom.ps1`).
+- Linux : un contrôle raté laisse le Job `controle-ancien`, pris ensuite pour un autre programme (`passage-ancien-nom.sh`).
+
+Choix : ne pas dégeler pour des cas rares et sans perte. Ils sont dans les défauts connus du guide, à corriger en 1.0.1, avec cinq points mineurs : étiquette des volumes non exigée, clés comparées à vide avec Docker, passage coupé à `demarrage`, clé des visiteurs refaite par l’ancienne version, chemin à trois versions absent des essais imités.

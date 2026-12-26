@@ -377,6 +377,8 @@ Il n’est pas utile de les signaler.
 - **Visiteur** : si une réponse lente le fait sortir, rouvrir son lien suffit.
 - **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
+- **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse et conseille `-Retour`, qui n’y change rien. Ne pas insister : ces volumes ne gênent pas Canevif, et rien n’est perdu.
+- **Effacer les anciens volumes, sous Linux** : si le contrôle échoue ou est interrompu, l’essai suivant peut refuser à cause d’un « autre programme ». Effacer d’abord ce reste, qui ne contient aucune donnée : `kubectl -n canevif delete job -l app.kubernetes.io/name=canevif-copie`.
 - **PDF de toutes les zones** : il montre aussi, texte compris, une étape encore masquée aux autres. Seul qui peut déjà la lire peut l’exporter.
 
 **Un contenu se perd**

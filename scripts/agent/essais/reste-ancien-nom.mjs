@@ -85,16 +85,21 @@ const updated = async (label, folder, args, input) => { const done = await play(
 /** L’ancienne base s’est arrêtée après sa copie : elle a servi de son côté. Refus, puis la sortie que le script propose. */
 async function servedApart() {
   const base = JSON.parse(kube('-n', space, 'get', 'statefulset', 'canevif-postgres', '-o', 'json')).spec.template.spec;
-  const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'servie' }, spec: { restartPolicy: 'Never', securityContext: base.securityContext,
-    containers: [{ name: 's', image: base.containers[0].image, securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } }, command: ['touch', '/v/userdata/global/pg_control'], volumeMounts: [{ name: 'v', mountPath: '/v' }] }],
+  const put = async (name, command) => {
+  const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name }, spec: { restartPolicy: 'Never', securityContext: base.securityContext,
+    containers: [{ name: 's', image: base.containers[0].image, securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ['ALL'] } }, command, volumeMounts: [{ name: 'v', mountPath: '/v' }] }],
     volumes: [{ name: 'v', persistentVolumeClaim: { claimName: `${sealedName}-postgres` } }] } };
   writeFileSync(join(work, 'servie.json'), JSON.stringify(pod));
   kube('-n', space, 'apply', '-f', join(work, 'servie.json'));
-  for (let i = 0; i < 60 && kube('-n', space, 'get', 'pod', 'servie', '-o', 'jsonpath={.status.phase}') !== 'Succeeded'; i += 1) await delay(1000);
-  kube('-n', space, 'delete', 'pod', 'servie');
+  for (let i = 0; i < 60 && kube('-n', space, 'get', 'pod', name, '-o', 'jsonpath={.status.phase}') !== 'Succeeded'; i += 1) await delay(1000);
+  kube('-n', space, 'delete', 'pod', name);
+  };
+  await put('servie', ['bash', '-c', 'touch -r /v/userdata/global/pg_control /v/userdata/date-essai && touch /v/userdata/global/pg_control']);
   const refused = await play(current, ['-EffacerAncienNom'], 'EFFACER\n');
   check('ancienne base qui a servi après la copie : refusé, et la suite est dite', refused.status === 1 && refused.text.includes('a changé après le passage') && refused.text.includes('-Retour jusqu\'au bout'), refused.text);
   only('après ce refus : tout est là', planned);
+  // Déjà passée par une version au nouveau nom, l’installation ne revient plus à l’ancienne : le refus reste, et rien ne part. L’essai remet la date.
+  if (middle) return await put('remise', ['bash', '-c', 'touch -r /v/userdata/date-essai /v/userdata/global/pg_control && rm /v/userdata/date-essai']);
   await updated('la suite dite : retour', current, ['-Retour']);
   await updated('la suite dite : reprise', current, ['-Retour']);
 }
@@ -179,8 +184,18 @@ try {
   for (let i = 0; i < 60 && left().length; i += 1) await delay(1000);
   only('après l’effacement : plus aucun objet à l’ancien nom', []);
   await whole('après l’effacement');
-  const back = await play(current, ['-Retour']);
-  check('le retour à la dixième se refuse, et rien ne change', back.status === 1 && back.text.includes('Aucune version d\'avant'), back.text);
+  if (middle) {
+    // Le chemin de qui avait déjà la onzième : elle ne porte pas l’ancien nom, le retour vers elle reste possible, avec les données d’aujourd’hui.
+    kept.push(await board('Depuis l’effacement'));
+    await updated('retour à la onzième après l’effacement', current, ['-Retour']);
+    check('la onzième sert', kube('-n', space, 'get', 'deployment', 'canevif', '-o', 'json').includes(`canevif:${/'(recette-[0-9a-f]{7})'/u.exec(readFileSync(join(middle, 'canevif.ps1'), 'utf8').replace("'canevif:", "'"))[1]}`));
+    await whole('onzième après l’effacement');
+    only('la onzième n’a rien reposé à l’ancien nom', []);
+    await updated('puis de nouveau la nouvelle', current, ['-Retour']);
+  } else {
+    const back = await play(current, ['-Retour']);
+    check('le retour à la dixième se refuse, et rien ne change', back.status === 1 && back.text.includes('Aucune version d\'avant'), back.text);
+  }
   await updated('relancé après l’effacement', current);
   only('toujours aucun objet à l’ancien nom', []);
   await whole('relancé');
