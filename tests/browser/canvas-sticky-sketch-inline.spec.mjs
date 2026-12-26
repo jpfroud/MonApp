@@ -52,6 +52,8 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   }
 
   async function openSketch(command = 'Modifier le croquis') {
+    // Fermer le croquis ramène la vue d’avant : viser la note une fois la page revenue.
+    await expect.poll(() => view).toMatchObject(startView);
     const center = await position(500, 500);
     await page.mouse.click(center.x, center.y, { button: 'right' });
     const action = await contextCommand(menu, command);
