@@ -61,18 +61,20 @@ export async function answerApplicationAdministration({ request, response, url, 
   }
   // Sans aucun réglage, cette rubrique n’existe pas.
   if (section === 'ai' && !id && assistant?.config.configured) {
+    administration.authorize(session);
     const { settings } = assistant.config;
     if (method === 'GET') return json(response, 200, { ai: { enabled: assistant.enabled, ...(settings && { limits: settings.limits, models: Array.from(settings.models.values(), ({ name, label, url, model }) => ({ name: label ?? name, model, host: url.host, ...(name === settings.first && { first: true }) })) }) } });
     if (method === 'POST') {
       await readJson(request, true, 256);
-      requirePrincipalSession(request, session);
+      administration.authorize(session);
       const lifetime = new AbortController();
       const left = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
       response.once('close', left);
       try {
         const diagnosis = await diagnoseAi(assistant, lifetime.signal);
-        if (!response.destroyed) return json(response, 200, { diagnosis });
-        return undefined;
+        if (response.destroyed) return undefined;
+        administration.authorize(session);
+        return json(response, 200, { diagnosis });
       } catch (error) {
         if (response.destroyed) return undefined;
         throw error;

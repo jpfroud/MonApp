@@ -4999,6 +4999,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || organizationSsoDecision(board.organization_id, accountId, principal)?.allowed === false) {
         throw nativeArchiveBatchForbidden();
       }
+      organizations.refuseBoardGuest(id, accountId);
       return board;
     });
   }
@@ -8564,7 +8565,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, sessionHash, Date.now());
       if (!boardId) return;
       const board = requireBoardWithSso(boardId, userId, { owner: role => role === 'owner', edit: canEdit }[right], principal);
-      if (right === 'replicate') requireReplication(board);
+      if (right === 'replicate') {
+        organizations.refuseBoardGuest(boardId, userId);
+        requireReplication(board);
+      }
       if (right === 'open' && privateWorkshop.isActive(boardId)) {
         throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
       }
