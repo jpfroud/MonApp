@@ -14,7 +14,7 @@
 | Où | Constat du 26 décembre | Suite |
 |---|---|---|
 | Préversion publiée `17b1daab` | Node 24.23.0 : 4 failles hautes, corrigées par 24.24.0 le 9 décembre. Trivy ne les voyait pas ; le contrôle « aucune autre faille haute » d’EXC-02 était donc incomplet. Aucun chemin trouvé à travers Canevif, voir plus bas | Corrigé sur la branche. Partira dans la 1.0.0 |
-| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. D’après leurs titres, presque toutes demandent d’écrire soi-même du SQL, des extensions absentes ici ou un compte de la base ; Canevif n’offre rien de cela. Lu, pas essayé | **Ouvert.** L’éditeur de l’image n’a pas encore publié 16.16 |
+| Image PostgreSQL | PostgreSQL 16.15 : 32 failles hautes ou critiques d’après OSV, corrigées par 16.16. D’après leurs titres, presque toutes demandent d’écrire soi-même du SQL, des extensions absentes ici ou un compte de la base ; Canevif n’offre rien de cela. Lu, pas essayé | **Réglé** par le [lot 87](87-postgresql-16-16.md) : PostgreSQL 16.16, aucune alerte |
 | Relais d’appels, facultatif, jamais publié | 13 failles hautes | 3 corrigées ici, plus CVE-2026-146838, sans correctif Debian. Les 9 autres sont dans LiveKit 1.13.11 ; 1.14.1, la dernière, en garde 6 |
 
 ## Exposition aux failles de Node
@@ -48,7 +48,6 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 |---|---|
 | `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble, dans un petit lot. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
 | `jose` 6.2.19, puis 6.3.1 | Oui, après lecture des changements : connexion d’entreprise |
-| PostgreSQL 16.16 | Dès que l’image paraît. Si elle tarde, choisir une autre image : le système de celle-ci ne se contrôle pas |
 | `@playwright/test` 1.66.1 | Oui, seul : il change les trois navigateurs, et la répartition des parties est à remesurer |
 | `typescript` 7.1.2, `@vitejs/plugin-react` 6.4.0 | Oui, sans urgence |
 | `lucide-react` 1.96.0 | Peu utile : des icônes changent de dessin, et la licence livrée est liée à la version |
