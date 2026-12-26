@@ -35,6 +35,16 @@ Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numé
 
 Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité est proposé sans délai ; s’il a moins de sept jours, une personne le fusionne.
 
+Les PR de Dependabot passent la CI l’une après l’autre : chacune prend plus d’une heure, et ensemble elles bloquaient le travail d’une personne. **Un correctif de sécurité attend donc son tour.** S’il presse : **Actions**, **Canevif product checks**, annuler les passes de Dependabot qui le précèdent, puis les relancer après.
+
+Dependabot ne propose pas ce qui n’est pas à prendre maintenant. Chaque refus porte sa raison et une date dans `dependabot.yml` ; la date passée, le ticket de surveillance le rappelle. Une faille corrigée d’un paquet npm reste proposée.
+
+| Écarté | Jusqu’au | Pourquoi |
+|---|---|---|
+| `livekit-client` et l’image LiveKit | 31 janvier 2027 | À changer ensemble, après la tâche T103. Les failles du relais restent lues chaque jour |
+| Mineures de `lucide-react` | 31 mars 2027 | Presque une par semaine, qui redessine des icônes sans rien corriger |
+| Majeure de Node dans les images | 31 octobre 2027 | Se décide avec `engines` de `package.json` |
+
 La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoir pourquoi une PR attend : **Actions**, **Fusion automatique des correctifs**, dernière passe. **Pour tout arrêter** : au même endroit, menu **…**, **Disable workflow**.
 
 ## Le ticket de surveillance

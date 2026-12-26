@@ -41,6 +41,6 @@ Dans **Actions**, ouvrir [Surveillance quotidienne](https://github.com/jpfroud/M
 - Une session ouvrira une nouvelle PR de `codex/canevif-suite-v3` vers `main` pour la suite du travail. Vous la fusionnez avec **Create a merge commit**, une fois la CI verte. Si un correctif est entré entre-temps, GitHub demande d’abord de la mettre à jour, puis rejoue la CI.
 - Vous recevez les mises à jour mineures et majeures sous forme de PR à accepter. Les correctifs entrent seuls.
 - Si GitHub Actions tombe en panne et qu’il faut agir : [règles](https://github.com/jpfroud/MonApp/settings/rules), passer **Enforcement status** à **Disabled**, puis le remettre aussitôt après.
-- Les anciennes PR nº 2 et 6 peuvent être fermées.
+- L’ancienne PR nº 2 peut être fermée : sa mise à jour est déjà dans `main`.
 
 Règles complètes : [mises à jour et surveillance](mises-a-jour.md).

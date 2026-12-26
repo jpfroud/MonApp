@@ -1,0 +1,5 @@
+# Semgrep retient ces deux paquets à des versions fautives. Relevées ici, résultat identique vérifié (lot 89) ; à retirer quand il les suivra.
+# Refaire le verrou, depuis ce dossier, avec une date d’au moins sept jours :
+#   uv pip compile requirements.in --override forcees --generate-hashes --no-header --python-version 3.12 --python-platform linux --exclude-newer 2026-12-19 -o requirements.txt
+mcp==1.30.0
+wcmatch==13.0

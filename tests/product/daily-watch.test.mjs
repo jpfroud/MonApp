@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { accepted, accordBase, accords } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
-import { composedImages, grypeFlaws, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
+import { composedImages, grypeFlaws, late, osvFlaws, reviews, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
@@ -198,5 +198,27 @@ test('les outils figés à plusieurs endroits portent la même version', () => {
   const bases = paths => composedImages(paths.map(read)).filter(([, name]) => name.includes('postgres')).map(([reference]) => reference);
   assert.equal(bases(files).length, 1);
   assert.deepEqual(bases(files), bases(['compose.yaml']), 'Compose et Kubernetes ont la même base');
+  const lock = read('.github/outils/semgrep/requirements.txt').split(/\r?\n/u);
+  const forced = ['forcees', 'requirements.in'].flatMap(name => read(`.github/outils/semgrep/${name}`).split(/\r?\n/u).filter(line => line && !line.startsWith('#')));
+  assert.equal(forced.length, 3);
+  for (const line of forced) assert.ok(lock.includes(`${line} \\`), `${line} : absent du verrou de Semgrep`);
   assert.throws(() => composedImages(['  image: exemple.invalid/a:1\n']), /sans empreinte/u);
+});
+
+test('ce que Dependabot n’a plus à proposer porte une date, rappelée par le ticket une fois passée', () => {
+  const text = read('.github/dependabot.yml');
+  // Le relais et son client ne changent qu’ensemble ; Node garde sa version majeure sous ses deux noms d’image.
+  assert.deepEqual(reviews(text, '9999-12-31').map(({ composant }) => composant), ['livekit-client', 'lucide-react', 'node', 'library/node', 'livekit/livekit-server']);
+  assert.deepEqual(reviews(text, '2026-12-26'), []);
+  // Ignorer un paquet npm sans « update-types » tairait aussi ses failles.
+  const npm = text.slice(text.indexOf('package-ecosystem: npm'), text.indexOf('package-ecosystem: github-actions'));
+  assert.doesNotMatch(npm, /^ +versions:/mu);
+  assert.equal(npm.match(/dependency-name:/gu).length, npm.match(/dependency-name: \S+\r?\n +update-types: \['version-update:/gu).length);
+  const sample = '    ignore:\n      # Réexamen : 2027-01-31. Raison.\n      - dependency-name: exemple\n';
+  assert.deepEqual(reviews(sample, '2027-01-30'), []);
+  const [due] = reviews(sample, '2027-01-31');
+  assert.deepEqual(due, { composant: 'exemple', propose: '2027-01-31', ouvre: true, ecarte: true });
+  assert.match(report(clean().map(item => (item.name === 'outils' ? { ...item, reading: { ...item.reading, entretien: [due] } } : item)), context).body, /exemple : mises à jour écartées dans dependabot\.yml, à réexaminer depuis le 2027-01-31/u);
+  assert.throws(() => reviews(`${sample}      - dependency-name: autre\n`, day), /autre : écarté dans dependabot\.yml sans date/u, 'chaque paquet a sa date');
+  for (const odd of ['- dependency-name: autre # note', '  dependency-name: autre']) assert.throws(() => reviews(`${sample}      ${odd}\n`, day), /ligne illisible/u);
 });

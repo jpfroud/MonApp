@@ -1635,6 +1635,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function flushPresence() {
+    standstill.beat();
     for (const boardId of cursorPaths.waiting()) if (!livePace.awaits(boardId, 'cursors')) flushCursors(boardId);
     for (const room of rooms.values()) {
       if (room.awaiting.size) { const time = Date.now(); forgetAwaited(room, 'left', ({ until }) => until <= time); }
@@ -2888,7 +2889,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of connections) disconnect(client, reason, 1008, true, renewed);
   }
 
-  const timer = setInterval(() => { standstill.beat(); flushPresence(); }, presenceInterval);
+  const timer = setInterval(flushPresence, presenceInterval);
   const operationTimer = setInterval(() => {
     for (const room of rooms.values()) flushOperations(room);
   }, operationInterval);
