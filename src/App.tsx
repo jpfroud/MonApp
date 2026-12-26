@@ -10852,7 +10852,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return commands.track(async (action, objectId, expectedText, expectedFormat, text, format, waitForCreation) => {
       const draftScope = sync.draftScope;
       if (!view.scope || !draftScope || objectId !== draftObjectId || waitForCreation?.aborted) return false;
-      if (waitForCreation && creationId && sync.pending.has(creationId)) {
+      // Créé avec sa flèche, dans un même lot, l’objet se confirme avec elle : l’attente commune, juste après, suffit.
+      if (waitForCreation && creationId && sync.pending.has(creationId) && !sync.batchByOperation.has(creationId)) {
         if (!await waitForStickyCreation(sync, creationId, waitForCreation)
           || waitForCreation.aborted || sync.draftScope !== draftScope || richTextView.current !== view) return false;
       }

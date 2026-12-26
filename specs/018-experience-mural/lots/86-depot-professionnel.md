@@ -2,7 +2,7 @@
 
 **But.** Tâche T101. Demande du propriétaire, 26 décembre 2026 : « je pense qu'on peut partir sur une vraie version et mettre le repo à jour en niveau README comme si le produit était fini. Je ne veux plus de trucs de recettes ou des mots qui sont restés sur un repo de travail. Je veux quelque chose de professionnel qui montre en un clic, en un coup d'œil, ce que fait le projet, les commandes pour le tester rapidement, etc., etc. »
 
-**État.** Livrée, à publier par le propriétaire.
+**État.** Étape 1 livrée. Étape 2 : version 1.0.0 en cours de gel.
 
 ## Étape 1 · Résultat
 
@@ -128,3 +128,5 @@ Avec l’accord du pilotage, le travail échoué est relancé une seule fois. S�
 ### Préparation du bouton, jouée contre le vrai GitHub
 
 Sans rien publier, sur une fusion simulée de la PR nº 5 : image gardée par GitHub reprise, empreinte recalculée et retrouvée au registre, passe citée verte, failles relevées de nouveau, cinq fichiers et leurs sommes. L’étiquette `v1.0.0` est prévue sur `2521c7e5` lui-même. L’ancien bouton et le nouveau préparent la même version. **Pas joué :** la mise en ligne, que GitHub réserve au propriétaire ; s’il refuse l’étiquette sur ce commit, elle va sur la branche par défaut et la page le dit.
+
+**Quatrième gel défait.** La passe de l’envoi final, `51965268790`, a échoué sur `point-links.spec.mjs:231`, sous Chromium. Défaut du produit : une forme tirée d’un point avec sa flèche est créée en un seul lot, et `waitForStickyCreation` refuse aussitôt d’attendre un lot. Texte tapé puis quitté avant la réponse du serveur : la page affichait « Le texte n’est pas encore enregistré », brouillon gardé, avec **Réessayer**. Rien n’était perdu. Corrigé dans `src/App.tsx` : l’attente commune suffit. L’essai ajouté retient la réponse du serveur ; il échoue sans le correctif et passe avec, sous les trois moteurs.

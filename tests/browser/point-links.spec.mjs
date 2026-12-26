@@ -228,6 +228,32 @@ test('le choix s’écrit aussi quand l’objet de départ attend encore le serv
     .toEqual([[second.x, ''], [260, 'Suite']]);
 });
 
+test('une forme tirée avec sa flèche garde son texte, même quitté avant la réponse du serveur', async ({ page }) => {
+  let hold = false;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), client => {
+    const server = client.connectToServer();
+    server.onMessage(wire => { if (hold) waiting.push(() => client.send(wire)); else client.send(wire); });
+  });
+  const { board, added } = await chosen(page, [note]);
+  await page.mouse.move(...await board.point(pointOf(note, 'e')));
+  await page.mouse.down();
+  await page.mouse.move(...await board.point({ x: 300, y: 0 }), { steps: 5 });
+  await page.mouse.up();
+  hold = true;
+  await palette(page).getByRole('button', { name: 'Losange', exact: true }).click();
+  await page.keyboard.type('Décider');
+  await page.keyboard.press('Escape');
+  // La forme et sa flèche sont déjà au serveur, mais la page ne le sait pas encore : elle attend, sans se plaindre.
+  await expect.poll(async () => (await added()).length).toBe(2);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  await expect(page.getByText('Le texte n’est pas encore enregistré. Votre brouillon est conservé.')).toHaveCount(0);
+  hold = false;
+  for (const send of waiting.splice(0)) send();
+  await expect.poll(async () => (await added()).find(({ type }) => type === 'rect')).toMatchObject({ shape: 'diamond', text: 'Décider', x: 300 });
+  await expect(page.getByRole('textbox', { name: 'Texte de l’objet', exact: true })).toHaveCount(0);
+});
+
 test('tirer dans le vide ouvre le choix : même objet d’abord, puis post-it et formes nommés ; le choix s’écrit aussitôt', async ({ page }) => {
   const { board, added } = await chosen(page, [note]);
   const pull = async (x, y) => {
