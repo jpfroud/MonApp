@@ -213,16 +213,20 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     const third = await open(b, board, people[0].cookie);
     deaf.socket._socket.pause();
     const text = 'x'.repeat(4000);
+    /** Comme la vraie page : l’écriture suivante attend l’accusé. Sans lui, un serveur qui cale recevrait plus de 120 messages d’un coup et fermerait la page. */
+    const save = async (writer, op) => {
+      for (;;) {
+        const reply = writer.fresh(({ opId, op: seen }) => opId === op.id || seen?.id === op.id, 10_000);
+        add(writer, op);
+        const { type, code } = await reply;
+        if (type !== 'error') return op;
+        assert.equal(code, 'rate_limited');
+        await pause(300);
+      }
+    };
     let last;
     for (let turn = 0; turn < 150; turn++) {
-      last = sticky(text);
-      for (let answer; answer?.type !== 'ack';) {
-        const reply = near.fresh(({ opId, op }) => opId === last.id || op?.id === last.id, 10_000);
-        add(near, last);
-        answer = await reply;
-        if (answer.type === 'error') { assert.equal(answer.code, 'rate_limited'); await pause(300); }
-        else if (answer.type === 'op') break;
-      }
+      last = await save(near, sticky(text));
       // Une machine rapide dépasserait 120 messages dans la seconde : le serveur fermerait cette page.
       await pause(12);
     }
@@ -234,7 +238,7 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     for (const end = performance.now() + 60_000; await blocked() < 2_000_000;) {
       assert.ok(performance.now() < end, 'la page sourde n’a jamais été bloquée');
       for (let turn = 0; turn < 25; turn++) {
-        for (const writer of [near, ...others]) add(writer, { id: randomUUID(), kind: 'update', objectId: last.object.id, patch: { text: text.slice(8) + randomBytes(4).toString('hex') } });
+        await Promise.all([near, ...others].map(writer => save(writer, { id: randomUUID(), kind: 'update', objectId: last.object.id, patch: { text: text.slice(8) + randomBytes(4).toString('hex') } })));
         sent += 4 * text.length;
         await pause(30);
       }
