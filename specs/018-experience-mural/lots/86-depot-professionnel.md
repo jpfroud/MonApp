@@ -104,3 +104,5 @@ Mineurs laissés : `installer.ps1` suit toute redirection HTTPS ; à la premièr
 - Linux : un contrôle raté laisse le Job `controle-ancien`, pris ensuite pour un autre programme (`passage-ancien-nom.sh`).
 
 **Premier gel, `0b99ef12`, défait.** Le lot 87 a établi qu’un échec de `live-fluidity` venait du produit : le curseur d’une personne immobile plus d’une seconde pouvait paraître un instant entre deux places. Corrigé dans `src/live-playback/track.ts`. L’image étant à refaire, les deux refus ci-dessus sont corrigés aussi : sous Windows, le script dit de laisser ces volumes ; sous Linux, le reste d’un contrôle raté est retiré. Cinq points mineurs restent pour la 1.0.1 (T104) : étiquette des volumes non exigée, clés comparées à vide avec Docker, passage coupé à `demarrage`, clé des visiteurs refaite par l’ancienne version, copie sans date sur certains disques.
+
+**Second gel, `88680056`.** Il contient aussi EXC-07 et les corrections de deux essais, `pod-relay` et `window-scrollbars`, dont le lot 87 a établi la cause : l’essai, pas le produit.
