@@ -6467,7 +6467,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
     return nearbyStickyPaper(point, orderedObjects.current, {
-      size, linkedCopyIds,
+      size, linkedCopyIds, isFreeArea: id => !isGridArea(objectsById.current.get(id)),
       grid: area && { id: area.id, roundNotes: !!gridAreaControls?.roundNotes, noteAppearance: !!gridAreaControls?.noteAppearance },
       isVisible: object => objectIsVisible(object, view, objectsById.current, camera.zoom),
     }) ?? size;
