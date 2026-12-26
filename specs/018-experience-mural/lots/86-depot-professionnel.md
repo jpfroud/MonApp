@@ -2,7 +2,7 @@
 
 **But.** Tâche T101. Demande du propriétaire, 26 décembre 2026 : « je pense qu'on peut partir sur une vraie version et mettre le repo à jour en niveau README comme si le produit était fini. Je ne veux plus de trucs de recettes ou des mots qui sont restés sur un repo de travail. Je veux quelque chose de professionnel qui montre en un clic, en un coup d'œil, ce que fait le projet, les commandes pour le tester rapidement, etc., etc. »
 
-**État.** Étape 1 livrée. Étape 2 : version 1.0.0 en cours de gel.
+**État.** Étape 1 livrée. Étape 2 : version 1.0.0 gelée sur `fac3cc08`, prête au bouton du propriétaire.
 
 ## Étape 1 · Résultat
 
@@ -134,3 +134,15 @@ Sans rien publier, sur une fusion simulée de la PR nº 5 : image gardée par Gi
 **Cinquième gel, `fac3cc08`**, passe `51973055826`.
 
 Seul échec de cette passe : `live-fluidity.spec.mjs:131`, sous Firefox. Relevé des images : l’objet lâché à 311 reparaît à −80, sa place de départ, pendant deux images (34 ms), puis se pose à 320. **Cause établie, défaut du produit** : l’aperçu se retire 80 ms après la fin du geste, sans attendre l’enregistrement, qui a tardé. Rare, bref et sans perte. Règle du pilotage après ce gel : défaut connu du guide, tâche T107 pour la 1.0.1, une seule relance du travail échoué, et la page de version le dit.
+
+**Relancé une seule fois le 26 décembre 2026 : vert.** La passe `51973055826` est verte entière, 34 travaux sur 34, à sa seconde tentative.
+
+Tous les essais réels sont verts sur son image, `sha256:b424f4a7f4161fca82e820417e9766e8fcae1232a1f97d1febbedd352e968e50` : Docker, un pod, plusieurs pods, dixième → onzième → 1.0.0 → effacement → retour, script Linux, neuf, guide et versions. La préparation du bouton, rejouée sur une fusion simulée de la PR nº 5, passe avec l’ancien et le nouveau choix.
+
+### Saisie et création rejouées sous charge
+
+134 parcours de saisie et de création, joués ici sur une machine volontairement chargée. Chromium : 858 réussis, aucun échec. WebKit : 843 réussis, trois échecs, qui passent tous dans la CI.
+
+- **`typing-previews.spec.mjs:228` : cause établie, défaut du produit.** Reproduit à coup sûr en retardant d’une seconde les envois de la page, sous WebKit et Chromium. Le texte validé dans une cellule pendant le mode privé arrive après sa fin : le serveur l’accepte, et l’autre personne le voit. Rien n’est montré tant que le mode privé dure, et rien ne se perd. Défaut connu du guide, tâche T108.
+- **`connector-cells.spec.mjs:51` : cause non établie.** Deux échecs ici : le bout d’une liaison tout juste créée ne suit pas le geste et reste à sa place. Ensuite 43 répétitions réussies, dont 32 sous charge, et 3 autres avec une réponse retardée jusqu’à deux secondes. Aucune perte : la liaison est intacte et le geste se refait. Suite dans T108.
+- **`area-content.spec.mjs:435` : seuil de fluidité.** 107 et 155 ms pour 100 permises, sur la machine chargée.

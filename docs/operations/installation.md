@@ -393,6 +393,7 @@ Il n’est pas utile de les signaler.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.
 - **Objet lâché par une autre personne, serveur chargé** : il peut reparaître un instant à sa place de départ, puis se poser au bon endroit. Rien ne se perd.
+- **Texte validé dans un objet commun juste avant la fin du mode privé, liaison lente** : s’il arrive au serveur après la fin, il s’enregistre et tout le monde le voit. Arrivé avant la fin, il est refusé et vous revient. *En attendant* : ne pas écrire dans un objet commun, pendant le mode privé, ce qui doit rester privé.
 - **Serveur figé quelques secondes pendant que vous travaillez** : la page peut perdre sa liaison au réveil du serveur. Elle revient seule, sans rien perdre ni doubler. *En attendant* : continuer, rien n’est à recharger.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».

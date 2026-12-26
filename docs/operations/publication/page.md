@@ -23,7 +23,7 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 
 - **Prendre la ligne ci-dessus** : `-MettreAJour`, dans les versions d’avant, ne voit pas la 1.0.0. À partir de la 1.0.0, il suit les versions numérotées.
 - **Il faut un processeur récent** : Intel Core depuis 2013, AMD depuis 2015 (x86-64-v3, avec AVX2). Le script le vérifie avant d’arrêter la version en place.
-- **Un court arrêt**, le temps de changer PostgreSQL. Mesuré depuis `17b1daa` : environ 15 secondes avec Docker ; une vingtaine de secondes à un pod, jusqu’à 97 sur une machine très chargée ; 8 à 10 à plusieurs pods.
+- **Un court arrêt**, le temps de changer PostgreSQL. Mesuré depuis `17b1daa` : environ 15 secondes avec Docker ; une vingtaine de secondes à un pod, jusqu’à 97 sur une machine très chargée ; 8 à 16 à plusieurs pods.
 - **Ne jamais supprimer** les volumes Docker `canevif-app_…`, ni l’espace Kubernetes `canevif` ou `canevif-pods` : vos données y sont.
 
 ## Nouveau depuis `17b1daa`
@@ -49,7 +49,16 @@ Le guide donne les défauts connus et la taille d’installation mesurée.
 
 ## Vérifications
 
-@RESULTATS@
+- **Parcours automatiques** dans le navigateur : 2 913 réussis avec Chromium, 2 875 avec Firefox, 2 877 avec WebKit. [Passe complète du commit](https://github.com/jpfroud/MonApp/actions/runs/51973055826).
+- **Essais du serveur**, sur un vrai PostgreSQL : 3 909 réussis. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
+- **Mise à jour depuis `17b1daa`**, avec son vrai ZIP et la ligne ci-dessus, puis retour, puis nouvelle mise à jour : 228 tables identiques chaque fois, avec Docker, Kubernetes à un pod et à plusieurs. Jetons et liens visiteurs marchent encore.
+- **Depuis `4b48470`, puis `17b1daa`, puis la 1.0.0** : données gardées, anciens volumes effacés sur demande sans coupure, retour à `17b1daa` possible.
+- **`-MettreAJour`** de la 1.0.0 vers une fausse 1.0.1 : réussi dans les trois cas, sans aucune demande refusée à plusieurs pods.
+- **Ces essais ont été faits sous Linux**, avec PowerShell 7 et un Kubernetes jetable. Sous un vrai Windows, PowerShell 5.1 et 7, les scripts sont joués avec Docker et Kubernetes imités.
+- **Image** : seule alerte haute ou critique, CVE-2026-146838 ; aucun secret ; aucune faille de Node.js connue d’OSV au 26 décembre 2026.
+- **Un parcours a échoué une fois pendant la préparation** : sous WebKit, le moteur de Safari, une page s’est figée une vingtaine de secondes au moment d’enregistrer un tableau de cellules. C’était sur une version candidate précédente, au même code pour ce geste. 120 répétitions n’ont rien reproduit, et la cause n’est pas connue.
+- **Un autre a échoué une fois sur cette version**, sous Firefox, et la partie échouée a été relancée une seule fois. Serveur chargé, un objet lâché par une autre personne peut reparaître un instant à sa place de départ, puis se poser au bon endroit. La cause est connue, rien ne se perd ; correction prévue pour la version suivante.
+- **À savoir sur le mode privé** : un texte validé dans un objet commun juste avant la fin, sur une liaison lente, peut arriver après elle ; il est alors enregistré et visible de tous. Avant la fin, il est refusé. Correction prévue pour la version suivante.
 
 ## Fichiers
 
