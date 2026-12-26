@@ -96,7 +96,7 @@ async function servedApart() {
   };
   await put('servie', ['bash', '-c', 'touch -r /v/userdata/global/pg_control /v/userdata/date-essai && touch /v/userdata/global/pg_control']);
   const refused = await play(current, ['-EffacerAncienNom'], 'EFFACER\n');
-  check('ancienne base qui a servi après la copie : refusé, et la suite est dite', refused.status === 1 && refused.text.includes('a changé après le passage') && refused.text.includes('-Retour jusqu\'au bout'), refused.text);
+  check('ancienne base qui a servi après la copie : refusé, et la suite est dite', refused.status === 1 && refused.text.includes('a changé après le passage') && refused.text.includes(middle ? 'Les laisser : ils ne gênent pas' : '-Retour jusqu\'au bout'), refused.text);
   only('après ce refus : tout est là', planned);
   // Déjà passée par une version au nouveau nom, l’installation ne revient plus à l’ancienne : le refus reste, et rien ne part. L’essai remet la date.
   if (middle) return await put('remise', ['bash', '-c', 'touch -r /v/userdata/date-essai /v/userdata/global/pg_control && rm /v/userdata/date-essai']);

@@ -43,9 +43,9 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 
 - Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
 - « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
-- « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
+- « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : sans lui, elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
-- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
+- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, EXC-07 pour 17 failles de l’image PostgreSQL livrée avec elles, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
 
 | Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
 |---|---|---|

@@ -75,7 +75,7 @@ export interface Track<T> {
 }
 
 export function createTrack<T>(first: T, startedAt: number, mix: (from: T, to: T, share: number) => T, delay: Delay = createDelay()): Track<T> {
-  let samples: { at: number; value: T }[] = [{ at: startedAt, value: first }];
+  let samples: { at: number; value: T; jump?: boolean }[] = [{ at: startedAt, value: first }];
   let played = startedAt;
   let steppedAt = 0;
   const last = () => samples[samples.length - 1];
@@ -104,7 +104,7 @@ export function createTrack<T>(first: T, startedAt: number, mix: (from: T, to: T
       }
       // Une heure ancienne ne dit rien du réseau : la compter ferait rejouer la suite au ralenti.
       if (timed) delay.heard(arrival - from);
-      samples.push({ at, value });
+      samples.push({ at, value, jump: gap > absence });
       if (samples.length > samplesKept) samples = samples.slice(-samplesKept);
       if (!resting) return;
       steppedAt = arrival;
@@ -134,6 +134,8 @@ export function createTrack<T>(first: T, startedAt: number, mix: (from: T, to: T
       if (index > 1) { samples = samples.slice(index - 1); index = 1; }
       if (!index) return samples[0].value;
       const [from, to] = [samples[index - 1], samples[index]];
+      // Après une absence, il saute : aucune image ne tombe en chemin.
+      if (to.jump && played < to.at) return from.value;
       return played >= to.at ? to.value : mix(from.value, to.value, Math.max(0, (played - from.at) / (to.at - from.at)));
     },
   };

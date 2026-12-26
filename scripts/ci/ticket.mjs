@@ -52,7 +52,7 @@ export function report(list, { complete, todo, run, site = `https://github.com/$
       const fresh = alertes.filter(({ etudiee }) => etudiee !== true), studied = alertes.filter(({ etudiee }) => etudiee === true);
       if (fresh.length) rows.push(...table(fresh));
       // Étudiée ne veut pas dire acceptée : le ticket reste ouvert.
-      if (studied.length) rows.push(`${fresh.length ? '\n' : ''}**${studied.length} déjà étudiées par un agent**, sans chemin trouvé à travers Canevif. Personne ne les a acceptées : elles restent ici jusqu’à une image corrigée ou un accord écrit.\n`, ...table(studied));
+      if (studied.length) rows.push(`${fresh.length ? '\n' : ''}**${studied.length} déjà étudiées par un agent**, sans chemin trouvé à travers Canevif. Aucun accord ne les couvre ici : elles restent ici jusqu’à une image corrigée ou un accord écrit.\n`, ...table(studied));
     }
     const open = entretien.filter(({ ouvre }) => ouvre);
     points.push(...open.map(({ composant, propose }) => `${name}:retard:${clean(composant)}:${clean(propose)}`));

@@ -167,3 +167,15 @@ test('la mesure ne prend pas un demi-tour pour un à-coup, mais voit un arrêt e
     assert.ok(stalled.spread > 4 && stalled.stopped > 0, `arrêts non vus à ${phase} ms : ${stalled.spread}, ${stalled.stopped}`);
   }
 });
+
+test('après une longue absence, aucune image ne tombe entre les deux places, même dessinée juste après l’arrivée', () => {
+  for (const after of [0, 0.1, 0.3, 0.7, 0.999, 1, 1.5, 4, 16]) {
+    const track = createTrack(400, 0, (from, to, share) => from + (to - from) * share);
+    track.step(20);
+    track.push(-300, 1200, 1230);
+    const shown = [];
+    for (let now = 1230 + after; now < 1300; now += 0.25) shown.push(track.step(now));
+    assert.deepEqual([...new Set(shown)].filter(place => place !== 400 && place !== -300), [], `première image ${after} ms après`);
+    assert.equal(shown.at(-1), -300);
+  }
+});

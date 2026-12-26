@@ -112,7 +112,7 @@ Canevif continue de servir pendant ce temps. Au moindre doute, le script refuse 
 
 **Si l’ancienne version a servi de son côté après le passage**, ce qui y a été écrit n’est que là : avec Kubernetes, le script compare les dates et refuse.
 
-- Sous Windows : lancer `-Retour`, regarder, relancer `-Retour` pour revenir. L’ancienne base est alors mise de côté dans son volume, et partira avec lui.
+- Sous Windows : lancer `-Retour`, regarder, relancer `-Retour` pour revenir. L’ancienne base est alors mise de côté dans son volume, et partira avec lui. Si une autre version a été installée depuis, `-Retour` ne mène plus à l’ancienne : le script le dit, et ces volumes restent. Ils ne gênent pas Canevif.
 - Ailleurs : une fois sûr qu’il n’y a rien à garder, relancer avec `ANCIENNE_VUE=1`.
 - Si le script ne peut pas comparer, il affiche la date du dernier arrêt de l’ancienne base. Après la date de votre mise à jour, ne pas continuer.
 

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { accords, trivy } from '../agent/bouton/accord.mjs';
+import { accordBase, accords, trivy } from '../agent/bouton/accord.mjs';
 
 // Trivy ne connaît pas les failles de CentOS Stream ; Grype, si. Il ne lit que l’image de la base.
 const grype = 'anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77'; // 0.124.0
@@ -75,9 +75,10 @@ async function program(name, version) {
 export const nodeFlaws = version => program('node', version);
 /**
  * Failles du système d’une image CentOS Stream, relevées par Grype. `studied` : failles-etudiees.json. Une faille étudiée reste une alerte, marquée :
- * personne ne l’a acceptée. Une autre version du paquet, ou un correctif paru depuis, la rend de nouveau ordinaire.
+ * l’étude n’est pas un accord. Une autre version du paquet, ou un correctif paru depuis, la rend de nouveau ordinaire.
+ * `image` et `label` : référence exacte de l’image et version de Canevif, d’où vient l’accord EXC-07. Il ne couvre que ses failles, étudiées et inchangées.
  */
-export function grypeFlaws(scan, day, studied = []) {
+export function grypeFlaws(scan, day, studied = [], { image = '', label = '' } = {}) {
   const { status } = scan.descriptor?.db ?? {}, age = (Date.parse(day) - Date.parse(status?.built)) / 86_400_000;
   if (!status?.valid || !(age <= 5)) throw new Error('la base de Grype est absente ou trop vieille');
   // Une image de cette taille a toujours des failles mineures : aucune veut dire qu’elle n’a pas été lue.
@@ -96,7 +97,10 @@ export function grypeFlaws(scan, day, studied = []) {
     found.set(`${id} ${composant}`, { id, composant, version, gravite: severity === 'Critical' ? 'CRITICAL' : 'HIGH', corrige,
       ...(studied.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version && flaw.corrige === corrige) && { etudiee: true }) });
   }
-  return { alerts: [...found.values()], moindres, memes };
+  const accepted = ({ id, composant, version, gravite, etudiee }) => etudiee && image === accordBase.image && accordBase.covers(label) && day <= accordBase.until
+    && gravite === (accordBase.critical.includes(id) ? 'CRITICAL' : 'HIGH') && accordBase.flaws.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version);
+  const alerts = [...found.values()].filter(flaw => !accepted(flaw));
+  return { alerts, moindres, memes, accordees: found.size - alerts.length };
 }
 function grypeScan(archive) {
   const database = join(resolve(process.env.GRYPE_CACHE || work), 'grype');
@@ -206,7 +210,7 @@ const controls = {
       if (/postgres/u.test(name)) {
         const version = inImage(reference, 'postgres', '--version').match(/ (\d+\.\d+)(?: |$)/u)?.[1] ?? failed('version de PostgreSQL illisible');
         versions.push(version);
-        parts.push(await program('postgresql', `${version}.0`), grypeFlaws(grypeScan(archive), today, JSON.parse(read('scripts/ci/failles-etudiees.json'))));
+        parts.push(await program('postgresql', `${version}.0`), grypeFlaws(grypeScan(archive), today, JSON.parse(read('scripts/ci/failles-etudiees.json')), { image: reference, label: JSON.parse(read('package.json')).version }));
       } else {
         parts.push(trivyFlaws(trivyScan(archive), today, { kind: null }));
       }
