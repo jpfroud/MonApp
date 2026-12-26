@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { reach } from '../error-text';
 import { getApiError } from '../model';
 import { administers, type Organization, type Room, type RoomRecord } from './home-data';
 import { locale, t } from '../i18n/text.ts';
@@ -10,7 +11,7 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, signal: AbortSignal, method = 'GET', body?: unknown, headers?: Record<string, string>, patience = 8_000): Promise<T> {
-  const response = await fetch(path, {
+  const response = await reach(path, {
     method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
     headers: { ...headers, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     ...(body !== undefined && { body: JSON.stringify(body) }),

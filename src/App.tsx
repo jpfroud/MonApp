@@ -349,6 +349,7 @@ import { useSketch } from './drawing/use-sketch';
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
 import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
+import { reach } from './error-text';
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
@@ -550,7 +551,7 @@ class ApiRequestError extends Error {
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void): Promise<T> {
-  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers: { ...languageHeader(), ...headers },
+  const response = await reach(`/api${path}`, { method, signal, credentials: 'same-origin', headers: { ...languageHeader(), ...headers },
     ...(body === undefined ? {} : { headers: { ...languageHeader(), ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
