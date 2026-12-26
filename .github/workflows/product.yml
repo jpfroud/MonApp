@@ -179,6 +179,8 @@ jobs:
     timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 45 }}
     strategy:
       fail-fast: false
+      # La passe de Dependabot laisse des places : sans cela, la surveillance quotidienne a attendu des heures derrière elle.
+      max-parallel: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 9 || 18 }}
       matrix:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4, 5, 6]

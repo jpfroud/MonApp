@@ -22,4 +22,5 @@ test('les passes d’une même PR partagent une file, celles de Dependabot une a
   // L’auteur, et non le nom de la branche : n’importe quel dépôt copié peut appeler la sienne « dependabot/ ».
   // « single » ne garde qu’une passe en attente : dans la file commune, les autres PR de Dependabot perdraient la leur.
   assert.equal(queue, "${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'max' || 'single' }}");
+  assert.match(workflow, /^ +max-parallel: \$\{\{ github\.event\.pull_request\.user\.login == 'dependabot\[bot\]' && 9 \|\| 18 \}\}\n +matrix:\n +browser:/mu, 'sa passe laisse des places à la surveillance');
 });
