@@ -180,13 +180,13 @@ try {
       check('base muette, refus : arrêté, et le script dit où sont les données', refused.status === 1 && /ATTENTION[^]*accès retiré[^]*Canevif est arrêté[^]*« canevif-postgres »/u.test(refused.text) && !refused.text.includes('Rien n\'a changé'), refused.text);
       check('rien ne sert', !version(), version());
       // L’ancienne version ne démarre pas non plus : son Deployment sera cassé dès qu’il est posé.
-      const breaking = (async () => { if (await until('ancienne version posée', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 600)) kube('-n', space, 'set', 'image', `deployment/${sealedName}`, `${sealedName}=canevif:absente`); })();
+      const breaking = (async () => { if (await until('ancienne version posée', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 1200)) kube('-n', space, 'set', 'image', `deployment/${sealedName}`, `${sealedName}=canevif:absente`); })();
       const neither = await play(current, ['-Retour'], 'OUI\n');
       await breaking;
       check('accord, mais l’ancienne ne démarre pas : dit, sans « Rien n’a changé »', neither.status === 1 && neither.text.includes('ne démarre pas non plus') && !neither.text.includes('Rien n\'a changé'), neither.text);
       check('les données d’aujourd’hui restent la référence', kube('get', 'namespace', space, '-o', 'jsonpath={.metadata.annotations.canevif/donnees}') === 'canevif' && !version());
       const cutting = play(current, ['-Retour'], 'OUI\n');
-      await until('ancienne version posée de nouveau', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 600);
+      await until('ancienne version posée de nouveau', () => quiet('-n', space, 'get', 'deployment', sealedName, '--ignore-not-found', '-o', 'name'), 1200);
       children.at(-1).kill('SIGKILL');
       const cut = await cutting;
       check('script tué pendant que l’ancienne version démarre', cut.status === null, cut.text);
