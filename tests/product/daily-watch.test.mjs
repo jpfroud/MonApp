@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { accepted, accords } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
-import { composedImages, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
+import { composedImages, grypeFlaws, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
@@ -38,6 +38,27 @@ test('une faille de Node sans gravité connue compte comme haute', () => {
   assert.equal(osvFlaws({ vulns: [flaw(undefined, '24.24.0')] }, 'node', '24.23.0').alerts.length, 1);
   assert.throws(() => osvFlaws({ vulns: [], next_page_token: 'x' }, 'node', '24.23.0'));
   assert.deepEqual([late('1.2.3', '1.3.9'), late('1.2.3', '1.4.0'), late('1.2.3', '2.0.0'), late('1.9.0', '1.2.0')], [false, true, true, false]);
+});
+
+test('le système de la base : la même construction est écartée, un correctif de plus ne l’est pas, une faille étudiée reste signalée', () => {
+  const match = (version, versions, change = {}) => ({ vulnerability: { id: 'CVE-1', severity: 'High', fix: { versions }, ...change }, artifact: { name: 'libzstd', type: 'rpm', version, upstreams: [{ name: 'zstd' }] } });
+  const scan = (...matches) => ({ distro: { name: 'centos' }, descriptor: { db: { status: { valid: true, built: '2026-12-25T06:00:00Z' } } }, matches });
+  const count = (...given) => grypeFlaws(scan(match(...given)), day).alerts.length;
+  assert.equal(count('1.5.5-9.el10', ['0:1.5.5-9.el10_3']), 0);
+  assert.equal(grypeFlaws(scan(match('1.5.5-9.el10', ['1.5.5-9.el10_3'])), day).memes, 1, 'écartée, mais comptée');
+  for (const fixes of [['1.5.5-9.el10_3.1'], ['1.5.5-10.el10_3'], [], ['1.5.5-9.el10_3', '1.5.5-9.el10_3.1']]) assert.equal(count('1.5.5-9.el10', fixes), 1, fixes.join());
+  assert.equal(count('1', [], { severity: 'Unknown' }), 1);
+  assert.equal(count('1', [], { severity: 'Medium' }), 0);
+  const studied = [{ id: 'CVE-1', composant: 'zstd', version: '1.5.5-9.el10', corrige: null }];
+  const seen = (...given) => grypeFlaws(scan(match(...given)), day, studied).alerts.map(({ etudiee }) => etudiee === true);
+  assert.deepEqual(seen('1.5.5-9.el10', []), [true], 'étudiée, toujours dans le relevé');
+  assert.deepEqual([seen('1.5.5-10.el10', []), seen('1.5.5-9.el10', ['1.5.5-10.el10']), seen('1.5.5-9.el10', [], { id: 'CVE-2' })], [[false], [false], [false]]);
+  assert.throws(() => grypeFlaws(scan(), day), /n’a pas été lu/u);
+  assert.throws(() => grypeFlaws({ ...scan(match('1', [])), distro: { name: 'alpine' } }, day), /n’a pas été lu/u);
+  for (const status of [undefined, { valid: false, built: day }, { valid: true, built: '2026-12-01' }, { valid: true }]) assert.throws(() => grypeFlaws({ ...scan(match('1', [])), descriptor: { db: { status } } }, day), /base de Grype/u);
+  const { points, body } = report(withAlerts('postgresql', [{ id: 'CVE-2026-1', composant: 'zstd', gravite: 'HIGH', etudiee: true }]), context);
+  assert.equal(points.length, 1, 'le ticket reste ouvert');
+  assert.match(body, /1 déjà étudiées[^]+Personne ne les a acceptées/u);
 });
 
 const clean = () => Object.keys(controls).map(name => ({ name, reading: { controle: name, jour: day, alertes: [], moindres: 0 } }));

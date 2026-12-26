@@ -43,6 +43,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 
 - Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
 - « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
+- « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
 - Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-02 pour les préversions de recette, EXC-06 pour la version 1.0. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
 
@@ -52,7 +53,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 | Secrets | Tout l’historique | |
 | Analyse du code | `server` et `src`, avec Semgrep | |
 | Image reconstruite, dernière version publiée, relais d’appels | Système, paquets et programme Node de l’image exacte | |
-| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : Trivy ne lit pas les failles de CentOS Stream |
+| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL avec OSV, le système avec Grype, et si une image plus récente existe | |
 | Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
 
 Rejouer un contrôle : `node scripts/ci/surveillance.mjs <contrôle> releve.json`. État des réglages : `node scripts/ci/reglages.mjs`.

@@ -864,6 +864,8 @@ test('les voix suivent un objet déplacé, restent lisibles de loin et pendant u
     await expect.poll(() => owner.evaluate(() => globalThis.markStates)).toEqual([{ hidden: false, placed: true }]);
 
     const badge = mark(owner, home);
+    // Fermer les résultats redessine la pastille : sous Firefox, elle n’a parfois pas encore de place.
+    await expect(badge).toBeVisible();
     const before = await badge.boundingBox();
     const from = { x: before.x + before.width / 2 - 60, y: before.y + before.height / 2 + 30 };
     await owner.mouse.move(from.x, from.y);
