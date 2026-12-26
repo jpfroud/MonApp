@@ -24,11 +24,12 @@ export const browserJobs = text => {
   return browsers && shards ? browsers.split(', ').flatMap(browser => shards.split(', ').map(shard => `e2e (${browser}, ${shard})`)) : [];
 };
 const minimumAge = 7;
-/** Date de publication au registre npm. Un piège se découvre d’ordinaire en quelques jours : Dependabot attend, sauf pour la sécurité ; ici, toujours. */
+/** Date et empreinte publiées au registre npm. Un piège se découvre d’ordinaire en quelques jours : Dependabot attend, sauf pour la sécurité ; ici, toujours. */
 function published(name, version) {
   const answer = spawnSync('curl', ['--fail', '--silent', '--show-error', '--retry', '3', '--max-time', '60', `https://registry.npmjs.org/${name.replace('/', '%2f')}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (answer.status !== 0) throw new Error(`registre npm muet pour ${name}`);
-  return JSON.parse(answer.stdout).time?.[version];
+  const { time, versions } = JSON.parse(answer.stdout);
+  return { date: time?.[version], integrity: versions?.[version]?.dist?.integrity };
 }
 
 /** La CI entière est verte sur ce commit exact, dans la dernière passe, sans rien d’ignoré, d’annulé ni d’en cours. */
@@ -47,8 +48,7 @@ export function checkRefusals(sha, required, { read, list, number, base }) {
   for (const name of [...required, gateName]) if (!jobs.some(job => job.name === name || job.name.startsWith(`${name} (`) || job.name.startsWith(`${name} / `))) reasons.push(`${name} : contrôle manquant`);
   // Tous les contrôles du commit, y compris ceux d’autres flux.
   const checks = list(`commits/${sha}/check-runs`, answer => answer.check_runs);
-  const { statuses } = read(`commits/${sha}/status`);
-  for (const { context, state } of statuses) if (state !== 'success') reasons.push(`${context} : ${state}`);
+  for (const { context, state } of list(`commits/${sha}/status`, answer => answer.statuses)) if (state !== 'success') reasons.push(`${context} : ${state}`);
   for (const check of checks) if (check.status !== 'completed' || check.conclusion !== 'success') reasons.push(`${check.name} : ${check.conclusion ?? 'en cours'}`);
   const gates = checks.filter(check => check.name === gateName);
   if (gates.length !== 1 || gates[0].app?.id !== actionsApp || gates[0].head_sha !== sha || gates[0].check_suite?.id !== last.check_suite_id) reasons.push(`${gateName} : absent, en double, ou écrit par un autre`);
@@ -96,10 +96,11 @@ export function examine(number, { read = api, list = (path, pick) => pages(path,
   reasons.push(...refusals(before, after), ...checkRefusals(sha, required, { read, list, number, base: branch }));
   // En dernier : ces lectures sortent de GitHub, et une PR refusée n’en a pas besoin.
   if (!reasons.length) for (const [name, version] of arrivals(before, after)) {
-    const age = (now - Date.parse(publishedAt(name, version))) / 86_400_000;
+    const { date, integrity } = publishedAt(name, version), age = (now - Date.parse(date)) / 86_400_000;
+    refuse(!integrity || integrity !== after.lock.packages[`${name}@${version}`].resolution.integrity, `${name} ${version} : empreinte différente de celle du registre`);
     refuse(!(age >= minimumAge), `${name} ${version} : publié depuis moins de ${minimumAge} jours, ou date inconnue`);
   }
-  return { reasons, sha, branch, changes: changes(before, after) };
+  return { reasons, sha, branch, changes: [...changes(before, after), `Paquets du verrou : ${arrivals(before, after).map(([name, version]) => `${name} ${version}`).join(', ')}`] };
 }
 const attempt = (number, options) => { try { return examine(number, options); } catch (error) { return { reasons: [`examen impossible : ${error.message}`] }; } };
 
@@ -127,15 +128,16 @@ export function merge(number, sha, { write = api, ...options } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , action, number, sha] = process.argv;
+  // Des noms venus de la PR peuvent s’y trouver : sans caractère de mise en forme ni commande de journal.
+  const plain = line => line.replace(/[^\p{L}\p{N} .,:;«»’'()@/→_+-]/gu, '');
   const say = text => { console.log(text); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); };
   if (action === 'choisir') {
     const { lines, chosen } = choose();
-    // Ces lignes citent des noms venus de la PR : sans caractère de mise en forme ni commande de journal.
-    say(lines.map(line => line.replace(/[^\p{L}\p{N} .,:;«»’'()@/→_+-]/gu, '')).join('\n') || 'Aucune mise à jour npm de Dependabot n’est ouverte.');
+    say(lines.map(plain).join('\n') || 'Aucune mise à jour npm de Dependabot n’est ouverte.');
     if (chosen && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `numero=${Number(chosen.number)}\ncommit=${/^[0-9a-f]{40}$/u.exec(chosen.sha)[0]}\n`);
   } else if (action === 'fusionner' && /^\d+$/u.test(number) && /^[0-9a-f]{40}$/u.test(sha)) {
     const { merged, reasons } = merge(Number(number), sha);
-    say(merged ? `PR nº ${number} fusionnée, CI de la branche relancée.` : `PR nº ${number} non fusionnée : ${reasons.length} raison(s), voir l’étape précédente.`);
+    say(merged ? `PR nº ${number} fusionnée, CI de la branche relancée.` : `PR nº ${number} non fusionnée. ${reasons.slice(0, 12).map(plain).join(' ; ')}`);
     if (!merged) process.exitCode = 1;
   } else { console.error('Usage : fusion.mjs choisir | fusionner <numéro> <commit>'); process.exitCode = 2; }
 }

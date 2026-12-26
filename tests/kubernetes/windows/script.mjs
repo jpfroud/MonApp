@@ -498,7 +498,7 @@ test('après le passage, seuls les anciens volumes gardent l’ancien nom ; le r
   assert.deepEqual(leftovers(), names, `un objet non prévu garde l’ancien nom\n${passed.output}`);
   assert.match(passed.output, /ne servaient plus : [^]*volumes d'avant le changement de nom restent[^]*-EffacerAncienNom/u);
   const mine = `canevif-bbbbbbb0${String(port).slice(0, 2)}`;
-  assert.deepEqual(Object.keys(place().reglages).sort(), [mine, 'canevif-cles-script', 'canevif-postgres-mfb4hfc25d', 'canevif-postgres-sauvegarde-k48ckdhfd8']);
+  assert.deepEqual(Object.keys(place().reglages).sort(), [mine, 'canevif-postgres-mfb4hfc25d', 'canevif-postgres-sauvegarde-k48ckdhfd8']);
 
   const back = await play('bbbbbbb', '-Retour');
   assert.equal(back.code, 0, back.output);
@@ -512,6 +512,13 @@ test('après le passage, seuls les anciens volumes gardent l’ancien nom ; le r
   change({ espaces: { canevif: { ...place(), reglages: { ...place().reglages, [`${formerName}-postgres-mfb4hfc25d`]: 'canevif', 'canevif-gm59b2hk25': 'canevif', 'mes-reglages': 'canevif' }, secrets: { ...place().secrets, [`${formerName}-postgres-tls`]: 'canevif-cles' } } } });
   assert.equal((await play('bbbbbbb')).code, 0);
   assert.deepEqual([leftovers(), place().reglages['canevif-gm59b2hk25'], place().reglages['mes-reglages']], [names, undefined, 'canevif'], 'ce que Canevif n’a pas nommé reste');
+  // Encore cité par un Job d’une version d’avant : il reste.
+  change({ espaces: { canevif: { ...place(), reglages: { ...place().reglages, 'canevif-cles-script': 'canevif-reglages' }, montes: ['canevif-cles-script'] } } });
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.ok(place().reglages['canevif-cles-script']);
+  change({ espaces: { canevif: { ...place(), montes: [] } } });
+  assert.equal((await play('bbbbbbb')).code, 0);
+  assert.equal(place().reglages['canevif-cles-script'], undefined);
   // Un certificat fourni par quelqu’un d’autre reste.
   change({ espaces: { canevif: { ...place(), secrets: { ...place().secrets, [`${formerName}-postgres-tls`]: 'ailleurs' } } } });
   assert.equal((await play('bbbbbbb')).code, 0);

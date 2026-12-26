@@ -18,7 +18,7 @@ Le propriétaire demande une CI qui cherche les failles régulièrement, un proj
 | Délai avant une version neuve | [Oui, sauf sécurité](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference) | Oui |
 | Fusion automatique | À écrire | Fournie |
 
-**CodeQL.** Essayé ici le 26 décembre avec les règles par défaut : 12 signalements dans le JavaScript, lus un par un, aucun défaut réel. Il suit les données d’une fonction à l’autre et lit aussi les flux GitHub, ce que Semgrep ne fait pas. Le rendre bloquant demanderait d’accepter ces 12 signalements : cette décision n’est pas à l’agent. Le réglage par défaut de GitHub ne bloque que sur du nouveau et garde les détails privés, sans fichier à entretenir : il est proposé au propriétaire.
+**CodeQL.** Essayé ici le 26 décembre avec les règles par défaut : 12 signalements dans le JavaScript, lus un par un, aucun défaut réel. Il suit les données d’une fonction à l’autre et lit aussi les flux GitHub, ce que Semgrep ne fait pas. Le rendre bloquant demanderait d’accepter ces 12 signalements : cette décision n’est pas à l’agent. Il est donc joué chaque semaine et à chaque entrée dans `main`, sans bloquer (`codeql.yml`). Ses résultats vont dans l’onglet Security, visible des seules personnes qui peuvent écrire dans le dépôt.
 
 **Revue des dépendances de GitHub.** Écartée : `pnpm audit` contrôle déjà tout le verrou sur chaque PR, et `scripts/build-record.mjs` refuse déjà une licence non prévue.
 
@@ -36,7 +36,7 @@ Le propriétaire demande une CI qui cherche les failles régulièrement, un proj
 - Un correctif qui emporte une mineure cachée attend une personne. Les outils d’essai et de construction aussi : ils jugent ce qui se fusionne.
 - Une seule fusion à la fois : la branche avance, et les autres PR attendent que Dependabot les remette à jour, au plus tard la semaine suivante.
 - Une CI verte ne prouve pas tout. `livekit-client` 2.26.3, simple correctif, ajoute un paramètre que notre serveur refuse à la reconnexion d’un appel, et aucun essai ne le voyait. Il est réservé à une personne.
-- Trivy ne reconnaît pas le programme Node copié dans l’image, et ne lit pas les failles de CentOS Stream. Node et PostgreSQL sont donc aussi demandés à [OSV](https://osv.dev) ; le reste du système de l’image PostgreSQL n’est pas contrôlé.
+- Trivy ne reconnaît pas le programme Node copié dans l’image, et ne lit pas les failles de CentOS Stream. Node et PostgreSQL sont donc aussi demandés à [OSV](https://osv.dev), et le système de l’image PostgreSQL à Grype. Grype annonce à tort des paquets CentOS déjà corrigés sous un autre numéro : seuls ceux de même construction sont écartés, et comptés.
 
 ## Retour en arrière
 

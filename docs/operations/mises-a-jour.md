@@ -9,6 +9,7 @@ Rien de planifié ne tourne avant que la v3 soit dans la branche de référence,
 | Chaque PR | Tous les contrôles, résumés par `CI Success` | `product.yml` |
 | Chaque jour | Failles et retards, même sans commit | `surveillance.yml` |
 | Le samedi | Passe complète : trois navigateurs, serveur, Kubernetes, Windows | `product.yml` |
+| Le dimanche, et à chaque entrée dans `main` | Analyse plus profonde du code, sans blocage, résultats privés dans l’onglet **Security** | `codeql.yml` |
 | Le lundi | Mises à jour proposées par Dependabot | `dependabot.yml` |
 | Après chaque CI verte d’une PR de Dependabot | Fusion des correctifs | `fusion-correctifs.yml` |
 
@@ -21,10 +22,14 @@ Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis a
 | Reste à une personne | Pourquoi |
 |---|---|
 | Mineures et majeures, même cachées dans un groupe | Elles peuvent changer un comportement |
-| `jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, appels |
+| Tout ce que le serveur exécute (`jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `ws`, `fflate`), `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, liaisons en direct, appels |
 | Outils d’essai et de construction : `@playwright/test`, `@axe-core/playwright`, `typescript`, `vite`, `@vitejs/plugin-react` | Ils jugent ou fabriquent ce qui est livré |
 | Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
 | Tout cas douteux ou illisible | Pas de fusion sans certitude |
+
+Restent donc automatiques les paquets de la page et leurs types : React, PDF, icônes.
+
+Un correctif entre dans `main`. Une version se publie depuis `codex/canevif-suite-v3` : y reporter `main` avant d’en préparer une.
 
 Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numéros jusqu’à la prochaine mise à jour des mentions ; l’image, elle, le refait à chaque construction.
 
@@ -38,6 +43,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 
 - Seules les failles **hautes et critiques** y sont. Les autres sont comptées dans la passe.
 - « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
+- « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
 - Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
 
@@ -47,7 +53,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 | Secrets | Tout l’historique | |
 | Analyse du code | `server` et `src`, avec Semgrep | |
 | Image reconstruite, dernière version publiée, relais d’appels | Système, paquets et programme Node de l’image exacte | |
-| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : Trivy ne lit pas les failles de CentOS Stream |
+| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL avec OSV, le système avec Grype, et si une image plus récente existe | |
 | Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
 
 Rejouer un contrôle : `node scripts/ci/surveillance.mjs <contrôle> releve.json`. État des réglages : `node scripts/ci/reglages.mjs`.

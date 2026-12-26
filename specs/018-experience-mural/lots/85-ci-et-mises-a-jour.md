@@ -36,7 +36,7 @@ Les 256 fichiers `gconv` de la glibc sont retirés de l’image et du relais : N
 
 **Une autre image de base ?** Pas simple. Debian et ses dérivées ont la même glibc. Alpine s’en passe, mais Node n’y a pas de version officielle et l’image serait à requalifier entière. Retirer les modules est plus sûr.
 
-**Ce que Trivy ne voit pas.** Dans l’image : le programme Node, maintenant suivi par OSV ; le reste est composé de paquets Debian et npm qu’il lit. Dans l’image PostgreSQL : tout le système. Dans le relais : Node aussi ; LiveKit est lu.
+**Ce que Trivy ne voit pas.** Dans l’image : le programme Node, maintenant suivi par OSV ; le reste est composé de paquets Debian et npm qu’il lit. Dans l’image PostgreSQL : tout le système, lu depuis par Grype (17 failles hautes ou critiques, étudiées par le lot 87, non acceptées). Dans le relais : Node aussi ; LiveKit est lu.
 
 ## Mises à jour faites ici
 
@@ -46,7 +46,7 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 
 | Mise à jour | Avis |
 |---|---|
-| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble, dans un petit lot. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
+| `livekit-client` 2.26.3, LiveKit 1.14.1 | À faire ensemble : tâche T103. Le client ajoute `last_pong_timestamp` à la reconnexion ; `server/board-call-signal.mjs` le refuserait |
 | `jose` 6.2.19, puis 6.3.1 | Oui, après lecture des changements : connexion d’entreprise |
 | `@playwright/test` 1.66.1 | Oui, seul : il change les trois navigateurs, et la répartition des parties est à remesurer |
 | `typescript` 7.1.2, `@vitejs/plugin-react` 6.4.0 | Oui, sans urgence |
@@ -64,15 +64,16 @@ Node 24.24.0 (image, relais, CI), base distroless `cc` des deux images, `actions
 | Sept jours d’attente même pour un correctif de sécurité, sinon une personne | Fusion immédiate | Un paquet piraté se découvre d’ordinaire en quelques jours | `minimumAge` |
 | Outils d’essai et de construction réservés à une personne | Les laisser fusionner | Un outil piégé rendrait verte la CI qui le juge | `reserved` |
 | Bouton et surveillance partagent outil et accord (`accord.mjs`) | Deux copies | Un accord terminé finit partout le même jour | – |
-| CodeQL proposé, pas imposé | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
+| CodeQL chaque semaine, sans bloquer | Le rendre bloquant | 12 signalements sans défaut réel demanderaient une exception | – |
 | Pas de signature de l’image | `actions/attest` | Demande de nouveaux droits au bouton, posé sur la branche par défaut : à faire après le passage à `main` | – |
 
 ## Contrôles
 
-- `tests/product/dependency-merge.test.mjs` : une fusion permise, plus de trente refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
+- `tests/product/dependency-merge.test.mjs` : une fusion permise, une quarantaine de refus (mineure cachée, faux robot, fichier en trop, CI rouge, annulée, manquante ou partielle, commit ajouté, version de la veille…). GitHub y est imité.
 - `tests/product/daily-watch.test.mjs` : accord et sa date, ticket unique, muet et neutralisé, réglages, actions figées par SHA, droits des flux.
 - Les huit contrôles joués ici pour de vrai. Le tri lu sur la vraie PR nº 6 : refusée, car la branche n’est pas protégée.
-- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés sans nouvelle relecture. Une relecture humaine reste à faire.
+- Relecture de sécurité indépendante, en lecture seule : aucun point bloquant, sept importants, tous corrigés. Seconde relecture par un agent neuf : aucun bloquant, cinq importants. Quatre corrigés, sans troisième relecture ; reste le cinquième, déjà écrit en TM-069 : qui pousse sur `codex/canevif-suite-v3` choisit ce que le bouton de publication exécute. Une relecture humaine reste à faire.
+- **Trou trouvé et fermé :** Semgrep écartait sans le dire `src/App.tsx`, trop gros (1,6 Mo). Il est lu, sans signalement, et un fichier non lu fait maintenant échouer le contrôle.
 
 ## Limites
 

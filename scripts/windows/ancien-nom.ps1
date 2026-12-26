@@ -92,7 +92,8 @@ function Ranger-Espace([switch]$SansConseil) {
     # Gardés par une copie ou un contrôle manqué, pour qui voulait les lire : ils retiennent les anciens volumes.
     Kube @('-n', $espace, 'delete', 'pod', '-l', 'app.kubernetes.io/name=canevif-copie', '--wait=true') | Out-Null
     $cites = Noms-Cites
-    $cartes = @(Noms-Poses @('configmap', '-l', 'app.kubernetes.io/name in (canevif,canevif-reglages)') | Where-Object { $_ -cmatch "^($nouveauNom|$ancienNom)(-postgres|-postgres-sauvegarde)?-[0-9a-z]{10}`$" -and $cites -notcontains $_ })
+    # « canevif-cles-script » : le programme des clés, dans l'image de Canevif depuis la 1.0.0.
+    $cartes = @(Noms-Poses @('configmap', '-l', 'app.kubernetes.io/name in (canevif,canevif-reglages)') | Where-Object { ($_ -cmatch "^($nouveauNom|$ancienNom)(-postgres|-postgres-sauvegarde)?-[0-9a-z]{10}`$" -or $_ -ceq 'canevif-cles-script') -and $cites -notcontains $_ })
     if ($cartes.Count) { Kube (@('-n', $espace, 'delete', 'configmap') + $cartes + @('--ignore-not-found')) | Out-Null }
     $certificat = @(Ancien-Certificat | Where-Object { $cites -notcontains $_ })
     if ($certificat.Count) { Kube (@('-n', $espace, 'delete', 'secret') + $certificat + @('--ignore-not-found')) | Out-Null }

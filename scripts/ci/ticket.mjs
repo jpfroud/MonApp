@@ -47,9 +47,12 @@ export function report(list, { complete, todo, run, site = `https://github.com/$
       continue;
     } else if (alertes.length) {
       points.push(...alertes.map(({ id, composant }) => `${name}:${clean(id)}:${clean(composant)}`));
-      rows.push('| Faille | Gravité | Composant | Corrigée dans |\n|---|---|---|---|', ...alertes.slice(0, 60).map(({ id, gravite, composant, version, corrige }) =>
-        `| ${/^[A-Z]{3,5}-[\w-]{4,30}$/u.test(id) ? id : 'voir la passe'} | ${gravite === 'CRITICAL' ? '**critique**' : 'haute'} | ${code(`${composant} ${version ?? ''}`.trim())} | ${corrige ? code(corrige) : 'pas encore'} |`));
-      if (alertes.length > 60) rows.push(`\nEt ${alertes.length - 60} autres, dans le relevé de la passe.`);
+      const table = list => ['| Faille | Gravité | Composant | Corrigée dans |\n|---|---|---|---|', ...list.slice(0, 60).map(({ id, gravite, composant, version, corrige }) =>
+        `| ${/^[A-Z]{3,5}-[\w-]{4,30}$/u.test(id) ? id : 'voir la passe'} | ${gravite === 'CRITICAL' ? '**critique**' : 'haute'} | ${code(`${composant} ${version ?? ''}`.trim())} | ${corrige ? code(corrige) : 'pas encore'} |`), ...(list.length > 60 ? [`\nEt ${list.length - 60} autres, dans le relevé de la passe.`] : [])];
+      const fresh = alertes.filter(({ etudiee }) => etudiee !== true), studied = alertes.filter(({ etudiee }) => etudiee === true);
+      if (fresh.length) rows.push(...table(fresh));
+      // Étudiée ne veut pas dire acceptée : le ticket reste ouvert.
+      if (studied.length) rows.push(`${fresh.length ? '\n' : ''}**${studied.length} déjà étudiées par un agent**, sans chemin trouvé à travers Canevif. Personne ne les a acceptées : elles restent ici jusqu’à une image corrigée ou un accord écrit.\n`, ...table(studied));
     }
     const open = entretien.filter(({ ouvre }) => ouvre);
     points.push(...open.map(({ composant, propose }) => `${name}:retard:${clean(composant)}:${clean(propose)}`));
@@ -79,6 +82,8 @@ export function settle({ points, body }, call = api, list = pages) {
   const ours = list('issues?state=open&creator=github-actions%5Bbot%5D', answer => answer, call)
     .filter(issue => !issue.pull_request && issue.user?.login === 'github-actions[bot]' && issue.body?.includes(marker)).sort((a, b) => a.number - b.number);
   const [issue] = ours;
+  // Personne d’autre n’y écrit : un commentaire pourrait donner de fausses consignes à qui traite le ticket.
+  const lock = number => call(`issues/${number}/lock`, { method: 'PUT', body: { lock_reason: 'resolved' } });
   if (!points.length) {
     for (const { number } of ours) {
       call(`issues/${number}/comments`, { method: 'POST', body: { body: 'Tout est réglé : les contrôles du jour ont tous été joués et ne trouvent plus rien. Les réglages de sécurité de GitHub, que ce contrôle ne peut pas lire, sont à regarder à part.' } });
@@ -88,10 +93,10 @@ export function settle({ points, body }, call = api, list = pages) {
   }
   if (!issue) {
     const opened = call('issues', { method: 'POST', body: { title, body } });
-    // Personne d’autre n’y écrit : un commentaire pourrait donner de fausses consignes à qui traite le ticket.
-    call(`issues/${opened.number}/lock`, { method: 'PUT', body: { lock_reason: 'resolved' } });
+    lock(opened.number);
     return 'ouvert';
   }
+  if (issue.locked !== true) lock(issue.number);
   const known = new Set(pointsOf(issue.body)), added = points.filter(point => !known.has(point));
   if (body !== issue.body) call(`issues/${issue.number}`, { method: 'PATCH', body: { title, body } });
   if (added.length) call(`issues/${issue.number}/comments`, { method: 'POST', body: { body: `${added.length} point(s) nouveau(x) aujourd’hui. La liste ci-dessus est à jour.` } });

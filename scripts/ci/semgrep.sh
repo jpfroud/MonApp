@@ -10,5 +10,5 @@ python3 -m venv "$work/semgrep"
 "$work/semgrep/bin/pip" install --quiet --require-hashes --requirement .github/outils/semgrep/requirements.txt
 status=0
 "$work/semgrep/bin/semgrep" scan --metrics=off --config p/javascript --config p/typescript \
-  --strict --error --timeout 30 --json --output "$report" server src || status=$?
+  --strict --error --timeout 300 --max-target-bytes 5000000 --disable-nosem --json --output "$report" server src || status=$?
 python3 scripts/ci/semgrep.py "$report" "$status" "$version"

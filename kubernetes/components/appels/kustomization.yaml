@@ -1,4 +1,5 @@
 # Appels de groupe : le relais média dans le pod de Canevif, qui parle avec lui par une prise locale. Linux amd64 seulement, et un seul pod.
+# Ne pas ouvrir ses ports à Internet : LiveKit a des failles hautes sans version corrigée (docs/security/controls.md).
 # Secrets : canevif-appels (api-key, api-secret) et canevif-relais (livekit.yaml). Les quatre identités doivent convenir au projet ; une surcouche
 # les change ensemble : 12021:12001 pour Canevif, 12020:12000 pour le relais, 12000 pour le volume.
 apiVersion: kustomize.config.k8s.io/v1alpha1

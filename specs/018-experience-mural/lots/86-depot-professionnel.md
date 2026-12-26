@@ -2,7 +2,7 @@
 
 **But.** Tâche T101. Demande du propriétaire, 26 décembre 2026 : « je pense qu'on peut partir sur une vraie version et mettre le repo à jour en niveau README comme si le produit était fini. Je ne veux plus de trucs de recettes ou des mots qui sont restés sur un repo de travail. Je veux quelque chose de professionnel qui montre en un clic, en un coup d'œil, ce que fait le projet, les commandes pour le tester rapidement, etc., etc. »
 
-**État.** Étape 1 livrée. Étape 2 après les lots 84 et 85.
+**État.** Étape 1 livrée. Étape 2 : version 1.0.0 en cours de gel.
 
 ## Étape 1 · Résultat
 
@@ -69,36 +69,31 @@ L’exception EXC-02 ne couvrait que les préversions d’essai ; EXC-06 porte l
 
 `new-release.spec.mjs`, échec unique de la passe `51922451274`, sous WebKit. Défaut de l’essai, pas du produit : il avançait l’horloge 3 ms après l’envoi de la réponse, avant que la page l’ait lue et ait posé son minuteur suivant. Reproduit à coup sûr en retardant la réponse de 300 ms. L’essai attend maintenant que ce minuteur existe ; mêmes exigences, aucune pause. Cinq scénarios, six fois sous WebKit, une fois sous Chromium et Firefox : tous verts.
 
-## Étape 2 · Reprise
+## Étape 2 · La version 1.0.0
 
-**Fait :** documents internes déplacés dans `docs/interne/`, `templates/` retiré, processeur et PostgreSQL 16.16 dits dans les README et les nouveautés.
+**Ce qui change**
 
-### La mise à jour depuis la onzième, lue dans son code (`17b1daab`)
+- **Une seule ligne à coller**, pour installer ou mettre à jour : `irm …/releases/latest/download/installer.ps1 | iex`. Le script télécharge le ZIP, compare sa somme, puis lance `mise-a-jour.ps1`, qui reconnaît Docker, Kubernetes à un ou plusieurs pods, ou propose d’installer.
+- **Le numéro remplace le commit** partout : `v1.0.0`, `canevif-1.0.0.zip`, image `canevif:1.0.0`, dossiers et état. `-Retour` sait encore nommer `recette-<sha7>`, pour revenir à `17b1daa`.
+- **`-MettreAJour`** suit les numéros, des versions publiées et contrôlées seulement. Il ne demande plus à GitHub l’ordre des commits.
+- **Processeur** : la nouvelle image de PostgreSQL est lancée une fois avant tout arrêt. Avec Kubernetes, sur le nœud de la base. Elle seule sait si le processeur convient ; aucune liste de drapeaux à tenir.
+- **Bouton « Publier une version »** : une seule version proposée, celle de `scripts/agent/bouton/version.json`. L’accord vient de la liste `accords`, d’après l’étiquette.
+- Guide, page, README, exploitation et scripts sans « recette », « préversion » ni « lot NN ».
 
-`scripts/windows/mise-a-jour.ps1` de la onzième ne prend une publication que si :
+**Le bouton avant et après la fusion.** L’ancien fichier de la branche par défaut appelle `publication-preversion.yml` de `codex/canevif-suite-v3` : ce fichier garde son nom, et accepte l’ancien choix. Joué avec un faux GitHub, pas pour de vrai. **Fusionner d’abord** : sinon l’étiquette `v1.0.0` et ses archives « Source code » montrent l’ancien code de cette branche, et `git clone`, dans le README, aussi. Après la fusion, si les flux n’ont pas changé, l’étiquette se pose sur le commit exact ; un refus de GitHub la ramène sur la branche par défaut, et la page le dit.
 
-- son étiquette est exactement `recette-canevif-<sha7>` ;
-- sa page contient `<!-- canevif:controlee -->` et elle n’est pas un brouillon ;
-- `SHA256-TELECHARGEMENTS.txt` et `canevif-essai-<sha7>.zip` sont sous cette étiquette ;
-- `compare/<sha7 installé>...<sha7>` répond `ahead`.
+### Décisions prises en autonomie
 
-Une publication `v1.0.0` seule serait donc invisible : la onzième répondrait « déjà à jour ». Les images s’appellent `canevif:recette-<sha7>` et l’état commence par `<sha7>-`, dans les deux scripts, retour compris.
+| Choix | Autres options | Raison, retour en arrière |
+|---|---|---|
+| `irm … \| iex` | La longue ligne d’avant, qui vérifiait la somme elle-même | Lisible, toujours la dernière version. La somme est vérifiée par le script ; script et somme viennent du même endroit, comme avant |
+| Le numéro comme identifiant interne | Garder `<sha7>` | « recette » disparaît de Docker Desktop |
+| Plus de choix « Dernier état du développement » | Le garder | Une version numérotée est contrôlée ou n’existe pas |
+| Une image qui n’est plus gardée par GitHub arrête le bouton | La reconstruire, comme avant | Elle n’aurait pas été contrôlée |
+| Restent : « recette » dans les données d’essai des tests, « lot NN » dans deux fichiers SQL de `server/postgres/`, `cloud-sessions.md` et les ADR | Tout remplacer | Risque sans effet pour un visiteur |
 
-### Conception retenue
+### Relectures
 
-1. **Deux publications, un seul bouton.** La vraie : `v1.0.0`, `canevif-1.0.0.zip`, marquée dernière version. Un relais, marqué préversion : `recette-canevif-<sha7>`, avec le même ZIP sous le nom `canevif-essai-<sha7>.zip`, une page de deux lignes qui renvoie à la vraie, et la marque. Le relais est mis en ligne après la vraie : s’il échoue, la 1.0.0 reste installable par la commande à coller.
-2. **L’identifiant interne reste `<sha7>`** : image, état, dossiers et `-Retour` ne changent pas. Les scripts affichent « 1.0.0 », par un nouveau repère `@NUMERO@`.
-3. **`-MettreAJour` de la 1.0.0** cherche les étiquettes `vX.Y.Z` et lit le commit dans la page, jamais dans l’étiquette : GitHub pose celle du bouton sur la branche par défaut, `compare` serait faux. Le numéro sert à l’ordre, `compare` entre commits confirme.
-4. **Processeur contrôlé avant l’arrêt** : une fois l’image neuve chargée, et avant d’arrêter quoi que ce soit, lire `/proc/cpuinfo` depuis elle avec Node, sur le nœud de la base pour Kubernetes. Drapeaux : [liste](../../../docs/operations/postgresql.md#processeur-nécessaire).
+Sécurité et regard de visiteur, par des agents en lecture seule, 26 décembre 2026. Trouvé et corrigé : l’empreinte de l’image était lue dans un nom de fichier, pas calculée ; une passe rouge aurait suffi ; les failles de Node et les modules `gconv` n’étaient pas contrôlés au clic ; après une première installation ratée, la ligne à coller refusait d’installer. Pas de seconde relecture. **Une relecture humaine reste à faire.**
 
-### À faire
-
-- `package.json` en 1.0.0, étiquette OCI de version, `accords` lus par `scripts/agent/bouton/preparer.mjs` (EXC-06 pour `v1.0.x` ; le relais porte la même image et doit relever du même accord, pas d’EXC-02), bouton « Publier une version », surveillance du lot 85 à relire avec le relais.
-- Deux publications dans `publier.mjs`, et leurs essais dans `tests/product/preversion-button.test.mjs` et `tests/windows/fausse-publication.mjs`.
-- Page et guide de la 1.0.0 : nouveautés, installer, mettre à jour, revenir, sommes, SBOM, durée d’arrêt (lot 87).
-- README : la commande à coller pour Windows, avec Docker, Kubernetes et plusieurs pods. Elle télécharge et vérifie seule. Aujourd’hui `mise-a-jour.ps1` lancé seul refuse un PC sans Canevif : il doit y proposer l’installation.
-- Retirer « recette » et « préversion » de l’exploitation, de `kubernetes/README.md`, des scripts et des flux ; « lot NN » des commentaires du code. `server/postgres/schema/` est gelé et ne change pas.
-- **Essai obligatoire** avec le vrai ZIP de `17b1daa` : commande à coller, puis `-MettreAJour`, puis `-Retour`, avec Docker, à un pod et à plusieurs. Données comparées.
-- Passe complète verte, gel, empreinte de l’image dans EXC-06, message à la session parente. Ne rien publier, ne pas changer `PREVERSION_COMMIT` sans elle.
-
-**Point à trancher par la session parente :** `PREVERSION_COMMIT` désigne la version que le bouton propose ; la consigne d’ouverture interdit d’y toucher, le gel de la 1.0.0 le demande.
+Mineurs laissés : `installer.ps1` suit toute redirection HTTPS ; à la première installation sur plusieurs nœuds, le contrôle du processeur ne porte que sur l’un d’eux ; aucune approbation GitHub en plus du compte du propriétaire.
