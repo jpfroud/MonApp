@@ -8,6 +8,12 @@ import { vectorFromText } from '../../src/image-formats.ts';
 import { parseMermaidClass } from '../../src/mermaid-class.ts';
 import { parseMermaidEr } from '../../src/mermaid-er.ts';
 import { parseMermaidState } from '../../src/mermaid-state.ts';
+import { plainLabelFormat, readRichCanvasTextLayout } from '../../src/board-rich-text-canvas.ts';
+import { plainCanvasLines } from '../../src/plain-text-lines.ts';
+import { outsideLabelBounds } from '../../src/shape-geometry.ts';
+import { stickyTextLayout } from '../../src/sticky-text-layout.ts';
+import { frameOutlineDash, mostDashes } from '../../server/frame-appearance.mjs';
+import { connectionGeometry } from '../../src/connection-line.ts';
 
 const url = (bytes, type = 'png') => `data:image/${type};base64,${Buffer.from(bytes).toString('base64')}`;
 const u16 = value => [value >> 8, value & 255], le16 = value => [value & 255, value >> 8], le24 = value => [value & 255, value >> 8 & 255, value >> 16];
@@ -65,4 +71,54 @@ test('a pasted text or a Mermaid label made of blanks is read in one pass', () =
   assert.throws(() => parseMermaidEr(`erDiagram\nA||--||B:${blanks}a"`));
   assert.throws(() => parseMermaidState(`stateDiagram\na:${blanks}\u2028x`));
   assert.ok(performance.now() - started < 1500);
+});
+
+test('a long text that fits on one line is not measured again for each of its words', () => {
+  for (const text of ['a '.repeat(4096), 'a ? ? '.repeat(1365), `a${' ?'.repeat(4095)}`, 'x'.repeat(8192), `${'x'.repeat(8000)} b`]) for (const width of [20, 30_000, 1e6]) {
+    let measured = 0;
+    plainCanvasLines(text, { width, height: 1e9 }, 10, value => { measured += value.length; return value.length * 5; });
+    assert.ok(measured < 600_000, `${text.slice(0, 6)}… sur ${width} : ${measured} caractères mesurés`);
+  }
+});
+
+test('the label under a BPMN symbol is estimated once, not at every frame', () => {
+  let read = 0;
+  const { toLowerCase } = String.prototype;
+  String.prototype.toLowerCase = function counted() { read++; return toLowerCase.call(this); };
+  const symbol = extra => ({ id: 'symbole', type: 'rect', shape: 'bpmn-start', x: 0, y: 0, w: 88, h: 88, text: 'a '.repeat(4096), fontSize: 0.01, ...extra });
+  try {
+    const object = symbol(), first = outsideLabelBounds(object);
+    assert.ok(read > 0);
+    read = 0;
+    assert.deepEqual(outsideLabelBounds(object), first);
+    assert.equal(read, 0);
+    Object.assign(object, { text: 'Un libellé plus long que son symbole', fontSize: 17 });
+    assert.deepEqual(outsideLabelBounds(object), outsideLabelBounds({ ...object }));
+  } finally { String.prototype.toLowerCase = toLowerCase; }
+});
+
+test('a sticky or a rich label of any shape is laid out without measuring its text over and over', t => {
+  let measured = 0;
+  const context = { font: '', measureText(text) { measured += text.length; const size = Number(/([\d.e+-]+)px/u.exec(this.font)?.[1] ?? 16); return { width: text.length * size * 0.55, fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 }; } };
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  t.after(() => { delete globalThis.document; });
+  const texts = ['a '.repeat(4096), 'a ? '.repeat(2048), 'x'.repeat(8192)];
+  const shapes = [{ w: 1e6, h: 1 }, { w: 1, h: 1e6 }, { w: 300, h: 200, fontSize: 1e-6 }, { w: 300, h: 200 }];
+  for (const [rank, text] of texts.entries()) for (const [index, shape] of shapes.entries()) for (const type of ['sticky', 'rect']) {
+    const object = { id: `${type}-${rank}-${index}`, type, x: 0, y: 0, text, ...shape };
+    measured = 0;
+    if (type === 'sticky') stickyTextLayout(object);
+    readRichCanvasTextLayout(object, text, plainLabelFormat(text), { x: 0, y: 0, width: object.w, height: object.h }, '#111111');
+    assert.ok(measured < 5_000_000, `${type} ${JSON.stringify(shape)}, ${text.slice(0, 4)}… : ${measured} caractères mesurés`);
+  }
+});
+
+test('a dashed outline of any size keeps a bounded number of dashes', () => {
+  const count = (dash, length) => length / dash.reduce((sum, part) => sum + part, 0);
+  for (const pattern of ['dashed', 'dotted']) {
+    assert.ok(count(frameOutlineDash(pattern, 0.01, 4e6), 4e6) <= mostDashes * 1.001);
+    assert.deepEqual(frameOutlineDash(pattern, 2, 40_000), frameOutlineDash(pattern, 2, 100), 'une zone ordinaire garde ses tirets');
+    const line = strokeWidth => connectionGeometry({ id: 'trait', type: 'line', x: 0, y: 0, w: 1e6, h: 1e6, linePattern: pattern, strokeWidth }, new Map());
+    assert.ok(count(line(0.05).dash, Math.hypot(1e6, 1e6)) <= mostDashes * 1.001);
+  }
 });

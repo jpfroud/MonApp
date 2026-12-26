@@ -1,5 +1,6 @@
 import { createTextMeasure } from './text-measure.ts';
 import { keepTextSigns, signShrink } from './french-signs.ts';
+import { longestFit } from './plain-text-lines.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -136,11 +137,14 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
     let line = '';
     const tokens = keepTextSigns(paragraph, value => measure(value) <= width, () => { strandsSign = true; });
     if (strandsSign && !strandSigns) return { lines, complete: false };
-    for (const token of tokens) {
-      if (measure(line + token) <= width) {
-        line += token;
-        continue;
-      }
+    for (let index = 0; index < tokens.length; index++) {
+      const start = line, from = index;
+      const reach = (count: number) => start + tokens.slice(from, from + count).join('');
+      const taken = longestFit(tokens.length - from, count => measure(reach(count)) <= width);
+      line = reach(taken);
+      index += taken;
+      if (index === tokens.length) break;
+      const token = tokens[index];
       if (line.trimEnd()) {
         lines.push(line.trimEnd());
         if (lines.length === limit) return { lines, complete: false };
@@ -154,14 +158,21 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
       const splitsWord = !wrapsBetweenCharacters(token);
       if (splitsWord && !breakWords) return { lines, complete: false };
       breaksWord ||= splitsWord;
-      for (const { segment } of graphemes.segment(token)) {
-        if (line && measure(line + segment) > width) {
+      const signs = Array.from(graphemes.segment(token), ({ segment }) => segment);
+      // Des espaces seules, avant lui, partagent sa première ligne.
+      const indented = line !== '';
+      if (indented) signs.unshift(line);
+      line = '';
+      for (let first = 0; first < signs.length;) {
+        if (line) {
           lines.push(line);
           if (lines.length === limit) return { lines, complete: false };
-          line = '';
         }
-        if (measure(segment) > width) complete = false;
-        line += segment;
+        const count = Math.max(1, longestFit(signs.length - first, size => measure(signs.slice(first, first + size).join('')) <= width));
+        // Un signe plus large que la note, seul sur sa ligne : il dépasse.
+        if (count === 1 && !(indented && !first) && measure(signs[first]) > width) complete = false;
+        line = signs.slice(first, first + count).join('');
+        first += count;
       }
     }
     if (lines.length === limit) return { lines, complete: false };

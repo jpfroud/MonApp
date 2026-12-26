@@ -14,9 +14,18 @@ export function frameAppearance(object) {
   };
 }
 
-export function frameOutlineDash(pattern, strokeWidth) {
-  if (pattern === 'dashed') return [Math.max(5, strokeWidth * 3), Math.max(3, strokeWidth * 2)];
-  if (pattern === 'dotted') return [Math.max(1, strokeWidth), Math.max(4, strokeWidth * 2)];
+/** Tirets d’un contour, au plus. */
+export const mostDashes = 10_000;
+/** Les mêmes tirets, plus longs sur un tracé démesuré : leur nombre reste borné. `length` : longueur du tracé. */
+export function boundedDash(dash, length) {
+  const period = dash.reduce((sum, part) => sum + part, 0), count = length / period;
+  return period > 0 && count > mostDashes ? dash.map(part => part * count / mostDashes) : dash;
+}
+
+/** `length` : tour de la zone. */
+export function frameOutlineDash(pattern, strokeWidth, length) {
+  if (pattern === 'dashed') return boundedDash([Math.max(5, strokeWidth * 3), Math.max(3, strokeWidth * 2)], length);
+  if (pattern === 'dotted') return boundedDash([Math.max(1, strokeWidth), Math.max(4, strokeWidth * 2)], length);
   return [];
 }
 

@@ -1,3 +1,4 @@
+import { boundedDash } from '../server/frame-appearance.mjs';
 import { mindMapColumnGap } from './mind-map-tools/tree-layout.ts';
 import { maximumTextSize } from '../server/text-size.mjs';
 import type { BoardObject, LineTip, Point } from './model';
@@ -315,6 +316,9 @@ function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   return [tip(angle - Math.PI / 6), endpoint, tip(angle + Math.PI / 6)] as const;
 }
 
+/** Longueur de la ligne brisée ; celle d’une courbe ne dépasse jamais celle de ses points. */
+const pathLength = (points: readonly Point[]) => points.reduce((sum, point, index) => index ? sum + Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) : 0, 0);
+
 function strokeDash({ linePattern: pattern, dashGap }: ConnectionStyle, width: number) {
   if (pattern === 'dashed') return [4 * width, (dashGap === 'wide' ? 8 : 3) * width];
   // A finite short dash renders a round dot consistently with round caps.
@@ -403,7 +407,7 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
     }
   }
   const geometry = {
-    start, end, path, base, drawn, heads, tips, bend, dash: strokeDash(style, strokeWidth), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
+    start, end, path, base, drawn, heads, tips, bend, dash: boundedDash(strokeDash(style, strokeWidth), pathLength(path.points)), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
     labelCenter: object.labelPosition === undefined ? bent?.middle ?? separated?.labelCenter : connectionPointAt({ path }, object.labelPosition),
     bounds: { x: left - margin, y: top - margin, w: right - left + 2 * margin, h: bottom - top + 2 * margin },
   };
