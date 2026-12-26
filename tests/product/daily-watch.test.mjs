@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { accepted } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
-import { late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
+import { composedImages, late, osvFlaws, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), read = path => readFileSync(join(root, path), 'utf8');
@@ -136,6 +136,9 @@ test('les outils figés à plusieurs endroits portent la même version', () => {
   assert.equal(new Set(nodes).size, 1, nodes.join(' '));
   const image = path => read(path).match(/node:24-trixie-slim@sha256:([0-9a-f]{64})/u)[1];
   assert.equal(image('Dockerfile'), image('Dockerfile.call-relay'));
-  const base = path => read(path).match(/postgresql-16-c9s@sha256:([0-9a-f]{64})/u)[1];
-  for (const path of ['cles', 'postgres', 'sauvegarde']) assert.equal(base(`kubernetes/base/${path}.yaml`), base('compose.yaml'), path);
+  const files = readdirSync(join(root, 'kubernetes/base')).filter(name => name.endsWith('.yaml')).map(name => `kubernetes/base/${name}`);
+  const bases = paths => composedImages(paths.map(read)).filter(([, name]) => name.includes('postgres')).map(([reference]) => reference);
+  assert.equal(bases(files).length, 1);
+  assert.deepEqual(bases(files), bases(['compose.yaml']), 'Compose et Kubernetes ont la même base');
+  assert.throws(() => composedImages(['  image: exemple.invalid/a:1\n']), /sans empreinte/u);
 });

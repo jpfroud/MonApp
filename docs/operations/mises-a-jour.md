@@ -47,7 +47,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 | Secrets | Tout l’historique | |
 | Analyse du code | `server` et `src`, avec Semgrep | |
 | Image reconstruite, dernière version publiée, relais d’appels | Système, paquets et programme Node de l’image exacte | |
-| Base de données | PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : aucun outil gratuit ne lit les failles de CentOS Stream 9 |
+| Base de données | Les images écrites dans `compose.yaml` et `kubernetes/base` : PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : Trivy ne lit pas les failles de CentOS Stream |
 | Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
 
 Rejouer un contrôle : `node scripts/ci/surveillance.mjs <contrôle> releve.json`. État des réglages : `node scripts/ci/reglages.mjs`.

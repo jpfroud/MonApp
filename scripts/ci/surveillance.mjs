@@ -4,7 +4,7 @@
 // Le dépôt est public : un défaut du code de Canevif, ou un secret, n’est ni décrit ni compté, ni ici ni dans les journaux.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,7 @@ export function trivyFlaws(scan, day, { covers = false, kind = 'node-pkg' } = {}
   const results = scan.Results ?? [];
   // Une image lue de travers donnerait un relevé vide, qui passerait pour une image saine.
   if (!results.some(result => result.Class === 'os-pkgs')) throw new Error('le système de l’image n’a pas été lu');
-  if (!results.some(result => result.Type === kind)) throw new Error(`les paquets « ${kind} » de l’image n’ont pas été lus`);
+  if (kind && !results.some(result => result.Type === kind)) throw new Error(`les paquets « ${kind} » de l’image n’ont pas été lus`);
   const covered = flaw => covers && flaw.VulnerabilityID === accepted.id && flaw.Severity === 'HIGH' && flaw.PkgName === accepted.name
     && flaw.InstalledVersion === accepted.version && !flaw.FixedVersion && day <= accepted.until;
   const flaws = results.flatMap(result => result.Vulnerabilities ?? []);
@@ -96,6 +96,18 @@ const newer = (a, b) => { const [x, y] = [semver(a), semver(b)], at = x.findInde
 /** Un outil figé se signale quand il manque deux versions mineures, ou une majeure. */
 export const late = (current, latest) => newer(latest, current) && (semver(latest)[0] > semver(current)[0] || semver(latest)[1] - semver(current)[1] >= 2);
 
+/** [référence, nom, étiquette, empreinte] de chaque image figée, une fois chacune. Une image de tiers sans empreinte arrête tout. */
+export function composedImages(texts) {
+  const found = new Map();
+  for (const text of texts) for (const [, value] of text.matchAll(/^\s*(?:- )?image: ["']?([^\s"'#]+)/gmu)) {
+    // Les images de Canevif se choisissent à l’installation : « canevif », « ${CANEVIF_IMAGE… ».
+    if (/^(?:\$\{CANEVIF|canevif)/u.test(value)) continue;
+    const [, name, tag, digest] = value.match(/^([\w./-]+?)(?::([\w.-]+))?@(sha256:[0-9a-f]{64})$/u) ?? failed(`image sans empreinte : ${value}`);
+    found.set(value, [value, name, tag, digest]);
+  }
+  return [...found.values()];
+}
+
 /** Ni nature, ni nombre, ni endroit : journaux et relevés sont publics. */
 const internal = count => ({ alerts: count ? [{ id: 'interne', composant: 'interne', gravite: 'HIGH' }] : [], moindres: 0 });
 
@@ -143,15 +155,28 @@ const controls = {
     const loaded = run('docker', ['load', '--quiet', '--input', archive]).stdout.match(/^Loaded image(?: ID)?: (\S+)$/mu)?.[1] ?? failed('image illisible');
     return { objet: tag, ...merged(trivyFlaws(trivyScan(archive), today, { covers: /^recette-canevif-[0-9a-f]{7}$/u.test(tag) }), await program('node', nodeOf(loaded))) };
   },
+  /** Toutes les images figées par Compose et Kubernetes : la base, et ce qui viendrait s’y ajouter. */
   async postgresql() {
-    const [pinned, name, digest] = read('compose.yaml').match(/(quay\.io\/sclorg\/postgresql-16-c9s)@(sha256:[0-9a-f]{64})/u) ?? failed('image PostgreSQL introuvable dans compose.yaml');
-    const version = inImage(pinned, 'postgres', '--version').match(/ (\d+\.\d+)(?: |$)/u)?.[1] ?? failed('version de PostgreSQL illisible');
-    const latest = run('docker', ['buildx', 'imagetools', 'inspect', `${name}:latest`, '--format', '{{.Manifest.Digest}}']).stdout.trim();
-    if (!/^sha256:[0-9a-f]{64}$/u.test(latest)) failed('empreinte du registre illisible');
-    return { objet: `PostgreSQL ${version}`, ...await program('postgresql', `${version}.0`),
-      // Trivy ne connaît pas les failles de CentOS Stream : le système de cette image n’est PAS contrôlé. Reste à suivre ses reconstructions.
-      limite: 'Seul PostgreSQL est contrôlé. Aucun outil gratuit ne lit les failles du système de cette image (CentOS Stream 9).',
-      entretien: latest === digest ? [] : [{ composant: 'image PostgreSQL', version: digest.slice(7, 19), propose: latest.slice(7, 19), ouvre: true }] };
+    const files = ['compose.yaml', ...readdirSync(join(root, 'kubernetes/base')).filter(name => name.endsWith('.yaml')).map(name => `kubernetes/base/${name}`)];
+    const pinned = composedImages(files.map(read)), entretien = [], parts = [], versions = [];
+    for (const [reference, name, tag, digest] of pinned) {
+      run('docker', ['pull', '--quiet', reference]);
+      if (/postgres/u.test(name)) {
+        const version = inImage(reference, 'postgres', '--version').match(/ (\d+\.\d+)(?: |$)/u)?.[1] ?? failed('version de PostgreSQL illisible');
+        versions.push(version);
+        parts.push(await program('postgresql', `${version}.0`));
+      } else {
+        const archive = join(work, 'autre.tar');
+        run('docker', ['save', '--output', archive, reference]);
+        parts.push(trivyFlaws(trivyScan(archive), today, { kind: null }));
+      }
+      const latest = run('docker', ['buildx', 'imagetools', 'inspect', `${name}:${tag ?? 'latest'}`, '--format', '{{.Manifest.Digest}}']).stdout.trim();
+      if (!/^sha256:[0-9a-f]{64}$/u.test(latest)) failed('empreinte du registre illisible');
+      if (latest !== digest) entretien.push({ composant: `image ${name.split('/').at(-1)}`, version: digest.slice(7, 19), propose: latest.slice(7, 19), ouvre: true });
+    }
+    if (!versions.length) failed('image PostgreSQL introuvable');
+    // Trivy ne connaît pas les failles de CentOS Stream : le système de cette image n’est PAS contrôlé. Reste à suivre ses reconstructions.
+    return { objet: `PostgreSQL ${[...new Set(versions)].join(', ')}`, ...merged(...parts), entretien };
   },
   async outils() {
     const tags = (url, prefix = 'v') => run('git', ['ls-remote', '--tags', '--refs', url]).stdout.split('\n')
