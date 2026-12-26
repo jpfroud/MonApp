@@ -46,7 +46,8 @@ export function requiredText(value, label, maxLength) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
     throw invalid(phrase('{label} doit contenir entre 1 et {max} caractères.', { label: named(label), max: maxLength }));
   }
-  return value.trim();
+  // Écrit comme PostgreSQL le gardera : un envoi répété se reconnaît.
+  return value.trim().replaceAll('\0', '\ufffd');
 }
 
 // Contrôles et inversions du sens de lecture. Les marques U+200E, U+200F et U+061C, utiles en arabe et en hébreu, restent admises.
@@ -55,7 +56,7 @@ const misleadingCharacters = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u20
 /** Nom d’une personne, d’un espace, d’un salon, d’un tableau : ce qu’on lit est ce qui est écrit. */
 export function nameText(value, label, maxLength) {
   const name = requiredText(value, label, maxLength);
-  if (misleadingCharacters.test(name)) throw invalid(phrase('{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.', { label: named(label) }));
+  if (misleadingCharacters.test(value.trim())) throw invalid(phrase('{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.', { label: named(label) }));
   return name;
 }
 
