@@ -22,10 +22,14 @@ Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis a
 | Reste à une personne | Pourquoi |
 |---|---|
 | Mineures et majeures, même cachées dans un groupe | Elles peuvent changer un comportement |
-| `jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, appels |
+| Tout ce que le serveur exécute (`jose`, `openid-client`, `@peculiar/x509`, `reflect-metadata`, `pg`, `ws`, `fflate`), `livekit-client`, et tout ce dont ils dépendent | Connexion, chiffrement, base de données, liaisons en direct, appels |
 | Outils d’essai et de construction : `@playwright/test`, `@axe-core/playwright`, `typescript`, `vite`, `@vitejs/plugin-react` | Ils jugent ou fabriquent ce qui est livré |
 | Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
 | Tout cas douteux ou illisible | Pas de fusion sans certitude |
+
+Restent donc automatiques les paquets de la page et leurs types : React, PDF, icônes.
+
+Un correctif entre dans `main`. Une version se publie depuis `codex/canevif-suite-v3` : y reporter `main` avant d’en préparer une.
 
 Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numéros jusqu’à la prochaine mise à jour des mentions ; l’image, elle, le refait à chaque construction.
 

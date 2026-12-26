@@ -207,7 +207,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // Plusieurs paquets peuvent porter la même faille : une ligne par faille et par composant.
     const alertes = [...new Map(alerts.map(alert => [`${alert.id} ${alert.composant}`, alert])).values()];
     writeFileSync(out, JSON.stringify({ controle: name, jour: today, alertes, ...rest }, null, 2));
-    console.log(`${name} : ${alertes.length} alerte(s) haute(s) ou critique(s), ${rest.moindres} moindre(s), ${rest.accordees ?? 0} couverte(s) par un accord, ${rest.entretien?.length ?? 0} mise(s) à jour.`);
+    if (['secrets', 'statique'].includes(name)) console.log(`${name} : relevé écrit.`); // Journal public.
+    else console.log(`${name} : ${alertes.length} alerte(s) haute(s) ou critique(s), ${rest.moindres} moindre(s), ${rest.accordees ?? 0} couverte(s) par un accord, ${rest.entretien?.length ?? 0} mise(s) à jour.`);
   } catch (error) {
     console.error(`::error::${name} n’a pas pu être joué : ${error.message}`);
     process.exit(1);

@@ -1,10 +1,11 @@
 // La fusion automatique ne laisse passer que des correctifs de Dependabot, vérifiés sur leur commit exact. GitHub est imité : rien ne sort.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { refusals, reserved } from '../../scripts/ci/correctifs.mjs';
+import { pages } from '../../scripts/ci/github.mjs';
 import { browserJobs, choose, examine, merge, requiredJobs } from '../../scripts/ci/fusion.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -35,7 +36,7 @@ function updated(changes, edit = () => {}) {
   edit(after);
   return { ...after, texts: { 'package.json': JSON.stringify(after.manifest), 'pnpm-lock.yaml': JSON.stringify(after.lock) } };
 }
-const patch = (edit) => updated([['fflate', version('fflate'), bump(version('fflate'))]], edit);
+const patch = (edit) => updated([['uqr', version('uqr'), bump(version('uqr'))]], edit);
 
 test('un correctif seul passe, une mise à jour vide non', () => {
   assert.deepEqual(refusals(before, patch()), []);
@@ -43,11 +44,11 @@ test('un correctif seul passe, une mise à jour vide non', () => {
 });
 
 test('mineure, majeure, recul, préversion et 0.0.x sont refusés, même cachés dans un groupe', () => {
-  const refused = (changes, reason) => assert.ok(refusals(before, updated([['fflate', version('fflate'), bump(version('fflate'))], ...changes])).some(text => reason.test(text)), String(reason));
+  const refused = (changes, reason) => assert.ok(refusals(before, updated([['uqr', version('uqr'), bump(version('uqr'))], ...changes])).some(text => reason.test(text)), String(reason));
   refused([['ws', version('ws'), bump(version('ws'), [0, 1, 0])]], /^ws : version mineure$/u);
   refused([['ws', version('ws'), bump(version('ws'), [1, 0, 0])]], /^ws : version majeure$/u);
   refused([['ws', version('ws'), `${version('ws')}-beta.1`]], /^ws : version inhabituelle$/u);
-  refused([['uqr', version('uqr'), '0.1.0']], /^uqr : la version n’avance pas$/u);
+  refused([['pdfjs-dist', version('pdfjs-dist'), version('pdfjs-dist').replace(/\d+$/u, '0')]], /^pdfjs-dist : la version n’avance pas$/u);
   // Le paquet n’est pas dans package.json : seul le verrou le dit.
   const hidden = Object.keys(before.lock.packages).find(key => key.startsWith('postcss@')).slice(8);
   refused([['postcss', hidden, bump(hidden, [0, 1, 0])]], /^postcss : version mineure$/u);
@@ -74,16 +75,16 @@ test('un lien qui glisse entre deux versions déjà présentes est refusé', () 
 });
 
 test('un verrou modifié autrement est refusé', () => {
-  const key = `fflate@${bump(version('fflate'))}`, ws = `ws@${version('ws')}`;
+  const key = `uqr@${bump(version('uqr'))}`, ws = `ws@${version('ws')}`;
   const cases = {
-    'fflate : origine inhabituelle': ({ lock }) => { lock.packages[key].resolution = { integrity, tarball: 'https://exemple.invalid/a.tgz' }; },
+    'uqr : origine inhabituelle': ({ lock }) => { lock.packages[key].resolution = { integrity, tarball: 'https://exemple.invalid/a.tgz' }; },
     'ws : même version, autre contenu': ({ lock }) => { lock.packages[ws].resolution.integrity = integrity; },
     'nouveau : paquet nouveau': ({ lock }) => { lock.packages['nouveau@1.0.0'] = { resolution: { integrity } }; lock.snapshots['nouveau@1.0.0'] = {}; },
     'ws : paquet retiré': ({ lock }) => { delete lock.packages[ws]; delete lock.snapshots[ws]; },
     'les liens entre paquets changent': ({ lock }) => { lock.snapshots[key].dependencies = { ws: version('ws') }; },
     'les réglages du verrou changent': ({ lock }) => { lock.overrides = { ws: 'npm:autre@1.0.0' }; },
     'le verrou se contredit': ({ lock }) => { lock.snapshots[`autre@1.0.0`] = {}; },
-    'fflate : le verrou ne suit pas package.json': ({ lock }) => { lock.importers['.'].dependencies.fflate.version = version('fflate'); },
+    'uqr : le verrou ne suit pas package.json': ({ lock }) => { lock.importers['.'].dependencies.uqr.version = version('uqr'); },
     'package.json change ailleurs que dans les versions': ({ manifest }) => { manifest.scripts.preinstall = 'true'; },
     'un paquet est ajouté ou retiré de package.json': ({ manifest }) => { manifest.dependencies.nouveau = '1.0.0'; },
   };
@@ -101,7 +102,7 @@ function github(edit = () => {}, after = patch()) {
     commits: [{ sha, author: bot, committer: { login: 'web-flow' }, commit: { verification: { verified: true, reason: 'valid' } } }],
     files: ['package.json', 'pnpm-lock.yaml'].map(filename => ({ filename, status: 'modified' })), reviews: [], rules: [gateRule], fork: tip,
     runs: [{ id: 5, check_suite_id: 70, pull_requests: [{ number: 8, base: { ref: 'main' } }], status: 'completed', conclusion: 'success', event: 'pull_request', path: '.github/workflows/product.yml', head_sha: sha, head_repository: repo }],
-    statuses: [], publishedAt: () => daysAgo(8),
+    statuses: [], publishedAt: () => ({ date: daysAgo(8), integrity }),
     jobs: [...required, 'CI Success'].filter(name => name !== 'e2e').map(name => ({ name: name === 'linux-container' ? 'linux-container / Docker' : name, conclusion: 'success' })),
     checks: [gate, { name: 'quality', status: 'completed', conclusion: 'success', app: { id: 15368 } }], writes: [],
   };
@@ -111,14 +112,13 @@ function github(edit = () => {}, after = patch()) {
     if (path === '') return { default_branch: 'main' };
     if (path === 'pulls/8') return structuredClone(world.pr);
     if (path === 'rules/branches/main') return world.rules;
-    if (path === `commits/${world.pr.head.sha}/status`) return { statuses: world.statuses };
     if (path === 'git/ref/heads/main') return { object: { sha: tip } };
     if (path === `compare/${tip}...${world.pr.head.sha}`) return { merge_base_commit: { sha: world.fork } };
     const [, file, ref] = path.match(/^contents\/(.+)\?ref=(\w+)$/u) ?? assert.fail(`lecture inattendue : ${path}`);
     return { type: 'file', encoding: 'base64', content: Buffer.from(text(file, ref)).toString('base64') };
   };
   const lists = [['pulls?state=open', () => [world.pr]], [/^pulls\/8\/commits$/u, () => world.commits], [/^pulls\/8\/files$/u, () => world.files], [/^pulls\/8\/reviews$/u, () => world.reviews],
-    [/^actions\/workflows\/product\.yml\/runs\?head_sha=/u, () => world.runs], [/^actions\/runs\/\d+\/jobs$/u, () => world.jobs], [/^commits\/\w+\/check-runs$/u, () => world.checks]];
+    [/^actions\/workflows\/product\.yml\/runs\?head_sha=/u, () => world.runs], [/^actions\/runs\/\d+\/jobs$/u, () => world.jobs], [/^commits\/\w+\/check-runs$/u, () => world.checks], [/^commits\/\w+\/status$/u, () => world.statuses]];
   const list = path => (lists.find(([name]) => (typeof name === 'string' ? name === path : name.test(path))) ?? assert.fail(`liste inattendue : ${path}`))[1]();
   const write = (path, { method, body }) => { world.writes.push([method, path, body]); return path.endsWith('/merge') ? { merged: world.merges !== false } : null; };
   return { world, read, list, write, now, publishedAt: (...asked) => world.publishedAt(...asked) };
@@ -154,6 +154,12 @@ const refused = {
   'règles illisibles': [w => { w.rules = null; }, /fusion automatique éteinte/u],
   'contrôle exigé d’une autre application': [w => { w.rules = [structuredClone(gateRule)]; w.rules[0].parameters.required_status_checks[0].integration_id = 1; }, /fusion automatique éteinte/u],
   'branche avancée depuis la passe': [w => { w.fork = 'c'.repeat(40); }, /a avancé depuis/u],
+  'branche pas forcément à jour': [w => { w.rules = [structuredClone(gateRule)]; w.rules[0].parameters.strict_required_status_checks_policy = false; }, /fusion automatique éteinte/u],
+  'règle qui exige un autre contrôle': [w => { w.rules = [structuredClone(gateRule)]; w.rules[0].parameters.required_status_checks[0].context = 'quality'; }, /fusion automatique éteinte/u],
+  'PR fermée': [w => { w.pr.state = 'closed'; }, /n’est pas prête/u],
+  'CI Success en double': [w => { w.checks.push(structuredClone(w.checks[0])); }, /absent, en double/u],
+  'empreinte absente du registre': [w => { w.publishedAt = () => ({ date: daysAgo(8) }); }, /empreinte différente/u],
+  'autre empreinte au registre': [w => { w.publishedAt = () => ({ date: daysAgo(8), integrity: 'sha512-autre' }); }, /empreinte différente/u],
   'CI jamais jouée': [w => { w.runs = []; }, /n’a pas été jouée/u],
   'CI rouge': [w => { w.runs[0].conclusion = 'failure'; }, /n’est pas verte \(failure\)/u],
   'CI annulée': [w => { w.runs[0].conclusion = 'cancelled'; }, /n’est pas verte \(cancelled\)/u],
@@ -165,8 +171,8 @@ const refused = {
   'passe d’une autre PR, sur le même commit': [w => { w.runs.push({ ...w.runs[0], id: 6, pull_requests: [{ number: 9, base: { ref: 'autre' } }] }); }, /pas celle de cette PR/u],
   'CI Success d’une autre passe': [w => { w.checks[0].check_suite.id = 71; }, /absent, en double/u],
   'statut rouge d’un autre service': [w => { w.statuses = [{ context: 'autre', state: 'failure' }]; }, /autre : failure/u],
-  'version publiée la veille': [w => { w.publishedAt = () => daysAgo(1); }, /moins de 7 jours/u],
-  'date de publication inconnue': [w => { w.publishedAt = () => undefined; }, /moins de 7 jours/u],
+  'version publiée la veille': [w => { w.publishedAt = () => ({ date: daysAgo(1), integrity }); }, /moins de 7 jours/u],
+  'date de publication inconnue': [w => { w.publishedAt = () => ({ integrity }); }, /moins de 7 jours/u],
   'travail ignoré': [w => { w.jobs[0].conclusion = 'skipped'; }, /: skipped/u],
   'CI Success absent': [w => { w.checks = w.checks.slice(1); }, /absent, en double/u],
   'CI Success écrit par une autre application': [w => { w.checks[0].app.id = 1; }, /absent, en double/u],
@@ -180,8 +186,23 @@ for (const [name, [edit, reason]] of Object.entries(refused)) test(`refus : ${na
   assert.deepEqual(world.writes, [], 'rien n’est écrit');
 });
 
+test('tout paquet que le serveur charge est réservé', () => {
+  const code = readdirSync(`${root}server`, { recursive: true }).filter(name => /\.m?js$/u.test(name)).map(name => readFileSync(`${root}server/${name}`, 'utf8')).join('\n');
+  const used = Object.keys(before.manifest.dependencies).filter(name => new RegExp(`(?:from|import\\(|import|require\\()\\s*['"]${name}(?:/[^'"]*)?['"]`, 'u').test(code));
+  assert.ok(used.includes('pg') && used.includes('ws') && used.includes('@peculiar/x509'), used.join(' '));
+  assert.deepEqual(used.filter(name => !Object.hasOwn(reserved, name)), []);
+});
+
+test('une liste incomplète ou trop longue arrête l’examen', () => {
+  const from = (count, total) => path => { const page = Number(path.match(/&page=(\d+)/u)[1]); return { total_count: total, items: Array(Math.max(0, Math.min(100, count - (page - 1) * 100))).fill(1) }; };
+  assert.equal(pages('x', answer => answer.items, from(250, 250)).length, 250);
+  assert.throws(() => pages('x', answer => answer.items, from(30, 31)), /incomplète/u);
+  assert.throws(() => pages('x', answer => answer.items, from(1000, 1000)), /Trop de réponses/u);
+  assert.throws(() => pages('x', answer => answer.absent, from(1, 1)), /inattendue/u);
+});
+
 test('refus : mineure cachée, commit changé après le choix, panne, fusion refusée par GitHub', () => {
-  const hidden = github(undefined, updated([['fflate', version('fflate'), bump(version('fflate'))], ['ws', version('ws'), bump(version('ws'), [0, 1, 0])]]));
+  const hidden = github(undefined, updated([['uqr', version('uqr'), bump(version('uqr'))], ['ws', version('ws'), bump(version('ws'), [0, 1, 0])]]));
   assert.match(examine(8, hidden).reasons.join(), /ws : version mineure/u);
   const moved = github();
   assert.match(merge(8, 'd'.repeat(40), moved).reasons.join(), /a changé depuis le choix/u);

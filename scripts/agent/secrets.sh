@@ -14,6 +14,6 @@ if [ ! -x "$outil/gitleaks" ]; then
   echo "$empreinte  $outil/archive.tar.gz" | sha256sum --check --quiet
   tar -xzf "$outil/archive.tar.gz" -C "$outil" gitleaks
 fi
-if [ "${1:-}" = --ci ]; then exec "$outil/gitleaks" git --redact --no-banner .; fi
-if [ "${1:-}" = --tout ]; then exec "$outil/gitleaks" git --redact --verbose --no-banner .; fi
-exec "$outil/gitleaks" git --redact --verbose --no-banner --log-opts='HEAD --not --remotes=origin' .
+if [ "${1:-}" = --ci ]; then exec "$outil/gitleaks" git --redact --no-banner --ignore-gitleaks-allow .; fi
+if [ "${1:-}" = --tout ]; then exec "$outil/gitleaks" git --redact --verbose --no-banner --ignore-gitleaks-allow .; fi
+exec "$outil/gitleaks" git --redact --verbose --no-banner --ignore-gitleaks-allow --log-opts='HEAD --not --remotes=origin' .

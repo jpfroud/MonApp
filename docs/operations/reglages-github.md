@@ -6,7 +6,7 @@ Pour le propriétaire du dépôt. Cinq gestes, dans l’ordre, environ dix minut
 
 ## 1. Faire entrer la v3
 
-Ouvrir la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5). En bas, choisir **Create a merge commit** (surtout pas « Squash »), puis **Merge pull request** et **Confirm merge**. Ne pas supprimer la branche ensuite.
+Ouvrir la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5). Vérifier en bas que **CI Success** est vert ; sinon, attendre. Ensuite, choisir **Create a merge commit** (surtout pas « Squash »), puis **Merge pull request** et **Confirm merge**. Ne pas supprimer la branche ensuite.
 
 ## 2. L’appeler `main`
 
@@ -14,8 +14,9 @@ Ouvrir les [branches](https://github.com/jpfroud/MonApp/branches). Sur la ligne 
 
 ## 3. La protéger
 
-1. Ouvrir [ce fichier](https://github.com/jpfroud/MonApp/raw/codex/canevif-suite-v3/docs/operations/regle-main.json) et l’enregistrer (Ctrl + S).
-2. Ouvrir les [règles](https://github.com/jpfroud/MonApp/settings/rules), puis **New ruleset**, **Import a ruleset**, choisir ce fichier, et **Create** en bas de page.
+1. Ouvrir [ce fichier](https://github.com/jpfroud/MonApp/raw/main/docs/operations/regle-main.json) et l’enregistrer (Ctrl + S).
+2. Ouvrir les [règles](https://github.com/jpfroud/MonApp/settings/rules), puis **New ruleset**, **Import a ruleset**, choisir ce fichier.
+3. Avant **Create**, vérifier : **Active** ; aucune ligne dans **Bypass list** ; cible **Default** ; **Require status checks** avec **CI Success** et **Require branches to be up to date** cochés.
 
 Désormais, rien n’entre dans `main` sans une CI entièrement verte. **Ce geste allume aussi la fusion automatique des correctifs.** L’option « Allow auto-merge » de GitHub n’est pas nécessaire : la laisser éteinte.
 
@@ -35,8 +36,9 @@ Dans **Actions**, ouvrir [Surveillance quotidienne](https://github.com/jpfroud/M
 
 ## Ce qui change ensuite
 
-- Une session ouvrira une nouvelle PR de `codex/canevif-suite-v3` vers `main` pour la suite du travail. Vous la fusionnez quand vous voulez, toujours avec **Create a merge commit**.
+- Une session ouvrira une nouvelle PR de `codex/canevif-suite-v3` vers `main` pour la suite du travail. Vous la fusionnez avec **Create a merge commit**, une fois la CI verte. Si un correctif est entré entre-temps, GitHub demande d’abord de la mettre à jour, puis rejoue la CI.
 - Vous recevez les mises à jour mineures et majeures sous forme de PR à accepter. Les correctifs entrent seuls.
+- Si GitHub Actions tombe en panne et qu’il faut agir : [règles](https://github.com/jpfroud/MonApp/settings/rules), passer **Enforcement status** à **Disabled**, puis le remettre aussitôt après.
 - Les anciennes PR nº 2 et 6 peuvent être fermées.
 
 Règles complètes : [mises à jour et surveillance](mises-a-jour.md).
