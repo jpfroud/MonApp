@@ -24,7 +24,7 @@ const { playRandomly, randomScene } = await import('../../tests/browser/random-p
 const installed = [globSync('/opt/pw-browsers/chromium_headless_shell-*/*/chrome-headless-shell').sort().at(-1), '/opt/pw-browsers/chromium'].find(path => path && existsSync(path));
 const [first, last = first] = values.graines.split('-').map(Number);
 const runs = engines.flatMap(engine => values.objets.split(',').map(Number).flatMap(count => Array.from({ length: (last - first + 1) * Number(values.fois) }, (_, at) => ({ engine, count, seed: first + at % (last - first + 1) }))));
-mkdirSync('.local', { recursive: true });
+mkdirSync('.local/hasard-images', { recursive: true });
 const only = values.seulement && new Set(values.seulement.split(',').flatMap(part => { const [from, to = from] = part.split('-').map(Number); return Array.from({ length: to - from + 1 }, (_, at) => from + at); }));
 
 async function play(base, run, only) {
@@ -42,7 +42,7 @@ async function play(base, run, only) {
     const { board } = await answer.json();
     await page.goto(`/?board=${board.id}`);
     await page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor();
-    result = await playRandomly(page, { seed: run.seed, steps: Number(values.gestes), round: Number(values.tour), slow: Number(values.lent), boardId: board.id, only,
+    result = await playRandomly(page, { seed: run.seed, steps: Number(values.gestes), round: Number(values.tour), slow: Number(values.lent), boardId: board.id, only, pictures: `.local/hasard-images/${run.engine}-${run.count}-${run.seed}`,
       log: line => { lines.push(line); if (values.journal) console.log(line); } });
   } catch (error) { result = { problems: [{ kind: 'ouverture', detail: error.message.slice(0, 500) }], slowest: {}, done: 0 }; }
   await Promise.race([browser.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);

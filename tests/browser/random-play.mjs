@@ -3,6 +3,7 @@
  * Les places, tailles, angles et zooms sont quelconques, jamais ronds : c’est ce qui manquait aux parcours écrits à la main.
  * Essai court : random-gestures.spec.mjs. Longue durée, à la main : scripts/agent/hasard.mjs.
  */
+import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 
 /** Tirages d’une graine. Chaque geste a les siens : en retirer un ne change pas les autres. */
@@ -63,8 +64,10 @@ export function plainPng(width, height, [red, green, blue]) {
 export function randomScene(seed, count, { span = Math.max(500, Math.sqrt(count) * 160), extremes = true } = {}) {
   const roll = dice(seed);
   const objects = [];
+  // Un seul objet perdu au loin fait dézoomer au plus petit : un tableau sur quatre seulement en a.
+  const far = extremes && roll.chance(0.25) ? 0.03 : 0;
   const size = () => roll.weighted([[8, () => roll.between(40, 320)], [extremes ? 1 : 0, () => roll.between(0.3, 12)], [extremes ? 1 : 0, () => roll.between(1200, 7000)]])();
-  const place = () => roll.chance(extremes ? 0.03 : 0) ? roll.pick([-1, 1]) * roll.between(1e5, 9e7) : roll.between(-span, span);
+  const place = () => roll.chance(far) ? roll.pick([-1, 1]) * roll.between(1e5, 9e7) : roll.between(-span, span);
   const style = () => ({ ...(roll.chance(0.5) && { fill: roll.pick(paints) }), ...(roll.chance(0.2) && { opacity: roll.next() }), ...(roll.chance(0.2) && { stroke: roll.pick(paints), strokeWidth: roll.between(0, 32) }),
     ...(roll.chance(0.2) && { fontSize: roll.between(1, 140) }), ...(roll.chance(0.2) && { textAlign: roll.pick(['left', 'center', 'right']), fontWeight: roll.pick(['normal', 'bold']) }) });
   const line = type => {
@@ -106,8 +109,10 @@ export function randomScene(seed, count, { span = Math.max(500, Math.sqrt(count)
     const others = objects.filter(({ type, x, y }) => ['sticky', 'rect', 'ellipse', 'card'].includes(type) && Math.max(Math.abs(x), Math.abs(y)) < 1e5);
     if (others.length > 2 && roll.chance(0.12) && objects.length < count) {
       const [from, to] = [roll.pick(others), roll.pick(others)];
-      if (from.id !== to.id) objects.push({ ...line('connector'), id: roll.id(), x: from.x + from.w / 2, y: from.y + from.h / 2, w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y),
-        points: [{ x: 0, y: 0 }, { x: to.x + to.w / 2 - from.x - from.w / 2, y: to.y + to.h / 2 - from.y - from.h / 2 }], fromId: from.id, toId: to.id, lineAnchors: roll.pick(['center', 'outline']) });
+      const [start, end] = [from, to].map(({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 }));
+      const [x, y] = [Math.min(start.x, end.x), Math.min(start.y, end.y)];
+      if (from.id !== to.id) objects.push({ ...line('connector'), id: roll.id(), x, y, w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y),
+        points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }], fromId: from.id, toId: to.id, lineAnchors: roll.pick(['center', 'outline']) });
     }
   }
   return objects;
@@ -143,8 +148,8 @@ const readPage = page => page.evaluate(() => {
 /** Ce qui compte d’un objet. Un champ vide, absent ou à sa valeur d’origine dit la même chose. */
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
-const resting = { text: { fontSize: 23 }, frame: { fontSize: 14, stroke: '#cfd2e4' }, pen: { stroke: '#33404b', strokeWidth: 3 }, line: { strokeWidth: 2.5 }, arrow: { strokeWidth: 2.5 }, connector: { strokeWidth: 2.5 } };
-const usual = (key, value, type) => value === resting[type]?.[key] || ['normal', 'solid', 'straight'].includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
+const resting = { text: { fontSize: 23 }, frame: { fontSize: 14, stroke: '#cfd2e4', strokeWidth: 1 }, pen: { stroke: '#33404b', strokeWidth: 3 }, line: { strokeWidth: 2.5 }, arrow: { strokeWidth: 2.5 }, connector: { strokeWidth: 2.5 } };
+const usual = (key, value, type) => value === resting[type]?.[key] || ['normal', 'solid', 'straight'].includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || key === 'opacity' && value === 1 || value === null || value === undefined || value === '' || value === false || key === 'lineAnchors' && value === 'center' || key === 'lineStartArrow' && value === 'none' || key === 'rotation' && value === 0 || key === 'tags' && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
 /** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. La hauteur d’un texte suit son contenu. */
@@ -167,6 +172,27 @@ export function differences(expected, actual, { sameIds = true } = {}) {
   return found;
 }
 
+/** Le tableau tel qu’il est peint, en points bruts. */
+const painted = page => page.evaluate(() => {
+  const canvas = document.querySelector('[data-testid="board-canvas"]');
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  let text = '';
+  for (let from = 0; from < data.length; from += 32_768) text += String.fromCharCode(...data.subarray(from, from + 32_768));
+  return { width: canvas.width, height: canvas.height, data: btoa(text) };
+});
+/** Carrés de 20 points dont l’image a nettement changé. */
+function changedSquares(before, after) {
+  if (before.width !== after.width || before.height !== after.height) return [];
+  const [first, second] = [before, after].map(({ data }) => Buffer.from(data, 'base64'));
+  const squares = new Map();
+  for (let at = 0; at < first.length; at += 4) {
+    if (Math.abs(first[at] - second[at]) + Math.abs(first[at + 1] - second[at + 1]) + Math.abs(first[at + 2] - second[at + 2]) < 120) continue;
+    const key = `${Math.floor(at / 4 % before.width / 20) * 20},${Math.floor(at / 4 / before.width / 20) * 20}`;
+    squares.set(key, (squares.get(key) ?? 0) + 1);
+  }
+  return [...squares].filter(([, count]) => count > 60).map(([key]) => key);
+}
+
 export class Defect extends Error {
   constructor(kind, detail) { super(`${kind} : ${detail}`); this.kind = kind; }
 }
@@ -177,9 +203,9 @@ const answerLimit = 20_000;
 
 /**
  * Joue `steps` gestes. `slow` : durée au-delà de laquelle une réponse de la page est un défaut.
- * `only` : ne jouer que ces gestes, pour réduire un défaut trouvé. `log` reçoit chaque geste avant qu’il parte.
+ * `pictures` : début du chemin où garder les images différentes. `only` : ne jouer que ces gestes, pour réduire un défaut trouvé. `log` reçoit chaque geste avant qu’il parte.
  */
-export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, log = () => {}, start }) {
+export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, log = () => {}, start, pictures }) {
   const problems = [];
   const wire = [];
   let trail;
@@ -381,10 +407,26 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
       const lost = differences(after, again, { sameIds: false });
       if (lost.length) note('rétablir ne revient pas à la fin', `gestes ${from} à ${step}, ${undone} annulations, ${redone} rétablissements, avant → après :\n${lost.slice(0, 6).join('\n')}\nannoncé : ${said.join(' | ')}`);
     }
-    // L’historique repart de zéro : la page se recharge, et doit retrouver le tableau.
+    // L’historique repart de zéro : la page se recharge, et doit retrouver le tableau, peint de la même façon.
+    await page.mouse.move(box.x + box.width - 4, box.y + 4);
+    await page.waitForTimeout(700);
+    const [shown, view] = [await answer(painted(page), 'image'), (await answer(readPage(page), 'lecture'))?.view];
+    const picture = pictures && await page.screenshot();
     await page.reload();
     await page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor({ timeout: 20_000 });
     base = await agree(`rechargé après ${step}`);
+    const same = (await answer(readPage(page), 'lecture'))?.view;
+    log(`    vue ${JSON.stringify(view)} → ${JSON.stringify(same)}`);
+    if (view && same && Math.abs(view.zoom - same.zoom) < 1e-9 && Math.hypot(view.x - same.x, view.y - same.y) < 0.01) {
+      let squares = [];
+      // Les polices et les images arrivent après la page.
+      for (let wait = 0; wait < 6; wait++) { await page.waitForTimeout(400); squares = changedSquares(shown, await answer(painted(page), 'image')); if (!squares.length) break; }
+      log(`    image comparée, ${squares.length} carrés différents`);
+      if (squares.length) {
+        note('image différente après rechargement', `gestes ${from} à ${step}, zoom ${view.zoom}, ${squares.length} carrés : ${squares.slice(0, 12).join(' ')}`);
+        if (pictures) { writeFileSync(`${pictures}-${step}-avant.png`, picture); writeFileSync(`${pictures}-${step}-apres.png`, await page.screenshot()); }
+      }
+    }
   };
   try {
     for (let step = 0; step < steps; step++) {
