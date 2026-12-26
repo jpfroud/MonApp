@@ -108,3 +108,5 @@ Mineurs laissés : `installer.ps1` suit toute redirection HTTPS ; à la premièr
 **Second gel, `88680056`.** Il contient aussi EXC-07 et les corrections de deux essais, `pod-relay` et `window-scrollbars`, dont le lot 87 a établi la cause : l’essai, pas le produit.
 
 **Troisième gel, `f6d2ffe7`.** Seul changement : la liste d’EXC-07 passe dans un fichier de données. Le contrôle des accès à la base y prenait le nom du paquet `sqlite` pour du code, et la passe du second gel était rouge pour cela.
+
+**Quatrième gel, `2521c7e5`.** La passe du troisième, `51944163515`, était verte partout sauf un parcours, sous les trois moteurs : l’essai des ascenseurs n’attendait qu’un téléchargement, alors que l’export en PowerPoint modifiable refuse, avec un message, un tableau qui contient des flèches. Essai corrigé, produit inchangé. Le script Linux retire aussi `canevif-cles-script`.
