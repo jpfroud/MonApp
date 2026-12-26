@@ -97,6 +97,55 @@ test('typing goes on through a short cut, in a note, a line and a table cell', a
   });
 });
 
+test('a cell left during a cut gives its text back once, and the page asks before closing on unsaved words', async ({ browser }) => {
+  const line = { id: newId(), type: 'connector', x: -400, y: 150, w: 360, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 360, y: 0 }], text: 'lien' };
+  const table = { id: newId(), type: 'table', x: 60, y: -120, w: 300, h: 120, text: serializeTableText([['a', 'b'], ['c', 'd']]) };
+  await visiting(browser, { objects: [line, table] }, async ({ board, guest, object, stage }) => {
+    const warns = () => guest.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    const cut = async () => {
+      board.hooks.refuseLive = true;
+      board.liveSockets.at(-1).destroy();
+      await expect(live(guest)).toHaveCount(0);
+    };
+    const back = async () => {
+      board.hooks.refuseLive = false;
+      await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+    };
+    // Étiquette de ligne : tapée avant la coupure, encore ouverte.
+    await stage.click(-300, 150);
+    await guest.keyboard.press('Enter');
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type(' coupé');
+    await cut();
+    await expect.poll(warns).toBe(true);
+    await back();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await object(line.id)).text).toBe('lien coupé');
+    await expect.poll(warns).toBe(false);
+
+    const cell = guest.getByTestId('table-cell-editor');
+    await stage.click(135, -90);
+    await stage.dblclick(135, -90);
+    await guest.keyboard.press('ControlOrMeta+End');
+    await cut();
+    await guest.keyboard.type(' début');
+    await expect.poll(warns).toBe(true);
+    await guest.keyboard.press('Tab');
+    await expect(lost(guest)).toHaveValue('a début');
+    // De retour dans la cellule : ce que le tableau porte vraiment, pas le texte rendu.
+    await guest.keyboard.press('Shift+Tab');
+    await expect(cell).toHaveValue('a');
+    await back();
+    await button(guest, 'Fermer le brouillon').click();
+    await stage.dblclick(135, -90);
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type(' revu');
+    await guest.keyboard.press('Tab');
+    await expect.poll(async () => (await object(table.id)).text).toContain('a revu');
+    await expect(lost(guest)).toHaveCount(0);
+  });
+});
+
 test('a link withdrawn during a cut gives the text back and saves nothing', async ({ browser }) => {
   const first = note('Avant', -80, -80);
   const board = await visitorBoard(browser, { objects: [first] });

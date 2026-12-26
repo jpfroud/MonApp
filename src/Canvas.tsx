@@ -5295,7 +5295,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const kept = Boolean(props.notePermissions || props.onDraftKept);
       if (!kept) keepDraft(editing.current);
       stopEditing(kept);
-    }
+    } else if (editing.current && !editing.current.rich && heldByCut(editing.current)) notifyRichDraftDirty(true);
   }, [props.tool, props.canEdit, props.writingReturns]);
   // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
   useEffect(() => {
@@ -7629,7 +7629,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
-    notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
+    notifyRichDraftDirty(Boolean(next && (rich ? rich.saving || richDraftChanged(next, rich) : heldByCut(next))));
+  }
+
+  /** Texte simple d’un invité, tapé pendant une coupure : quitter la page le perdrait. */
+  function heldByCut({ object, value }: Edit) {
+    const { canEdit, writingReturns, onDraftKept } = current.current;
+    return !canEdit && Boolean(writingReturns && onDraftKept) && value !== (object.text ?? '');
   }
 
   function notifyRichDraftDirty(dirty: boolean) {
