@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 const canvasOf = page => page.getByTestId('board-canvas');
 const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
 
-export async function enter(person, board, again = false) {
+export async function enter(person, board, again = false, tries = 2) {
   const { page } = person;
   if (person.visitor) {
     for (let left = 8; ; left--) try { if (again) await page.reload({ timeout: 60_000 }); else await page.goto(person.address, { timeout: 60_000 }); break; } catch (error) { if (!left) throw error; await page.waitForTimeout(1500); }
@@ -20,7 +20,9 @@ export async function enter(person, board, again = false) {
   }
   // Une ouverture qui n’aboutit pas propose de réessayer : la personne le fait.
   const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
-  for (const limit = Date.now() + 60_000; !await canvasOf(page).isVisible() && Date.now() < limit; await page.waitForTimeout(500)) if (await retry.isVisible()) await retry.click().catch(() => {});
+  for (const limit = Date.now() + 30_000; !await canvasOf(page).isVisible() && Date.now() < limit; await page.waitForTimeout(500)) if (await retry.isVisible()) await retry.click().catch(() => {});
+  // Page restée blanche, son programme n’ayant pas pu venir : la personne recharge.
+  if (tries > 0 && !await canvasOf(page).isVisible() && !await page.evaluate(() => document.querySelector('#root')?.childElementCount).catch(() => 0)) { person.blank = (person.blank ?? 0) + 1; return enter(person, board, true, tries - 1); }
   await expect(canvasOf(page)).toBeVisible();
   await expect(live(page)).toBeAttached({ timeout: 60_000 });
   await page.evaluate(() => window.storm.watch());
@@ -74,6 +76,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     });
     person.page.on('request', request => { if (person.visitor && request.method() === 'POST') sent.push([Date.now() - start, 'post', request.url().replace(server.origin, ''), request.postDataJSON?.()]); });
     person.page.on('response', async response => { if (person.visitor && response.request().method() === 'POST') sent.push([Date.now() - start, 'answer', response.status(), await response.text().then(text => text.slice(0, 600), () => '?')]); });
+    person.page.on('requestfailed', request => { const { pathname } = new URL(request.url()); if (!pathname.startsWith('/api/')) note(person.name, 'missing', { text: `${pathname} ${request.failure()?.errorText}` }); });
     person.page.on('pageerror', error => note(person.name, 'pageerror', { text: String(error.stack ?? error).slice(0, 600) }));
     person.page.on('dialog', dialog => { note(person.name, 'dialog', { text: dialog.message() }); void dialog.accept().catch(() => {}); });
     await person.context.addInitScript(watchFrames);
@@ -339,7 +342,8 @@ export function judge({ people, result, history, stored, initial }) {
     if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && /(?:^|\s)\S$/u.test(text) && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
     const undone = result.journal.some(other => other.who === who && other.kind === 'undo' && other.at >= at);
     const sent = result.frames[who].some(([, way, ...rest]) => ['>', 'post'].includes(way) && holds(JSON.stringify(rest), mark));
-    if (!told && undone && !sent && !person.visitor) { notes.push(`« ${full} » de ${who} annulé avant son envoi`); continue; }
+    const taken = result.frames[who].some(([, way, message]) => way === '>' && (message.op ? [message.op] : message.operations ?? []).some(op => op?.kind === 'update' && holds(op.expectedText ?? '', mark) && typeof op.patch?.text === 'string' && !holds(op.patch.text, mark)));
+    if (!told && undone && (!sent || taken) && !person.visitor) { notes.push(`« ${full} » de ${who} annulé avant son envoi`); continue; }
     const later = result.said[who].filter(([time]) => time > at - 4000 && time < at + 20_000).map(([, text]) => text);
     (told ? notes : problems).push(`« ${full} » de ${who} (${kind}, ${at} ms) jamais enregistré${told ? ', rendu à son auteur' : ` ; la page a dit : ${JSON.stringify(later)}`}`);
   }
