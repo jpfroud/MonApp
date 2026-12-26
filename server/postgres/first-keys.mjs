@@ -89,8 +89,8 @@ export async function inCluster(env, { account = '/var/run/secrets/kubernetes.io
       data: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Buffer.from(value).toString('base64')])) });
     for (let turn = 1; ; turn++) {
       const status = await send(body).catch(error => error.code ?? 'sans réponse');
-      if (status === 201) return say(`Secret ${name} créé.`);
-      if (status === 409) return say(`Secret ${name} déjà là : gardé.`);
+      if (status === 201) return say(`Secret ${name} créé.`); // hors traduction : journal du Job, lu par l’exploitation
+      if (status === 409) return say(`Secret ${name} déjà là : gardé.`); // hors traduction : journal du Job, lu par l’exploitation
       // Le réseau d’un pod neuf met parfois quelques secondes à s’ouvrir.
       if (turn === 6 || (typeof status === 'number' && status < 500 && status !== 429)) throw new Error(`Secret ${name} refusé par le cluster : ${status}.`);
       await pause(patience * turn);
