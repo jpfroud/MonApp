@@ -42,7 +42,9 @@ export const latePrivateWriting = (code = 'text_private_workshop') => new Reques
 
 /** Un message que sa page a marqué « écrit en privé » donne-t-il un texte à lire ? */
 export const writesLate = ({ type, op, operations = [op] }) => type === 'op-rich-cell' || type === 'op-rich-text'
-  || Array.isArray(operations) && operations.some(item => item?.kind === 'update' && writtenFields.some(field => filled(item.patch?.[field])));
+  || Array.isArray(operations) && operations.some(item => item?.kind === 'update' && item.patch
+    // Un changement de style joint parfois le contenu tel que sa page l’a lu : il ne donne rien de nouveau à lire.
+    && writtenByUpdate({ text: item.expectedText, tableFields: item.expectedTableFields?.fields }, item.patch));
 
 export const preparedPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : vos notes préparées restent privées. Révélez-les quand il sera terminé.');

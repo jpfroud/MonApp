@@ -65,3 +65,56 @@ for (const leaves of [false, true]) test(`une cellule écrite en privé et arriv
     await expect.poll(() => received.some(raw => raw.includes('Un secret!'))).toBe(true);
   } finally { await context.close(); }
 });
+
+test('une cellule écrite en privé, gardée par la page puis envoyée après un rechargement, ne se montre pas non plus', async ({ page }) => {
+  let cut = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    const server = route.connectToServer();
+    // Ce qui part se perd, comme sur une liaison coupée que la page n’a pas encore vue tomber.
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => route.send(raw));
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Rechargée', objects: [{ id: randomUUID(), ...item }] } })).json();
+  const path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
+  await expect(page.getByText('Mode privé', { exact: false }).first()).toBeVisible();
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const at = (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+  await page.mouse.dblclick(...at(-100, -50));
+  await page.keyboard.press('End');
+  await page.keyboard.type(' secret');
+  cut = true;
+  await page.mouse.click(...at(420, 300));
+  await page.waitForTimeout(600);
+  await page.goto('about:blank');
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  cut = false;
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.getByRole('dialog').filter({ hasText: late })).toContainText('secret');
+  expect(JSON.stringify((await (await page.request.get(path)).json()).objects)).not.toContain('secret');
+});
+
+test('un stockage local qui ne répond plus ne retient pas l’enregistrement', async ({ page }) => {
+  await registerByApi(page, 'Anne Écrit');
+  const id = randomUUID();
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Stockage muet', objects: [{ id, type: 'sticky', text: '', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  await openAtStartView(page, board.id);
+  await page.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    // La base reste occupée par une écriture qui ne finit jamais, comme un moteur de stockage bloqué.
+    IDBDatabase.prototype.transaction = function (stores, mode, ...rest) {
+      const opened = Reflect.apply(transaction, this, [stores, mode, ...rest]);
+      if (mode === 'readwrite' && this.name === 'canevif-drafts') {
+        const hold = () => { const store = opened.objectStore(opened.objectStoreNames[0]); store.count().onsuccess = hold; };
+        hold();
+      }
+      return opened;
+    };
+  });
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByTestId('board-canvas').press('ArrowRight');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].x, { timeout: 10_000 }).toBeGreaterThan(-80);
+});

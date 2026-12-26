@@ -3436,6 +3436,9 @@ function hasSelectedFrameContents(selection: readonly BoardObject[], state: Sync
   return frameIds.size > 0 && projectObjects(state).some(object => object.frameParentId != null && frameIds.has(object.frameParentId));
 }
 
+/** Attente du brouillon local avant d’envoyer quand même. */
+const draftPatience = 3000;
+
 /** Texte refusé parce qu’il a été écrit en privé : le renvoyer de soi-même le montrerait après la manche. */
 const heldPrivate = (code?: string) => code === 'text_private_workshop';
 
@@ -3803,6 +3806,7 @@ function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
     }
     for (const operation of entry.operations) {
       addPending(state, operation, getProjectedObject(state, operationObjectId(operation)));
+      if (entry.privateRound) state.privateWrites.add(operation.id);
       state.draftStatus.set(operation.id, 'saved');
       state.recovered.add(operation.id);
       if (entry.requiresRowFormulas) state.formulaDrafts.add(operation.id);
@@ -6154,7 +6158,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } else {
         const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge'
           : isTextBackgroundEdit(op) ? 'op-text-background' : 'op';
-        connection.send(JSON.stringify({ type, op: gridOrderMessage(op), draftScope: state.draftScope, ...(type === 'op' && state.privateWritesKnown && state.privateWrites.has(op.id) && { privateRound: true }) }));
+        connection.send(JSON.stringify({ type, op: gridOrderMessage(op), draftScope: state.draftScope, ...((type === 'op' || documentMerge) && state.privateWritesKnown && state.privateWrites.has(op.id) && { privateRound: true }) }));
         state.sent.add(op.id);
         if (diagramMove) state.diagramMovesSent.add(op.id);
         if (frameDrop) state.frameDropsSent.add(op.id);
@@ -8767,9 +8771,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (outbox) {
       const entries = batchId
-        ? [{ id: batchId, atomic: true, operations }]
-        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation] }));
+        ? [{ id: batchId, atomic: true, operations, privateRound: sync.privateRound }]
+        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound }));
       const finishWriting = (saved: boolean) => {
+        window.clearTimeout(late);
         if (sync.outbox !== outbox || !sync.writeAllowed || sync.terminal) return;
         for (const operation of operations) {
           if (sync.draftStatus.get(operation.id) !== 'writing') continue;
@@ -8779,6 +8784,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!saved) warnDraftStorage();
         dispatchPending();
       };
+      // Un stockage local qui ne répond plus ne retient pas l’envoi : le serveur, lui, peut enregistrer.
+      const late = window.setTimeout(() => finishWriting(false), draftPatience);
       void outbox.append(entries).then(() => finishWriting(true), () => finishWriting(false));
     } else dispatchPending();
     refresh();
@@ -13773,6 +13780,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (edits.length === 1 && text && free && place && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
         && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === place.row && cell.column === place.column)) {
         const { row, column } = place;
+        // La cellule se rouvre sur le contenu enregistré : sinon la correction se comparerait au texte refusé et passerait pour un conflit.
+        if (sync.objectsDirty) publishScene();
         // Deux refus peuvent arriver avant le prochain rendu.
         latestOpenedCells.current = { id, anchor: { row, column }, focus: { row, column }, refused: text };
         setOpenedCells(latestOpenedCells.current);

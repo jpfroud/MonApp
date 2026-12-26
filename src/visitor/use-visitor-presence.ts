@@ -225,7 +225,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       } else if (message.type === 'visitor-typing-rule') {
         typing.setPrivate(message.private);
         typing.applyPolicy(message.epoch);
-        if (message.private) typing.clear();
+        if (message.private) { typing.clear(); motions.clear(); }
       } else if (message.type === 'visitor-motions') {
         replacement.current = message.revision;
         motions.receive(message);

@@ -26,6 +26,16 @@ test('un arrêt du serveur rend à chacun le débit de sa durée, une seule fois
   assert.equal(taken(quiet), 0, 'même pour une liaison restée silencieuse depuis');
   const late = standstill.account();
   assert.equal(taken(late), 0);
+  // De petits arrêts espacés ne s’additionnent pas pour une liaison silencieuse.
+  const silent = standstill.account();
+  for (let stop = 0; stop < 5; stop++) {
+    time += 3000;
+    for (let step = 0; step < 110; step++) { standstill.beat(); time += 100; }
+  }
+  time += 2000;
+  assert.ok(taken(silent) <= 252, 'seul le dernier arrêt compte');
+  standstill.beat();
+  for (let step = 0; step < 110; step++) { time += 100; standstill.beat(); }
   time += 3_600_000;
   assert.equal(taken(late), 7200, 'une heure d’arrêt n’ouvre pas la porte à un flot sans fin');
 });

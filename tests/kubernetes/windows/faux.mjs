@@ -64,6 +64,7 @@ function remains(place, rest) {
     say(Object.keys(listed).filter(one => wanted.includes(listed[one]) && tls(one)).map(one => `${kind}/${one}\n`).join(''));
     return true;
   }
+  if (verb === 'get' && kind === 'persistentvolumeclaim' && name === '-l') { say(there.volumes.filter(one => one !== there.sansEtiquette).map(one => `persistentvolumeclaim/${one}\n`).join('')); return true; }
   if (verb === 'get' && kind === 'persistentvolumeclaim' && name === '-o') { say(there.volumes.map(one => `persistentvolumeclaim/${one}\n`).join('')); return true; }
   if (verb === 'get' && kind === 'persistentvolume') { say({ items: there.volumes.map(one => ({ metadata: { name: `disque-${one}` }, spec: { persistentVolumeReclaimPolicy: cluster.garde ?? 'Delete', claimRef: { namespace: place, name: one } } })) }); return true; }
   if (verb === 'delete' && (listed || kind === 'persistentvolumeclaim')) {

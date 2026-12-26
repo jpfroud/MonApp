@@ -10,6 +10,8 @@ export interface DraftEntry {
   operations: BoardOperation[];
   requiresRowFormulas?: boolean;
   requiresRowRelations?: boolean;
+  /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
+  privateRound?: boolean;
 }
 
 interface DraftRecord {
@@ -138,20 +140,21 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
 }
 
 function decodeEntry(raw: string, id: string): DraftEntry {
-  const value: { atomic?: unknown; operations?: unknown } = JSON.parse(raw);
+  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown } = JSON.parse(raw);
+  const mark = value?.privateRound === true && { privateRound: true };
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
     throw new Error(t('Brouillon local invalide.'));
   }
   const first = value.operations[0] as { kind?: unknown } | null | undefined;
   if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
-    return { id, atomic: true, operations: atomicLifecycleOperations(value.operations, first.kind) };
+    return { id, atomic: true, operations: atomicLifecycleOperations(value.operations, first.kind), ...mark };
   }
   const operations = value.operations.map(operationInput);
   if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
     (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
     throw new Error(t('Opérations locales invalides.'));
   }
-  return { id, atomic: value.atomic, operations };
+  return { id, atomic: value.atomic, operations, ...mark };
 }
 
 async function deleteDrafts(ranges: readonly IDBKeyRange[]) {
@@ -283,9 +286,9 @@ export class BoardOutbox {
   private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
     this.access?.assertCurrent();
     const scope = this.scopeFor(version);
-    return Promise.all(entries.map(async ({ id, atomic, operations }) => {
+    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound }) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ atomic, operations }));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
       return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext };

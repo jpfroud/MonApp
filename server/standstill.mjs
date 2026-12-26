@@ -15,12 +15,15 @@ export function createStandstill(perSecond, now = () => performance.now()) {
   let past = 0;
   /** Jusqu’à quand le dernier arrêt explique encore un message en retard. */
   let until = -Infinity;
+  /** Arrêts trop anciens pour compter encore, même pour une liaison restée silencieuse depuis. */
+  let forgotten = 0;
   const missed = time => { const gap = time - beatAt; return gap >= noticed ? gap : 0; };
   return {
     /** À appeler régulièrement, bien plus souvent que `noticed`. */
     beat() {
       const time = now();
       const gap = missed(time);
+      if (gap && beatAt >= until) forgotten = past;
       if (gap) until = time + lasting;
       past += gap;
       beatAt = time;
@@ -32,7 +35,8 @@ export function createStandstill(perSecond, now = () => performance.now()) {
       const time = now();
       const gap = missed(time);
       const total = past + gap;
-      if (!gap && time >= until) Object.assign(account, { seen: total, credit: 0 });
+      const old = !gap && time >= until ? total : gap && beatAt >= until ? past : forgotten;
+      if (account.seen < old || !gap && time >= until) Object.assign(account, { seen: old, credit: 0 });
       account.credit += Math.min(longest, total - account.seen) * perSecond / 1000;
       account.seen = total;
       if (account.credit < 1) return false;

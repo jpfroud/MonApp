@@ -113,7 +113,8 @@ if [ -d /de/userdata ]; then
   # A part : dans echo, une lecture manquee passerait pour une reponse vide.
   cotes=$(find /de -mindepth 1 -maxdepth 1 -name '.avant-*' | wc -l); echo "cotes=$cotes"
 fi
-if [ -e /de/visitor-link-key ]; then cle=$(sha256sum < /de/visitor-link-key | cut -c1-64); echo "cle=$cle"; fi
+if [ -e /de/visitor-link-key ] && [ ! -s /de/visitor-link-key ]; then echo cle=vide
+elif [ -e /de/visitor-link-key ]; then cle=$(sha256sum < /de/visitor-link-key | cut -c1-64); echo "cle=$cle"; fi
 echo etat=lu
 '@
 # Un retour complet remplace l'ancienne base par celle d'aujourd'hui, et met de côté ce qu'elle contenait : l'effacement le compte ensuite.
@@ -144,6 +145,9 @@ function Effacer-Espace {
   Ranger-Espace -SansConseil
   $volumes = @(Noms-Poses @('persistentvolumeclaim') | Where-Object { $anciensVolumes -contains $_ })
   if (-not $volumes.Count) { Dire 'Aucun volume à l''ancien nom dans cet espace : il n''y a rien à effacer.'; return }
+  $connus = @(Noms-Poses @('persistentvolumeclaim', '-l', "app.kubernetes.io/name in ($ancienNom,$ancienNom-postgres,$ancienNom-postgres-sauvegarde)"))
+  $inconnus = @($volumes | Where-Object { $connus -notcontains $_ })
+  if ($inconnus.Count) { throw "Rien n'a été effacé : sans l'étiquette de Canevif, $($inconnus -join ', ') peut être à un autre programme. Le regarder, et l'effacer soi-même s'il ne sert plus." }
   $cites = Noms-Cites
   $servent = @($volumes | Where-Object { $cites -contains $_ })
   if ($servent.Count) { throw "Rien n'a été effacé : un programme se sert encore de $($servent -join ', ')." }
@@ -181,7 +185,7 @@ function Effacer-Espace {
     if ($avant.cle) {
       $cle = Kube @('-n', $espace, 'exec', "deployment/$nouveauNom", '-c', $nouveauNom, '--', 'node', '-p', "require('crypto').createHash('sha256').update(require('fs').readFileSync('/var/lib/canevif/visitor-link-key')).digest('hex')") -Tolerer
       if ($LASTEXITCODE -ne 0 -or $cle -ne $avant.cle) { throw 'Rien n''a été effacé : la clé des liens visiteurs de l''ancien volume n''est pas celle qui sert.' }
-    }
+    } else { $perdu += " Le volume « $ancienNom-data » ne contient pas de clé des liens visiteurs." }
   }
   # Lus avant la question : ensuite, rien ne doit plus manquer entre l'oubli du retour et l'effacement.
   $disques = @((Kube @('get', 'persistentvolume', '-o', 'json') | ConvertFrom-Json).items | Where-Object { $_ -and $_.spec.PSObject.Properties['claimRef'] -and $_.spec.claimRef.namespace -eq $espace -and $volumes -contains $_.spec.claimRef.name })
