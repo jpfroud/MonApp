@@ -1,6 +1,6 @@
 **Canevif est un tableau blanc collaboratif que votre équipe héberge elle-même.** Voici sa première version numérotée : [ce que l’on y fait, en images](https://github.com/jpfroud/MonApp#readme).
 
-*In English: a self-hosted collaborative whiteboard. On Windows with Docker Desktop, paste the line below in PowerShell. The interface is in English too. [README in English](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/README.en.md).*
+*In English: a self-hosted collaborative whiteboard. On Windows with Docker Desktop, paste the line below in PowerShell. The interface is in English too. [README in English](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/README.en.md).*
 
 ## Installer, ou mettre à jour
 
@@ -34,11 +34,11 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 - **Un guide d’utilisation** en français et en anglais, et une documentation rangée par public.
 - **Canevif est dans le domaine public**, par The Unlicense.
 
-[Toutes les nouveautés](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/CHANGELOG.md)
+[Toutes les nouveautés](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/CHANGELOG.md)
 
 ## Limites connues
 
-- **Avant un usage réel, une personne doit relire la sécurité** et accepter les [risques qui restent](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/docs/security/threat-model.md). Les relectures faites jusqu’ici l’ont été par des agents d’IA.
+- **Avant un usage réel, une personne doit relire la sécurité** et accepter les [risques qui restent](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/docs/security/threat-model.md). Les relectures faites jusqu’ici l’ont été par des agents d’IA.
 - **Une faille connue, haute, sans correctif** : CVE-2026-146838, dans la bibliothèque C de l’image. Les fichiers où elle se trouve sont retirés. Le propriétaire du projet l’accepte pour les versions 1.0.x, jusqu’au 24 mars 2027.
 - **Le système de l’image de PostgreSQL**, CentOS Stream 10, garde 17 failles, 16 hautes et une critique (CVE-2026-144304), que son éditeur n’a pas encore corrigées. Un agent les a lues une par une, sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe. La base n’est pas ouverte hors de Docker ou du cluster ; sur Kubernetes, vérifier que vos règles réseau sont appliquées.
 - **Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, un vrai Safari, un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA. Cette version n’a pas été essayée sur un vrai Docker Desktop.
@@ -63,6 +63,6 @@ Le guide donne les défauts connus et la taille d’installation mesurée.
 
 Vérifier soi-même, dans le dossier des fichiers : `sha256sum --strict -c SHA256SUMS.txt`.
 
-[Licence](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/LICENSE) · [Composants tiers](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/THIRD-PARTY-NOTICES.txt) · [Signaler une faille](https://github.com/jpfroud/MonApp/blob/88680056b49ae69cd849396a5dc902dd9dded8a8/SECURITY.md)
+[Licence](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/LICENSE) · [Composants tiers](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/THIRD-PARTY-NOTICES.txt) · [Signaler une faille](https://github.com/jpfroud/MonApp/blob/f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a/SECURITY.md)
 
-Commit 88680056b49ae69cd849396a5dc902dd9dded8a8
+Commit f6d2ffe7bb6fe4af87c4552e79ed5e162f34d12a
