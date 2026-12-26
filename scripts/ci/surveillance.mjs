@@ -125,9 +125,10 @@ const controls = {
   async preversion() {
     const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
     const releases = JSON.parse(run('gh', ['api', `repos/${repository}/releases?per_page=100`]).stdout)
-      .filter(release => !release.draft && /^recette-canevif-[0-9a-f]{7}$/u.test(release.tag_name)).sort((a, b) => b.published_at.localeCompare(a.published_at));
-    if (!releases[0]) failed('aucune préversion publiée');
-    const [{ tag_name: tag, assets }] = releases, zip = `canevif-essai-${tag.slice(-7)}.zip`;
+      .filter(release => !release.draft).sort((a, b) => b.published_at.localeCompare(a.published_at));
+    if (!releases[0]) failed('aucune version publiée');
+    // La plus récente, quel que soit son nom : si son paquet a changé de forme, le contrôle échoue au lieu d’en lire une ancienne.
+    const [{ tag_name: tag, assets }] = releases, zip = assets.map(file => file.name).find(name => /^canevif[\w.-]*\.zip$/u.test(name)) ?? failed(`paquet introuvable dans ${tag}`);
     const asset = async name => Buffer.from(await (await fetched((assets.find(file => file.name === name) ?? failed(`${name} manque à ${tag}`)).browser_download_url)).arrayBuffer());
     const [content, sums] = [await asset(zip), String(await asset('SHA256-TELECHARGEMENTS.txt'))];
     if (!sums.split('\n').includes(`${createHash('sha256').update(content).digest('hex')}  ${zip}`)) failed(`${zip} ne correspond pas à son empreinte`);

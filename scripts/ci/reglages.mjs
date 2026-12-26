@@ -1,6 +1,6 @@
 // Dit si les réglages GitHub attendus sont en place. Ne change rien. Marche à suivre : docs/operations/reglages-github.md.
 //   node scripts/ci/reglages.mjs            avec un compte gh du propriétaire, tout est lisible
-// Le jeton d’une passe GitHub ne lit que les trois premiers : les autres sont alors « illisibles », jamais supposés bons.
+// Le jeton d’une passe GitHub ne lit que les quatre premiers : les autres sont alors « illisibles », jamais supposés bons.
 import { fileURLToPath } from 'node:url';
 import { api, branchPath, protectedByGate, repository } from './github.mjs';
 
@@ -15,6 +15,7 @@ export function settings(read = api) {
     ['La branche de référence est main', repo.default_branch === 'main', `${site}/branches`],
     ['« CI Success » est exigé, sur une branche à jour', rules && protectedByGate(rules), `${site}/settings/rules`],
     ['La branche de référence ne peut être ni effacée ni réécrite', rules && has('deletion') && has('non_fast_forward'), `${site}/settings/rules`],
+    ['Signalement privé d’une faille', read('private-vulnerability-reporting', { missing: null, denied: null })?.enabled ?? null, `${site}/settings/security_analysis`],
     ['Alertes sur les dépendances', alerts, `${site}/settings/security_analysis`],
     ['Correctifs de sécurité automatiques', state('dependabot_security_updates'), `${site}/settings/security_analysis`],
     ['Détection de secrets', state('secret_scanning'), `${site}/settings/security_analysis`],

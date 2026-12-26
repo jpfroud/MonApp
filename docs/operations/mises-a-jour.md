@@ -25,6 +25,8 @@ Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, quand **toute** l
 | Images Docker, flux GitHub, Semgrep | Ce qui s’exécute, ou ce qui contrôle |
 | Tout cas douteux ou illisible | Pas de fusion sans certitude |
 
+Après une fusion automatique, `THIRD-PARTY-NOTICES.txt` garde les anciens numéros jusqu’à la prochaine mise à jour des mentions ; l’image, elle, le refait à chaque construction.
+
 Délai avant de proposer une version neuve : 7 jours pour un correctif, 14 pour une mineure, 30 pour une majeure, 3 pour une image. Un correctif de sécurité n’attend pas.
 
 La liste des paquets réservés est dans `scripts/ci/correctifs.mjs`. Pour savoir pourquoi une PR attend : **Actions**, **Fusion automatique des correctifs**, dernière passe. **Pour tout arrêter** : au même endroit, menu **…**, **Disable workflow**.
@@ -43,7 +45,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 | Dépendances | Tout le verrou, dépendances des dépendances comprises | |
 | Secrets | Tout l’historique | |
 | Analyse du code | `server` et `src`, avec Semgrep | |
-| Image reconstruite, dernière préversion, relais d’appels | Système, paquets et programme Node de l’image exacte | |
+| Image reconstruite, dernière version publiée, relais d’appels | Système, paquets et programme Node de l’image exacte | |
 | Base de données | PostgreSQL lui-même, et si une image plus récente existe | **Le système de l’image** : aucun outil gratuit ne lit les failles de CentOS Stream 9 |
 | Outils de la CI | Retard de Gitleaks, Trivy, pnpm et Node | |
 

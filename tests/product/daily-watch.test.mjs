@@ -87,10 +87,10 @@ test('une passe complète rouge et un réglage absent sont signalés, un réglag
   assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'failure' } }).points, ['passe-complete']);
   assert.deepEqual(report(clean(), { ...context, lastRun: { id: 3, conclusion: 'success' } }).points, []);
   const rule = JSON.parse(read('docs/operations/regle-main.json'));
-  const state = (rules, extra = {}) => settings(path => ({ '': { default_branch: 'main', ...extra }, 'rules/branches/main': rules, 'vulnerability-alerts': false })[path]).map(({ etat }) => etat);
-  assert.deepEqual(state(rule.rules), ['en place', 'en place', 'en place', ...Array(4).fill('illisible')], 'la règle à importer suffit');
+  const state = (rules, extra = {}) => settings(path => ({ '': { default_branch: 'main', ...extra }, 'rules/branches/main': rules, 'vulnerability-alerts': false, 'private-vulnerability-reporting': { enabled: true } })[path]).map(({ etat }) => etat);
+  assert.deepEqual(state(rule.rules), ['en place', 'en place', 'en place', 'en place', ...Array(4).fill('illisible')], 'la règle à importer suffit');
   assert.deepEqual(state([]).slice(0, 3), ['en place', 'à faire', 'à faire']);
-  assert.deepEqual(state(rule.rules, { security_and_analysis: { secret_scanning: { status: 'enabled' } } }).slice(3), ['à faire', 'illisible', 'en place', 'illisible']);
+  assert.deepEqual(state(rule.rules, { security_and_analysis: { secret_scanning: { status: 'enabled' } } }).slice(4), ['à faire', 'illisible', 'en place', 'illisible']);
   assert.deepEqual([rule.enforcement, rule.bypass_actors, rule.conditions.ref_name.include], ['active', [], ['~DEFAULT_BRANCH']]);
 });
 

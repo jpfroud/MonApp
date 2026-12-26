@@ -16,6 +16,7 @@
 ## Exploiter
 
 - [Réglages, appels, retour à la version précédente](operations/runbook.md)
+- [Mises à jour et surveillance](operations/mises-a-jour.md) · [Réglages GitHub à faire une fois](operations/reglages-github.md)
 - [PostgreSQL : sauvegarder, restaurer, changer le schéma](operations/postgresql.md)
 - [Plusieurs pods](operations/plusieurs-pods.md) · [Capacité mesurée](operations/capacite.md)
 - [Administration générale](operations/administration-generale.md) · [Plusieurs administrateurs et invités](operations/administration-avancee.md)

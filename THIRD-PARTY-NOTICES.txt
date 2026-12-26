@@ -1139,7 +1139,7 @@ SOFTWARE.
 @types/dom-mediacapture-record@1.0.22 (MIT)
 @types/pako@2.0.4 (MIT)
 @types/raf@3.4.3 (MIT)
-@types/react@19.3.3 (MIT)
+@types/react@19.3.4 (MIT)
 @types/sdp-transform@2.15.0 (MIT)
 @types/trusted-types@2.0.7 (MIT)
 ====================================================================================================
@@ -1763,7 +1763,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-fflate@0.8.3 (MIT)
+fflate@0.8.4 (MIT)
 ====================================================================================================
 
 MIT License
@@ -4052,7 +4052,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-ws@8.23.1 (MIT)
+ws@8.23.4 (MIT)
 ====================================================================================================
 
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>

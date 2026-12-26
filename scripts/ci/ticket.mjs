@@ -10,7 +10,7 @@ import { settings } from './reglages.mjs';
 
 export const controls = {
   dependances: 'Dépendances du code', secrets: 'Secrets dans l’historique', statique: 'Analyse du code', image: 'Image reconstruite aujourd’hui',
-  preversion: 'Dernière préversion publiée', appels: 'Relais d’appels, facultatif', postgresql: 'Base de données', outils: 'Outils de la CI',
+  preversion: 'Dernière version publiée', appels: 'Relais d’appels, facultatif', postgresql: 'Base de données', outils: 'Outils de la CI',
 };
 const marker = '<!-- canevif:surveillance -->', title = 'Surveillance : des points demandent une action';
 const hidden = { secrets: 'secret possible', statique: 'défaut possible dans le code' };

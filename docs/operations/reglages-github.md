@@ -23,6 +23,7 @@ Désormais, rien n’entre dans `main` sans une CI entièrement verte. **Ce gest
 
 Ouvrir [Advanced Security](https://github.com/jpfroud/MonApp/settings/security_analysis) et appuyer sur **Enable** pour :
 
+- **Private vulnerability reporting** : `SECURITY.md` y renvoie déjà ;
 - **Dependabot alerts** et **Dependabot security updates** ;
 - la détection de secrets (**Secret scanning** ou **Secret Protection**), puis **Push protection**.
 
