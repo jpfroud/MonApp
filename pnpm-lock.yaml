@@ -27,8 +27,8 @@ importers:
         specifier: 2.26.2
         version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       lucide-react:
-        specifier: 1.83.0
-        version: 1.83.0(@types/react@19.3.4)(react@19.3.1)
+        specifier: 1.91.0
+        version: 1.91.0(@types/react@19.3.4)(react@19.3.1)
       openid-client:
         specifier: 6.9.1
         version: 6.9.1
@@ -603,8 +603,8 @@ packages:
     resolution: {integrity: sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==}
     engines: {node: '>= 0.6.0'}
 
-  lucide-react@1.83.0:
-    resolution: {integrity: sha512-bYosQeQphbbNtdWT4DvY1/wlen2CcsZEQI/pMykcQ8twiu+T7m7cY7s8hOTJiMEAs3nUxCkeCxTe4ohczS5jhA==}
+  lucide-react@1.91.0:
+    resolution: {integrity: sha512-v8ouIvdloBZ/EMVvyCNvQ9wipkMRlo0XKEotm8cQdquuZOwfhUdh8WFSdCJpejPrFGC6Pjv2PbFajRVH8oZ7Ug==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -1273,7 +1273,7 @@ snapshots:
 
   loglevel@1.9.2: {}
 
-  lucide-react@1.83.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.91.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
