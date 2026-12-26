@@ -385,6 +385,7 @@ Il n’est pas utile de les signaler.
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 
 - **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
+- **Cellule modifiée par deux personnes à la fois** : si la vôtre est refusée après que vous l’avez quittée, votre texte n’est plus que dans un message, qui s’efface. *En attendant* : le recopier avant de fermer ce message.
 
 **Une commande surprend**
 
@@ -392,9 +393,8 @@ Il n’est pas utile de les signaler.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.
 - **Page figée au moment d’enregistrer un tableau de cellules, avec le moteur de Safari** : vue une seule fois, dans un essai automatique, pendant une vingtaine de secondes. Jamais reproduite en 120 essais, cause inconnue. *En attendant* : recharger la page si elle ne répond plus ; ce qui n’était pas encore enregistré est à refaire.
-- **Objet lâché par une autre personne, serveur chargé** : il peut reparaître un instant à sa place de départ, puis se poser au bon endroit. Rien ne se perd.
-- **Texte validé dans un objet commun juste avant la fin du mode privé, liaison lente** : s’il arrive au serveur après la fin, il s’enregistre et tout le monde le voit. Arrivé avant la fin, il est refusé et vous revient. *En attendant* : ne pas écrire dans un objet commun, pendant le mode privé, ce qui doit rester privé.
-- **Serveur figé quelques secondes pendant que vous travaillez** : la page peut perdre sa liaison au réveil du serveur. Elle revient seule, sans rien perdre ni doubler. *En attendant* : continuer, rien n’est à recharger.
+- **Cellule d’une copie liée, modifiée juste avant la fin du mode privé, liaison lente** : si elle arrive au serveur après la fin, elle s’enregistre et tout le monde la voit. Un texte écrit ailleurs, lui, vous revient. *En attendant* : ne pas écrire dans une copie liée, pendant le mode privé, ce qui doit rester privé.
+- **Stockage du navigateur bloqué dès l’ouverture d’un tableau** : le tableau reste en lecture, sans message. *En attendant* : fermer les autres onglets de Canevif, ou redémarrer le navigateur, puis rouvrir le tableau.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.

@@ -1,6 +1,7 @@
 // Éprouve canevif-kubernetes.ps1 dans un vrai PowerShell 7 sous Linux, sur un cluster kind jetable qui se présente comme celui de Docker Desktop.
 //   KUBECONFIG=… node scripts/agent/essais/script-kubernetes.mjs <dossier des cinq fichiers> <dossier d’une version plus ancienne> [pods]
 // Avant : kind create cluster --name bureau, contexte renommé docker-desktop, image de PostgreSQL copiée dans le nœud ; docker, kubectl et pwsh dans le PATH.
+// PAR=mettre-a-jour : depuis la 1.0.0 ou plus, la première mise à jour passe par le -MettreAJour de la version ancienne, au lieu de la ligne à coller.
 // Un pod : version ancienne, mise à jour, retour, désinstallation, reprise. « pods » : la même chose à deux pods, en écrivant pendant les remplacements, puis
 // la démonstration. Ne dit rien de Windows, de Docker Desktop ni de son port, imité ici.
 import { sealedName } from '../../../server/former-name.mjs';
@@ -71,7 +72,9 @@ const base = `https://localhost:${port}`;
 
 /** Rien ne sort de ce poste : la commande du guide et -MettreAJour lisent des versions servies d’ici. */
 const site = await publishHere({ files, folder: current, version: short(files), work });
-const paste = () => { writeFileSync(join(work, 'colle.ps1'), site.command); return run(site.home, [join(work, 'colle.ps1')]); };
+const own = process.env.PAR === 'mettre-a-jour' && site.own(older, 'canevif-kubernetes.ps1');
+const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Somme absente ou fausse', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
+const paste = () => { if (own) return run(older, own.args); writeFileSync(join(work, 'colle.ps1'), site.command); return run(site.home, [join(work, 'colle.ps1')]); };
 const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
 let headers;
 const enter = async path => {
@@ -118,11 +121,11 @@ try {
   const before = added();
   site.spoil(true);
   const refused = await paste();
-  check('commande du guide, somme fausse : refusée, rien n’a changé', refused.status !== 0 && refused.text.includes('Somme absente ou fausse') && !existsSync(site.placed) && serves(oldFiles) && await intact(kept), refused.text);
+  check(`${way}, somme fausse : refusée, rien n’a changé`, refused.status !== 0 && refused.text.includes(refusal) && !existsSync(placed) && serves(oldFiles) && await intact(kept), refused.text);
   site.spoil(false);
   const updated = await during(paste);
   kept.push(...updated.made);
-  check(`mise à jour par la commande du guide (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await reconnected() && await intact(kept), updated.text + updated.said);
+  check(`mise à jour par ${way} (${updated.said}) ; étapes ${before} → ${added()}`, updated.status === 0 && serves(files) && calm(updated) && await reconnected() && await intact(kept), updated.text + updated.said);
   await open('mise à jour');
   // Sur un autre tableau : un nouveau lien remplacerait celui d’avant.
   kept.push(await board('Depuis la mise à jour'));
@@ -145,12 +148,12 @@ try {
     check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
   }
   // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
-  const same = await play(site.placed, ['-MettreAJour']);
+  const same = await play(placed, ['-MettreAJour']);
   check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && serves(files), same.text);
   site.publishNext();
   // Fabriquer cette version fige ce programme : il voit d’abord les connexions que les pods ont fermées entre-temps, au lieu d’y envoyer sa première demande.
   await delay(2000);
-  const onward = await during(() => run(site.placed, [join(site.placed, 'canevif-kubernetes.ps1'), '-MettreAJour']));
+  const onward = await during(() => run(placed, [join(placed, 'canevif-kubernetes.ps1'), '-MettreAJour']));
   kept.push(...onward.made);
   check(`-MettreAJour vers une version suivante (${onward.said})`, onward.status === 0 && servesVersion(site.next) && (!several || onward.refused === 0) && await intact(kept), onward.text + onward.said);
   await open('version suivante');

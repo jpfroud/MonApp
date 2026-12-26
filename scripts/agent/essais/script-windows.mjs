@@ -1,5 +1,6 @@
 // Éprouve canevif.ps1 dans un vrai PowerShell 7 sous Linux relié au Docker de la machine. Ne dit rien de Windows ni de Docker Desktop.
 //   node scripts/agent/essais/script-windows.mjs <dossier des cinq fichiers> <neuf|suite|pannes|coupures|remises|versions|ancien-nom> [<dossier d’une version plus ancienne>]
+// PAR=mettre-a-jour, avec « versions » : la mise à jour passe par le -MettreAJour de la version plus ancienne, 1.0.0 au moins.
 // « versions » demande aussi pwsh et curl dans le PATH : la commande du guide y est collée telle quelle, vers des versions servies d’ici.
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
@@ -305,14 +306,17 @@ try {
     const open = async when => { const seen = []; for (const one of given) seen.push(await stillOpen(secure, one)); check(`${when} : jetons et liens visiteurs d’avant ouvrent encore`, seen.every(text => !text), seen.join('\n')); };
     const from = stages(), few = added();
     const version = image(current).split(':').at(-1), site = await publishHere({ files, folder: current, version, work });
+    const own = process.env.PAR === 'mettre-a-jour' && site.own(older, 'canevif.ps1');
+    const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'Somme absente ou fausse', way = own ? '-MettreAJour de la version ancienne' : 'commande du guide';
+    const paste = () => (own ? playHere(older, ...own.args) : playHere(site.home, join(work, 'colle.ps1')));
     writeFileSync(join(work, 'colle.ps1'), site.command);
     site.spoil(true);
-    const refused = await playHere(site.home, join(work, 'colle.ps1'));
-    check('commande du guide, somme fausse : refusée, rien n’a changé', refused.status !== 0 && refused.text.includes('Somme absente ou fausse') && !existsSync(site.placed) && served() === image(older) && await finds(before), refused.text);
+    const refused = await paste();
+    check(`${way}, somme fausse : refusée, rien n’a changé`, refused.status !== 0 && refused.text.includes(refusal) && !existsSync(placed) && served() === image(older) && await finds(before), refused.text);
     site.spoil(false);
-    const updated = await playHere(site.home, join(work, 'colle.ps1'));
+    const updated = await paste();
     const to = stages();
-    check(`mise à jour par la commande du guide : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
+    check(`mise à jour par ${way} : données gardées ; étapes ajoutées ${few} → ${added()}`, updated.status === 0 && served() === image(current) && await finds(before) && tidy(), updated.text);
     await open('mise à jour');
     const after = await works('De la nouvelle version');
     given.push(await handOut(secure, after.who.headers, after.board));
@@ -324,10 +328,10 @@ try {
     await open('nouvelle mise à jour');
     check('  … et se met encore à jour', again.status === 0 && await finds(after) && tidy(), again.text);
     // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
-    const same = await playHere(site.placed, join(site.placed, 'canevif.ps1'), '-MettreAJour');
+    const same = await playHere(placed, join(placed, 'canevif.ps1'), '-MettreAJour');
     check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && served() === image(current), same.text);
     site.publishNext();
-    const onward = await playHere(site.placed, join(site.placed, 'canevif.ps1'), '-MettreAJour');
+    const onward = await playHere(placed, join(placed, 'canevif.ps1'), '-MettreAJour');
     check('-MettreAJour vers une version suivante : données gardées', onward.status === 0 && served() === `canevif:${site.next}` && await finds(after) && tidy(), onward.text);
     await open('version suivante');
     await site.close();
