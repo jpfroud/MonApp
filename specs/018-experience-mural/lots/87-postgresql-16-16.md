@@ -69,7 +69,28 @@ L’ancien programme des clés, ConfigMap `canevif-cles-script`, quitte le clust
 - `tests/kubernetes/api.sh` : le Job des clés joué deux fois dans un vrai cluster ; surcouches, clés, tri des textes et script Windows (Docker imité).
 - La surveillance du lot 85 lit PostgreSQL 16.16 : aucune alerte haute ou critique d’après OSV.
 
-**Le système de l’image.** Trivy ne lit pas CentOS Stream. Grype le lit, avec beaucoup de fausses alertes : il compare la numérotation de CentOS à celle de Red Hat (`16.16-1.el10` contre `16.16-1.el10_3`). Six alertes hautes de PostgreSQL sans correctif visent les versions 17 ou 18 d’après postgresql.org ; la septième, CVE-2026-14661, est corrigée par la 16.16. Restent, sans correctif dans cette image, des failles hautes de `pcre2`, `sqlite-libs`, `expat`, `krb5-libs`, `cryptsetup-libs`, `vim` et `pip`. Leur exposition n’a pas été étudiée une à une ; la base n’est jointe que par Canevif, et ne sort pas.
+## Failles hautes qui restent dans l’image
+
+Trivy ne lit pas CentOS Stream. Grype, base du 26 décembre 2026, si, mais compare la numérotation de CentOS à celle de Red Hat. Chaque alerte haute a été confrontée à la version, puis au journal de modifications du paquet. **Restent 17 failles, dont une critique, sans correctif chez CentOS ce jour-là. Aucune n’est atteignable dans notre usage**, d’après leurs descriptions, le code lancé et les bibliothèques chargées par la base en service ; aucune attaque n’a été essayée.
+
+| Paquet, failles | Chargé par PostgreSQL ? | Partie touchée | Atteignable |
+|---|---|---|---|
+| `pcre2` : CVE-2026-86145, 89161, 103111 | Oui, par `libselinux` | Expression régulière choisie par l’attaquant. PostgreSQL a son propre moteur pour les siennes | Non |
+| `krb5-libs` : CVE-2026-137717, 144713, 144715 | Oui | Serveurs `krb5kdc` et `kadmind`, absents ; correspondance de comptes Kerberos, que `canevif.hba` n’emploie pas | Non |
+| `libzstd` : CVE-2026-124851 | Oui | Décompression de données piégées, dont l’attaquant lit le résultat. Base, journal et sauvegardes n’emploient pas zstd | Non |
+| `libcap` : CVE-2026-4878 | Oui | `cap_set_file()`, qui change les droits d’un programme : jamais appelée, aucun privilège, racine en lecture seule | Non |
+| `sqlite-libs` : CVE-2026-154739, 154740 | Non | Recherche plein texte de SQLite ; seuls `rpm`, `dnf` et Python s’en servent | Non |
+| `expat` : CVE-2026-76641 | Non | Lecture de XML ; seuls Python et `dbus-broker` s’en servent | Non |
+| `cryptsetup-libs` : CVE-2026-154195, 154197 | Non | Ouverture d’un disque chiffré piégé | Non |
+| `dbus` : CVE-2026-143951 | Non | Réponse forgée à un service système : aucun ne tourne | Non |
+| `vim` : CVE-2026-154491 | Non | Complétion dans l’éditeur | Non |
+| `pip`, archive jamais installée : CVE-2026-136440 et 144304, critique | Non | Réglages de `pip` ; autorités de certification de `pip` | Non |
+
+**Les alertes écartées.** PostgreSQL : six visent les versions 17 ou 18, les autres sont corrigées par la 16.16, d’après postgresql.org. `curl`, `libevent` et d’autres : le journal du paquet cite le correctif. OpenSSL 3.5.10 est la version corrigée. `ca-certificates` a retiré l’autorité visée.
+
+**Une règle à retenir.** `16.16-1.el10` et `16.16-1.el10_3` ont le même contenu ; `1.5.5-9.el10` et `1.5.5-9.el10_3.1`, non : le `.1` final est un correctif de plus, que CentOS n’a pas. Les confondre cacherait `libzstd`, `libcap` et `dbus`.
+
+**Retirer ces paquets ?** Pas sans fabriquer, publier et surveiller notre propre image : ils font partie de celle de l’éditeur, qui n’a pas de variante réduite. PostgreSQL a besoin des quatre premiers. Racine en lecture seule, aucun privilège, aucune sortie réseau : les autres dorment.
 
 ## Relecture
 
