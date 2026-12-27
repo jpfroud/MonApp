@@ -131,7 +131,7 @@ node server/manage-accounts.mjs address                                         
 node server/manage-accounts.mjs address --email personne@example.test --release  # libérer une adresse
 ```
 
-**Vérifier d’abord avec la personne** qu’elle n’a jamais créé ce compte. L’ancien compte garde son mot de passe, ses tableaux et ses accès, sous une adresse de remplacement affichée par la commande ; ses sessions se ferment. Des tableaux ou des espaces ont pu être partagés avec lui en croyant inviter la personne : les retirer dans **Partager** ou dans l’administration de l’espace. Le compte de secours apparaît aussi dans la liste : le garder. Une adresse garantie par une identité associée ou par l’annuaire est refusée.
+**Vérifier d’abord avec la personne** qu’elle n’a jamais créé ce compte. L’ancien compte garde son mot de passe, ses tableaux et ses accès, sous une adresse de remplacement affichée par la commande ; ses sessions se ferment. Des tableaux ou des espaces ont pu être partagés avec lui en croyant inviter la personne : les retirer dans **Partager** ou dans l’administration de l’espace. Le compte de secours apparaît aussi dans la liste : le garder. Un compte géré par l’annuaire est refusé. Un compte auquel une identité est associée ne figure pas dans la liste, et cette identité peut porter une autre adresse : en cas de doute, la voir avec `identity`, la retirer si ce n’est pas la bonne, puis libérer l’adresse.
 
 ### Identité associée à un compte
 

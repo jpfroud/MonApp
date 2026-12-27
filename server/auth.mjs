@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { asks } from './asker.mjs';
 import { databaseLinkLost } from './database.mjs';
 import { networkBudget } from './networks.mjs';
-import { passwordWork } from './password-work.mjs';
+import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { createProcessKeys, signedBy } from './process-keys.mjs';
 import { encryptedOf } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
@@ -16,8 +16,6 @@ const deviceCookieName = secure => secure ? '__Host-canevif_device' : 'canevif_d
 const deviceDuration = 180 * 24 * 60 * 60 * 1000;
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const attemptWindow = 5 * 60 * 1000;
-/** Mots de passe à la fois pour un même réseau : au-delà, l’essai est refusé sans être compté. */
-const placesPerNetwork = 4;
 // A whole organization can share one address. A sign-in in progress stays in the browser: no address can fill a common store (oidc.mjs).
 const oidcStartsPerAddress = 510;
 // Flows tied to a local password keep the former ceiling.
@@ -107,12 +105,13 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
   }
 
   /** Un calcul de mot de passe, à son tour (password-work.mjs) ; l’essai se compte une fois la place prise. */
-  function inTurn(request, email, action, { registering = false, counted = true } = {}) {
+  function inTurn(request, email, action, { registering = false } = {}) {
     const address = clientAddress(request);
     return passwordWork.run({ address, kind: 'account', most: attempts ? placesPerNetwork : Infinity,
-      refuse: () => new RequestError(429, 'rate_limited', 'Trop de connexions au même moment depuis votre réseau. Réessayez dans un instant.'),
+      refuse: () => Object.assign(new RequestError(429, 'rate_limited', 'Trop de connexions au même moment depuis votre réseau. Réessayez dans un instant.'), { retryAfter: 5 }),
+      gone: () => request.socket?.destroyed === true,
       async before() {
-        if (!attempts || !counted) return;
+        if (!attempts) return;
         await attempts.ip.take(address);
         if (registering) return void await attempts.registration.take(email);
         const known = knownKey(request, email);
@@ -167,27 +166,32 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     });
   }
 
-  async function verifyPassword(request, email, input) {
+  /** `next` : le nouveau mot de passe d’un changement, calculé dans la même place, une fois l’ancien reconnu. */
+  async function verifyPassword(request, email, input, next) {
     const password = passwordInput(input, false);
-    const { row, hash, derived } = await inTurn(request, email, async () => {
+    const { row, nextHash } = await inTurn(request, email, async () => {
       const candidate = store.userByEmail(email);
       const row = candidate && !candidate.password_hash.startsWith('!')
         && !store.scimDirectory.managed(candidate.id) ? candidate : null;
       const [salt, hash] = row?.password_hash.split(':') ?? ['0'.repeat(32), '0'.repeat(128)];
-      return { row, hash, derived: await scrypt(password, salt, 64) };
+      const matched = timingSafeEqual(await scrypt(password, salt, 64), Buffer.from(hash, 'hex')) && row;
+      return { row: matched, nextHash: matched && next !== undefined ? await passwordDigest(next) : undefined };
     });
-    if (!timingSafeEqual(derived, Buffer.from(hash, 'hex')) || !row) {
+    if (!row) {
       throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
     }
-    return { user: { id: row.id, name: row.name, email: row.email }, passwordHash: row.password_hash };
+    return { user: { id: row.id, name: row.name, email: row.email }, passwordHash: row.password_hash, nextHash };
   }
 
   /** La personne connectée redonne son mot de passe pour changer son compte. */
-  async function ownPassword(request, password) {
+  async function ownPassword(request, password, next) {
     const session = readSession(request);
     if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
     store.accountProfile.requirePassword(session.user.id);
-    try { return { session, verified: (await verifyPassword(request, session.user.email, password)).passwordHash }; } catch (error) {
+    try {
+      const { passwordHash, nextHash } = await verifyPassword(request, session.user.email, password, next);
+      return { session, verified: passwordHash, nextHash };
+    } catch (error) {
       if (error.code !== 'invalid_credentials') throw error;
       // 401 dirait à la page que la session est finie.
       throw new RequestError(403, 'wrong_password', 'Le mot de passe actuel est incorrect.');
@@ -256,10 +260,9 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     async changePassword(request, { currentPassword, newPassword, removeIdentity = false, ...rest }, fresh) {
       if (Object.keys(rest).length || typeof removeIdentity !== 'boolean') throw invalid('Changement de mot de passe invalide.');
       const next = passwordInput(newPassword, true);
-      const { session, verified } = await ownPassword(request, currentPassword);
+      const { session, verified, nextHash } = await ownPassword(request, currentPassword, next);
       if (next === currentPassword) throw invalid('Choisissez un mot de passe différent de l’actuel.');
-      return store.accountProfile.changePassword(session.user.id, session.hash, verified,
-        await inTurn(request, session.user.email, () => passwordDigest(next), { counted: false }), { removeIdentity, fresh });
+      return store.accountProfile.changePassword(session.user.id, session.hash, verified, nextHash, { removeIdentity, fresh });
     },
     /** Exige le mot de passe ; retire l’identité d’organisation associée et ferme les autres sessions. */
     async removeIdentity(request, { password, ...rest }, fresh) {

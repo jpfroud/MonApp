@@ -303,8 +303,9 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
  * qu’un seul réseau remplirait pour tous. Seule la création de liens, faite par un compte, garde le sien.
  */
 export function createVisitorRateLimits(limits, name, { reads = 400, open = false } = {}) {
+  // Le plafond d’un lien dépasse celui d’un réseau large : aucun réseau ne ferme seul un lien à toute la salle.
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, 'redeem-link': 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': open ? 600 : 60 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
     ...open && action !== 'issue' ? [networkBudget(limits, `${name}:${action}`, { most: own, wide: own * 12, window: 60_000, refuse: rateLimited })] : [
       limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
@@ -1065,8 +1066,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     },
     revokeBoard(boardId) { return deleteBoard.run(boardId).changes > 0; },
     revokeOwner(ownerId) { return deleteOwner.run(ownerId).changes; },
-    /** Le lien de ce jeton, ou l’erreur d’un lien inconnu : seul un lien reconnu a son propre compteur. */
-    recognized: token => linkForToken(token, now()).id,
+    /** Le lien de ce jeton, à compter ; null pour une visite déjà ouverte par ce lien. Un lien inconnu lève son erreur et ne compte pour personne. */
+    recognized(token, previousHash) {
+      const { id } = linkForToken(token, now());
+      return activeSession(previousHash, null, now())?.link_id === id ? null : id;
+    },
     passwordChallenge(token, previousHash) {
       const time = now();
       const link = linkForToken(token, time);

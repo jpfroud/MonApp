@@ -119,7 +119,7 @@ export function manageAddresses(path, { email, release = false } = {}) {
       if (!release) return { accounts: addresses.list() };
       const address = emailAddress(email);
       const account = addresses.find(address);
-      if (!account) throw new Error('Aucun compte à l’adresse non prouvée n’utilise cette adresse : elle est libre, ou une identité d’organisation ou l’annuaire la garantit.');
+      if (!account) throw new Error('Aucun compte à l’adresse non prouvée n’utilise cette adresse. Si un compte la porte avec une identité associée, vérifier que c’est bien celle de la personne (commande identity) ; sinon la retirer, puis recommencer.');
       const replacement = `${randomUUID()}@liberee.invalid`;
       db.prepare('UPDATE users SET email = ? WHERE id = ?').run(replacement, account.id);
       return { replacement, endedSessions: Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(account.id).changes) };

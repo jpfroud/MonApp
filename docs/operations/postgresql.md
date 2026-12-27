@@ -182,7 +182,7 @@ docker compose stop canevif
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
 ```
 
-**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. La restauration ferme les sessions, les liens et séances de visite, les intégrations, les jetons d’API et les invitations : aucun de ceux qui ont été retirés depuis ne se rouvre, chacun se reconnecte, et les liens utiles se recréent. Droits, comptes retirés, mots de passe, identités associées et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. La restauration ferme les sessions, les liens et séances de visite, les intégrations, les jetons d’API, les invitations et l’accès général par lien : aucun de ceux qui ont été retirés depuis ne se rouvre, chacun se reconnecte, et les liens utiles se recréent. Droits, comptes retirés, mots de passe, identités associées et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
 
 ```bash
 docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"

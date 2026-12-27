@@ -30,7 +30,8 @@ export function createIdentityLinks(db) {
 
 /**
  * Comptes à mot de passe dont rien ne prouve l’adresse : ni l’annuaire, ni une identité d’organisation. Ils la réservent, et la première connexion
- * par l’organisation de la personne qui la possède vraiment demanderait leur mot de passe.
+ * par l’organisation de la personne qui la possède vraiment demanderait leur mot de passe. Un compte associé à une autre identité n’y paraît pas :
+ * rien ne garde l’adresse que portait cette identité.
  */
 export function createUnprovenAddresses(db) {
   const unproven = `FROM users u WHERE u.password_hash NOT LIKE '!%' AND u.email NOT LIKE '%.invalid'

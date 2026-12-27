@@ -66,7 +66,7 @@ $portDonne = $PSBoundParameters.ContainsKey('Port')
 if ($PlusieursPods -and -not $portDonne) { $Port = 8445 }
 
 # Une adresse de proxy peut porter un mot de passe (http://nom:secret@proxy), que docker recopie dans ses erreurs : rien ne s'affiche avant @.
-function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@') }
+function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@' -replace '(^|[\s"''=])[^\s"''/@:=]+:(?!/)[^\s"''@]+@(?!sha256:)', '$1***@') }
 function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
 
 # Lance un programme et rend sa réponse. Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument :

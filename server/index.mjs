@@ -1054,12 +1054,13 @@ export function createCanevifServer({
         const address = ingress.clientAddress(request);
         await limitVisitors('redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
-        await limitVisitors('redeem-link', store.visitorLinks.recognized(token));
         const previous = visitorSessionHash(request);
+        const counted = store.visitorLinks.recognized(token, previous);
+        if (counted) await limitVisitors('redeem-link', counted);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          if (!await visitorVerifier.verify(passphrase, challenge, { address, async before() {
+          if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, async before() {
             await limitVisitors('password-ip', address);
             await limitVisitors('password-link', challenge.linkId);
           } })) throw visitorPassphraseRequired();

@@ -1,6 +1,6 @@
 import { randomBytes, scrypt as nativeScrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { passwordWork } from './password-work.mjs';
+import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 const scrypt = promisify(nativeScrypt);
@@ -14,8 +14,6 @@ const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const hexSalt = /^[0-9a-f]{32}$/u;
 const hexDigest = /^[0-9a-f]{64}$/u;
-/** Toute une salle derrière la même adresse entre ensemble : autant de places que d’essais permis par minute. */
-const placesPerNetwork = 20;
 
 function hasVisibleMinimum(password) {
   let count = 0;
@@ -37,11 +35,11 @@ export function visitorPassword(value, { creating = false } = {}) {
 }
 
 const busy = () => Object.assign(new RequestError(429, 'visitor_password_busy', 'La vérification des mots de passe est occupée. Réessayez dans un instant.'), { retryAfter: 2 });
-const inTurn = ({ address, before } = {}, action) => passwordWork.run({ address, kind: 'visitor', most: placesPerNetwork, refuse: busy, before }, action);
+const inTurn = ({ address, before, gone } = {}, action) => passwordWork.run({ address, kind: 'visitor', most: placesPerNetwork, refuse: busy, before, gone }, action);
 
 export function createVisitorPasswordVerifier() {
   return {
-    /** `turn` : { address, before }, voir password-work.mjs. */
+    /** `turn` : { address, before, gone }, voir password-work.mjs. */
     async derive(password, turn) {
       const value = visitorPassword(password, { creating: true });
       return inTurn(turn, async () => {

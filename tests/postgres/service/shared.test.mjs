@@ -131,6 +131,13 @@ test('une connexion commencée sur un pod finit sur l’autre, une seule fois', 
   assert.notEqual((await first.ask('callback', { path, cookies: start.cookies })).location, '/?oidc=complete');
   assert.equal(exchanges(), 1);
 
+  // Écrit autrement, le même témoin ne sert pas davantage.
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  for (const other of [...alphabet].map(sign => `${start.cookies[flow].slice(0, -1)}${sign}`).concat([...'Aa-'].map(sign => start.cookies[flow] + sign))) {
+    assert.notEqual((await first.ask('callback', { path, cookies: { [flow]: other } })).location, '/?oidc=complete');
+  }
+  assert.equal(exchanges(), 1);
+
   const abandoned = await first.ask('start');
   await second.ask('cancel', { cookies: abandoned.cookies });
   const late = provider.authorize(abandoned.authorizationUrl, 'Camille', { claims });

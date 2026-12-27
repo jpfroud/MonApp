@@ -47,10 +47,13 @@ test('visitor password derivation salts credentials and shares a two-operation p
   assert.equal(first.digest, reference.toString('hex'));
   const matched = secondary.verify(password, first);
   const mismatched = primary.verify(password.trim(), first);
-  // Vingt places par réseau : la suivante est refusée, sans calcul ni décompte.
-  const crowd = Array.from({ length: 18 }, () => secondary.verify(password, second));
-  await assert.rejects(secondary.verify(password, second, { before: () => assert.fail('compté sans place') }), { status: 429, code: 'visitor_password_busy' });
-  assert.ok((await Promise.all(crowd)).every(Boolean));
+  // Quatre places et soixante attentes par réseau : la suivante est refusée, sans calcul ni décompte.
+  let leave;
+  const held = new Promise((_, reject) => { leave = () => reject(new Error('parti')); });
+  const crowd = Array.from({ length: 64 }, () => secondary.verify(password, second, { address: '192.0.2.77', before: () => held }));
+  await assert.rejects(secondary.verify(password, second, { address: '192.0.2.77', before: () => assert.fail('compté sans place') }), { status: 429, code: 'visitor_password_busy' });
+  leave();
+  assert.ok((await Promise.allSettled(crowd)).every(({ status }) => status === 'rejected'));
   assert.deepEqual(await Promise.all([matched, mismatched]), [true, false]);
   assert.equal(await primary.verify(password, { salt: 'xyz', digest: first.digest }), false);
   assert.equal(await primary.verify(password, { salt: first.salt, digest: 'xyz' }), false);

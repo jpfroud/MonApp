@@ -11,7 +11,6 @@
 import { signedBy } from './process-keys.mjs';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 
-const digest = handle => createHash('sha256').update(handle).digest('hex');
 const sealing = handle => Buffer.from(hkdfSync('sha256', handle, '', 'canevif:oidc-flow:v1', 32));
 const nonceBytes = 12;
 const tagBytes = 16;
@@ -29,6 +28,8 @@ function unseal(handle, sealed) {
 }
 
 const startMark = 's1.';
+/** L’empreinte des octets scellés : le même contenu écrit autrement en base64 reste le même témoin. */
+const digest = handle => createHash('sha256').update(handle.startsWith(startMark) ? Buffer.from(handle.slice(startMark.length), 'base64url') : handle).digest('hex');
 const startLabel = Buffer.from('canevif:oidc-start:v1');
 const empty = Buffer.alloc(0);
 

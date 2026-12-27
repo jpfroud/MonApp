@@ -116,8 +116,8 @@ test('le mot de passe provisoire de l’exploitation retire l’identité associ
 
 test('une adresse non prouvée se libère : sa propriétaire entre par l’organisation, l’autre compte garde son contenu', async t => {
   const { store, auth, own, user, email, password, database } = await stored(t);
-  assert.equal(store.unprovenAddresses.count(), 0, 'une identité associée garantit ce compte');
-  assert.throws(() => manageAddresses(database.path, { email, release: true }), /garantit/u);
+  assert.equal(store.unprovenAddresses.count(), 0, 'un compte associé ne figure pas dans la liste');
+  assert.throws(() => manageAddresses(database.path, { email, release: true }), /commande identity/u);
   await auth.removeIdentity(own.request, { password });
   assert.deepEqual(manageAddresses(database.path).accounts.map(({ id }) => id), [user.id]);
   const claims = { issuer, subject: randomUUID(), verifiedAt: Date.now(), email, emailVerified: true, name: 'Vraie personne' };

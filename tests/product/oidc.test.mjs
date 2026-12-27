@@ -2174,6 +2174,28 @@ test('protected sharing gates direct rights, group grants and approval without e
   assert.equal((await h.call(member, boardPath)).data.board.role, 'owner');
 });
 
+test('dans un espace protégé, retirer l’identité associée demande une vérification de moins de cinq minutes, par cette session', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const member = await h.verifyInvitee();
+  await h.post(member, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
+  const passwordMember = await h.passwordSession(member);
+  const unlink = (actor, options) => h.call(actor, '/api/auth/oidc/unlink', { method: 'POST', body: { password }, ...options });
+  const removal = async actor => (await h.call(actor, '/api/auth/profile')).data.identityRemoval;
+  assert.deepEqual([await removal(member), await removal(passwordMember), await removal(h.owner)], ['password', 'verification', 'operator']);
+  const refused = await unlink(passwordMember);
+  assert.deepEqual([refused.status, refused.data.code], [403, 'identity_proof_required']);
+  assert.notEqual((await unlink(member, { accountId: h.owner.id })).status, 200);
+  assert.equal((await unlink(h.owner)).status, 409);
+  h.f.advance(5 * 60 * 1000 + 1000);
+  assert.equal((await unlink(member)).status, 403);
+  const again = await h.verify(member);
+  const removed = await unlink(again);
+  assert.equal(removed.status, 200);
+  assert.ok(removed.data.endedCount >= 1);
+  assert.equal((await h.call(passwordMember, '/api/auth/profile')).status, 401);
+  assert.deepEqual((await h.call(again, '/api/auth/profile')).data.identities, []);
+});
+
 test('protected organization administration checks current identity and ordinary roster rights', { timeout: 20_000 }, async t => {
   const h = await protectedSharingFixture(t);
   const { owner, passwordOwner, outsider, organizationPath, boardPath } = h;

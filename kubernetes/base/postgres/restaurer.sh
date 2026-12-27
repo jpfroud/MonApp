@@ -19,9 +19,9 @@ sql -c "DROP DATABASE IF EXISTS $fresh" -c "CREATE DATABASE $fresh OWNER canevif
 pg_restore --username=canevif_proprietaire --dbname="$fresh" --no-owner --no-privileges --exit-on-error --single-transaction "/sauvegardes/$name"
 psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 "$fresh" -c 'ALTER COLLATION pg_catalog."und-x-icu" REFRESH VERSION' # Comme à chaque démarrage : comptes.sh.
 # Une archive entière mais étrangère à Canevif s’arrête ici.
-[ "$(psql --no-psqlrc -At "$fresh" -c "SELECT count(*) > 0 FROM public.cv_schema")" = t ]
+[ "$(psql --username=canevif_proprietaire --no-psqlrc -At "$fresh" -c "SELECT count(*) > 0 FROM public.cv_schema")" = t ]
 # Une session, une visite, un jeton ou une invitation fermés depuis la sauvegarde se rouvriraient : tous se ferment, avant que cette base ne serve.
-psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --single-transaction "$fresh" >/dev/null <<'SQL'
+psql --username=canevif_proprietaire --no-psqlrc --quiet --set ON_ERROR_STOP=1 --single-transaction "$fresh" >/dev/null <<'SQL'
 DO $fermer$ DECLARE name text; BEGIN
   FOREACH name IN ARRAY ARRAY['sessions', 'board_visitor_sessions', 'board_visitor_links', 'board_activity_audience_sessions', 'board_read_grants', 'board_note_grants',
     'board_version_embeds', 'board_live_embeds', 'board_invites', 'organization_invites', 'organization_guest_invites'] LOOP
@@ -38,5 +38,5 @@ GRANT CONNECT ON DATABASE canevif TO canevif;
 COMMIT;
 SQL
 echo "Sauvegarde rendue : $name. L’ancienne base reste sous le nom $former."
-echo "Sessions, liens de visite, intégrations, jetons et invitations d’avant sont fermés : chacun se reconnecte, et les liens utiles se recréent."
+echo "Sessions, liens de visite, intégrations, jetons, invitations et accès général par lien d’avant sont fermés : chacun se reconnecte, et les liens utiles se recréent."
 echo "Droits et SSO obligatoire reviennent à la date de l’archive : les relire avant de relancer Canevif (docs/operations/postgresql.md)."

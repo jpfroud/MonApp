@@ -69,16 +69,38 @@ test('deux cents essais depuis trente adresses n’empêchent pas une vraie pers
   await enter(auth, browser('203.0.113.7'), real);
   assert.ok(ended < 150, `elle n’attend pas la fin des autres : ${ended}`);
   const codes = await Promise.all(others);
-  assert.deepEqual([...new Set(codes)].sort(), ['invalid_credentials', 'rate_limited']);
+  assert.deepEqual([...new Set(codes)], ['invalid_credentials']);
 });
 
 test('un refus faute de place ne compte aucun essai', async t => {
   const { auth, person } = fixture(t);
   const real = await person();
-  const outcomes = await Promise.allSettled(Array.from({ length: 11 }, () => enter(auth, browser('203.0.113.9'), real)));
-  assert.equal(outcomes.filter(({ status }) => status === 'fulfilled').length, 4);
-  for (let index = 0; index < 8; index++) await enter(auth, browser('203.0.113.9'), real);
+  let counted = 0;
+  const work = createPasswordWork({ patience: 20, crowd: 2 });
+  let open;
+  const held = new Promise(resolve => { open = resolve; });
+  const ask = () => work.run({ address: '192.0.2.9', kind: 'essai', most: 1, refuse: () => new Error('plein'), before: async () => { counted++; await held; } }, () => true);
+  const first = ask();
+  const others = await Promise.allSettled([ask(), ask(), ask()]);
+  assert.ok(others.every(({ status, reason }) => status === 'rejected' && reason.message === 'plein'));
+  assert.equal(counted, 1);
+  open();
+  assert.equal(await first, true);
+  assert.equal(await ask(), true, 'les places se rendent');
+  for (let index = 0; index < 12; index++) await enter(auth, browser('203.0.113.9'), real);
   await assert.rejects(enter(auth, browser('203.0.113.9'), real), refused);
+});
+
+test('vingt collègues et vingt visiteurs derrière la même adresse entrent au même instant', { timeout: 60_000 }, async t => {
+  const { auth, person } = fixture(t);
+  const colleagues = [];
+  for (let index = 0; index < 20; index++) colleagues.push(await person());
+  const verifier = createVisitorPasswordVerifier();
+  const phrase = randomUUID();
+  const material = await verifier.derive(phrase);
+  const visits = Promise.all(Array.from({ length: 20 }, () => verifier.verify(phrase, material, { address: '192.0.2.1' })));
+  await Promise.all(colleagues.map(one => enter(auth, browser('192.0.2.1'), one)));
+  assert.ok((await visits).every(Boolean));
 });
 
 test('dix bonnes phrases d’une même salle entrent ensemble', { timeout: 60_000 }, async () => {
