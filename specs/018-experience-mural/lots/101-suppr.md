@@ -22,7 +22,7 @@ La règle tient dans `src/keyboard/board-keys.ts`. Quand personne n’a le clavi
 
 | Choix | Autre option | Raison | Revenir en arrière |
 |---|---|---|---|
-| Suppr ne fait rien depuis un résultat du volet « Rechercher » : il faut revenir au tableau (clic, ou Alt et =). L’essai `search-panel` qui attendait l’inverse est changé | Garder cette exception | La règle demandée dit « jamais depuis un volet » | Accepter `.side-panel` des résultats dans `aimsAtBoard` |
+| **Validé par la session de pilotage le 27 décembre 2026.** Suppr ne fait rien depuis un résultat du volet « Rechercher » : il faut revenir au tableau (clic, ou Alt et =). L’essai `search-panel` qui attendait l’inverse est changé | Garder cette exception | La règle demandée dit « jamais depuis un volet » | Accepter `.side-panel` des résultats dans `aimsAtBoard` |
 | Un panneau de la barre d’objet ouvert à la souris puis fermé par Échap ou d’un clic rend le clavier au tableau ; ouvert ou validé au clavier, il le rend à son bouton | Toujours au bouton | Suppr doit agir tout de suite après la barre | `close` dans `ObjectBar.tsx` |
 | Cellule ouverte à la saisie et clavier revenu au canevas : le premier Suppr rend seulement le clavier à la cellule | Vider la cellule | Ne pas effacer un texte en cours | `erase` dans `TableCellLayer.tsx` |
 
