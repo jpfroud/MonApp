@@ -147,14 +147,16 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
     else focusCanvas();
   }, [focusCanvas]);
   const mouse = useRef(false);
+  /** Le dernier geste dans la barre est une validation au clavier. */
+  const entered = useRef(false);
   mouse.current = open !== undefined && !open.keyboard;
   const close = useCallback((restoreFocus = false) => {
     if (restoreFocus) {
       const trigger = row.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
       const active = document.activeElement;
       if (!active || active === document.body || bar.current?.contains(active)) {
-        // Ouvert à la souris, le panneau rend le clavier au tableau : Suppr agit aussitôt sur l’objet. Au clavier, il le rend à son bouton.
-        if (mouse.current) leave();
+        // Ouvert à la souris, le panneau rend le clavier au tableau : Suppr agit aussitôt sur l’objet. Ouvert ou validé au clavier, il le rend à son bouton.
+        if (mouse.current && !entered.current) leave();
         else trigger?.focus({ preventScroll: true });
       }
     }
@@ -209,6 +211,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
       if (event.target instanceof Element && event.target.closest('[data-panel-step]')) return;
       event.preventDefault();
       event.stopPropagation();
+      entered.current = false;
       close(true);
     };
     document.addEventListener('pointerdown', dismiss, true);
@@ -263,7 +266,9 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
       onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focused.current = null;
       }}
+      onKeyDownCapture={event => { entered.current = event.key === 'Enter' || event.key === ' '; }}
       onPointerDownCapture={event => {
+        entered.current = false;
         // La poignée part au premier geste : la saisie se termine avant que le canevas ne la reçoive.
         if (event.target instanceof Element && event.target.closest('[data-selection-toolbar-move]')) editor.current?.commit();
       }}
