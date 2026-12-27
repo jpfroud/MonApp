@@ -796,8 +796,9 @@ function writeBoardUrl(id: string | null, commentId?: string, objectId?: string)
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
-  /** La session n’a pas encore pu être lue : le serveur ne répond pas. */
-  const [sessionUnread, setSessionUnread] = useState(false);
+  /** Lectures de la session restées sans réponse depuis l’ouverture, et de quoi en relancer une ou s’en passer. */
+  const [sessionUnread, setSessionUnread] = useState(0);
+  const sessionRead = useRef<{ again: () => void; without: () => void }>(undefined);
   const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
   /** La session a pris fin sans que cette page l’ait demandé : la connexion le dit. */
@@ -990,20 +991,33 @@ export default function App() {
     const once = completeReturn || verificationReturn || linkedReturn || failedSignIn;
     let retry = 0;
     let delay = 1000;
+    let reading = false;
     function readSession() {
+      if (reading || controller.signal.aborted) return;
+      reading = true;
+      window.clearTimeout(retry);
       void request<{ user: User | null }>('/auth/me', 'GET', undefined,
         AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
         .then(result => accept(result?.user ?? null, result?.user !== undefined), error => {
+          reading = false;
           if (controller.signal.aborted) return;
           // Sans réponse, rien ne dit que la session soit finie : la page de connexion le ferait croire.
-          if (once || error instanceof ApiRequestError && error.status < 500 && error.status !== 429) { void accept(null, false); return; }
-          setSessionUnread(true);
-          retry = window.setTimeout(readSession, delay);
+          if (once || error instanceof ApiRequestError && error.status < 500 && ![408, 429].includes(error.status)) { void accept(null, false); return; }
+          setSessionUnread(count => count + 1);
+          // Une salle entière perd le serveur ensemble : ses reprises se répartissent.
+          retry = window.setTimeout(readSession, delay * (0.75 + Math.random() / 2));
           delay = Math.min(delay * 2, 8000);
         });
     }
+    sessionRead.current = { again: readSession, without: () => {
+      if (reading || controller.signal.aborted) return;
+      reading = true;
+      window.clearTimeout(retry);
+      void accept(null, false);
+    } };
+    window.addEventListener('online', readSession);
     readSession();
-    return () => { controller.abort(); window.clearTimeout(retry); };
+    return () => { controller.abort(); window.clearTimeout(retry); window.removeEventListener('online', readSession); };
   }, []);
 
   useEffect(() => {
@@ -1351,8 +1365,10 @@ export default function App() {
     setIdentityOutcome(failed ? 'error' : null);
   }
 
-  if (checking && sessionUnread) return <main className="loading-page"><Mark large/><p role="alert">{unreachable()}</p>
-    <button type="button" className="button button-primary" onClick={() => window.location.reload()}>{t('Réessayer')}</button></main>;
+  // Sans recharger : l’adresse porte parfois une invitation, et le navigateur montrerait sa propre page d’erreur.
+  if (checking && sessionUnread > 0) return <main className="loading-page"><Mark large/><p role="alert">{unreachable()}</p>
+    <div className="button-row">{sessionUnread > 3 && <button type="button" className="button button-secondary" onClick={() => sessionRead.current?.without()}>{t('Se connecter')}</button>}
+      <button type="button" className="button button-primary" onClick={() => sessionRead.current?.again()}>{t('Réessayer')}</button></div></main>;
   if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture de Canevif…')}</p></main>;
   if (!user && automaticLogin === 'start') return <main className="loading-page"><Mark large/><AutomaticIdentitySignIn onReturn={returnToLogin}/></main>;
   if (!user && association) return <AuthShell><IdentityAssociation association={association} onReturn={returnToLogin}

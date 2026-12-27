@@ -34,3 +34,21 @@ test('une session valable ne passe pas pour finie quand le serveur manque à l�
   await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
   expect(new URL(page.url()).searchParams.get('board')).toBe(board);
 });
+
+test('une invitation attend le serveur sans se perdre, et la connexion reste possible s’il ne lit plus les sessions', async ({ page }) => {
+  await registerByApi(page, 'Anne Invitation');
+  await page.context().clearCookies();
+  let away = true;
+  await page.route('**/api/auth/me', route => away ? route.abort('connectionfailed') : route.continue());
+  const invitation = `/#invite=${'a'.repeat(43)}`;
+  await page.goto(invitation);
+  await expect(page.getByRole('alert')).toHaveText(unreachable);
+  await page.evaluate(() => { window.samePage = true; });
+  await page.getByRole('button', { name: 'Réessayer', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(unreachable);
+  expect(await page.evaluate(() => [window.samePage, location.hash])).toEqual([true, invitation.slice(1)]);
+  // Après plusieurs échecs, l’écran de connexion se demande : un accès de secours n’est jamais fermé.
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click({ timeout: 30_000 });
+  await expect(page.getByLabel('Adresse e-mail')).toBeVisible();
+  away = false;
+});

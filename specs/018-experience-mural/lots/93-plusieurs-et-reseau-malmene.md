@@ -69,5 +69,5 @@ Firefox et WebKit dans le banc, vrai cluster, téléphone, plus de cinq pages.
 
 ## Contrôles
 
-Relectures par `enterprise-security-reviewer`, deux agents neufs : aucun bloquant ; trois importants et des mineurs corrigés, sans troisième relecture. **Une relecture humaine reste à faire**, surtout sur `server/visitor-live.mjs` et sur la lecture de session à l’ouverture (`src/App.tsx`), corrigée après ces relectures.
+Relectures par `enterprise-security-reviewer`, trois agents neufs : aucun bloquant ; trois importants et des mineurs corrigés, sans troisième relecture. **Une relecture humaine reste à faire**, surtout sur `server/visitor-live.mjs` et sur la lecture de session à l’ouverture (`src/App.tsx`), relue à part : une issue de secours et une reprise sans recharger ajoutées, sans seconde relecture.
 
