@@ -15,7 +15,7 @@
 | **Deux cellules écrites de suite et refusées : la première se perdait sans un mot.** Pas connu avant ce lot | Reprise pendant que la seconde était en route, elle se croyait enregistrée | Les deux textes reviennent dans une fenêtre, à copier | `table-cell-text-bar` |
 | Texte de cellule refusé, laissé dans un message qui s’efface | – | Fenêtre à copier | Même parcours |
 | Note double-cliquée pendant un enregistrement : l’espace du début avalée | Le double-clic était ignoré | La note s’ouvre dès la réponse, avec toute la frappe | `typing-burst` |
-| Outil glissé depuis la barre qui ne pose rien (T113) | Le tableau reprend le curseur et annule le geste : reproduit en l’imposant | Le geste continue ; Échap l’abandonne toujours | `drag-from-toolbar` |
+| Outil glissé depuis la barre qui ne pose rien (T113) | Le tableau reprend le curseur et annule le geste : reproduit en l’imposant | Le geste continue ; Échap ou un raccourci l’abandonne toujours | `drag-from-toolbar` |
 | Molette sans effet sur la ligne entre deux rangées | Cette ligne n’était pas comptée dans le tableau | Elle avance | `table-cell-text-bar` |
 | Neige non chargée : jamais redemandée | – | Redemandée au retour du réseau, sinon toutes les 30 s | `snow` |
 | « Objet relié créé », muet chez un visiteur | Aucune zone d’annonce | Dit au lecteur d’écran | `visitor-tools` |
@@ -57,6 +57,7 @@ La fiche 97 le décrit ainsi : copie d’un objet dont on a changé le type. Il 
 - **Suite produit** sur PostgreSQL, 4 008 essais : 3 941 réussis, 58 ignorés, cinq écarts attendus. Quatre autres : un ancien mot, corrigé, et trois délais dépassés pendant que les parcours tournaient à côté ; rejoués seuls, réussis.
 - **Écrans regardés** : traits privés à 1440 px, dessin gardé à 1440 et 390 px.
 - **Relecture** par un agent neuf, orientée sécurité : aucun bloquant, un important (une frappe pouvait aller dans la mauvaise note, introduit par ce lot) et cinq mineurs, tous corrigés. Ces corrections n’ont pas été relues.
+- **CI**, passe `52138399632` : `sticky-palette:40` rouge, régression de ce lot. Un raccourci tapé pendant le glisser ne l’abandonnait plus. Corrigé, rejoué sous les trois moteurs.
 
 ## Pas prouvé
 
