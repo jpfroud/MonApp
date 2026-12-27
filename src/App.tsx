@@ -7058,8 +7058,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (revision === undefined) return;
         for (const { revision: created } of returned) state.lockHistory.confirmReturn(created, created);
         const content = { created: new Map(returned.map(({ id, revision: created }) => [id, created])), series: state.pictogramSeries };
-        setUndoHistory(history => followPlacement(history, returned, content, revision, undefined, 'undo'));
-        setRedoHistory(history => followPlacement(history, returned, content, revision));
+        const touched = (ids: ReadonlySet<string>, since: number) => state.others.since(ids, since);
+        setUndoHistory(history => followPlacement(history, returned, content, revision, undefined, 'undo', touched));
+        setRedoHistory(history => followPlacement(history, returned, content, revision, undefined, 'redo', touched));
       }
 
       function commit(operation: BoardOperation, revision: number, fields?: TableFieldState, textFormat?: BoardLabelTextFormat | null,
