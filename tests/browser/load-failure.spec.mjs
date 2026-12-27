@@ -40,7 +40,7 @@ test('le programme manque, puis le serveur revient : la page s’ouvre seule, à
   expect(loads).toBe(1);
   back();
   await page.unroute('**/api/health', down);
-  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 45_000 });
   expect(new URL(page.url()).searchParams.get('board')).toBe(board);
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('canevif.reprise'))).toBeNull();
 });
@@ -67,7 +67,7 @@ test('un texte écrit pendant la coupure est là quand la page, longtemps imposs
   await expect(page.getByText('Canevif tarde à s’ouvrir.', { exact: false })).toBeVisible({ timeout: 15_000 });
   live.up();
   back();
-  await expect.poll(texts, { timeout: 30_000 }).toEqual(['Écrit juste avant']);
+  await expect.poll(texts, { timeout: 50_000 }).toEqual(['Écrit juste avant']);
   await expect(page.locator('#connection-status')).toContainText('En direct');
 });
 
@@ -96,5 +96,30 @@ test('un visiteur garde son lien quand sa page n’a pas pu venir', async ({ bro
     await retry(guest).click();
     await guest.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click();
     await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+  } finally { await board.close(); }
+});
+
+test('un programme lancé, mais dont la suite tarde, ne recharge pas la page d’un visiteur : son lien, déjà retiré de l’adresse, serait perdu', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const board = await visitorBoard(browser);
+  try {
+    const { address } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block', locale: 'en-US' });
+    // En anglais, les textes se téléchargent avant le premier affichage : eux aussi tardent.
+    let go;
+    const held = new Promise(resolve => { go = resolve; });
+    let waiting = 0, loads = 0;
+    await guest.route(url => /^\/assets\/(?:common|server|facilitation)-[^/]+\.js$/u.test(url.pathname), async route => { waiting++; await held; await route.continue(); });
+    guest.on('request', request => { if (request.isNavigationRequest()) loads++; });
+    await guest.clock.install();
+    await guest.goto(address, { waitUntil: 'commit' });
+    await expect.poll(() => waiting).toBeGreaterThan(0);
+    await expect.poll(() => new URL(guest.url()).hash).toBe('');
+    await expect(guest.locator('#root .tarde')).toHaveCount(1);
+    for (let minute = 0; minute < 8; minute++) await guest.clock.runFor(60_000);
+    expect(loads).toBe(1);
+    go();
+    await guest.getByRole('button', { name: /^(?:Enter as a visitor|Join as a visitor|Entrer en visiteur)$/u }).click();
+    await expect(guest.locator('canvas').first()).toBeVisible();
   } finally { await board.close(); }
 });

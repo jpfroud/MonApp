@@ -1,25 +1,28 @@
-// Le programme de la page n’est pas venu, ou reste en route : la page se rouvre seule quand le serveur répond. Rien n’y est encore écrit, et l’adresse ne change pas.
+// Le programme de la page n’est pas venu, ou reste en route : la page se rouvre seule quand le serveur répond. Rien n’y est encore écrit, et son adresse est intacte.
 (() => {
   const key = 'canevif.reprise';
-  const read = () => { try { return Number(sessionStorage.getItem(key)) || 0; } catch { return 0; } };
-  const write = count => { try { if (count) sessionStorage.setItem(key, String(count)); else sessionStorage.removeItem(key); } catch { /* Sans stockage, l’attente ne s’allonge pas. */ } };
+  const read = () => { try { return Number(sessionStorage.getItem(key)) || 0; } catch { return 6; } };
+  const write = count => { try { if (count) sessionStorage.setItem(key, String(count)); else sessionStorage.removeItem(key); } catch { /* Sans stockage, la page ne se rouvre pas seule. */ } };
   const tries = read();
   const opened = Date.now();
-  let missing = false;
-  addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) missing = true; }, true);
-  // Un fichier refusé se redemande vite ; un réseau lent garde le temps de tout recevoir. L’attente double à chaque essai.
-  const patience = () => Math.min(missing ? 12_000 * 2 ** tries : 45_000 * 2 ** tries, missing ? 60_000 : 240_000);
+  // Beaucoup de pages peuvent attendre le même serveur : chacune a son rythme.
+  const own = 1 + Math.random() / 2;
+  // Posé par le programme avant de toucher à l’adresse : dès lors, tout rechargement lui appartient.
+  const started = () => document.documentElement.dataset.canevif !== undefined;
+  // Tout est arrivé ou refusé sans que le programme parte : il manque. Sinon, un réseau lent garde le temps de tout recevoir.
+  const patience = () => (document.readyState === 'complete' ? Math.min(12_000 * 2 ** tries, 60_000) : Math.min(45_000 * 2 ** tries, 240_000)) * own;
   const check = async () => {
-    if (!document.querySelector('#root .tarde')) { write(0); return; }
+    if (started()) { write(0); return; }
     if (Date.now() - opened >= patience()) {
       const stop = new AbortController();
       const timer = setTimeout(() => stop.abort(), 5000);
       try {
         const answer = await fetch('/api/health', { cache: 'no-store', signal: stop.signal });
-        if (answer.ok && document.querySelector('#root .tarde')) { write(Math.min(tries + 1, 6)); location.reload(); return; }
+        if (answer.ok && !started()) { write(tries + 1); location.reload(); return; }
       } catch { /* Le serveur manque encore. */ } finally { clearTimeout(timer); }
     }
-    setTimeout(check, 1000);
+    setTimeout(check, 3000 * own);
   };
-  setTimeout(check, 1000);
+  // Six réouvertures sans succès : ce n’est plus le réseau, le message reste.
+  if (tries < 6) setTimeout(check, 1000); else setTimeout(() => { if (started()) write(0); }, 30_000);
 })();

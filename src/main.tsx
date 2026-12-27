@@ -8,6 +8,8 @@ import { t } from './i18n/text.ts';
 import NewRelease from './NewRelease.tsx';
 import './app.css';
 
+// Lu par /reprise.js : dès maintenant, recharger perdrait le lien ou le code que cette page va retirer de son adresse.
+document.documentElement.dataset.canevif = 'lance';
 const container = document.getElementById('root');
 
 if (!container) {

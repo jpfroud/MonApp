@@ -19,6 +19,7 @@ test('une suite que le geste suivant a déjà recouverte garde sa date', () => {
   for (const between of [step(7, [update('note', 'x', 'y')]), step(7, [{ kind: 'delete', objectId: 'table' }]), step(8, [update('table', 'h')], 7)]) {
     const filed = filedSequel([step(6, [update('note', 'x', 'y')]), between], sequel);
     assert.equal(filed.follows, undefined);
+    assert.equal(filed.sequel, true);
     assert.equal(filed.order, 9);
     assert.equal(filed.undo, sequel.undo);
   }

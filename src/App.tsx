@@ -2630,6 +2630,8 @@ interface HistoryEntry {
   area?: true;
   /** Suite automatique du geste de ce numéro : rangée juste après lui, annulée et rétablie avec lui. */
   follows?: number;
+  /** Suite automatique gardée à sa date : un geste suivant l’avait recouverte. */
+  sequel?: true;
   /** Rangs de tableau changés : les liaisons vers ses cellules les suivent à l’annulation. */
   ranks?: RankChange;
   /** Objets à remonter quand l’annulation rend le tableau qui les portait. */
@@ -8384,9 +8386,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Avant un nouveau texte : après un rechargement, seul l’ancien texte dit si la taille du nœud vient de lui. */
   const observeMindMapSize = useCallback((node: BoardObject | undefined) => {
     if (!isMindMapNode(node)) return;
-    const sizes = mindMapSizes.current.get(node.id) ?? new Map<string, { w: number; h: number }>();
-    mindMapSizes.current.set(node.id, sizes.set(writtenAs(node), { w: node.w, h: node.h }));
     const known = mindMapFits.current.get(node.id);
+    // Agrandi à la main, ici ou par quelqu’un d’autre : les tailles d’avant n’ont plus cours.
+    if (known && (known.w !== node.w || known.h !== node.h)) mindMapSizes.current.delete(node.id);
+    // Une taille qui attend encore d’être ajustée n’est pas celle de ce texte.
+    if (!textFits.current.has(node.id) && !sync.pendingByObject.has(node.id)) {
+      const sizes = mindMapSizes.current.get(node.id) ?? new Map<string, { w: number; h: number }>();
+      mindMapSizes.current.set(node.id, sizes.set(writtenAs(node), { w: node.w, h: node.h }));
+    }
     if (known && known.w === node.w && known.h === node.h) return;
     if (sizedByText(node, canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(node.id), mindMapNodeSize))) mindMapFits.current.set(node.id, { w: node.w, h: node.h });
   }, [canvasModule, sync, writtenAs]);
@@ -9087,7 +9094,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const fitted: { w: number; h: number; least?: { w: number; h: number } } = mindMapFits.current.get(id) ?? mindMapNodeSize;
     const least = node.w === fitted.w && node.h === fitted.h ? fitted.least ?? mindMapNodeSize : { w: node.w, h: node.h };
     const sized = node.w === fitted.w && node.h === fitted.h ? mindMapSizes.current.get(id)?.get(writtenAs(node)) : undefined;
-    const size = sized ?? canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id), least);
+    const size = sized && sized.w >= least.w && sized.h >= least.h ? sized : canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id), least);
     if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
     const objects = projectObjects(sync);
     const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
@@ -12546,7 +12553,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const order = sync.historyOrder;
     const accept = (revision?: number) => {
       // Un post-it sorti d’un tableau dynamique vient de renaître : le geste qui l’y avait déposé vise ce retour, sinon le serveur le refuse.
-      const returned = entry.follows ? entry.undo.flatMap(body => body.kind === 'create' ? [body.object] : []) : [];
+      const returned = entry.follows || entry.sequel ? entry.undo.flatMap(body => body.kind === 'create' ? [body.object] : []) : [];
       setUndoHistory(history => {
         const rest = history.filter(candidate => candidate !== entry);
         return returned.length ? followPlacement(rest, returned, { created: sync.createdRevisions, series: new Map() }, revision ?? sync.revision, undefined, 'undo') : rest;

@@ -50,7 +50,7 @@ Les trois étaient déjà dans la 1.0.2. Rejouées après correction : 3107 quat
 
 ## Faille CVE-2026-155333, `vim` de l’image PostgreSQL
 
-Hors d’EXC-07. **Aucune exception ajoutée : le propriétaire décide, par écrit.**
+Hors d’EXC-07. **Acceptée par le propriétaire, par écrit, le 27 décembre 2026** : [EXC-08](../../../docs/security/controls.md#exceptions), pour elle seule.
 
 - **Dans l’image** : `vim-minimal` et `vim-data` 9.1.083-26. Un programme, `/usr/bin/vi`, avec ses noms `ex`, `rvi`, `rview` et le script `view`.
 - **Le code fautif n’y est pas** : la faille est dans `ft.vim`, d’après l’avis de l’éditeur. L’image n’a ni ce fichier, ni `filetype.vim`, et son `vi` est compilé sans le langage de `vim` (`-eval`). Essayé avec un dossier au nom piégé, sans réseau : rien ne s’exécute.
@@ -68,4 +68,4 @@ Hors d’EXC-07. **Aucune exception ajoutée : le propriétaire décide, par éc
 - **Rétablir** : une copie dont on a changé le type revient dans ce type.
 - **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
 
-À retirer de la page de la 1.0.2 : « Se perd encore : les traits d’un croquis ». À ajouter, selon la décision du propriétaire : CVE-2026-155333.
+À retirer de la page de la 1.0.2 : « Se perd encore : les traits d’un croquis ». À ajouter : CVE-2026-155333, acceptée (EXC-08), donc 18 failles pour l’image PostgreSQL, 17 hautes et une critique.

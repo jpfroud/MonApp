@@ -1,6 +1,6 @@
 type OperationBody = { kind: 'create'; object: { id: string } } | { kind: 'update'; objectId: string; patch: object } | { kind: 'delete'; objectId: string };
 
-type Step = { order: number; follows?: number; undo: readonly OperationBody[] };
+type Step = { order: number; follows?: number; sequel?: true; undo: readonly OperationBody[] };
 
 /** Ce qu’une étape touche : un champ d’un objet, ou l’objet entier s’il est créé ou retiré. */
 function touched(step: Step): Map<string, ReadonlySet<string> | undefined> {
@@ -27,5 +27,5 @@ export function filedSequel<T extends Step>(history: readonly T[], step: T): T {
   }));
   if (!crossed) return step;
   const { follows: _late, ...dated } = step;
-  return dated as T;
+  return { ...dated, sequel: true } as T;
 }

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { accordBase, accords, trivy } from '../agent/bouton/accord.mjs';
+import { accords, accordsBase, trivy } from '../agent/bouton/accord.mjs';
 
 // Trivy ne connaît pas les failles de CentOS Stream ; Grype, si. Il ne lit que l’image de la base.
 const grype = 'anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77'; // 0.124.0
@@ -76,7 +76,7 @@ export const nodeFlaws = version => program('node', version);
 /**
  * Failles du système d’une image CentOS Stream, relevées par Grype. `studied` : failles-etudiees.json. Une faille étudiée reste une alerte, marquée :
  * l’étude n’est pas un accord. Une autre version du paquet, ou un correctif paru depuis, la rend de nouveau ordinaire.
- * `image` et `label` : référence exacte de l’image et version de Canevif, d’où vient l’accord EXC-07. Il ne couvre que ses failles, étudiées et inchangées.
+ * `image` et `label` : référence exacte de l’image et version de Canevif, d’où viennent les accords EXC-07 et EXC-08. Chacun ne couvre que ses failles, étudiées et inchangées.
  */
 export function grypeFlaws(scan, day, studied = [], { image = '', label = '' } = {}) {
   const { status } = scan.descriptor?.db ?? {}, age = (Date.parse(day) - Date.parse(status?.built)) / 86_400_000;
@@ -97,8 +97,8 @@ export function grypeFlaws(scan, day, studied = [], { image = '', label = '' } =
     found.set(`${id} ${composant}`, { id, composant, version, gravite: severity === 'Critical' ? 'CRITICAL' : 'HIGH', corrige,
       ...(studied.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version && flaw.corrige === corrige) && { etudiee: true }) });
   }
-  const accepted = ({ id, composant, version, gravite, etudiee }) => etudiee && image === accordBase.image && accordBase.covers(label) && day <= accordBase.until
-    && gravite === (accordBase.critical.includes(id) ? 'CRITICAL' : 'HIGH') && accordBase.flaws.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version);
+  const accepted = ({ id, composant, version, gravite, etudiee }) => etudiee && accordsBase.some(accord => image === accord.image && accord.covers(label) && day <= accord.until
+    && gravite === (accord.critical.includes(id) ? 'CRITICAL' : 'HIGH') && accord.flaws.some(flaw => flaw.id === id && flaw.composant === composant && flaw.version === version));
   const alerts = [...found.values()].filter(flaw => !accepted(flaw));
   return { alerts, moindres, memes, accordees: found.size - alerts.length };
 }
