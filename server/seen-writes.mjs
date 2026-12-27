@@ -63,7 +63,7 @@ export function createSeenWrites(db) {
     UNION ALL SELECT revision, NULL, object_id, json_extract(payload, '$.kind'),
       (SELECT group_concat(field.key) FROM json_each(payload, '$.patch') AS field)
       FROM board_visitor_operations WHERE board_id = :boardId AND revision > :after AND revision <= :through`);
-  const written = db.prepare('SELECT max(revision) AS revision FROM board_operations WHERE board_id = ? AND user_id = ? AND operation_id IN (SELECT value FROM json_each(?))');
+  const written = db.prepare('SELECT revision FROM board_operations WHERE board_id = ? AND user_id = ? AND operation_id IN (SELECT value FROM json_each(?))');
   const lockedNow = db.prepare(`SELECT json_extract(payload, '$.locked') = 1 AS locked FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0`);
   const boards = new Map();
 
@@ -99,18 +99,20 @@ export function createSeenWrites(db) {
     const guarded = operations.flatMap(operation => {
       const seen = operation.kind !== 'create' && writes.get(operation.id);
       if (!seen) return [];
-      // Les écritures précédentes de cette file n’excusent qu’elles : ce qu’une autre personne a fait entre-temps compte toujours.
-      const mine = own && seen.after ? written.get(boardId, userId, JSON.stringify(seen.after))?.revision ?? 0 : 0;
-      return [{ operation, base: seen.revision, mine }];
+      // Les écritures précédentes de cette file n’excusent qu’elles : une autre personne, ou une autre page du compte, a pu écrire entre-temps.
+      const mine = new Set(own && seen.after ? written.all(boardId, userId, JSON.stringify(seen.after)).map(row => row.revision) : []);
+      // Chaîne pleine : les écritures plus anciennes que la plus vieille nommée n’ont plus de nom, elles lui sont rattachées.
+      const unnamed = mine.size && seen.after.length === longestChain ? Math.min(...mine) : 0;
+      return [{ operation, base: seen.revision, mine, unnamed }];
     }).filter(({ base }) => base < settled);
     if (!guarded.length) return;
     const readable = guarded.filter(({ base }) => settled - base <= seenReach);
     const changes = readable.length ? changesSince(boardId, Math.min(...readable.map(({ base }) => base)), settled) : undefined;
     const kept = [];
     const locked = [];
-    for (const { operation, base, mine } of guarded) {
+    for (const { operation, base, mine, unnamed } of guarded) {
       const known = settled - base <= seenReach;
-      const later = known ? (changes.get(operation.objectId) ?? []).filter(entry => entry.revision > base && (entry.userId !== userId || own && entry.revision > mine)) : [];
+      const later = known ? (changes.get(operation.objectId) ?? []).filter(entry => entry.revision > base && (entry.userId !== userId || own && !mine.has(entry.revision) && entry.revision > unnamed)) : [];
       if (known && !later.length) continue;
       const current = lockedNow.get(boardId, operation.objectId);
       if (!current) continue; // Déjà retiré : le refus ordinaire le dit.

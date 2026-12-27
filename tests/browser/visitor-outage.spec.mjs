@@ -504,3 +504,25 @@ test('a deletion that had to wait leaves what a member rewrote meanwhile, and sa
     expect([(await object(rewritten.id))?.text, (await object(moved.id)).y]).toEqual(['Récrit', 40]);
   });
 });
+
+test('two objects deleted together after a wait both stay when a member rewrote one, and the queue goes on', async ({ browser }) => {
+  const [first, second, third] = [note('Un', -400, -80), note('Deux', -200, -80), note('Trois', 200, -80)];
+  await visiting(browser, { objects: [first, second, third] }, async ({ board, guest, object, stage, refuse, member }) => {
+    const refusals = refuse(503);
+    await stage.click(-320, 0);
+    await guest.keyboard.down('Shift');
+    await stage.click(-120, 0);
+    await guest.keyboard.up('Shift');
+    await guest.keyboard.press('Delete');
+    await stage.drag([280, 0], [280, 120]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(first.id, { text: 'Récrit' }, { expectedText: 'Un' });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Rien n’a été modifié', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect.poll(async () => (await object(third.id)).y).toBe(40);
+    expect([(await object(first.id))?.text, (await object(second.id))?.text]).toEqual(['Récrit', 'Deux']);
+  });
+});

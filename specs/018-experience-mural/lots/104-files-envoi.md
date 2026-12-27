@@ -33,7 +33,7 @@
 - **Place, taille, couleur et style : décision du pilotage, 27 décembre 2026.** Une personne qui revient en ligne dans la même page garde le dernier mot, comme avant ; la garde y vaut pour les suppressions, le contenu et les verrous. Une file reprise d’un onglet fermé ou au rechargement est ancienne : la garde y vaut pour tout. La liste est dans `server/arranged-fields.mjs`.
 - Un changement fait en direct n’annonce rien : à plusieurs sur le même objet, la dernière main gagne, comme avant. La garde vaut après 1,5 s d’attente, une reconnexion ou une réouverture. Une suppression l’annonce toujours.
 - Journal relu sur 2 048 révisions au plus, borne déjà utilisée ailleurs. Au-delà, un objet que la page sait changé est gardé.
-- Lot de zone, ou suppression dont le reste est mis en forme : si un objet a changé, rien ne part et la page le dit. En envoyer une partie casserait la zone ou perdrait la mise en forme à l’annulation.
+- Lot de zone, ou suppression dont le reste est mis en forme : si un objet a changé, rien ne part et la page le dit. En envoyer une partie casserait la zone ou perdrait la mise en forme à l’annulation. De même pour un geste de visiteur sur plusieurs objets.
 - Listes de 96 au lieu de 200 : limite existante du serveur pour une transaction.
 
 ## Trouvé en chemin, déjà dans la 1.0.3
@@ -49,7 +49,11 @@
 
 ## Relectures
 
-Sécurité et produit, deux agents neufs, avant les corrections suivantes : une écriture de sa propre file désarmait la garde ; une zone de plus de 200 objets ne se supprimait plus ; journal relu trop souvent ; garde perdue si un autre envoi partait au milieu ; reconnexion qui faisait oublier un changement déjà reçu ; message partiel pour un lot abandonné en entier ; fausse annonce de perte. Tout est corrigé. **Ces corrections n’ont pas été relues à leur tour.** Sans essai propre : reconnexion, envoi au milieu d’un autre, message du lot entier, fausse annonce.
+Sécurité et produit, deux agents neufs, avant les corrections suivantes : une écriture de sa propre file désarmait la garde ; une zone de plus de 200 objets ne se supprimait plus ; journal relu trop souvent ; garde perdue si un autre envoi partait au milieu ; reconnexion qui faisait oublier un changement déjà reçu ; message partiel pour un lot abandonné en entier ; fausse annonce de perte. Tout est corrigé.
+
+Troisième agent neuf, sur ces corrections et sur la décision du pilotage. Deux bloquants : la file d’un visiteur tournait en boucle après une suppression multiple gardée en partie ; dans une file reprise, un second geste sur le même objet passait la garde. Deux importants : une autre page du compte excusée à tort ; gestes de la page ouverte mêlés à une liste reprise. Deux mineurs. Tout est corrigé ; **ces six corrections n’ont pas été relues**.
+
+Sans essai propre : reconnexion après un changement déjà reçu, envoi au milieu d’un autre, message du lot entier chez un membre, fausse annonce de perte, liste mêlée, post-it de grille chez un visiteur.
 
 ## Reste
 

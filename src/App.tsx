@@ -3969,7 +3969,9 @@ function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
       const previous = getProjectedObject(state, operationObjectId(operation));
       const [, revision, was, after] = entry.seen?.find(([id]) => id === operation.id) ?? [];
       // Tel que son auteur le voyait, l’objet n’a rien à garder ; sinon, le serveur dit qui l’a changé.
-      if (revision !== undefined) state.held.set(operation.id, { revision: was && was === replacedState(previous, operation, lookOf(state, operationObjectId(operation))) ? state.revision : revision, ...(after && { after }) });
+      // Une écriture précédente de cette file attend le jugement du serveur : la suivante ne se fie pas à ce qu’elle laisserait.
+      const doubtful = [...state.pendingByObject.get(operationObjectId(operation))?.keys() ?? []].some(id => (state.held.get(id)?.revision ?? state.revision) < state.revision);
+      if (revision !== undefined) state.held.set(operation.id, { revision: !doubtful && was && was === replacedState(previous, operation, lookOf(state, operationObjectId(operation))) ? state.revision : revision, ...(after && { after }) });
       addPending(state, operation, previous);
       if (entry.privateRound) state.privateWrites.add(operation.id);
       state.draftStatus.set(operation.id, 'saved');
@@ -4442,10 +4444,14 @@ function unsavedTexts(state: SyncState) {
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
   // Un champ que la même page a réécrit ensuite se juge sur sa dernière valeur.
   const rewritten = new Map<string, Set<string>>();
+  const removed = new Set<string>();
   const waiting = [...state.pending.values()].reverse().filter(operation => {
     // Un document qui attend sa réponse est encore ouvert dans son éditeur, qui garde le brouillon et le dit.
     if (state.objects.get(operationObjectId(operation))?.type === 'document' && state.pendingCompletions.has(operation.id)) return false;
     const id = operationObjectId(operation);
+    // Posé ou changé, puis supprimé avant de partir : seule la suppression compte.
+    if (removed.has(id)) return false;
+    if (operation.kind === 'delete') removed.add(id);
     const later = rewritten.get(id) ?? new Set<string>();
     const lost = !alreadyWritten(state.objects, operation, later);
     if (operation.kind === 'update') rewritten.set(id, new Set([...later, ...Object.keys(operation.patch)]));
@@ -6099,6 +6105,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const listWait = lastList.current + listEvery - now;
     const listing = state.operationLists && state.pending.size - state.sent.size > 28;
     let list: BoardOperation[] = [];
+    /** Écriture d’une page fermée : elle ne partage pas sa liste avec celles de cette page, qui gardent le dernier mot. */
+    const taken = (id: string) => state.held.has(id) && state.held.get(id)!.at === undefined;
     const sendList = () => {
       if (!list.length) return;
       const seen = seenMessage(list, state.held, state.connectedAt, now);
@@ -6112,7 +6120,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (state.draftStatus.get(op.id) === 'writing') break;
       // Un geste sur beaucoup d’objets part en listes, à sa place dans la file.
       if (listing && goesInList(op) && !state.batchByOperation.has(op.id) && !state.privateWrites.has(op.id)) {
-        const wait = Math.max(listWait, (state.retryAt.get(op.id) ?? 0) - now, list.length === listLength || lastList.current === now ? listEvery : 0);
+        const wait = Math.max(listWait, (state.retryAt.get(op.id) ?? 0) - now, list.length === listLength || lastList.current === now || list.length && taken(list[0].id) !== taken(op.id) ? listEvery : 0);
         if (connection.bufferedAmount >= 1024 * 1024 || wait > 0) {
           if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, Math.max(50, wait));
           break;

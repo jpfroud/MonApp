@@ -64,9 +64,11 @@ const emptyScene: VisitorScene = { objects: [], formats: noFormats };
 const accessCodes = new Set(['visitor_access_unavailable', 'visitor_read_only']);
 
 /** Vrai si ce geste effacerait ce qu’une autre personne a fait depuis ; place, taille et style reviennent au dernier geste, comme pour un membre. Un texte, comparé par le serveur, revient à son auteur. */
-function overtaken(edit: Exclude<VisitorEdit, { kind: 'create' }>, seen: { object: BoardObject; format?: BoardLabelTextFormat } | undefined, now: BoardObject | undefined, format: BoardLabelTextFormat | undefined) {
+function overtaken(edit: Exclude<VisitorEdit, { kind: 'create' }>, seen: { object: BoardObject; format?: BoardLabelTextFormat } | undefined, now: BoardObject | undefined, format: BoardLabelTextFormat | undefined, grid: (id: string) => boolean) {
   if (!seen || !now || edit.kind === 'text') return false;
-  if (edit.kind === 'delete') return changedObject(seen.object, now) || JSON.stringify(seen.format ?? null) !== JSON.stringify(format ?? null);
+  // Resté dans sa grille, un post-it change de place quand un voisin part ou arrive : personne ne l’a touché.
+  const inGrid = Boolean(now.frameParentId && now.frameParentId === seen.object.frameParentId && grid(now.frameParentId));
+  if (edit.kind === 'delete') return changedObject(seen.object, now, inGrid) || JSON.stringify(seen.format ?? null) !== JSON.stringify(format ?? null);
   const fields = Object.keys(edit.patch).filter(field => !arrangedFields.has(field) && !(field === 'text' && edit.expectedText !== undefined));
   const only = (object: BoardObject) => Object.fromEntries([['id', object.id], ...fields.map(field => [field, object[field as keyof BoardObject]])]) as unknown as BoardObject;
   return changedObject(only(seen.object), only(now));
@@ -236,7 +238,14 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
         if (entry.seen && performance.now() - entry.since > heldAfterMs) {
           const { seen } = entry;
           const now = new Map(base.objects.map(object => [object.id, object]));
-          const kept = rebased.filter(edit => edit.kind !== 'create' && overtaken(edit, seen.get(edit.objectId), now.get(edit.objectId), board.textFormats?.find(({ objectId }) => objectId === edit.objectId)?.format));
+          const kept = rebased.filter(edit => edit.kind !== 'create' && overtaken(edit, seen.get(edit.objectId), now.get(edit.objectId), board.textFormats?.find(({ objectId }) => objectId === edit.objectId)?.format,
+            id => isGridArea(now.get(id))));
+          // Un geste qui se recalcule est entier : en retirer un objet laisserait partir ce qu’il entraînait.
+          if (kept.length && entry.rebase && kept.length < rebased.length) {
+            setNotice({ text: t('Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.') });
+            discard(entry, 'conflict');
+            return drainRef.current();
+          }
           if (kept.length) {
             entry.edits = rebased.filter(edit => !kept.includes(edit));
             entry.plain = undefined;

@@ -102,13 +102,15 @@ test('la file d’un onglet fermé est reprise par l’autre, sans passer sur un
   await openAtStartView(second, board.id);
   const read = async () => Object.fromEntries((await (await second.request.get(`/api/boards/${board.id}`)).json()).objects.map(({ id, y }) => [id, Math.sign(y)]));
   const box = await page.getByTestId('board-canvas').boundingBox();
-  const drag = async (view, x, dy) => {
-    const [left, top] = [box.x + box.width / 2 + x, box.y + box.height / 2];
+  const drag = async (view, x, dy, from = 0) => {
+    const [left, top] = [box.x + box.width / 2 + x, box.y + box.height / 2 + from];
     await view.mouse.move(left, top); await view.mouse.down(); await view.mouse.move(left, top + dy, { steps: 5 }); await view.mouse.up(); await view.keyboard.press('Escape');
   };
   await page.bringToFront();
   await link.down();
   await drag(page, -220, 220);
+  // Un second geste sur le même objet ne se fie pas au premier.
+  await drag(page, -220, 60, 220);
   await drag(page, 180, 220);
   await page.waitForTimeout(600);
   await second.bringToFront();
