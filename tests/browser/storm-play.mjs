@@ -365,7 +365,7 @@ function difference(shown, saved) {
 }
 
 const holds = (text, mark) => new RegExp(`(?:^|[\\s§"])${mark}(?:$|[\\s"\\\\])`, 'u').test(text);
-const words = text => new Set(String(text ?? '').split(/\s+/u).filter(Boolean));
+const words = text => new Set(String(text ?? '').split(/\s+|(?=§)/u).filter(Boolean));
 
 export function judge({ people, result, history, stored, initial }) {
   const problems = [], notes = [];
@@ -413,7 +413,7 @@ export function judge({ people, result, history, stored, initial }) {
   }
   const finals = stored.map(({ id, payload }) => ({ id, ...(typeof payload === 'string' ? JSON.parse(payload) : payload) }));
   const counted = new Map();
-  for (const { text } of finals) for (const mark of String(text ?? '').split(/\s+/u).filter(Boolean)) counted.set(mark, (counted.get(mark) ?? 0) + 1);
+  for (const { text } of finals) for (const mark of String(text ?? '').split(/\s+|(?=§)/u).filter(Boolean)) counted.set(mark, (counted.get(mark) ?? 0) + 1);
   // Écrire sur une note commune pendant une manche en pose une copie privée à côté, montrée à la fin.
   const copied = new Set(result.journal.filter(({ who, at, hidden, over }) => over && (hidden || result.said[who].some(([time, text]) => time > at && /post-it privé, à côté/u.test(text)))).flatMap(({ over }) => [...words(over)]));
   // Une copie demandée double ses mots, y compris ceux arrivés entre-temps.

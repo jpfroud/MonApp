@@ -14,6 +14,9 @@ const number = (name, fallback) => Number(process.env[name] ?? fallback);
 const seeds = (process.env.STORM_SEEDS ?? '1').split(/\s+/u).map(Number);
 test.skip(!certificates || !process.env.CANEVIF_TEST_POSTGRES, 'Demande les certificats et le PostgreSQL jetables de scripts/agent/browser-suite.sh.');
 
+// Le banc se sert de ce que seul Chromium offre : un réseau par page, et l’onglet endormi. Les défauts trouvés ont chacun leur essai, sous les trois moteurs.
+test.skip(({ browserName }) => browserName !== 'chromium', 'Un relais par page et l’onglet endormi demandent Chromium.');
+
 for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le même tableau, sans perte, sans double et sans retour en arrière`, async ({ browser }) => {
   const turns = number('STORM_TURNS', 12), pods = number('STORM_PODS', 2), members = number('STORM_MEMBERS', 2), visitors = number('STORM_VISITORS', 1);
   test.setTimeout(240_000 + turns * 12_000);
