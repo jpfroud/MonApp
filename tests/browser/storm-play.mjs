@@ -114,7 +114,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const reachable = all.filter((object, index) => object.type === 'sticky' && inside(at(...middle(object))) && !all.slice(index + 1).some(above => covers(above, middle(object))));
     const target = reachable.length ? dice.pick(reachable) : undefined;
     const hidden = await page.evaluate(() => window.storm.privately());
-    const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5 });
+    const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5, double: 5, several: 4, arrow: 4 });
     const mark = () => `${name[0].toLowerCase()}${++marks}`;
     /** Le champ est ouvert et reçoit les touches ; un champ laissé ouvert ailleurs ne compte pas. */
     const opened = () => page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.dataset.testid !== 'canvas-typing-field' && !document.activeElement.readOnly, undefined, { timeout: 2500 }).then(() => true, () => false);
@@ -161,7 +161,41 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       await page.mouse.up();
       return note(name, 'move', { id: target.id, text: target.text, from: [target.x, target.y], by: [dx, dy] });
     }
+    if (kind === 'arrow') {
+      const other = dice.pick(reachable);
+      if (other.id === target.id) return note(name, 'nothing', { why: 'un seul objet' });
+      await canvasOf(page).press('l');
+      await page.mouse.move(...point);
+      await page.mouse.down();
+      await page.mouse.move(...at(...middle(other)), { steps: 5 });
+      if (dice.next() < 0.3) await pause(dice.between(50, 1500));
+      await page.mouse.up();
+      await page.keyboard.press('Escape');
+      return note(name, 'arrow', { from: target.id, to: other.id });
+    }
+    if (kind === 'several') {
+      // Deux objets ensemble : un lot, accepté ou refusé d’un bloc.
+      const other = dice.pick(reachable);
+      if (other.id === target.id) return note(name, 'nothing', { why: 'un seul objet' });
+      const [dx, dy] = [dice.between(-60, 60), dice.between(-60, 60)];
+      await page.mouse.click(...at(...middle(other)));
+      await page.keyboard.down('Shift');
+      await page.mouse.click(...point);
+      await page.keyboard.up('Shift');
+      await page.mouse.move(...point);
+      await page.mouse.down();
+      await page.mouse.move(point[0] + dx, point[1] + dy, { steps: 4 });
+      if (dice.next() < 0.3) await pause(dice.between(50, 1500));
+      await page.mouse.up();
+      await page.keyboard.press('Escape');
+      return note(name, 'several', { ids: [target.id, other.id], by: [dx, dy] });
+    }
     await page.mouse.click(...point);
+    if (kind === 'double') {
+      await canvasOf(page).focus();
+      await page.keyboard.press('ControlOrMeta+d');
+      return note(name, 'double', { id: target.id, text: target.text });
+    }
     if (kind === 'erase') {
       await canvasOf(page).focus();
       await page.keyboard.press('Delete');
@@ -381,7 +415,10 @@ export function judge({ people, result, history, stored, initial }) {
   const counted = new Map();
   for (const { text } of finals) for (const mark of String(text ?? '').split(/\s+/u).filter(Boolean)) counted.set(mark, (counted.get(mark) ?? 0) + 1);
   // Écrire sur une note commune pendant une manche en pose une copie privée à côté, montrée à la fin.
-  const copied = new Set(result.journal.filter(({ hidden, over }) => hidden && over).flatMap(({ over }) => [...words(over)]));
+  const copied = new Set(result.journal.filter(({ who, at, hidden, over }) => over && (hidden || result.said[who].some(([time, text]) => time > at && /post-it privé, à côté/u.test(text)))).flatMap(({ over }) => [...words(over)]));
+  // Une copie demandée double ses mots, y compris ceux arrivés entre-temps.
+  const doubled = new Set(result.journal.filter(({ kind }) => kind === 'double').flatMap(({ text }) => [...words(text)]));
+  for (const { text } of finals) if ([...words(text)].some(mark => doubled.has(mark))) for (const mark of words(text)) copied.add(mark);
   for (const [mark, count] of counted) if (count > 1 && !copied.has(mark)) problems.push(`« ${mark} » est ${count} fois sur le tableau`);
   // Chaque texte validé arrive en base, ou revient à la personne qui l’a tapé.
   let kept = 0;
@@ -394,6 +431,10 @@ export function judge({ people, result, history, stored, initial }) {
     const told = holds(person.kept, mark) || result.said[who].some(([, text]) => text.startsWith('RENDU') && holds(text, mark));
     // La fenêtre qui rend un texte s’est ouverte entre deux lettres : le début y est.
     if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && /(?:^|\s)\S$/u.test(text) && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
+    // La barre du mode privé garde ces textes, à copier ; elle n’en montre que le nombre.
+    if (!told && result.said[who].some(([time, text]) => time > at && /Texte non confirmé/u.test(text))) { notes.push(`« ${full} » de ${who} sans doute dans la barre du mode privé`); continue; }
+    // Écrit pendant que la manche commençait : la copie privée s’annule avec le geste.
+    if (!told && result.said[who].some(([time, text]) => time > at && time < at + 40_000 && /la suite de votre texte est dans un post-it privé/u.test(text))) { notes.push(`« ${full} » de ${who} passé dans un post-it privé`); continue; }
     const undone = result.journal.some(other => other.who === who && other.kind === 'undo' && other.at >= at);
     const sent = result.frames[who].some(([, way, ...rest]) => ['>', 'post'].includes(way) && holds(JSON.stringify(rest), mark));
     const taken = result.frames[who].some(([, way, message]) => way === '>' && (message.op ? [message.op] : message.operations ?? []).some(op => op?.kind === 'update' && holds(op.expectedText ?? '', mark) && typeof op.patch?.text === 'string' && !holds(op.patch.text, mark)));
