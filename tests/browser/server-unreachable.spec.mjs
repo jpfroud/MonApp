@@ -20,3 +20,17 @@ test('un tableau et un salon demandés sans serveur disent quoi faire, puis s’
   await expect(page.getByText(unreachable, { exact: false }).first()).toBeVisible();
   await expect(page.getByText(/Failed to fetch|NetworkError|Load failed/u)).toHaveCount(0);
 });
+
+test('une session valable ne passe pas pour finie quand le serveur manque à l’ouverture', async ({ page }) => {
+  await registerByApi(page, 'Anne Session');
+  const board = await createBoardByApi(page, 'Toujours connectée');
+  let away = true;
+  await page.route('**/api/auth/me', route => away ? route.fulfill({ status: 503, body: 'Service Unavailable' }) : route.continue());
+  await page.goto(`/?board=${board}`);
+  await expect(page.getByRole('alert')).toHaveText(unreachable);
+  await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toHaveCount(0);
+  away = false;
+  // Le serveur revenu, la page reprend d’elle-même, à la même adresse.
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  expect(new URL(page.url()).searchParams.get('board')).toBe(board);
+});

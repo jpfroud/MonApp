@@ -6,7 +6,7 @@ export function errorText(error: unknown, fallback = t('Une erreur est survenue.
   return error instanceof Error ? error.message : fallback;
 }
 
-const unreachable = () => t('Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.');
+export const unreachable = () => t('Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.');
 
 /** Demande au serveur : sans réponse, l’erreur garde sa nature mais porte ce message, que les volets affichent tel quel. */
 export async function reach(path: string, init: RequestInit) {

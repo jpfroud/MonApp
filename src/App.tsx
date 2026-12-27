@@ -349,7 +349,7 @@ import { useSketch } from './drawing/use-sketch';
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
 import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
-import { reach } from './error-text';
+import { reach, unreachable } from './error-text';
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
@@ -796,6 +796,8 @@ function writeBoardUrl(id: string | null, commentId?: string, objectId?: string)
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
+  /** La session n’a pas encore pu être lue : le serveur ne répond pas. */
+  const [sessionUnread, setSessionUnread] = useState(false);
   const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
   /** La session a pris fin sans que cette page l’ait demandé : la connexion le dit. */
@@ -984,10 +986,24 @@ export default function App() {
       setChecking(false);
     }
 
-    void request<{ user: User | null }>('/auth/me', 'GET', undefined,
-      AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
-      .then(result => accept(result?.user ?? null, result?.user !== undefined), () => accept(null, false));
-    return () => controller.abort();
+    // Un retour du fournisseur d’identité se règle en une fois ; toute autre ouverture attend que le serveur réponde.
+    const once = completeReturn || verificationReturn || linkedReturn || failedSignIn;
+    let retry = 0;
+    let delay = 1000;
+    function readSession() {
+      void request<{ user: User | null }>('/auth/me', 'GET', undefined,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
+        .then(result => accept(result?.user ?? null, result?.user !== undefined), error => {
+          if (controller.signal.aborted) return;
+          // Sans réponse, rien ne dit que la session soit finie : la page de connexion le ferait croire.
+          if (once || error instanceof ApiRequestError && error.status < 500 && error.status !== 429) { void accept(null, false); return; }
+          setSessionUnread(true);
+          retry = window.setTimeout(readSession, delay);
+          delay = Math.min(delay * 2, 8000);
+        });
+    }
+    readSession();
+    return () => { controller.abort(); window.clearTimeout(retry); };
   }, []);
 
   useEffect(() => {
@@ -1335,6 +1351,8 @@ export default function App() {
     setIdentityOutcome(failed ? 'error' : null);
   }
 
+  if (checking && sessionUnread) return <main className="loading-page"><Mark large/><p role="alert">{unreachable()}</p>
+    <button type="button" className="button button-primary" onClick={() => window.location.reload()}>{t('Réessayer')}</button></main>;
   if (checking || automaticLogin === 'pending') return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture de Canevif…')}</p></main>;
   if (!user && automaticLogin === 'start') return <main className="loading-page"><Mark large/><AutomaticIdentitySignIn onReturn={returnToLogin}/></main>;
   if (!user && association) return <AuthShell><IdentityAssociation association={association} onReturn={returnToLogin}
