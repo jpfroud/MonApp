@@ -163,7 +163,7 @@ const readPage = page => page.evaluate(() => {
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
 const resting = { fontSize: [14, 15, 17, 23], stroke: ['#33404b', '#8065e9', '#cfd2e4', '#d7d9e9'], textColor: ['#29263d'], strokeWidth: [1, 1.8, 2.5, 3], fontWeight: ['normal'], fontStyle: ['normal'], linePattern: ['solid'],
-  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], shape: ['rounded-rectangle'], opacity: [1], rotation: [0], fill: ['#ffffff'] };
+  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], shape: ['rounded-rectangle'], opacity: [1], rotation: [0], fill: ['#ffffff', '#fff', '#fff1a5'], lineEndArrow: ['arrow'] };
 const usual = (key, value, type) => resting[key]?.includes(value) || key === 'rotationActive' || key === 'turned' || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
@@ -225,8 +225,10 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
   const wire = [];
   let trail;
   const note = (kind, detail) => { trail ??= [...wire]; problems.push({ kind, detail }); };
-  page.on('pageerror', error => note('erreur de page', `${error.message}\n${error.stack?.split('\n').slice(0, 6).join('\n')}`));
-  page.on('console', message => { if (message.type() === 'error' && !/Failed to load resource|status of 4\d\d/u.test(message.text())) note('console', message.text().slice(0, 600)); });
+  // WebKit annonce ainsi une demande que le rechargement de l’essai vient de couper.
+  const cut = text => page.context().browser()?.browserType().name() === 'webkit' && /due to access control checks/u.test(text);
+  page.on('pageerror', error => cut(error.message) || note('erreur de page', `${error.message}\n${error.stack?.split('\n').slice(0, 6).join('\n')}`));
+  page.on('console', message => { if (message.type() === 'error' && !cut(message.text()) && !/Failed to load resource|status of 4\d\d/u.test(message.text())) note('console', message.text().slice(0, 600)); });
   page.on('response', response => { if (response.status() >= 500) note('serveur', `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
   page.on('crash', () => note('page plantée', ''));
   // Derniers messages du direct, pour comprendre un écart entre la page et le serveur.
