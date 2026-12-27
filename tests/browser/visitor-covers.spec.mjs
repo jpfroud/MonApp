@@ -103,3 +103,26 @@ test('a step hidden while a guest pulls a copy of its area stays out of the copy
       .toEqual(['Budget 2027', 'Budget 2027', 'Décision', 'Décision', 'On garde le pilote']);
   } finally { await board.close(); }
 });
+
+test('la liste « Mes votes » d’un visiteur suit ce que le tableau lui montre', async ({ browser }) => {
+  const shown = { id: newId(), type: 'sticky', text: 'Budget 2027', x: -200, y: -80, w: 140, h: 140 };
+  const later = { ...shown, id: newId(), text: 'Étape suivante', x: 100 };
+  const board = await visitorBoard(browser, { objects: [shown, later] });
+  try {
+    const plan = await planBoard(board.owner, board.boardId, [later]);
+    await plan.cover('hide', later);
+    const { user } = await (await board.owner.request.get('/api/auth/me')).json();
+    const started = await board.owner.request.post(`/api/boards/${board.boardId}/voting`, { headers: { 'X-Canevif-Account': user.id },
+      data: { action: 'start', id: newId(), name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null } });
+    expect(started.ok(), await started.text()).toBe(true);
+    const guest = await board.open();
+    const { address } = await board.link();
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(curtains(guest)).toHaveCount(1);
+    await guest.getByRole('button', { name: /^(?:Rejoindre le vote|Participer|Voter)/u }).first().click();
+    await guest.getByRole('button', { name: 'Voter depuis une liste', exact: true }).click();
+    const list = guest.getByRole('dialog', { name: 'Mes votes', exact: true });
+    await expect(list).toContainText('Budget 2027');
+    await expect(list).not.toContainText('Étape suivante');
+  } finally { await board.close(); }
+});

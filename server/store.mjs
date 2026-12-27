@@ -3399,7 +3399,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
+    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true } = {}) {
+    const backgrounds = new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color]));
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
     validateArchiveObjects(portableObjects, { allowMissingBranches });
@@ -3435,6 +3436,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         boardRichText.settled(board.id, object, generation, true);
         boardRichText.write(board.id, object.id, generation, format);
       }
+      if (backgrounds.has(object.id)) statement.setTextBackground.run(board.id, object.id, generation, 0, backgrounds.get(object.id));
       if (cellFormat) restoredCellFormats++;
       if (searchableImportedObject(object)) searchObjects.push(object);
     }
@@ -4948,6 +4950,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  /** Fonds des textes encore sur le tableau, prêts à le suivre ailleurs. */
+  const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color }));
+
   function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
     if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
@@ -4971,11 +4976,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
     const { tags } = boardTags.read(boardId);
+    const backgrounds = version >= 2 ? currentTextBackgrounds(board) : [];
     return { revision: board.revision, objects,
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
       ...(tags.length && { stickyTags: tags }),
+      ...(backgrounds.length && { textBackgrounds: backgrounds }),
       ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
   }
 
@@ -4983,6 +4990,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_text WHERE board_id = :id)
       + ${highlightBytes.replaceAll(':boardId', ':id')}
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_table_cells WHERE board_id = :id)
+      + (SELECT count(*) * 160 FROM board_text_backgrounds WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(fields AS BLOB))), 0) FROM board_table_fields WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(definitions AS BLOB))), 0) FROM board_table_formula_layouts WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(layout AS BLOB))), 0) FROM board_table_row_layouts WHERE board_id = :id)
@@ -5006,7 +5014,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, textBackgrounds, gridAreas } =
       readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
@@ -5014,7 +5022,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       revision, objects, textFormats, gridAreas,
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
-      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
+      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }), ...(textBackgrounds && { textBackgrounds }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -6725,7 +6733,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objects, layouts, textFormats: boardTextFormatsForSnapshot(board.id, objects, { shapeLabels: true, highlights: true }),
           tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
           stickyTags: boardTags.read(board.id).tags,
-          textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
+          textBackgrounds: currentTextBackgrounds(board),
         }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
         background: boardAppearance.read(board.id),
       };
@@ -6737,14 +6745,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const scene = portableScene(stored);
       const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
         id, placement, auditType: 'board.created', background, allowMissingBranches: false,
-        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
+        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags, textBackgrounds: scene.textBackgrounds,
         columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
         richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
         richCellFormats: scene.tableTextFormats.length ? new Map(scene.tableTextFormats.map(({ objectId, format }) => [objectId, relink(format)])) : undefined,
       });
-      for (const { objectId, color } of scene.textBackgrounds) {
-        statement.setTextBackground.run(id, objectId, statement.objectById.get(id, objectId).created_revision, 0, color);
-      }
       return board;
     },
   });
@@ -8463,7 +8468,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
-          stickyTags: boardTags.read(boardId).tags,
+          stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);

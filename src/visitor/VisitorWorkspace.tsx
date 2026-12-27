@@ -801,7 +801,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {searching.open && <VisitorSearch searching={searching} selectedIds={selectedIds}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
-        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
+        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} touch={touch || compact}
           votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
       {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
         textOf={id => voteText(objects.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}

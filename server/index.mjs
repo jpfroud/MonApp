@@ -45,6 +45,7 @@ import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyL
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { textBackgroundList } from './portable-scene.mjs';
 import { muralBoardBodyLimit, muralBoardInput, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { areaLayoutInput } from './area-layout-command.mjs';
@@ -1940,6 +1941,7 @@ export function createCanevifServer({
         ...(shapeLabels && { shapeLabels }),
         ...(input.version === 3 && { gridAreas: scene.gridAreas }),
         ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
+        ...(richScene?.textBackgrounds !== undefined && { textBackgrounds: textBackgroundList(richScene.textBackgrounds, normalized) }),
       }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
       return json(response, 201, { board });
     }

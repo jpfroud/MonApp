@@ -21,7 +21,8 @@ export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 6 * 1024
 
 const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds']);
 
-function textBackgroundList(value, objects) {
+/** Fonds de texte d’une scène : un par texte présent, de couleur connue. */
+export function textBackgroundList(value, objects) {
   const texts = new Set(objects.flatMap(({ id, type }) => type === 'text' ? [id] : []));
   if (!Array.isArray(value)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
   return value.map(entry => {
