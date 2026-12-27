@@ -9508,6 +9508,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { objectId } = operation;
     const typed = canvasPlacement.current?.takeText(objectId);
     const wanted = typed ?? getProjectedObject(sync, objectId)?.text ?? '';
+    // Supprimé par quelqu’un d’autre entre-temps : tout le texte revient à son auteur. Supprimé par lui, rien ne revient.
+    const pending = [...sync.pendingByObject.get(objectId)?.values() ?? []];
+    const writes = pending.slice(Math.max(0, pending.findIndex(({ id }) => id === operation.id)));
+    const orphan = writes.some(({ kind }) => kind === 'delete') ? ''
+      : typed ?? writes.flatMap(write => write.kind === 'update' && returnsTypedText(sync, write) ? [write.patch.text ?? ''] : []).at(-1) ?? '';
     // La fenêtre qui attend la réponse garde elle-même ce qui a été saisi.
     const kept = !sync.typedTexts.has(operation.id) && Boolean(sync.pendingCompletions.get(operation.id)?.reject);
     finish();
@@ -9518,6 +9523,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     refresh();
     const object = getProjectedObject(sync, objectId);
+    if (!object && !kept && orphan.trim()) {
+      setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], orphan] }));
+      return;
+    }
     if (!object || kept) { setNotice(reason); return; }
     const before = object.text ?? '';
     // Arrivé après la manche : plus de post-it privé où le ranger, son auteur le reprend et choisit.

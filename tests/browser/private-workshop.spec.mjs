@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { acknowledgePrivateMode, armTool, contextCommand, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, privateModeRead, registerByApi, showObjectProperties } from './support.mjs';
+import { acknowledgePrivateMode, armTool, contextCommand, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, privateModeRead, registerByApi, showObjectProperties, slowReceipts, writeAs } from './support.mjs';
 import { holdFor } from './touch-support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
@@ -1088,4 +1088,32 @@ test('the private-mode explanation waits for a quiet moment, never between two c
     await button(intro, 'J’ai compris').click();
     await expect(intro).toHaveCount(0);
   }, undefined, true);
+});
+
+test('a text refused by a round comes back to its author even if its note is deleted before the page learns it', async ({ browser }) => {
+  await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
+    const { page } = member;
+    const receipts = await slowReceipts(page);
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    // La page n’apprend ni la manche, ni le refus de son texte.
+    receipts.hold();
+    await startRound(owner.page);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.dblclick(box.x + box.width / 2 - 300, box.y + box.height / 2 - 20);
+    await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(', écrit sans le savoir');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => receipts.waiting('error')).toBe(1);
+    await receipts.down();
+    receipts.resume();
+    await revealAll(owner.page);
+    await expect(bar(owner.page)).toHaveCount(0);
+    const note = (await read(owner)).objects.find(({ text }) => text === 'Déjà là');
+    await writeAs(owner.page, path.split('/').at(-1), { kind: 'delete', objectId: note.id });
+    receipts.up();
+    await expect(page.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Déjà là, écrit sans le savoir', { timeout: 20_000 });
+    for (const text of await owner.received()) expect(text).not.toContain('sans le savoir');
+  });
 });
