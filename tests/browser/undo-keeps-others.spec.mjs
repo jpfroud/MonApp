@@ -1,7 +1,7 @@
 // Annuler et rétablir ne touchent que ce que l’on a fait soi-même : ce qu’une autre personne a changé depuis reste, et la page le dit.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
+import { grantByApi, openAtStartView, redoReady, registerByApi, showBoardOptionsGroup, showObjectProperties, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 const note = (x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: -80, w: 160, h: 160, text: 'Note', color: '#fff1a5', ...fields });
@@ -198,13 +198,39 @@ const pasteText = (page, text) => page.getByTestId('board-canvas').evaluate((can
   canvas.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: clipboardData }));
 }, text);
 // Un objet neuf, ou plusieurs d’un coup : tout ce qui se crée passe par la même garde.
-for (const [name, make] of [
+for (const [name, make, rewrite = () => 'Écrit par Bruno'] of [
   ['un texte collé', page => pasteText(page, 'Collé par Anne')],
   ['une liste collée en plusieurs post-it', async page => { await pasteText(page, 'Un\nDeux\nTrois'); await page.getByRole('button', { name: /post-it/iu }).filter({ hasText: /^Coller/u }).first().click(); }],
   ['un post-it coupé puis collé', async (page, f) => {
     await page.mouse.click(...f.at(-300)); await page.keyboard.press('Control+x');
     await expect.poll(async () => (await f.read()).length).toBe(0);
     await page.mouse.move(...f.at(200, 100)); await page.keyboard.press('Control+v');
+  }],
+  ['cent post-it ajoutés en série', async (page, f) => {
+    await page.keyboard.press('n');
+    await page.getByRole('button', { name: 'Ajouter des post-it en série', exact: true }).click();
+    const batch = page.getByRole('dialog', { name: 'Ajouter des post-it en série', exact: true });
+    await batch.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill(Array.from({ length: 100 }, (_, at) => `Idée ${at + 1}`).join('\n'));
+    await batch.getByRole('button', { name: /^Créer les/u }).click();
+    await expect.poll(async () => (await f.read()).length, { timeout: 20_000 }).toBe(101);
+  }],
+  ['un CSV importé', async (page, f) => {
+    await showBoardOptionsGroup(page, 'Insérer et importer');
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Importer un CSV', exact: true }).click()]);
+    await picker.setFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;État\r\nAna;Prêt\r\n') });
+    await expect.poll(async () => (await f.read()).length).toBe(2);
+  }, text => text.replace('Ana', 'Écrit par Bruno')],
+  ['une carte mentale', async (page, f) => {
+    await page.getByRole('button', { name: 'Carte mentale', exact: true }).click();
+    await page.mouse.click(...f.at(200, 100));
+    await expect.poll(async () => (await f.read()).length).toBe(2);
+    await page.keyboard.press('Escape');
+  }],
+  ['un connecteur', async (page, f) => {
+    await page.getByTestId('board-canvas').press('l');
+    await page.mouse.move(...f.at(100, 150)); await page.mouse.down(); await page.mouse.move(...f.at(320, 220), { steps: 6 }); await page.mouse.up();
+    await expect.poll(async () => (await f.read()).length).toBe(2);
+    await page.keyboard.press('Escape');
   }],
 ]) test(`${name}, puis changé par quelqu’un d’autre : annuler laisse son travail`, async ({ page, browser, baseURL }) => {
   const first = note(-380);
@@ -215,9 +241,33 @@ for (const [name, make] of [
     await expect.poll(async () => (await made()).length).toBeGreaterThan(0);
     await page.waitForTimeout(400);
     const target = (await made())[0];
-    await f.write({ kind: 'update', objectId: target.id, patch: { text: 'Écrit par Bruno' }, expectedText: target.text });
+    const text = rewrite(target.text);
+    expect(text).not.toBe(target.text);
+    await f.write({ kind: 'update', objectId: target.id, patch: { text }, expectedText: target.text ?? null });
     await f.undo();
     await page.waitForTimeout(700);
-    expect((await f.read()).find(({ id }) => id === target.id)?.text).toBe('Écrit par Bruno');
+    expect((await f.read()).find(({ id }) => id === target.id)?.text).toBe(text);
+  } finally { await f.close(); }
+});
+
+test('une image remplacée par moi, puis par quelqu’un d’autre : annuler garde la sienne', async ({ page, browser, baseURL }) => {
+  const png = data => `data:image/png;base64,${data}`;
+  const [first, theirs] = ['iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='].map(png);
+  const mine = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
+  const image = { id: randomUUID(), type: 'image', x: -380, y: -80, w: 160, h: 160, url: first };
+  const f = await pair({ page, browser, baseURL }, [image]);
+  const url = async () => (await f.read())[0].url;
+  try {
+    await page.mouse.click(...f.at(-300));
+    const properties = await showObjectProperties(page);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), properties.getByRole('button', { name: 'Remplacer l’image', exact: true }).click()]);
+    await picker.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(mine, 'base64') });
+    await expect.poll(url).not.toBe(first);
+    await f.write({ kind: 'update', objectId: image.id, patch: { url: theirs } });
+    expect(await url()).toBe(theirs);
+    await undoReady(page);
+    await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+    await page.waitForTimeout(700);
+    expect(await url()).toBe(theirs);
   } finally { await f.close(); }
 });
