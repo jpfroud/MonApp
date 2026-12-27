@@ -43,7 +43,7 @@ test('trois post-it supprimés hors ligne : celui qu’une autre personne a réc
   } finally { await f.close(); }
 });
 
-test('déplacé hors ligne : un objet déplacé ou verrouillé par une autre personne reste à sa place, un texte récrit suit le déplacement', async ({ page, browser, baseURL }) => {
+test('déplacé hors ligne : la dernière place donnée l’emporte, un objet verrouillé reste, un texte récrit suit le déplacement', async ({ page, browser, baseURL }) => {
   const [moved, locked, written] = [note(-500), note(-100), note(300)];
   const f = await pair({ page, browser, baseURL }, [moved, locked, written]);
   try {
@@ -53,9 +53,9 @@ test('déplacé hors ligne : un objet déplacé ou verrouillé par une autre per
     await f.write({ kind: 'update', objectId: locked.id, patch: { locked: true } });
     await f.write({ kind: 'update', objectId: written.id, patch: { text: 'Bob' }, expectedText: 'Note' });
     await f.back();
-    await expect(page.getByText('2 objets ont changé depuis votre geste', { exact: false })).toBeVisible();
+    await expect(page.getByText('Une autre personne a verrouillé cet objet depuis votre geste', { exact: false })).toBeVisible();
     const places = async () => Object.fromEntries((await f.read()).map(({ id, y, text }) => [id, [Math.sign(y), text]]));
-    await expect.poll(places).toEqual({ [moved.id]: [-1, 'Note'], [locked.id]: [-1, 'Note'], [written.id]: [1, 'Bob'] });
+    await expect.poll(places).toEqual({ [moved.id]: [1, 'Note'], [locked.id]: [-1, 'Note'], [written.id]: [1, 'Bob'] });
   } finally { await f.close(); }
 });
 

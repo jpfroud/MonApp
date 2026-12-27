@@ -11,6 +11,7 @@ import { editedObject, projectVisitorEdits, visitorEditLimit, visitorEditOperati
   type VisitorEditReceipt, type VisitorHistoryHeads, type VisitorScene } from './edits';
 import { highlightedFormats } from './highlighted-formats';
 import { visitorView } from './scene';
+import { arrangedFields } from '../../server/arranged-fields.mjs';
 import { changedObject } from '../overtaken-step';
 import { plural, t } from '../i18n/text.ts';
 
@@ -62,11 +63,11 @@ const noFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
 const emptyScene: VisitorScene = { objects: [], formats: noFormats };
 const accessCodes = new Set(['visitor_access_unavailable', 'visitor_read_only']);
 
-/** Vrai si ce geste effacerait ce qu’une autre personne a fait depuis. Un texte, comparé par le serveur, revient à son auteur. */
+/** Vrai si ce geste effacerait ce qu’une autre personne a fait depuis ; place, taille et style reviennent au dernier geste, comme pour un membre. Un texte, comparé par le serveur, revient à son auteur. */
 function overtaken(edit: Exclude<VisitorEdit, { kind: 'create' }>, seen: { object: BoardObject; format?: BoardLabelTextFormat } | undefined, now: BoardObject | undefined, format: BoardLabelTextFormat | undefined) {
   if (!seen || !now || edit.kind === 'text') return false;
   if (edit.kind === 'delete') return changedObject(seen.object, now) || JSON.stringify(seen.format ?? null) !== JSON.stringify(format ?? null);
-  const fields = Object.keys(edit.patch).filter(field => field !== 'layer' && !(field === 'text' && edit.expectedText !== undefined));
+  const fields = Object.keys(edit.patch).filter(field => !arrangedFields.has(field) && !(field === 'text' && edit.expectedText !== undefined));
   const only = (object: BoardObject) => Object.fromEntries([['id', object.id], ...fields.map(field => [field, object[field as keyof BoardObject]])]) as unknown as BoardObject;
   return changedObject(only(seen.object), only(now));
 }

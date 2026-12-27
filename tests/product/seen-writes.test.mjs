@@ -43,7 +43,7 @@ async function board(t, objects) {
 }
 const at = (revision, ...operations) => ({ writes: operations.map(({ id }) => [id, revision]) });
 
-test('supprimer ou déplacer ce que quelqu’un d’autre a changé depuis se refuse ; le reste passe', { timeout: 30_000 }, async t => {
+test('supprimer ou récrire ce que quelqu’un d’autre a changé depuis se refuse ; la dernière place donnée l’emporte', { timeout: 30_000 }, async t => {
   const { scene, send, bob } = await board(t, ['recrite', 'tranquille', 'deplacee', 'completee', 'ancienne'].map(id => note(id)));
   const { revision } = await scene();
   await bob(update('recrite', { text: 'Bob' }, { expectedText: 'recrite' }));
@@ -58,12 +58,14 @@ test('supprimer ou déplacer ce que quelqu’un d’autre a changé depuis se re
   const quiet = remove('tranquille');
   assert.equal((await send(quiet, at(revision, quiet))).type, 'op');
   const move = update('deplacee', { x: 40, y: 40 });
-  assert.equal((await send(move, at(revision, move))).code, 'object_changed');
+  assert.equal((await send(move, at(revision, move))).type, 'op');
+  const rewrite = update('completee', { text: 'À l’aveugle' });
+  assert.equal((await send(rewrite, at(revision, rewrite))).code, 'object_changed');
   const elsewhere = update('completee', { x: 40 });
   assert.equal((await send(elsewhere, at(revision, elsewhere))).type, 'op', 'une place n’efface pas un texte');
   // Une page en 1.0.3 n’en dit rien : rien ne change pour elle.
   assert.equal((await send(remove('ancienne'))).type, 'op');
-  assert.deepEqual([...(await scene()).objects.values()].map(({ id, x, text }) => [id, x, text]).sort(), [['completee', 40, 'Bob'], ['deplacee', 500, 'deplacee'], ['recrite', 0, 'Bob']].sort());
+  assert.deepEqual([...(await scene()).objects.values()].map(({ id, x, text }) => [id, x, text]).sort(), [['completee', 40, 'Bob'], ['deplacee', 40, 'deplacee'], ['recrite', 0, 'Bob']].sort());
 });
 
 test('un verrou posé depuis arrête l’absent ; un verrou qu’il voyait ne l’arrête pas', { timeout: 30_000 }, async t => {
@@ -106,7 +108,7 @@ test('un lot nomme les objets à garder et n’écrit rien ; le reste repart sou
   const { revision } = await scene();
   await bob(update('b', { x: 900 }));
   const operations = ['a', 'b', 'c'].map(id => update(id, { x: 5, y: 5 }));
-  const reply = await batch('op-batch', operations, at(revision, ...operations));
+  const reply = await batch('op-batch', operations, { ...at(revision, ...operations), own: true });
   assert.deepEqual([reply.type, reply.code, reply.objectIds], ['batch-error', 'object_changed', ['b']]);
   const rest = operations.filter(({ objectId }) => objectId !== 'b');
   assert.notEqual((await batch('op-batch', rest, at(revision, ...rest))).type, 'batch-error');
@@ -120,7 +122,7 @@ test('une liste écrit chaque geste avec son reçu, son refus, et laisse passer 
   const { revision } = await scene();
   await bob(update('gardee', { x: 700 }));
   const ops = [update('a', { x: 11 }), update('forme', { x: 12 }), update('zone', { x: 2100 }), update('gardee', { x: 13 }), update('disparue', { x: 1 }), update('fin', { x: 14 })];
-  writer.send({ type: 'op-list', draftScope: writer.draftScope, ops, seen: at(revision, ...ops) });
+  writer.send({ type: 'op-list', draftScope: writer.draftScope, ops, seen: { ...at(revision, ...ops), own: true } });
   const replies = await Promise.all(ops.map(op => writer.next(message => message.opId === op.id || message.op?.id === op.id || message.operations?.some(entry => entry.op.id === op.id))));
   assert.deepEqual(replies.map(({ code }) => code), [undefined, undefined, undefined, 'object_changed', 'object_not_found', undefined]);
   assert.deepEqual([...(await scene()).objects.values()].map(({ x }) => x), [11, 12, 2100, 700, 14]);

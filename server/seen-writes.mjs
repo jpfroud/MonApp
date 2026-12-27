@@ -2,6 +2,7 @@
  * Ce que l’auteur d’une écriture voyait quand il l’a faite. Une écriture qui a attendu, pendant une coupure ou dans une longue file, ne doit pas
  * effacer ce qu’une autre personne a fait depuis : l’objet changé est gardé, et la page le dit. Une page plus ancienne n’en dit rien.
  */
+import { arrangedFields } from './arranged-fields.mjs';
 import { areaBatchLimit } from './area-batch.mjs';
 import { gridSettledField } from './grid-area-store.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
@@ -35,12 +36,16 @@ const together = [['x', 'y'], ['w', 'h'], ['fill', 'color']];
 const apart = new Set(['layer', 'locked']);
 const touched = fields => new Set([...fields].flatMap(field => together.find(group => group.includes(field)) ?? [field]));
 
-/** Vrai si ce qu’une autre personne a écrit serait effacé. `fields` : absent si l’objet a été créé, retiré ou rétabli. */
-function overwritten(operation, fields) {
+/**
+ * Vrai si ce qu’une autre personne a écrit serait effacé. `fields` : absent si l’objet a été créé, retiré ou rétabli. La page qui revient en ligne
+ * garde le dernier mot sur la place, la taille et le style ; pas la file d’une page fermée (`own`), dont les gestes sont anciens.
+ */
+function overwritten(operation, fields, own) {
+  if (!own && operation.kind === 'update' && Object.keys(operation.patch).every(field => arrangedFields.has(field))) return false;
   if (!fields) return true;
   if (operation.kind === 'delete') return !fields.length || fields.some(field => !apart.has(field));
   // Un texte annonce déjà celui qu’il remplace : le serveur en juge avec un message plus précis.
-  const written = touched(Object.keys(operation.patch).filter(field => !apart.has(field) && !(field === 'text' && operation.expectedText !== undefined)));
+  const written = touched(Object.keys(operation.patch).filter(field => !apart.has(field) && (own || !arrangedFields.has(field)) && !(field === 'text' && operation.expectedText !== undefined)));
   return fields.some(field => written.has(field));
 }
 /** Une écriture qui annonce l’état attendu, autrement que par son texte, est jugée sur lui. */
@@ -111,7 +116,7 @@ export function createSeenWrites(db) {
       if (!current) continue; // Déjà retiré : le refus ordinaire le dit.
       const lock = operation.kind === 'delete' || !Object.hasOwn(operation.patch, 'locked');
       if (lock && current.locked && (!known || later.some(({ fields }) => fields?.includes('locked')))) locked.push(operation.objectId);
-      else if (!announces(operation) && (!known || later.some(({ fields }) => overwritten(operation, fields)))) kept.push(operation.objectId);
+      else if (!announces(operation) && (known ? later.some(({ fields }) => overwritten(operation, fields, own)) : overwritten(operation, undefined, own))) kept.push(operation.objectId);
     }
     if (kept.length) throw refusal('object_changed', 'Une autre personne a changé cet objet depuis. Il est gardé.', [...kept, ...locked]);
     if (locked.length) throw refusal('object_locked', 'Une autre personne a verrouillé cet objet depuis. Il est gardé.', locked);

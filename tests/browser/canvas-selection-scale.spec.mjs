@@ -219,7 +219,7 @@ test('a line held by one end keeps the area it is drawn in', async ({ page }) =>
   await expectObjects(page, board, [area, ...[note, line, last].map(scaledFrom(-280, -180, 1.1))]);
 });
 
-test('a scale made during a cut keeps what others did meanwhile, and the rest comes back', async ({ page, browser, baseURL }) => {
+test('a scale made during a cut comes back whole beside what others did meanwhile', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Coupure');
   const [note, shape, title, gone] = [make('sticky', 'Note', -300, -200, 120, 100), make('rect', 'Forme', -100, -180, 160, 90),
     make('text', 'Titre', -100, 20, 100, 28, { fontSize: 20 }), make('rect', 'Partie', -20, 40, 120, 60)];
@@ -241,15 +241,13 @@ test('a scale made during a cut keeps what others did meanwhile, and the rest co
     await writeAs(member, board, { kind: 'delete', objectId: gone.id });
     live.restore();
     await expect(page.locator('#connection-status')).toHaveText('En direct', { timeout: 20_000 });
-    // Le reste s’agrandit ; la forme garde la taille et la couleur que l’autre personne lui a données entre-temps, et la page le dit.
-    const theirs = { ...shape, w: 300 };
-    await expectObjects(page, board, [note, shape, title].map(object => object === shape ? theirs : scaledFrom(-300, -200, 1.5)(object)));
-    await expect(page.getByText('Cet objet a changé depuis votre geste', { exact: false })).toBeVisible();
+    // La dernière taille donnée l’emporte ; la couleur de l’autre et la suppression restent.
+    await expectObjects(page, board, kept.map(scaledFrom(-300, -200, 1.5)));
     const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
     expect([objects.length, objects.find(({ id }) => id === shape.id).fill]).toEqual([3, '#fde68a']);
     await undoReady(page);
     await canvas.press('Control+z');
-    await expectObjects(page, board, [note, theirs, title]);
+    await expectObjects(page, board, kept);
   } finally { await context.close(); }
 });
 

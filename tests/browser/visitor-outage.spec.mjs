@@ -484,7 +484,7 @@ test('refused live connections do not make the page read the board at every atte
   });
 });
 
-test('a deletion or a move that had to wait leaves what a member changed meanwhile, and says so', async ({ browser }) => {
+test('a deletion that had to wait leaves what a member rewrote meanwhile, and says so; the last place given wins', async ({ browser }) => {
   const [rewritten, moved] = [note('Un', -300, -80), note('Deux', 100, -80)];
   await visiting(browser, { objects: [rewritten, moved] }, async ({ board, guest, object, stage, refuse, member }) => {
     const refusals = refuse(503);
@@ -501,6 +501,6 @@ test('a deletion or a move that had to wait leaves what a member changed meanwhi
     await expect(guest.getByText('Cet objet a changé depuis votre geste', { exact: false })).toBeVisible({ timeout: 15_000 });
     await expect(retry).toHaveCount(0, { timeout: 15_000 });
     await guest.waitForTimeout(500);
-    expect([(await object(rewritten.id))?.text, (await object(moved.id)).x, (await object(moved.id)).y]).toEqual(['Récrit', 140, -80]);
+    expect([(await object(rewritten.id))?.text, (await object(moved.id)).y]).toEqual(['Récrit', 40]);
   });
 });

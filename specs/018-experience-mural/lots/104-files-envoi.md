@@ -9,7 +9,7 @@
 | Point | Ce qui change | Essai, rouge avant |
 |---|---|---|
 | I31, D51 | Toute écriture perdue avec le droit de modifier se dit : place, couleur, trait, image, suppression | `held-writes` |
-| I13 | La suppression annonce la révision vue. Un objet changé depuis est gardé, les autres partent, la page le dit. Un changement qui a attendu suit la même règle, champ par champ | `held-writes`, `seen-writes.test` |
+| I13 | La suppression annonce la révision vue. Un objet changé depuis est gardé, les autres partent, la page le dit. Un contenu qui a attendu suit la même règle | `held-writes`, `seen-writes.test` |
 | I35 | Verrou posé après le geste : refus du serveur. Un verrou que l’auteur voyait n’arrête pas « Supprimer malgré le verrou » | `held-writes`, `seen-writes.test` |
 | I37 | La file d’un onglet fermé est reprise aussitôt par un autre onglet du compte, sans passer sur un travail plus récent | `held-writes` |
 | I20 | Listes de 96 écritures, une toutes les 270 ms, avec un reçu ou un refus pour chacune | `held-writes`, `seen-writes.test` |
@@ -30,6 +30,7 @@
 
 ## Décisions prises en autonomie
 
+- **Place, taille, couleur et style : décision du pilotage, 27 décembre 2026.** Une personne qui revient en ligne dans la même page garde le dernier mot, comme avant ; la garde y vaut pour les suppressions, le contenu et les verrous. Une file reprise d’un onglet fermé ou au rechargement est ancienne : la garde y vaut pour tout. La liste est dans `server/arranged-fields.mjs`.
 - Un changement fait en direct n’annonce rien : à plusieurs sur le même objet, la dernière main gagne, comme avant. La garde vaut après 1,5 s d’attente, une reconnexion ou une réouverture. Une suppression l’annonce toujours.
 - Journal relu sur 2 048 révisions au plus, borne déjà utilisée ailleurs. Au-delà, un objet que la page sait changé est gardé.
 - Lot de zone, ou suppression dont le reste est mis en forme : si un objet a changé, rien ne part et la page le dit. En envoyer une partie casserait la zone ou perdrait la mise en forme à l’annulation.
@@ -44,7 +45,7 @@
 
 - Suite produit entière : 3 966 verts sur 4 031, 58 ignorés, 7 rouges : 5 écarts attendus, `access-matrix` ci-dessus, et `op-list` absent de la table des droits, ajouté puis rejoué vert.
 - Trois moteurs, sept fichiers dont `held-writes`, `visitor-outage`, `grid-note-return` et `board` : verts. Une trentaine d’autres fichiers sous Chromium. Le passage complet reste à la CI.
-- **Un essai change de règle** : `canvas-selection-scale` disait qu’une taille donnée hors ligne l’emportait sur celle d’une autre personne. Elle est maintenant gardée, et la page le dit. `board` et `table-fields-drafts` comparent l’écriture renvoyée sans le champ `seen`, vérifié à part.
+- `board` et `table-fields-drafts` comparent l’écriture renvoyée sans le champ `seen`, vérifié à part. `canvas-selection-scale` est inchangé.
 
 ## Relectures
 
