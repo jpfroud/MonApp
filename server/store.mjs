@@ -8640,14 +8640,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // Chaque geste vérifie toujours sa session, son accès et son étendue. L’heure et la révision, communes à l’envoi, ne se relisent pas.
         const time = Date.now();
         const revisions = new Map();
+        const settled = new Map();
         const touched = new Map();
         // Un objet qui n’accepte pas l’envoi groupé l’arrête : ce geste et les suivants reviennent sans avoir rien écrit.
         let stopped = false;
         const find = (boardId, userId) => {
           const board = statement.boardRightsByUser.get(boardId, userId);
           if (!board) return null;
-          if (!revisions.has(boardId)) revisions.set(boardId, statement.boardRevision.get(boardId).revision);
-          return { ...board, revision: revisions.get(boardId) };
+          if (!revisions.has(boardId)) {
+            revisions.set(boardId, statement.boardRevision.get(boardId).revision);
+            settled.set(boardId, revisions.get(boardId));
+          }
+          return { ...board, revision: revisions.get(boardId), settled: settled.get(boardId) };
         };
         const outcomes = independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal, listed, seen }) => () => {
           if (stopped) return { alone: true };

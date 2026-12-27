@@ -67,6 +67,6 @@ export const withSeen = (message: string, seen: ReturnType<typeof seenMessage>) 
 /** Écritures sans suite qu’un serveur récent accepte en liste ; les autres partent une à une, à leur place. */
 const listed = new Set(['x', 'y', 'w', 'h', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'opacity', 'locked']);
 export const goesInList = (operation: BoardOperation) => operation.kind === 'update' && Object.keys(operation).length === 4 && Object.keys(operation.patch).every(key => listed.has(key));
-/** Le serveur en écrit 400 par seconde et par personne ; une liste en porte 96 et reste sous 128 Kio. */
+/** Le serveur en écrit 400 par seconde et par personne. Une liste à la fois : entre deux, il répond aux autres. */
 export const listLength = 96;
-export const listsPerSecond = 4;
+export const listEvery = 270;

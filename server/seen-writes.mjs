@@ -40,47 +40,66 @@ const announces = operation => Object.keys(operation).some(key => key.startsWith
 
 const refusal = (code, message, objectIds) => Object.assign(new RequestError(409, code, message), { objectIds });
 
+/** Tableaux dont la fin du journal reste en mémoire : une longue file ne la relit pas à chaque écriture. */
+const remembered = 16;
+
 export function createSeenWrites(db) {
-  const since = db.prepare(`WITH targets AS (SELECT value AS id FROM json_each(:ids))
-    SELECT revision, user_id, coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) AS object_id, json_extract(payload, '$.kind') AS kind,
+  const journal = db.prepare(`SELECT revision, user_id, coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) AS object_id, json_extract(payload, '$.kind') AS kind,
       (SELECT group_concat(field.key) FROM json_each(payload, '$.patch') AS field) AS fields
-      FROM board_operations WHERE board_id = :boardId AND revision > :revision
-        AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) IN (SELECT id FROM targets)
-        AND json_extract(payload, '$.${gridSettledField}') IS NOT 1
+      FROM board_operations WHERE board_id = :boardId AND revision > :after AND revision <= :through AND json_extract(payload, '$.${gridSettledField}') IS NOT 1
     UNION ALL SELECT revision, NULL, object_id, json_extract(payload, '$.kind'),
       (SELECT group_concat(field.key) FROM json_each(payload, '$.patch') AS field)
-      FROM board_visitor_operations WHERE board_id = :boardId AND revision > :revision AND object_id IN (SELECT id FROM targets)`);
+      FROM board_visitor_operations WHERE board_id = :boardId AND revision > :after AND revision <= :through`);
   const written = db.prepare('SELECT revision FROM board_operations WHERE board_id = ? AND user_id = ? AND operation_id = ?');
   const lockedNow = db.prepare(`SELECT json_extract(payload, '$.locked') = 1 AS locked FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0`);
+  const boards = new Map();
 
-  /** Refuse en nommant les objets à garder. `board.revision` : celle d’avant cette écriture. */
-  return (board, userId, operations, { own, writes }) => {
+  function read(known, boardId, after, through) {
+    for (const row of journal.all({ boardId, after, through })) {
+      const entry = { revision: row.revision, userId: row.user_id, fields: row.kind === 'update' ? (row.fields ? row.fields.replaceAll('"', '').split(',') : []) : undefined };
+      if (known.objects.has(row.object_id)) known.objects.get(row.object_id).push(entry);
+      else known.objects.set(row.object_id, [entry]);
+    }
+  }
+  /** Écritures de `after` à `through`, toutes enregistrées : une révision enregistrée ne change plus. */
+  function changesSince(boardId, after, through) {
+    let known = boards.get(boardId);
+    boards.delete(boardId);
+    if (!known || known.after > after || through - known.after > 2 * seenReach) {
+      known = { after, through, objects: new Map() };
+      read(known, boardId, after, through);
+    } else if (through > known.through) {
+      read(known, boardId, known.through, through);
+      known.through = through;
+    }
+    boards.set(boardId, known);
+    if (boards.size > remembered) boards.delete(boards.keys().next().value);
+    return known.objects;
+  }
+
+  /**
+   * Refuse en nommant les objets à garder. `settled` : dernière révision enregistrée avant l’envoi en cours, dont les écritures, simultanées,
+   * ne se jugent pas entre elles.
+   */
+  return ({ id: boardId, revision, settled = revision }, userId, operations, { own, writes }) => {
     const guarded = operations.flatMap(operation => {
       const seen = operation.kind !== 'create' && writes.get(operation.id);
       if (!seen) return [];
-      const previous = seen.after && written.get(board.id, userId, seen.after)?.revision;
+      const previous = seen.after && written.get(boardId, userId, seen.after)?.revision;
       return [{ operation, base: Math.max(seen.revision, previous ?? 0) }];
-    }).filter(({ base }) => base < board.revision);
+    }).filter(({ base }) => base < settled);
     if (!guarded.length) return;
-    const readable = guarded.filter(({ base }) => board.revision - base <= seenReach);
-    const changes = new Map();
-    if (readable.length) {
-      const rows = since.all({ boardId: board.id, revision: Math.min(...readable.map(({ base }) => base)), ids: JSON.stringify(readable.map(({ operation }) => operation.objectId)) });
-      for (const row of rows) {
-        if (!own && row.user_id === userId) continue;
-        const entry = { revision: row.revision, fields: row.kind === 'update' ? (row.fields ? row.fields.replaceAll('"', '').split(',') : []) : undefined };
-        if (changes.has(row.object_id)) changes.get(row.object_id).push(entry);
-        else changes.set(row.object_id, [entry]);
-      }
-    }
+    const readable = guarded.filter(({ base }) => settled - base <= seenReach);
+    const changes = readable.length ? changesSince(boardId, Math.min(...readable.map(({ base }) => base)), settled) : undefined;
     const kept = [];
     const locked = [];
     for (const { operation, base } of guarded) {
-      const lock = operation.kind === 'delete' || !Object.hasOwn(operation.patch, 'locked');
-      const current = lockedNow.get(board.id, operation.objectId);
+      const known = settled - base <= seenReach;
+      const later = known ? (changes.get(operation.objectId) ?? []).filter(entry => entry.revision > base && (own || entry.userId !== userId)) : [];
+      if (known && !later.length) continue;
+      const current = lockedNow.get(boardId, operation.objectId);
       if (!current) continue; // Déjà retiré : le refus ordinaire le dit.
-      const known = board.revision - base <= seenReach;
-      const later = known ? (changes.get(operation.objectId) ?? []).filter(({ revision }) => revision > base) : [];
+      const lock = operation.kind === 'delete' || !Object.hasOwn(operation.patch, 'locked');
       if (lock && current.locked && (!known || later.some(({ fields }) => fields?.includes('locked')))) locked.push(operation.objectId);
       else if (!announces(operation) && (!known || later.some(({ fields }) => overwritten(operation, fields)))) kept.push(operation.objectId);
     }

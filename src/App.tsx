@@ -446,7 +446,7 @@ import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
 import { watchTabs } from './tab-drafts';
 import { ForeignChanges } from './foreign-changes';
-import { goesInList, listLength, listsPerSecond, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
+import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { PressWitnessContext } from './use-press-action';
@@ -5350,7 +5350,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const reactionOrigin = useRef<HTMLElement | null>(null);
   const fileJobs = useRef(0);
   const sendWindow = useRef({ since: 0, count: 0 });
-  const listWindow = useRef({ since: 0, count: 0 });
+  const lastList = useRef(-Infinity);
   const sendTimer = useRef(0);
   const paint = useRef(0);
   const connectedShapeSelection = useRef<{ sourceId: string; targetId: string; scope: string | undefined; origin: Origin }>(undefined);
@@ -6063,9 +6063,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const now = performance.now();
     const batch = sendWindow.current;
     if (now - batch.since >= 400) { batch.since = now; batch.count = 0; }
-    const lists = listWindow.current;
-    // Un peu plus d’une seconde : le crédit du serveur se renouvelle à sa propre horloge.
-    if (now - lists.since >= 1100) { lists.since = now; lists.count = 0; }
+    const listWait = lastList.current + listEvery - now;
     const listing = state.operationLists && state.pending.size - state.sent.size > 28;
     let list: BoardOperation[] = [];
     const sendList = () => {
@@ -6073,7 +6071,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const seen = seenMessage(list, state.held, state.connectedAt, now);
       connection.send(JSON.stringify({ type: 'op-list', draftScope: state.draftScope, ops: list, ...(seen && { seen }) }));
       for (const { id } of list) { state.sent.add(id); state.departed.add(id); }
-      lists.count++;
+      lastList.current = now;
       list = [];
     };
     for (const op of state.pending.values()) {
@@ -6081,10 +6079,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (state.draftStatus.get(op.id) === 'writing') break;
       // Un geste sur beaucoup d’objets part en listes, à sa place dans la file.
       if (listing && goesInList(op) && !state.batchByOperation.has(op.id) && !state.privateWrites.has(op.id)) {
-        const wait = (state.retryAt.get(op.id) ?? 0) - now;
-        if (list.length === listLength) sendList();
-        if (lists.count >= listsPerSecond || connection.bufferedAmount >= 1024 * 1024 || wait > 0) {
-          if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, Math.max(50, lists.count >= listsPerSecond ? 1100 - (now - lists.since) : 0, wait));
+        const wait = Math.max(listWait, (state.retryAt.get(op.id) ?? 0) - now, list.length === listLength || lastList.current === now ? listEvery : 0);
+        if (connection.bufferedAmount >= 1024 * 1024 || wait > 0) {
+          if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, Math.max(50, wait));
           break;
         }
         list.push(op);
