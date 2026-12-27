@@ -168,6 +168,8 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     if (kind === 'arrow') {
       const other = dice.pick(reachable);
       if (other.id === target.id) return note(name, 'nothing', { why: 'un seul objet' });
+      // Un bouton d’un volet peut avoir reçu l’Échap d’avant : la note encore choisie prendrait la lettre dans son texte.
+      await canvasOf(page).press('Escape');
       await canvasOf(page).press('l');
       await page.mouse.move(...point);
       await page.mouse.down();

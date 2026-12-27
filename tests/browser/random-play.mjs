@@ -173,7 +173,9 @@ const atRest = {
   textColor: () => ['#29263d'], fontWeight: () => ['normal'], fontStyle: () => ['normal'], linePattern: () => ['solid'], lineRoute: () => ['straight'], lineAnchors: () => ['center'],
   lineStartArrow: () => ['none'], lineEndArrow: ({ type }) => type === 'arrow' || type === 'connector' ? ['arrow'] : ['none'], shape: ({ type }) => [type === 'ellipse' ? 'ellipse' : 'rounded-rectangle'], opacity: () => [1],
 };
-const usual = (key, value, object) => value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length || Boolean(atRest[key]?.(object).includes(value));
+/** Un trait droit sans points va d’un coin à l’autre de son cadre ; « Annuler » écrit ces deux points en clair. */
+const straight = ({ type, w, h, points }) => lines.has(type) && points?.length === 2 && points[0].x === 0 && points[0].y === 0 && points[1].x === w && points[1].y === h;
+const usual = (key, value, object) => key === 'points' && straight(object) || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length || Boolean(atRest[key]?.(object).includes(value));
 /** Un angle s’écrit de deux façons ; sans aucune des deux, l’objet est droit. */
 const fieldsOf = ({ rotationActive, turned, rotation, ...object }) => Object.entries({ ...object, rotation: (rotationActive || turned) && rotation || null }).filter(([key, value]) => !untold.has(key) && !usual(key, value, object)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
