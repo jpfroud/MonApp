@@ -59,6 +59,35 @@ test('a user closes selected and remaining remote sessions without losing the cu
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('the home of a session closed elsewhere offers to sign in again', async ({ page, browser, baseURL }) => {
+  const credentials = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
+  expect((await page.request.post('/api/auth/register', { data: { ...credentials, name: 'Sylvie Collet' } })).status()).toBe(201);
+  const context = await browser.newContext({ baseURL });
+  try {
+    const other = await context.newPage();
+    expect((await other.request.post('/api/auth/login', { data: credentials })).ok()).toBeTruthy();
+    const { sessions } = await (await page.request.get('/api/auth/sessions')).json();
+    const closeOther = async () => expect((await page.request.delete('/api/auth/sessions')).ok()).toBeTruthy();
+    expect(sessions).toHaveLength(2);
+    const lost = other.getByText('Votre session est terminée. Reconnectez-vous pour continuer.', { exact: true });
+
+    await other.goto('/');
+    await expect(other.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
+    await closeOther();
+    await other.getByRole('navigation', { name: 'Navigation de l’accueil', exact: true }).getByRole('button', { name: 'Récents', exact: true }).click();
+    await expect(lost).toBeVisible();
+
+    // Au retour dans la fenêtre, sans rien toucher.
+    await other.getByLabel('Adresse e-mail', { exact: true }).fill(credentials.email);
+    await other.getByLabel('Mot de passe', { exact: true }).fill(credentials.password);
+    await other.getByRole('button', { name: 'Se connecter', exact: true }).click();
+    await expect(other.getByRole('navigation', { name: 'Navigation de l’accueil', exact: true })).toBeVisible();
+    await closeOther();
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(lost).toBeVisible();
+  } finally { await context.close(); }
+});
+
 test('an older session with no recorded method displays the fallback label', async ({ browser }) => {
   const database = await temporaryDatabase();
   let app;

@@ -1418,7 +1418,7 @@ export default function App() {
         : <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>}
     </main>;
   }
-  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} identity={identity} identityOutcome={identityOutcome}
+  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} identity={identity} identityOutcome={identityOutcome}
     identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
     canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
   if (verificationBlocked) return <main className="loading-page"><Mark large/>
@@ -1513,9 +1513,9 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   </Dialog>;
 }
 
-function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationError, inbox, initialOrganizationId, identity, identityOutcome,
+function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnded, invitationError, inbox, initialOrganizationId, identity, identityOutcome,
   identityVerified, canRedirectForIdentity }: { user: User; openBoard: (id: string) => void; openSearchResult: (result: SearchResult) => void;
-  logout: () => Promise<void>; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; identity: IdentityConfig | undefined;
+  logout: () => Promise<void>; onSessionEnded: () => void; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; identity: IdentityConfig | undefined;
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const compact = useCompactBoard();
@@ -1722,7 +1722,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       })
       .catch(error => {
         if (controller.signal.aborted) return;
-        if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+        // Session fermée ailleurs ou expirée : « Réessayer » n’y changerait rien, la connexion se propose.
+        if (error instanceof ApiRequestError && error.status === 401) { onSessionEnded(); return; }
+        if (error instanceof ApiRequestError && error.status === 403) {
           setBoards(null);
           if (listed.current) {
             // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran. Seul son nom attend la réouverture, que le message demande.
@@ -1743,7 +1745,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         setError(errorText(error));
       });
     return () => controller.abort();
-  }, [loadAttempt, user.id]);
+  }, [loadAttempt, user.id, onSessionEnded]);
+  const spacesSignedOut = organizations.code === 'unauthorized';
+  useEffect(() => { if (spacesSignedOut) onSessionEnded(); }, [spacesSignedOut, onSessionEnded]);
   useEffect(() => {
     const refresh = () => { if (!document.hidden) setLoadAttempt(value => value + 1); };
     // Déconnexion dans une autre fenêtre : la liste relue une fois vide l’écran, sans attendre que la personne revienne ici.
