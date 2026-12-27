@@ -12,6 +12,8 @@ export interface DraftEntry {
   requiresRowRelations?: boolean;
   /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
   privateRound?: boolean;
+  /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écriture précédente sur le même objet. Une page plus ancienne l’ignore. */
+  seen?: (readonly [id: string, revision: number, was: string | null, after: string | null])[];
 }
 
 interface DraftRecord {
@@ -139,9 +141,12 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
     && current.iv.every((byte, index) => byte === record.iv[index]);
 }
 
+const isSeen = (value: unknown): value is NonNullable<DraftEntry['seen']>[number] => Array.isArray(value) && typeof value[0] === 'string' && Number.isSafeInteger(value[1]) && value[1] >= 0
+  && [value[2], value[3]].every(item => item === null || typeof item === 'string');
+
 function decodeEntry(raw: string, id: string): DraftEntry {
-  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown } = JSON.parse(raw);
-  const mark = value?.privateRound === true && { privateRound: true };
+  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; seen?: unknown } = JSON.parse(raw);
+  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
     throw new Error(t('Brouillon local invalide.'));
   }
@@ -286,9 +291,9 @@ export class BoardOutbox {
   private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
     this.access?.assertCurrent();
     const scope = this.scopeFor(version);
-    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound }) => {
+    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, seen }) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }) }));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(seen && { seen }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
       return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext };

@@ -66,6 +66,8 @@ export const deskWork = {
   },
   /** La même écriture, faite par sa page pendant une manche privée. */
   privateCommand: (store, ...given) => store.writtenInPrivate(() => deskWork.command(store, ...given)),
+  /** La même, avec ce que voyait son auteur (seen-writes.mjs). */
+  seenCommand: (store, boardId, seen, fromPrivateRound, ...given) => store.withSeen(seen, () => deskWork[fromPrivateRound ? 'privateCommand' : 'command'](store, boardId, ...given)),
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
