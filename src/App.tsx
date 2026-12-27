@@ -11274,6 +11274,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       clearTableCopyAttempt();
       const { action, draftScope } = attempt.command;
       if ('code' in result) {
+        const { history, command } = attempt;
+        // La page n’a vu que ses propres changements sur la copie : elle le dit, et le serveur vérifie qu’ils sont tous annulés.
+        if (result.code === 'table_copy_changed' && history?.afterRevision !== undefined && command.action === 'undo' && command.observedRevision === undefined
+          && ![sync.others, sync.elsewhere].some(changes => changes.since(attempt.objectIds, history.afterRevision!))) {
+          const again = { ...attempt, command: { ...command, id: crypto.randomUUID(), observedRevision: sync.revision } };
+          tableCopyAttempt.current = again;
+          sendTableCopy(again);
+          return;
+        }
         if ((result.code === 'table_copy_changed' || result.code === 'table_copy_expired') && attempt.history) {
           setUndoHistory(entries => entries.filter(item => item !== attempt.history));
           setRedoHistory(entries => entries.filter(item => item !== attempt.history));
@@ -11305,7 +11314,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
       }
     };
-  }, [clearTableCopyAttempt, revealCopies, selectResult, sync]);
+  }, [clearTableCopyAttempt, revealCopies, selectResult, sendTableCopy, sync]);
 
   useEffect(() => {
     const attempt = tableCopyAttempt.current;

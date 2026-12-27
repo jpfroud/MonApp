@@ -602,12 +602,12 @@ type CommittedOperation = { op: BoardOperation; revision: number; userId: string
 
 export type TableIndependentCopyCommand = { id: string; draftScope: string } & (
   | { action: 'copy'; sourceId: string; sourceGeneration: number; observedRevision: number; objectId: string }
-  | { action: 'undo' | 'redo'; previousId: string }
+  | { action: 'undo' | 'redo'; previousId: string; observedRevision?: number }
 );
 
 export type TableIndependentCopyGroupCommand = { id: string; draftScope: string } & (
   | { action: 'copy'; observedRevision: number; items: { sourceId: string; sourceGeneration: number; objectId: string }[] }
-  | { action: 'undo' | 'redo'; previousId: string }
+  | { action: 'undo' | 'redo'; previousId: string; observedRevision?: number }
 );
 
 export interface TableIndependentCopyGroupReceipt {

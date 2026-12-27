@@ -8,6 +8,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { withoutRestingFields } from './table-rest.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { stickyReactionCounterObjects, stickyReactionCounterSchema,
   stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
@@ -5033,6 +5034,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if ((action === 'undo' || action === 'redo') && Object.keys(value).length === 4) {
       return { ...command, previousId: identifier(previousId) };
     }
+    if (action === 'undo' && Object.keys(value).length === 5 && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+      return { ...command, previousId: identifier(previousId), observedRevision };
+    }
     throw invalid('Commande de copie de grille invalide.');
   }
 
@@ -5132,7 +5136,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       object = origin.op.object;
       const oldGeneration = origin.receipt.generation;
       if (action === 'undo') {
-        object = activeTableCopyTarget(board, object.id, oldGeneration, origin.receipt.revision);
+        // `observedRevision` : la page répond de tout ce qui a changé la copie jusque-là. Elle doit être revenue à son état d’origine.
+        const seen = command.observedRevision;
+        if (seen !== undefined && seen < origin.receipt.revision) throw tableCopyConflict();
+        object = activeTableCopyTarget(board, object.id, oldGeneration, seen ?? origin.receipt.revision);
         generation = oldGeneration;
       } else {
         const row = statement.objectById.get(boardId, object.id);
@@ -5145,7 +5152,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         generation = revision;
       }
       state = tableCopyState(boardId, object, oldGeneration);
-      if (state.digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
+      const settled = action === 'undo' && command.observedRevision !== undefined
+        && signature(withoutRestingFields(object)) === signature(withoutRestingFields(origin.op.object));
+      const digest = settled ? tableCopyDigest([origin.op.object, state.layout?.fields ?? null, state.layout?.rowLayout ?? null, state.format]) : state.digest;
+      if (digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
     }
 
     if (action === 'undo') requireTableCopyRemovable(board, object, generation, state.layout?.fields);
@@ -5203,6 +5213,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { ...base, observedRevision, items: normalized };
     }
     if ((action === 'undo' || action === 'redo') && Object.keys(raw).length === 4) return { ...base, previousId: identifier(previousId) };
+    if (action === 'undo' && Object.keys(raw).length === 5 && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+      return { ...base, previousId: identifier(previousId), observedRevision };
+    }
     throw invalid('Commande groupée de copie de grilles invalide.');
   }
 
@@ -5252,7 +5265,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // A partial receipt can never be resumed as a new group.
         if (tableCopyReceipt(board, userId, itemId, id)) throw tableCopyConflict();
         const item = { id: itemId, action, draftScope, ...(action === 'copy' ? { ...command.items[index], observedRevision: command.observedRevision }
-          : { previousId: tableCopyGroupMemberId(previousId, index) }) };
+          : { previousId: tableCopyGroupMemberId(previousId, index), ...(command.observedRevision !== undefined && { observedRevision: command.observedRevision }) }) };
         const result = applyIndependentTableCopy(board, userId, item, { id, previousId, index, size, digest, shift });
         receipts.push(result.receipt);
         commits.push({ commit: result.commit, tableTextFormat: result.tableTextFormat });
