@@ -401,7 +401,6 @@ Il n’est pas utile de les signaler.
 - **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
-- **Longue suite d’annulations puis de rétablissements** : une étape peut manquer, parfois sans message : une taille, une place, ou le texte d’une note que l’on vient de défaire. Rare, déjà dans la 1.0.2. *En attendant* : refaire le geste ; copier un texte important avant de l’annuler.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
 - **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.

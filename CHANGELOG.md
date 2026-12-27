@@ -22,12 +22,14 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 **Gestes**
 
 - **Rétablir** : une copie dont on a changé le type revient dans ce type. Le raccourci marche aussi dans une cellule où rien n’est écrit.
+- **Tout annuler, puis tout rétablir** : après une copie mise en forme, le texte d’un post-it ne manque plus. Un nœud de carte mentale et un tableau rangé dans une cellule retrouvent leur taille.
 - **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
 - **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
 - **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
 
 ### Amélioré
 
+- **Page qui n’a pas pu s’ouvrir** : elle s’ouvre seule dès que le serveur répond, à la même adresse.
 - **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
 - **Lecteur d’écran** : « Objet relié créé » est aussi dit à un visiteur.
 - **En anglais**, « Étape masquée » est traduit sur la petite image d’un tableau.

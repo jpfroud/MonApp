@@ -1,6 +1,6 @@
 // Un fichier de la page n’arrive pas, le temps d’un pod remplacé : la page le dit, et réessayer rouvre le même tableau ou le même lien.
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, slowReceipts } from './support.mjs';
 import { visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 test.use({ serviceWorkers: 'block' });
@@ -22,6 +22,53 @@ test('sans son programme, la page ne reste pas blanche', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toBeVisible();
   await expect(late).toHaveCount(0);
+});
+
+test('le programme manque, puis le serveur revient : la page s’ouvre seule, à la même adresse', async ({ page }) => {
+  test.setTimeout(90_000);
+  await registerByApi(page, 'Anne Reprise');
+  const board = await createBoardByApi(page, 'Reprise seule');
+  let loads = 0;
+  page.on('request', request => { if (request.isNavigationRequest()) loads++; });
+  const back = await missing(page, 'index');
+  const down = route => route.abort('connectionreset');
+  await page.route('**/api/health', down);
+  await page.goto(`/?board=${board}`);
+  await expect(page.getByText('Canevif tarde à s’ouvrir.', { exact: false })).toBeVisible({ timeout: 15_000 });
+  // Tant que le serveur manque, la page reste là : elle ne tourne pas en rond.
+  await page.waitForTimeout(5000);
+  expect(loads).toBe(1);
+  back();
+  await page.unroute('**/api/health', down);
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  expect(new URL(page.url()).searchParams.get('board')).toBe(board);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('canevif.reprise'))).toBeNull();
+});
+
+test('un texte écrit pendant la coupure est là quand la page, longtemps impossible à rouvrir, s’ouvre enfin', async ({ page }) => {
+  test.setTimeout(90_000);
+  const live = await slowReceipts(page);
+  await registerByApi(page, 'Anne Coupure');
+  const board = await createBoardByApi(page, 'Écrit avant la coupure');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const texts = async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.map(({ text }) => text);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(async () => (await texts()).length).toBe(1);
+  await live.down();
+  await page.keyboard.type('Écrit juste avant');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect(await texts()).toEqual(['']);
+  page.on('dialog', dialog => void dialog.accept());
+  const back = await missing(page, 'index');
+  await page.reload();
+  await expect(page.getByText('Canevif tarde à s’ouvrir.', { exact: false })).toBeVisible({ timeout: 15_000 });
+  live.up();
+  back();
+  await expect.poll(texts, { timeout: 30_000 }).toEqual(['Écrit juste avant']);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
 });
 
 test('l’application qui n’a pas pu venir rouvre le tableau demandé', async ({ page }) => {

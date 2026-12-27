@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie sur `7ae1d12c`. Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Étape 1 finie. Rien n’est gelé : le gel attend le message du pilotage.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -34,7 +34,19 @@ Un troisième agent a relu ces corrections : aucun bloquant, un important corrig
 - **Gestes au hasard**, avec l’option nouvelle `--outils`, qui glisse des outils depuis la barre et insiste sur annuler et rétablir : aucun outil resté collé, aucune page figée. 32 parcours sous Chromium, puis 16 sous Firefox et WebKit, ces derniers sans écart. Un défaut corrigé : dans une cellule vide, « Rétablir » au clavier ne faisait rien, sans message (`table-cells`).
 - **À plusieurs**, quatre pages, deux pods, trente tours : graines 1101 à 1110, puis 1111 à 1114 tournées vers annuler et rétablir. Douze sans défaut. **1101 et 1102** : une page rechargée en plein mauvais réseau ne s’est pas rouverte dans le temps donné par le banc. Rejouée seule, 1101 passe ; 1102 recommence, chez une autre personne : ses fichiers sont coupés sans cesse, et la page finit sur « Canevif tarde à s’ouvrir. Patientez un peu, puis rechargez la page. », comme prévu. Le banc ne recharge plus ensuite : les textes tapés juste avant n’ont donc pas pu être vérifiés sur cette page. Aucune erreur dans la page, aucune écriture reçue perdue.
 
-**Trouvé, pas corrigé** : après une longue suite d’étapes mêlées, tout annuler puis tout rétablir n’arrive pas toujours au même tableau. Graines 3107, 3108 et 3112, sans objet de départ, `--outils --gestes 60`. Une fois, le texte d’une note annulée ne revient pas : la page rétablit le texte avant la note. **Les trois se rejouent à l’identique sur le code de la 1.0.2** : ce n’est pas une régression. Cause non établie ; écrit dans les défauts connus du guide.
+### Causes établies ensuite
+
+| Graine | Cause | Corrigé | Essai qui échoue sans le correctif |
+|---|---|---|---|
+| **3107** : le texte d’une note manque après tout annuler, tout rétablir | Annuler une copie mise en forme reclassait par numéro la pile « Rétablir », qui se lit dans l’ordre des annulations : le texte revenait avant sa note, et se faisait refuser | Seule la pile « Annuler » se classe | `history-after-return` |
+| **3108** : un nœud de carte mentale garde une taille trop grande | Police agrandie, puis texte allongé, puis annulés : la taille se recalculait avec la police agrandie | Le nœud retient la taille qu’il avait avec chaque texte | `mind-map-chosen-size` |
+| **3112** : place et taille fausses autour d’un tableau rangé dans une cellule | L’ajustement automatique du tableau s’enregistre après le geste suivant, puis se classait avant lui, avec des valeurs prises après lui | Il garde sa date si ce geste a touché la même chose | `history-sequel.test` |
+
+Les trois étaient déjà dans la 1.0.2. Rejouées après correction : 3107 quatre fois, 3108 trois fois, 3112 huit fois, sans écart. Graines neuves 3301 à 3310, avec et sans objets : 20 sur 20.
+
+**1102.** Le banc recharge maintenant comme une personne, autant de fois qu’il faut, puis juge ce que la page a gardé : 1102 deux fois, 1115 et 1116, sans défaut. Le réseau du banc n’a pas de nouveau empêché la page de s’ouvrir pendant ces parties ; un essai exact le fait donc à coup sûr (`load-failure`) : un texte écrit pendant une coupure, une page impossible à rouvrir, puis le texte enregistré.
+
+**« Canevif tarde à s’ouvrir » se répare seul** (`public/reprise.js`) : la page attend, demande au serveur s’il répond, puis se rouvre à la même adresse. L’attente double à chaque essai, pour ne pas tourner en rond. Si ce petit fichier manque lui aussi, il faut encore recharger à la main.
 
 ## Faille CVE-2026-155333, `vim` de l’image PostgreSQL
 
