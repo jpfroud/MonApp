@@ -18,38 +18,51 @@ Tout existait dans la 1.0.0 et existe dans la 1.0.1. Huit commits, un par défau
 | Faible | Douze petits textes gris sous le contraste de 4,5 | Au-dessus de 5 | `small-text-contrast` |
 | Faible | Journal d’activité : le guillemet fermant partait seul à la ligne | Il suit son mot | Regardé à l’écran |
 
+### Seconde étape, choix tracés par le pilotage
+
+| Gêne | Ce qui se passait | Maintenant | Essai |
+|---|---|---|---|
+| Forte | Tout objet ajouté dans un modèle passait derrière ce qui s’y trouvait. Une note privée pouvait disparaître sous un post-it vide à la révélation | Les modèles n’imposent plus de rang : ce que l’on ajoute se pose devant. Les tableaux déjà créés gardent l’ancien ordre | `template-ink`, `sticky-tab-area` |
+| Forte | `Tab` dans un modèle ajoutait un post-it ; la grille grandissait et couvrait la zone du dessous | `Tab` ouvre le post-it vide suivant, s’il suit directement ; sinon il en ajoute un | `sticky-tab-area`, `next-sticky-place` |
+| Moyenne | Mode privé, au téléphone : le bouton posait la note sur un post-it du modèle | Elle évite ce qui est là | `sticky-tab-area` |
+| Moyenne | Titres et consignes des modèles illisibles sur le fond « Nuit » | Encre automatique ; les intitulés de colonne perdent leur couleur sur fond clair | `template-ink` |
+| Moyenne | « Note » dans la recherche, le journal, le CSV et quelques commandes | « Post-it » | Essais existants adaptés |
+| Faible | « Révision 16 » et « #16 » dans le journal | Retirés | `object-activity` |
+| Faible | Flèche du cadenas large de 18 px | 24 px | – |
+| Faible | Mode privé : le refus ne disait pas quoi faire | « … Pour écrire, ajoutez votre propre post-it. » | `private-workshop` |
+| Faible | « Terminer le vote ? » répétait un refus précédent | Effacé | `voting-refusal` |
+| Faible | « Restaurer » portait un autre nom pour un lecteur d’écran | Même nom | `archive-library` |
+
+![Modèle sur le fond « Nuit », contenu inventé](94-usage-exigeant/nuit.png)
+
 ## Laissé
 
-- **« Note » ou « Post-it ».** La liste de recherche, le journal et le CSV disent « Note », le reste « Post-it ». Le changer touche une quinzaine de lignes d’essais dans d’autres zones : à faire hors du gel.
-- **PowerPoint modifiable** refuse encore une zone qui contient un tableau, une icône, une image, un connecteur ou un groupe. Le message nomme la zone.
-- La flèche à côté du cadenas, dans la barre d’objet, fait 18 px de large ; la règle d’accessibilité en demande 24. L’élargir déplace toute la barre.
-- Journal d’activité : « Révision 16 » et « #16 » sont des mots de travail.
-
-- **`Tab` du visiteur, cas rares** (relectures) : si le post-it suivant est caché par une étape masquée, le clavier peut encore se perdre ; un post-it vide mais déjà mis en forme est choisi puis refusé ; un post-it vide placé avant n’est pas cherché.
+- **PowerPoint modifiable** refuse une zone qui contient un tableau, une icône, une image, un connecteur ou un groupe. Dans l’ordre d’utilité, il manque : tableaux (5 modèles), lignes et connecteurs (4), icônes et images, groupes. Aucun n’est simple : chacun demande un nouveau type d’objet dans le fichier.
+- **Visio** refuse une liaison en tirets, avec un message. **Mermaid** et Visio veulent une sélection de formes seules : « tout sélectionner » sur un modèle échoue à cause des titres, avec un message.
+- **Objet amené au premier plan** par une personne : ce que l’on ajoute ensuite passe encore derrière lui.
+- Fond « Nuit » : les axes foncés de deux modèles (« Impact et effort », « Causes et effet ») s’y voient mal.
+- `Tab` ne vise pas un post-it vide placé avant.
 - Un CSV en Windows-1252 dont presque tous les accents ressemblent à de l’UTF-8 abîmé est encore refusé.
 
 ## Correctif du visiteur et 1.0.1
 
 Le pilotage et le lot 91 l’avaient accepté pour la 1.0.1 : un seul commit sur `b8e63e13`, essai rouge sans lui, 32 parcours sur 32 dans chaque moteur, relecture neuve bonne. L’envoi a été refusé par le contrôle automatique de la session, sans contournement. La 1.0.1 le note dans ses défauts connus ; le correctif est pour la version suivante.
 
-## Choix du propriétaire
+## Choix tracés au nom du propriétaire, par le pilotage
 
-1. **`Tab` dans un modèle à remplir** : ajouter un post-it, comme aujourd’hui, ou passer au post-it vide suivant ? Aujourd’hui la grille grandit et peut couvrir la zone d’en dessous. Conseil : passer au suivant s’il est vide.
-2. **Titres des modèles sur le fond « Nuit »** : leur bleu foncé ne s’y lit pas. Leur donner l’encre automatique, qui change un peu leur couleur sur fond clair ? Conseil : oui.
-3. **Mode privé sur un modèle** : écrire dans un post-it vide du modèle est refusé, avec un message ; il faut créer le sien. Garder ?
-
-| `Tab` dans une grille | Fond « Nuit » |
-|---|---|
-| ![La grille agrandie passe sous les pistes, contenu inventé](94-usage-exigeant/tab-grille.png) | ![Titre illisible sur fond Nuit, contenu inventé](94-usage-exigeant/nuit.png) |
+1. `Tab` passe au post-it vide suivant d’un modèle.
+2. Encre automatique pour les textes des modèles.
+3. En mode privé, écrire dans un post-it du modèle reste refusé, avec un message qui dit quoi faire. La référence ne dit pas l’inverse.
 
 ## Regardé
 
 - **Ateliers joués** : bilan à quatre (invitation, écriture ensemble, minuteur, mode privé, vote, plan, présentation suivie, commentaire, version, copie), remue-méninges avec deux visiteurs dont un sur téléphone, carte mentale au clavier.
-- **Écrans** : les 28 modèles en français et en anglais ; chaque bouton du tableau à 1440, 390 et 820 px, et à 125 et 200 % ; accueil, réglages, barres de cinq objets. À 1920 px, le bilan seulement. Le zoom à 80 % n’a pas été regardé.
-- **Fichiers** : PNG, SVG et PDF de six modèles comparés côte à côte, identiques ; PowerPoint, CSV et JSON du bilan ouverts. **Pas ouverts** : Mermaid, Visio, et les fichiers dans un vrai PowerPoint.
+- **Écrans** : les 28 modèles en français et en anglais ; chaque bouton du tableau à 1440, 390 et 820 px, et à 125 et 200 % ; accueil, réglages, barres de cinq objets. À 1920 px, le bilan seulement ; à 80 %, six écrans.
+- **Fichiers** : PNG, SVG et PDF de six modèles comparés côte à côte, identiques ; PowerPoint, CSV et JSON du bilan ouverts. Mermaid relu ; Visio ouvert avec LibreOffice. **Pas ouverts** : ces fichiers dans les vrais PowerPoint et Visio.
 - **Imports** : 23 fichiers déposés, ordinaires, vides ou abîmés.
 - **Clavier et lecteur d’écran** : créer, écrire, déplacer, doubler et supprimer sans souris ; axe sur une vingtaine d’écrans.
-- **Pas joué** : le processus avec connecteurs dessinés à la souris, l’archivage, l’export pendant un atelier.
+- **Seconde passe** : bilan en anglais, dont un téléphone (mode privé, minuteur, vote, plan, présentation), archivage puis restauration.
+- **Pas joué** : un export lancé pendant un atelier, un vrai téléphone.
 
 ## Contrôles
 
