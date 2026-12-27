@@ -1,6 +1,6 @@
 # Lot 97 · Préparer la 1.0.2
 
-**But.** Tâche T119. Réunir les lots 90 (suite), 92, 93, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
+**But.** Tâche T120. Réunir les lots 90 (suite), 92, 93, 94, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
 **État.** Relecture d’ensemble faite, gel en préparation.
 
@@ -44,6 +44,8 @@ Deux échecs, un par moteur, sur 8 868 parcours réussis.
 - Verrou en deux écritures et coupure de plus de 10 s : l’objet peut rester déverrouillé, avec un message.
 - Recherche de quatre mots à ligature ou plus : les derniers ne se cherchent que tels qu’ils sont écrits.
 - Pendant la mise à jour à plusieurs pods, une page anglaise peut montrer quelques messages en français.
+- Copie d’un objet dont on a changé le type : tout annuler puis tout rétablir la remet dans son type d’avant, avec un message. Cause : la copie remise porte un nouvel identifiant, et la preuve du changement vise l’ancien.
+- Emoji sous Firefox : un très long texte d’emojis peut couper ses lignes autrement avant et après un rechargement. Vu une fois.
 - Neige qui n’a pas pu se charger : elle ne se redemande qu’en rechargeant la page.
 - Brouillon rendu à un visiteur : à copier, sans bouton pour le remettre dans sa note.
 - `followPlacement` n’a pas la garde `touched` à trois de ses appels : aucun effet nuisible trouvé.

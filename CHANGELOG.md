@@ -15,6 +15,11 @@ Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plus
 - **Coupure pendant un geste** : un objet déplacé, une zone étirée ou une flèche en cours restent où vous les avez lâchés, et s’enregistrent au retour.
 - **Vote arrivé après la fin** : la page le dit, au lieu de laisser croire qu’il a compté.
 
+**Écrire à la suite avec Tab**
+
+- Visiteur, dans une zone en grille : `Tab` ouvre le post-it suivant, au lieu de perdre ce qui est tapé.
+- Dans un modèle, `Tab` passe au post-it vide suivant. Dans une zone pleine, la note suivante se pose dessous, sans en sortir.
+
 **Annuler et rétablir**
 
 - Une forme écrite, annulée puis rétablie, retrouve son texte.
@@ -36,6 +41,9 @@ Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plus
 ### Amélioré
 
 - **Neige** : elle se pose sur le bord haut des post-it. Toujours éteinte par défaut, et pour soi seul.
+- **Modèles** : ce que l’on ajoute se pose devant, et les textes se lisent sur le fond « Nuit ». Les tableaux déjà créés ne changent pas.
+- **Fichiers** : un CSV d’Excel s’importe avec ses accents ; une zone colorée s’exporte en PowerPoint modifiable.
+- **Textes de l’écran** : « Post-it » partout, petits textes gris plus lisibles.
 - **Recherche** : « coeur » trouve « cœur », et l’inverse.
 - **Textes très longs et contours en tirets** : affichés plus vite.
 - **Accueil et administration** : noms longs, arabes ou hébreux bien coupés, membres d’un salon comptés, panneaux ouverts à l’écran.

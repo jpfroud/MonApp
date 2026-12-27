@@ -388,7 +388,6 @@ Il n’est pas utile de les signaler.
 
 - **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
 - **Cellule modifiée par deux personnes à la fois** : si la vôtre est refusée après que vous l’avez quittée, votre texte n’est plus que dans un message, qui s’efface. *En attendant* : le recopier avant de fermer ce message.
-- **Visiteur, dans une zone en grille** : après un post-it, **Tab** n’ouvre pas le suivant, et ce que l’on tape ensuite n’est pas écrit. Le premier texte est bien enregistré. *En attendant* : double-cliquer sur le post-it suivant.
 
 **Une commande surprend**
 
@@ -409,6 +408,7 @@ Il n’est pas utile de les signaler.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
+- **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
