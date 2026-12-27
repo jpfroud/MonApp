@@ -72,7 +72,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       socket.on('framereceived', ({ payload }) => {
         const message = JSON.parse(String(payload));
         if (/§|"text"/u.test(payload)) heard.push([Date.now() - start, String(payload)]);
-        if (/^(?:op|ops|error|snapshot)/u.test(message.type)) sent.push([Date.now() - start, '<', message.type === 'snapshot' ? { type: 'snapshot', revision: message.revision } : message]);
+        if (/motion|^(?:op|ops|error|snapshot)/u.test(message.type)) sent.push([Date.now() - start, '<', message.type === 'snapshot' ? { type: 'snapshot', revision: message.revision } : message]);
       });
       socket.on('close', () => sent.push([Date.now() - start, 'close']));
     });
