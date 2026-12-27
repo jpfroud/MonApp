@@ -10621,6 +10621,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
+        // Tiré pendant la manche, lâché après elle : la personne croit encore écrire pour elle seule, et cette note est vide.
+        if (action.begunPrivate) return;
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
           || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.

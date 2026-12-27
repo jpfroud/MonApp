@@ -173,7 +173,8 @@ export function pasteBoardRichTextList(text: string, format: BoardLabelTextForma
   const numbered = numberedLikeList(lines);
   for (const line of lines) {
     const found = lists && standalone ? marker.exec(line) : null;
-    const match = found && (numbered || !found[2].endsWith('.')) ? found : null;
+    // Sous un numéro resté dans le texte, une puce en retrait n’a plus de liste où entrer : elle reste du texte aussi.
+    const match = found && (numbered || !found[2].endsWith('.') && (!found[1] || previousDepth)) ? found : null;
     if (match) {
       const [, indentation, symbol] = match;
       const depth = indentation.replace(/ {2}|\t/gu, ' ').length + 1;

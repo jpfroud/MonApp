@@ -48,6 +48,13 @@ test('un planificateur part entier : bibliothèque, vue du diagramme et compte d
   assert.deepEqual(objectsLaidOver(objects, [zone]), []);
 });
 
+test('une flèche entre deux colonnes part avec le planificateur, une flèche vers le dehors reste', () => {
+  const { zone, columns, objects } = plannerBoard();
+  const arrow = (text, toId) => ({ id: randomUUID(), type: 'connector', text, x: 0, y: 0, w: 10, h: 10, fromId: columns[0].id, toId, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] });
+  const scene = [...objects, arrow('Suite', columns[2].id), arrow('Dehors', objects.at(-1).id)];
+  assert.deepEqual(texts(librarySelection(scene, [zone.id], new Set())), [...wanted, 'Suite'].sort());
+});
+
 test('un planificateur repris d’une version se pose avec ses colonnes, encore en grille', () => {
   const { zone, objects } = plannerBoard();
   const { scene } = recoveredScene({ objects }, [zone.id]);

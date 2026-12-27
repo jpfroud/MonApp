@@ -94,4 +94,7 @@ test('un post-it étiqueté devenu paragraphe, puis complété, retrouve ses ét
   await expect.poll(object).toEqual({ type: 'text', text: 'Idée', tags: [] });
   await canvas.press('Control+z');
   await expect.poll(object).toEqual({ type: 'sticky', text: 'Idée', tags: ['Prioritaire'] });
+  // Rendu paragraphe, il suit encore une taille de texte plus grande.
+  await canvas.press('Control+Shift+z');
+  await expect.poll(object).toEqual({ type: 'text', text: 'Idée', tags: [] });
 });

@@ -36,4 +36,17 @@ test('des dates collées gardent leurs numéros, une vraie liste devient une lis
   const mixed = paste('- le jour\n12. mars');
   assert.equal(mixed.value, 'le jour\n12. mars');
   assert.deepEqual(mixed.format.label.list.map(({ kind }) => kind), ['bullet']);
+  // Sous un numéro écarté, la puce en retrait n’a pas de liste où entrer : tout se colle tel quel.
+  assert.equal(paste('2. Étape\n  - détail\n3. Suite'), undefined);
+  assert.deepEqual(paste('- a\n      - b'), { ok: false, reason: 'depth' });
+});
+
+test('au-delà de la limite, le texte d’ouverture reste la première étape', () => {
+  const steps = createDraftHistory(() => 0);
+  const session = {};
+  steps.follow(session, at('ouverture'));
+  for (let index = 0; index < 250; index += 1) steps.follow(session, at(`texte ${'ab'.repeat(index)}`));
+  let last;
+  for (let state = steps.undo(); state; state = steps.undo()) last = state;
+  assert.equal(last.value, 'ouverture');
 });

@@ -53,7 +53,8 @@ export function createDraftHistory(now: () => number = () => performance.now()) 
       const letter = Math.abs(step) === 1;
       if (!(letter && run && run.step === step && at - run.at < pause && Math.abs(caret - run.caret) <= 1)) {
         past.push(current);
-        if (past.length > limit) past.shift();
+        // L’état d’ouverture reste la première étape : la plus ancienne après lui s’efface.
+        if (past.length > limit) past.splice(1, 1);
       }
       run = letter ? { step, caret, at } : undefined;
       future = [];

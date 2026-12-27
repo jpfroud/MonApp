@@ -30,7 +30,7 @@ export function watchUnaskedClose() {
     const { key } = event;
     const command = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState('AltGraph');
     const written = !command && ([...key].length === 1 || key === 'Backspace' || key === 'Delete');
-    if (/^(?:Shift|CapsLock|AltGraph|Dead)$/u.test(key)) return;
+    if (/^(?:Shift|Control|Alt|Meta|CapsLock|AltGraph|Dead)$/u.test(key)) return;
     if (takesText(document.activeElement)) {
       // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande.
       if (written) last = performance.now();
@@ -38,7 +38,8 @@ export function watchUnaskedClose() {
       return;
     }
     if (!typedWithin(pause)) return;
-    if (!written && key !== 'Enter') { forget(); return; }
+    // Coller, annuler ou avancer d’une lettre visaient aussi le champ : sur le tableau, ils colleraient, déferaient ou déplaceraient.
+    if (/^(?:Escape|Tab|F\d+)$/u.test(key)) { forget(); return; }
     last = performance.now();
     pressed.add(event.code);
     event.preventDefault();

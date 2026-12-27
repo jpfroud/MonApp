@@ -1,5 +1,6 @@
 import { catchTypedTail } from './typed-tail.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { refusedWriting } from './carried-text';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
 import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
@@ -176,6 +177,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
           keep(unsent(note.id, draft, note));
           current.drafts.delete(note.id);
           current.refused.delete(note.id);
+          if (note.id === typed.current.editing) { keepTail(); setEditingId(undefined); }
         }
         publishDrafts();
       }
@@ -485,11 +487,13 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   useEffect(claim, [claim, state, active]);
   const change = useCallback((id: string, patch: Partial<PrivateNote>, typing = false) => {
     const note = find(id);
+    // La note a quitté la manche pendant la saisie d’une cellule : le tableau écrit revient à son auteur, au lieu de disparaître.
+    if (!note && patch.object?.type === 'table' && patch.object.text) { giveBack([refusedWriting('table', '', patch.object.text)]); return; }
     if (!note || Object.entries(patch).every(([key, value]) => note[key as keyof PrivateNote] === value)) return;
     if (patch.text !== undefined) typed.current.at = performance.now();
     if (!typing) remember({ id, note });
     write(id, { ...note, ...patch }, typing);
-  }, [remember, write]);
+  }, [giveBack, remember, write]);
   /** Une saisie entière s’annule d’un coup. */
   const endTyping = useCallback((id: string, before: PrivateNote) => {
     const note = find(id);

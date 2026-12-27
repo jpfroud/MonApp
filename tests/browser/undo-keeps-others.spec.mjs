@@ -1,7 +1,7 @@
 // Annuler et rétablir ne touchent que ce que l’on a fait soi-même : ce qu’une autre personne a changé depuis reste, et la page le dit.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, redoReady, registerByApi, undoReady, writeAs } from './support.mjs';
+import { grantByApi, openAtStartView, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 const note = (x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: -80, w: 160, h: 160, text: 'Note', color: '#fff1a5', ...fields });
@@ -139,4 +139,54 @@ test('annuler une création garde l’objet si une autre personne n’en a chang
     await page.waitForTimeout(600);
     expect((await f.read()).map(({ text }) => text)).toEqual(['Titre']);
   } finally { await context.close(); await f.close(); }
+});
+
+for (const [name, change, kept] of [
+  ['verrouillé', { locked: true }, 'verrouillé cet objet'],
+  ['agrandi', { w: 240, h: 240 }, 'changé cet objet'],
+]) test(`un post-it ${name} par quelqu’un d’autre pendant ma coupure le reste quand j’annule`, async ({ page, browser, baseURL }) => {
+  const live = await slowReceipts(page);
+  const first = note(-380);
+  const f = await pair({ page, browser, baseURL }, [first]);
+  try {
+    const from = first.x + 80;
+    if (change.locked) {
+      await page.mouse.move(...f.at(from)); await page.mouse.down(); await page.mouse.move(...f.at(from + 60, 80), { steps: 5 }); await page.mouse.up();
+      await expect.poll(async () => (await f.read())[0].x).not.toBe(first.x);
+    } else {
+      await page.mouse.click(...f.at(from)); await page.keyboard.press('Control+d');
+      await expect.poll(async () => (await f.read()).length).toBe(2);
+    }
+    const target = (await f.read()).at(-1);
+    await live.down();
+    await f.write({ kind: 'update', objectId: target.id, patch: change });
+    live.up();
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+    const before = await f.read();
+    await f.undo();
+    await expect(page.getByText(kept, { exact: false }).first()).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(await f.read()).toEqual(before);
+  } finally { await f.close(); }
+});
+
+test('droit d’écrire retiré pendant une coupure : la page dit que les traits sont perdus', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Anne Propriétaire');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Droit', objects: [note(-380)] } })).json();
+  const context = await browser.newContext({ baseURL });
+  try {
+    const bruno = await context.newPage();
+    const live = await slowReceipts(bruno);
+    const email = await registerByApi(bruno, 'Bruno Dessine');
+    await grantByApi(page, board.id, email, 'editor');
+    await openAtStartView(bruno, board.id, undefined, page);
+    await live.down();
+    const box = await bruno.getByTestId('board-canvas').boundingBox();
+    await bruno.keyboard.press('p');
+    await bruno.mouse.move(box.x + 700, box.y + 300); await bruno.mouse.down(); await bruno.mouse.move(box.x + 820, box.y + 380, { steps: 8 }); await bruno.mouse.up();
+    await undoReady(bruno);
+    await grantByApi(page, board.id, email, 'viewer');
+    live.up();
+    await expect(bruno.getByText('Certaines modifications n’ont pas été enregistrées', { exact: false }).first()).toBeVisible({ timeout: 20_000 });
+  } finally { await context.close(); }
 });
