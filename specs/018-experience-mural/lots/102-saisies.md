@@ -28,7 +28,8 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 ## Contrôles
 
 - `unsaved-writing`, nouveau. Les vingt premiers essais échouaient tous sur la construction de `38503828`. Les six suivants viennent de la relecture ou du regard.
-- Relecture de sécurité par un agent neuf : un bloquant et six importants, corrigés. Ces corrections n’ont pas été relues à leur tour.
+- Relecture de sécurité par un agent neuf : un bloquant et six importants, corrigés. Une seconde relecture, neuve, de ces seules corrections : aucun bloquant, trois importants et trois mineurs, tous corrigés. Les trois importants ont chacun un essai rouge avant : session finie par un 401, envoi sans texte refusé, réponse abandonnée en participation. Les trois mineurs n’ont pas d’essai propre. Ces dernières corrections n’ont pas été relues.
+- Après elles, `unsaved-writing` et cinq fichiers voisins sous les trois moteurs : 162 sur 162.
 - Écrans regardés à 1440 et 390 px. Ce regard a trouvé un défaut que les essais ne voyaient pas : « Fermer sans enregistrer » rendait quand même le texte d’une description. Corrigé, avec son essai.
 - `board-document-merge:185` échouait déjà sur `38503828` ; le correctif du lot 100 (`a01c70f6`) est repris par fusion.
 - Code fusionné avec `53624617`, trois moteurs, `unsaved-writing` et huit fichiers voisins : 287 verts, un rouge. `undo-keeps-others:147`, WebKit, message attendu absent ; six reprises vertes. **Cause non établie.**
