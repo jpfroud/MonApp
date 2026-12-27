@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from '../admin/shared';
-import { dateTime, ListSearch, more, Pages, root, useListPath } from './shared';
+import { dateTime, ListSearch, more, Pages, root, useListPath, usePanel } from './shared';
 import { plural, t } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
@@ -13,6 +13,7 @@ const suspendedState = (account: State) => account.suspended || account.director
 function Details({ account, accountId, done, cancel }: { account: Account; accountId: string; done: (message: string) => void; cancel: () => void }) {
   const path = `${root}/accounts/${encodeURIComponent(account.id)}`;
   const { data, failure, refresh } = useRead<AccountDetails>(path, 'account', accountId, true);
+  const { title, leave } = usePanel();
   const [confirming, setConfirming] = useState(false);
   const action = useAction();
   const own = account.id === accountId;
@@ -22,7 +23,7 @@ function Details({ account, accountId, done, cancel }: { account: Account; accou
       : data.managed && !data.suspended ? t('Ce compte est géré par l’annuaire de l’organisation : il se lit ici et se change dans l’annuaire.') : '';
   const suspend = (suspended: boolean) => action.run(signal => accountRequest(accountId)(`${path}/suspension`, signal, 'PUT', { suspended }),
     () => done(suspended ? t('Le compte de {name} est suspendu.', { name: account.name }) : t('Le compte de {name} est réactivé.', { name: account.name }))).then(() => setConfirming(false));
-  return <SettingsBlock title={account.name} className="application-panel">
+  return <SettingsBlock title={account.name} titleRef={title} className="application-panel">
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
     {!data && !failure && <p className="workspace-help" role="status">{t('Chargement…')}</p>}
     {data && <>
@@ -37,7 +38,7 @@ function Details({ account, accountId, done, cancel }: { account: Account; accou
         <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => setConfirming(false)}>{t('Annuler')}</button>
           <button type="button" className="button button-danger" autoFocus disabled={action.busy} onClick={() => void suspend(true)}>{t('Suspendre le compte')}</button></div>
       </div>}
-      <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={cancel}>{t('Fermer')}</button>
+      <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => { cancel(); leave(); }}>{t('Fermer')}</button>
         {!reason && !confirming && (data.suspended ? <button type="button" className="button button-primary" disabled={action.busy} onClick={() => void suspend(false)}>{t('Réactiver')}</button> : <>
           <button type="button" className="button button-secondary" disabled={action.busy} onClick={() => void action.run(signal => accountRequest(accountId)<{ endedCount: number }>(`${path}/sessions`, signal, 'DELETE'),
             ({ endedCount }) => done(endedCount ? plural(endedCount, '{count} session fermée pour {name}.', '{count} sessions fermées pour {name}.', { count: endedCount, name: account.name }) : t('{name} n’avait aucune session ouverte.', { name: account.name })))}>{t('Fermer ses sessions')}</button>

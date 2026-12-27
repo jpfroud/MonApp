@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { installAdministration } from '../support/contracts.mjs';
@@ -131,6 +132,32 @@ test('only a designated person finds the general administration, and it suspends
     manageAdministrators(database.path, { email: admin.user.email, remove: true });
     await admin.page.reload();
     await expect(admin.page.getByText('L’administration générale est réservée aux personnes désignées sur le serveur.')).toBeVisible();
+  });
+});
+
+test('a panel opened from the end of a long list comes to the screen, and a page is read from its start', async ({ browser }) => {
+  await installation(browser, startServer, async ({ people: [admin], database }) => {
+    manageAdministrators(database.path, { email: admin.user.email });
+    const db = new DatabaseSync(database.path);
+    try {
+      const user = db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)');
+      for (let index = 10; index < 80; index += 1) user.run(`compte-${index}`, `Personne ${index}`, `compte-${index}@example.test`, 'x');
+    } finally { db.close(); }
+    const { page } = admin;
+    await page.goto('/#administration-generale=comptes');
+    const accounts = page.getByRole('list', { name: 'Comptes', exact: true }).getByRole('listitem');
+    await expect(accounts).toHaveCount(50);
+    const line = button(accounts, 'Voir Personne 50');
+    await line.click();
+    const title = page.getByRole('heading', { name: 'Personne 50', exact: true });
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport();
+    await button(page, 'Fermer').click();
+    await expect(line).toBeFocused();
+    await expect(line).toBeInViewport();
+    await button(page, 'Suivants').click();
+    await expect(accounts).toHaveCount(23);
+    await expect(accounts.first()).toBeInViewport();
   });
 });
 
