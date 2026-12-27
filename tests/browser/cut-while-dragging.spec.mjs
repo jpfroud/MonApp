@@ -1,7 +1,7 @@
 // La liaison tombe pendant un déplacement, un étirement ou un tracé : lâché, le geste reste à l’écran et s’enregistre au retour, comme s’il avait commencé hors ligne.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, slowReceipts } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, slowReceipts, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 const sticky = (text, x, y, more) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 120, h: 120, color: '#ff5d8f', ...more });
@@ -33,7 +33,7 @@ async function board(page, objects) {
     await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
   }
   const quiet = () => expect(page.getByText(/ne peut plus être confirmé|a changé pendant le déplacement/u)).toHaveCount(0);
-  return { at, places, through, quiet, page };
+  return { id, at, places, through, quiet, page };
 }
 
 test('une note, puis deux notes ensemble', async ({ page }) => {
@@ -53,4 +53,34 @@ test('une zone avec son contenu', async ({ page }) => {
   await through([-400, 60], [-200, 120]);
   await quiet();
   await expect.poll(places).toEqual([[-220, -160], [-120, -60]]);
+});
+
+test('une flèche entre deux notes', async ({ page }) => {
+  const objects = [sticky('Une', -400, -200), sticky('Deux', 200, -200)];
+  const { through, page: { request }, id } = await board(page, objects);
+  await page.getByTestId('board-canvas').press('l');
+  await through([-280, -140], [230, -140]);
+  await expect.poll(async () => (await (await request.get(`/api/boards/${id}`)).json()).objects.filter(({ type }) => type === 'connector'))
+    .toMatchObject([{ fromId: objects[0].id, toId: objects[1].id }]);
+});
+
+test('une flèche partie d’une note que quelqu’un d’autre modifie pendant le tracé', async ({ page, browser, baseURL }) => {
+  const objects = [sticky('Une', -400, -200), sticky('Deux', 200, -200)];
+  const { at, id } = await board(page, objects);
+  const context = await browser.newContext({ baseURL });
+  try {
+    const other = await context.newPage();
+    await grantByApi(page, id, await registerByApi(other, 'Bruno Voisin'), 'editor');
+    await other.goto('/');
+    await page.getByTestId('board-canvas').press('l');
+    await page.mouse.move(...at(-280, -140));
+    await page.mouse.down();
+    await page.mouse.move(...at(0, -160), { steps: 4 });
+    await writeAs(other, id, { kind: 'update', objectId: objects[0].id, patch: { text: 'Une, revue' } });
+    await page.waitForTimeout(500);
+    await page.mouse.move(...at(230, -140), { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.filter(({ type }) => type === 'connector'))
+      .toMatchObject([{ fromId: objects[0].id, toId: objects[1].id }]);
+  } finally { await context.close(); }
 });

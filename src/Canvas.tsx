@@ -10551,8 +10551,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
         Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side, targetCell: target?.cell }, object));
         const draft = action.memberDrop ?? (from && !action.connector ? linkedDraft(from) : undefined);
-        if (draft) {
-          if (!suggestionCurrent(draft) || from?.id !== draft.source.id) return;
+        // Liaison tombée ou objet changé pendant le tracé : plus de suite à proposer, mais le trait tracé se garde.
+        if (draft && from?.id === draft.source.id && suggestionCurrent(draft)) {
           const screen = toScreen(action.end, viewport.current);
           const { width, height } = dimensions.current;
           if (!to && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, screen)) {
