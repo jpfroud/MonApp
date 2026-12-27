@@ -1115,6 +1115,7 @@ export interface CanvasProps {
   onPaletteChoice?: (choice: LastPaletteChoices) => void;
   /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
   onUndo?: () => void;
+  onRedo?: () => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;

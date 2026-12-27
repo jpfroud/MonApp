@@ -405,13 +405,17 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     'outil glissé': async roll => {
       await release();
       const names = ['Post-it (N)', 'Texte (T)', 'Formes et connecteurs', 'Icônes', 'Carte mentale', 'Tableaux et zones'];
-      const from = await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: roll.pick(names), exact: true }).boundingBox({ timeout: 1500 });
+      const tool = roll.pick(names);
+      const from = await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: tool, exact: true }).boundingBox({ timeout: 1500 });
       if (!from) return;
       await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await page.mouse.down();
       await page.mouse.move(...at(roll), { steps: roll.whole(1, 6) });
-      if (roll.chance(0.3)) await press(roll.pick(['Escape', 'n', 'v', 'Tab', 'Shift', 'Control+z', 'Alt+1', 'Delete']));
-      if (roll.chance(0.1)) await page.mouse.wheel(0, 120);
+      const key = roll.chance(0.3) && roll.pick(['Escape', 'n', 'v', 'Tab', 'Shift', 'Control+z', 'Alt+1', 'Delete']);
+      if (key) await press(key);
+      const wheel = roll.chance(0.1);
+      if (wheel) await page.mouse.wheel(0, 120);
+      log(`    outil : ${tool}${key ? `, ${key} pendant le geste` : ''}${wheel ? ', molette' : ''}`);
       await page.mouse.move(...at(roll), { steps: roll.whole(1, 6) });
       await page.mouse.up();
       await settle('outil lâché');

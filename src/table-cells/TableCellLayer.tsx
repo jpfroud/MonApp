@@ -21,7 +21,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, menu, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, redo, preview, typing, keys, menu, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -31,6 +31,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   backdrop?: string;
   /** Annule le dernier geste sur le tableau ; absent quand rien ne s’annule ici. */
   undo?: () => void;
+  redo?: () => void;
   /** Peint le tableau agrandi par la saisie en cours ; `held` rend la main au tableau enregistré. */
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
   /** Annonce la saisie aux autres personnes ; sans texte, elle est finie. */
@@ -348,12 +349,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       leave();
       return;
     }
-    // Rien d’écrit dans cette cellule : Annuler revient sur le geste d’avant, qui peut être la pose du tableau.
-    if (undo && !draft.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z') {
+    // Rien d’écrit dans cette cellule : Annuler revient sur le geste d’avant, qui peut être la pose du tableau, et Rétablir le refait.
+    const letter = !draft.current && (event.ctrlKey || event.metaKey) && !event.altKey ? key.toLowerCase() : '';
+    const step = letter === 'z' ? shiftKey ? redo : undo : letter === 'y' && !shiftKey ? redo : undefined;
+    if (step) {
       event.preventDefault();
       change(null);
       leave();
-      undo();
+      step();
       return;
     }
     // Dans un tableau dynamique, une cellule tient en général sur une ligne : Entrée valide et descend, Maj + Entrée va à la ligne.
