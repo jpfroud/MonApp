@@ -138,4 +138,4 @@ Première version numérotée.
 
 - Canevif est placé dans le domaine public, par The Unlicense.
 
-Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/MonApp/releases).
+Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/canevif/releases).

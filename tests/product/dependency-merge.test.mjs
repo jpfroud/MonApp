@@ -92,7 +92,7 @@ test('un verrou modifié autrement est refusé', () => {
   assert.notEqual(parsed('packages:\n  a@1.0.0: {}\n  a@1.0.0: {}\n').status, 0, 'une clé répétée');
 });
 
-const sha = 'a'.repeat(40), tip = 'b'.repeat(40), full = 'jpfroud/MonApp';
+const sha = 'a'.repeat(40), tip = 'b'.repeat(40), full = 'jpfroud/canevif';
 const bot = { login: 'dependabot[bot]', id: 49699333, type: 'Bot' };
 const gateRule = { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'CI Success', integration_id: 15368 }] } };
 function github(edit = () => {}, after = patch()) {

@@ -184,7 +184,7 @@ test('les flux GitHub : actions figées, droits déclarés, aucun code de PR ave
   const pinned = new Map();
   for (const [name, text] of [...flows, ['setup-canevif', read('.github/actions/setup-canevif/action.yml')]]) {
     for (const [, used, note] of text.matchAll(/^\s*-? *uses: (\S+)(?: # (.+))?$/gmu)) {
-      if (used.startsWith('./') || used.startsWith('jpfroud/MonApp/')) continue;
+      if (used.startsWith('./')) continue;
       assert.match(used, /@[0-9a-f]{40}$/u, `${name} : ${used}`);
       assert.match(note ?? '', /^v\d+\.\d+\.\d+$/u, `${name} : ${used}`);
       assert.equal(pinned.get(used) ?? note, note, `${used} : deux versions annoncées`);

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { fakePublication, pastedCommand, placeUpdater } from './fausse-publication.mjs';
+import { currentDepot, fakePublication, formerDepot, pastedCommand, placeUpdater } from './fausse-publication.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'canevif ps-')); // Une espace dans le chemin, comme chez beaucoup de monde.
@@ -332,6 +332,23 @@ test('-MettreAJour : somme fausse ou absente, redirection étrangère, réseau c
   writeFileSync(script, good);
 });
 
+test('une version d’avant le renommage du dépôt se met à jour par la redirection de GitHub, et seulement chez lui', async () => {
+  publishBoth();
+  const script = join(root, '1.0.0', 'mise-a-jour.ps1'), today = readFileSync(script, 'utf8');
+  const old = today.replace(`$depot = '${currentDepot}'`, `$depot = '${formerDepot}'`);
+  assert.notEqual(old, today);
+  writeFileSync(script, old);
+  await succeeds('1.0.0');
+  publication.movedTo = 'http://203.0.113.7';
+  assert.match(await fails('1.0.0', update), /Adresse refusée : http:\/\/203\.0\.113\.7/u);
+  assert.deepEqual([serves(), beside()], ['1.0.0', []]);
+  publication.movedTo = '';
+  assert.match(await succeeds('1.0.0', update), /1\.0\.1 est publiée[^]*Canevif 1\.0\.1 est prêt/u);
+  assert.ok(publication.asked.includes('/repositories/42/releases'));
+  assert.ok(publication.asked.includes(`/${formerDepot}/releases/download/v1.0.1/canevif-1.0.1.zip`));
+  writeFileSync(script, today);
+});
+
 test('-MettreAJour installe la dernière contrôlée avec les mêmes réglages, sans toucher un dossier déjà là, puis se dit à jour', async () => {
   publishBoth();
   await succeeds('1.0.0', ['-Inscription', 'fermee', '-Port', '9443']);
@@ -428,7 +445,10 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   assert.deepEqual(readdirSync(join(place, 'Canevif')), ['canevif-1.0.1']);
 
   // Collée de nouveau : à jour, dans un dossier de plus, sans toucher au premier.
+  // La ligne copiée avant le renommage du dépôt mène au même endroit.
+  writeFileSync(join(root, '1.0.1', 'coller.ps1'), `\uFEFF${pastedCommand(repository, publication).replace(currentDepot, formerDepot)}\n`);
   const again = await paste('');
+  assert.ok(publication.asked.includes(`/${formerDepot}/releases/latest/download/installer.ps1`));
   assert.match(again.output, /déjà à jour : 1\.0\.1/u);
   assert.deepEqual(readdirSync(join(place, 'Canevif')).sort(), ['canevif-1.0.1', 'canevif-1.0.1-2']);
 

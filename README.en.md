@@ -6,10 +6,10 @@
 
 **The collaborative whiteboard your team hosts itself.**
 
-[![Checks](https://github.com/jpfroud/MonApp/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/MonApp/actions/workflows/product.yml)
+[![Checks](https://github.com/jpfroud/canevif/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/canevif/actions/workflows/product.yml)
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](LICENSE)
 
-[Try it](#try-it) · [User guide](docs/user-guide.md) · [Documentation (French)](docs/README.md) · [Releases](https://github.com/jpfroud/MonApp/releases) · [Français](README.md)
+[Try it](#try-it) · [User guide](docs/user-guide.md) · [Documentation (French)](docs/README.md) · [Releases](https://github.com/jpfroud/canevif/releases) · [Français](README.md)
 
 </div>
 
@@ -35,15 +35,15 @@ The interface comes in English and French, on computers and phones.
 **On Windows**, with Docker Desktop running. Open PowerShell and paste:
 
 ```powershell
-irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-It downloads the [latest version](https://github.com/jpfroud/MonApp/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. The Windows scripts speak French. [Read the script](scripts/windows/installer.ps1)
+It downloads the [latest version](https://github.com/jpfroud/canevif/releases/latest), checks its checksum, then asks how to install it: with **Docker**, or with Docker Desktop’s **Kubernetes**, on one or several pods. For Kubernetes, first enable it in Docker Desktop’s settings. If Canevif is already there, it updates it and keeps your data. The address, usually `https://localhost:8443`, is shown at the end. The Windows scripts speak French. [Read the script](scripts/windows/installer.ps1)
 
 **On x86-64 Linux**, with Docker:
 
 ```bash
-git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build
+git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build
 ```
 
 Canevif opens at <http://127.0.0.1:4173>.

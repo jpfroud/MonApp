@@ -15,7 +15,7 @@ Version @NUMERO@, commit `@COMMIT@`.
 Il faut Docker Desktop, démarré. Ouvrir PowerShell, coller cette ligne, puis Entrée :
 
 ```text
-irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
 - **Canevif n’est pas sur ce PC** : elle demande comment l’installer, avec Docker ou avec Kubernetes, à un ou plusieurs pods.
@@ -90,7 +90,7 @@ Il faut Docker Compose 2.24.4 ou plus récent, sur x86-64. Canevif s’ouvre sur
 
 | Pour | Commande |
 |---|---|
-| Installer | `git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build --detach` |
+| Installer | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
 | Mettre à jour, dans ce dossier | `docker compose exec postgres bash /outils/sauvegarder.sh && git pull && docker compose up --build --detach` |
 | Arrêter, sans perdre les données | `docker compose down`, **jamais avec `-v`** |
 

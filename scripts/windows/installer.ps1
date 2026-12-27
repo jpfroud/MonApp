@@ -1,12 +1,12 @@
 # Canevif @NUMERO@. Installe Canevif sur ce PC, ou met a jour celui qui y est. A coller dans PowerShell :
-#   irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+#   irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 # Ce fichier telecharge le ZIP de cette version, verifie sa somme publiee, le decompresse dans le dossier Canevif de votre compte,
 # puis lance mise-a-jour.ps1, qui reconnait ce qui est deja installe. Sans accents : Windows PowerShell 5.1 les lirait mal ici.
 & {
   $ErrorActionPreference = 'Stop'
   $numero = '@NUMERO@'
   $nom = "canevif-$numero.zip"
-  $source = "https://github.com/jpfroud/MonApp/releases/download/v$numero"
+  $source = "https://github.com/jpfroud/canevif/releases/download/v$numero"
   $base = Join-Path $HOME "Canevif/canevif-$numero"
   # Un dossier deja la n'est ni complete, ni efface : il peut contenir des fichiers de la personne.
   $dossier = $base

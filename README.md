@@ -6,10 +6,10 @@
 
 **Le tableau blanc collaboratif que votre équipe héberge elle-même.**
 
-[![Contrôles](https://github.com/jpfroud/MonApp/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/MonApp/actions/workflows/product.yml)
+[![Contrôles](https://github.com/jpfroud/canevif/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/canevif/actions/workflows/product.yml)
 [![Licence : Unlicense](https://img.shields.io/badge/licence-Unlicense-blue)](LICENSE)
 
-[Essayer](#essayer) · [Guide d’utilisation](docs/utilisation.md) · [Documentation](docs/README.md) · [Versions](https://github.com/jpfroud/MonApp/releases) · [English](README.en.md)
+[Essayer](#essayer) · [Guide d’utilisation](docs/utilisation.md) · [Documentation](docs/README.md) · [Versions](https://github.com/jpfroud/canevif/releases) · [English](README.en.md)
 
 </div>
 
@@ -35,15 +35,15 @@ L’interface est en français et en anglais, sur ordinateur et sur téléphone.
 **Sous Windows**, avec Docker Desktop démarré. Ouvrez PowerShell et collez :
 
 ```powershell
-irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-La commande télécharge la [dernière version](https://github.com/jpfroud/MonApp/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
+La commande télécharge la [dernière version](https://github.com/jpfroud/canevif/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
 
 **Sous Linux x86-64**, avec Docker :
 
 ```bash
-git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build
+git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build
 ```
 
 Canevif s’ouvre sur <http://127.0.0.1:4173>.
