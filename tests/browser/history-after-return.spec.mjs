@@ -136,3 +136,25 @@ test('un lien collé puis agrandi se refait après avoir tout annulé', async ({
   for (const expected of [[start], []]) { await press(page, 'Control+z'); await expect.poll(widths).toEqual(expected); }
   for (const expected of [[start], [wide]]) { await press(page, 'Control+Shift+z', redoReady); await expect.poll(widths).toEqual(expected); }
 });
+
+test('plusieurs verrous posés, un seul levé : tout s’annule, puis se refait', async ({ page }) => {
+  const { center, objects } = await boardWith(page, [0, 200.3].map(dx => ({ id: randomUUID(), type: 'sticky', x: -80.25 + dx, y: -40.5, w: 160, h: 160, text: 'Ici' })));
+  const locks = async () => (await objects()).sort((a, b) => a.x - b.x).map(({ locked = false }) => locked);
+  await page.mouse.click(...center);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+Shift+l');
+  await expect.poll(locks).toEqual([true, true]);
+  await undoReady(page);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...center);
+  await page.keyboard.press('Control+Shift+l');
+  await expect.poll(locks).toEqual([false, true]);
+  await press(page, 'Control+z');
+  await expect.poll(locks).toEqual([true, true]);
+  await press(page, 'Control+z');
+  await expect.poll(locks).toEqual([false, false]);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(locks).toEqual([true, true]);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(locks).toEqual([false, true]);
+});

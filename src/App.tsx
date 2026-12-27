@@ -7018,6 +7018,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         delay = Math.min(delay * 2, 8000);
       }
 
+      /** Un verrou que cette page a changé seul compte dans l’historique : un lot de verrous plus ancien ne le croit pas venu d’ailleurs. */
+      function confirmOwnLock({ op, revision }: { op: BoardOperation; revision: number }) {
+        if (op.kind === 'update' && op.patch.locked !== undefined && state.pending.has(op.id)) state.lockHistory.confirmRecreation(revision, op.objectId);
+      }
+
       /** Objets que cette page remet sur le tableau, chacun avec la révision de son retour. */
       function returnedObjects(entries: readonly { op: BoardOperation; revision: number }[]) {
         return entries.flatMap(({ op, revision }) => op.kind === 'create' && state.pending.has(op.id) && state.removed.has(op.object.id) ? [{ id: op.object.id, revision }] : []);
@@ -7664,6 +7669,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                   { retainAttempt: !confirmed });
               }
               confirmRecovery(data.op, data.revision);
+              confirmOwnLock(data);
               const returned = returnedObjects([data]);
               finishPending(state, data.op.id, data.revision);
               followReturned(returned);
@@ -7676,6 +7682,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 ...(entry.tableRowLayout && { rowLayout: entry.tableRowLayout }) }, entry.textFormat, entry.tableTextFormat, entry.textBackground, entry.userId);
               if (entry.userId === user.id) {
                 confirmRecovery(entry.op, entry.revision);
+                confirmOwnLock(entry);
                 finishPending(state, entry.op.id, entry.revision);
               }
             }
