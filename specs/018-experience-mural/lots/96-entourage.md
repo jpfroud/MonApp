@@ -52,9 +52,9 @@ Annuaire SCIM à l’écran, publication d’un modèle, bibliothèque de conten
 ## Contrôles
 
 - `pnpm check` et `pnpm build` : réussis. Aucun secret trouvé.
-- `account-sessions` sous les trois moteurs, dernier état : réussi. `home`, `inbox` et `application-administration` sous les trois moteurs, avant les corrections de la relecture : réussis.
+- `account-sessions`, `home`, `inbox` et `application-administration` sous les trois moteurs, dernier état : 19 essais réussis par moteur.
 - Quatorze autres fichiers de parcours voisins, Chromium seul : 49 essais réussis.
-- Suite produit complète : en cours, résultat à inscrire.
+- Suite produit complète : 3 961 essais, 3 898 réussis, 58 ignorés, 5 écarts déjà connus du pont d’essai, aucun échec nouveau.
 
 Relecture indépendante, orientée sécurité : rien de bloquant, un point important et sept mineurs, tous corrigés. Une relecture humaine reste à faire.
 
