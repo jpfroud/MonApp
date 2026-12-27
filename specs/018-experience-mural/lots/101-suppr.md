@@ -26,3 +26,20 @@ La règle tient dans `src/keyboard/board-keys.ts`. Quand personne n’a le clavi
 | Un panneau de la barre d’objet ouvert à la souris puis fermé par Échap ou d’un clic rend le clavier au tableau ; ouvert ou validé au clavier, il le rend à son bouton | Toujours au bouton | Suppr doit agir tout de suite après la barre | `close` dans `ObjectBar.tsx` |
 | Cellule ouverte à la saisie et clavier revenu au canevas : le premier Suppr rend seulement le clavier à la cellule | Vider la cellule | Ne pas effacer un texte en cours | `erase` dans `TableCellLayer.tsx` |
 
+## Contrôles
+
+Après fusion de `53624617`, en local, sans push :
+
+- `pnpm check` et `pnpm build` passent.
+- Chromium, 177 pages d’essais : 1 501 passés, 1 échec, 1 ignoré. L’échec, `grid-note-return:84`, existe aussi sans ce lot.
+- `erase-from-board-only`, 14 essais, passe sous les trois moteurs. Les autres pages n’ont été jouées que sous Chromium, sauf `dynamic-table`, `table-cell-menu`, `visitor-together`, `unasked-close` et quelques scénarios. Seul accroc : `unasked-close:125` a échoué une fois sous Firefox, puis passé cinq fois de suite.
+- Suite produit, jouée avant la fusion : un échec, `access-matrix`, présent aussi sans ce lot.
+- Relecture par `enterprise-reviewer` : un point bloquant et trois importants, corrigés. Aucun appel réseau ni droit changé.
+- Pas regardé à l’œil : aucun écran ne change d’aspect.
+
+Essais adaptés parce que le comportement change : `search-panel` (Suppr depuis un résultat), `visitor-appearance` (Échap rend le clavier au tableau), `together-accidents` (un curseur retiré par un script demande un geste avant Suppr).
+
+## Restes
+
+- Ctrl+X avec des cellules choisies et le clavier sur le canevas : le premier appui rend seulement le clavier à la cellule.
+- La case T124 du tableau des lots est laissée à la session parente.
