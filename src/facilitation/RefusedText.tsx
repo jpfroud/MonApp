@@ -5,7 +5,7 @@ import { plural, t } from '../i18n/text.ts';
 
 /** Textes restés sans enregistrement : l’outil a été masqué, ou le plan s’est fermé. La fenêtre s’ouvre pendant la frappe. */
 export default function RefusedText({ texts, reason, close }: { texts: readonly string[]; reason: string; close: () => void }) {
-  const [copied, setCopied] = useState<boolean>();
+  const [copied, setCopied] = useState<string | false>();
   const field = useRef<HTMLTextAreaElement>(null);
   const text = texts.join('\n\n');
   return <Dialog title={plural(texts.length, 'Texte non ajouté', 'Textes non ajoutés')} icon="note" initialFocus={field} byButton onClose={close}>
@@ -14,8 +14,8 @@ export default function RefusedText({ texts, reason, close }: { texts: readonly 
     {copied === false && <p className="form-error" role="alert">{t('Le texte n’a pas pu être copié. Sélectionnez-le, puis copiez-le.')}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" onClick={close}>{t('Fermer')}</button>
-      <button type="button" className="button button-primary" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false))}>
-        <span aria-live="polite">{copied ? t('Texte copié') : t('Copier le texte')}</span></button>
+      <button type="button" className="button button-primary" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(text), () => setCopied(false))}>
+        <span aria-live="polite">{copied === text ? t('Texte copié') : t('Copier le texte')}</span></button>
     </div>
   </Dialog>;
 }

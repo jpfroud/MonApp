@@ -77,3 +77,25 @@ test('la suppression annulée ici, mais déjà envoyée par un autre onglet, ren
   await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
   await expect.poll(read, { timeout: 15_000 }).toEqual(['Une seule note']);
 });
+
+test('supprimé, remis, puis supprimé de nouveau pendant la même coupure : l’objet ne revient pas', async ({ page }) => {
+  const live = await slowReceipts(page);
+  await registerByApi(page, 'Anne Décidée');
+  const note = { id: randomUUID(), type: 'sticky', x: -180, y: -80, w: 160, h: 160, text: 'À retirer', color: '#fff1a5' };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Coupure', objects: [note] } })).json();
+  await openAtStartView(page, board.id);
+  const count = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length;
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2 - 100, box.y + box.height / 2);
+  await live.down();
+  await page.keyboard.press('Delete');
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await redoReady(page);
+  await page.keyboard.press('Control+Shift+z');
+  live.up();
+  await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+  await expect.poll(count, { timeout: 15_000 }).toBe(0);
+  await page.waitForTimeout(1500);
+  expect(await count()).toBe(0);
+});
