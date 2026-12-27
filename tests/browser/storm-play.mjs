@@ -66,6 +66,7 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
       socket.on('framesent', ({ payload }) => {
         const message = JSON.parse(String(payload));
         if (message.type === 'view') person.view = message.view;
+        else if (message.type === 'visitor-view') person.view = { x: message.x, y: message.y, zoom: message.zoom };
         else if (!['cursor', 'motion', 'typing', 'laser', 'object-motion'].includes(message.type)) sent.push([Date.now() - start, '>', message]);
       });
       socket.on('framereceived', ({ payload }) => {
@@ -431,6 +432,8 @@ export function judge({ people, result, history, stored, initial }) {
     const told = holds(person.kept, mark) || result.said[who].some(([, text]) => text.startsWith('RENDU') && holds(text, mark));
     // La fenêtre qui rend un texte s’est ouverte entre deux lettres : le début y est.
     if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
+    // Son auteur a ensuite supprimé la note.
+    if (!told && result.journal.some(other => other.who === who && other.kind === 'erase' && other.at > at && holds(other.text ?? '', mark))) { notes.push(`« ${full} » de ${who} supprimé avec sa note`); continue; }
     // La barre du mode privé garde ces textes, à copier ; elle n’en montre que le nombre.
     if (!told && result.said[who].some(([time, text]) => time > at && /Texte non confirmé/u.test(text))) { notes.push(`« ${full} » de ${who} sans doute dans la barre du mode privé`); continue; }
     // Écrit pendant que la manche commençait : la copie privée s’annule avec le geste.

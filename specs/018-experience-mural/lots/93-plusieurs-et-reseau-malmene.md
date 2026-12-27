@@ -30,6 +30,7 @@ Du plus gênant au moins gênant.
 | Objet, sélection ou zone qui revient à sa place si la liaison tombe pendant le geste ; flèche perdue sans un mot | Le geste gardait la preuve prise en ligne et se refusait sans elle | `cut-while-dragging.spec.mjs` |
 | Flèche perdue si quelqu’un modifie l’objet de départ pendant le tracé | Même garde, faite pour la suite proposée dans le vide | Même parcours |
 | Vote arrivé après la clôture : la personne croyait avoir voté | Le refus effaçait le bulletin | `voting.spec.mjs` |
+| Écran de connexion montré à une personne dont la session est valable, si le serveur manque ou tarde plus de 8 s à l’ouverture | « Qui suis-je ? » sans réponse valait « personne » | `server-unreachable.spec.mjs` |
 | Page blanche quand un pod meurt pendant le chargement ; « Réessayer » menait à l’accueil et faisait perdre son lien au visiteur | Rien dans la page d’entrée ; adresse fixe | `load-failure.spec.mjs` |
 | Objet déplacé deux fois de suite : les autres le voyaient revenir un instant à la première place | Le premier mouvement, en train de se retirer, reprenait la main | `motion-drawing.test.mjs` |
 | « Failed to fetch » affiché tel quel | Message technique du navigateur montré à l’ouverture d’un tableau et dans les volets | `server-unreachable.spec.mjs` |
@@ -46,6 +47,7 @@ T105 et T108 ont tenu. T107 avait un reste : deux déplacements rapprochés du m
 - **Note tirée vers une zone en grille** quand la liaison tombe : elle revient, avec le message « Attendez que la zone soit prête pour reprendre ce déplacement. »
 - **Fenêtre des textes rendus** : elle peut s’ouvrir pendant la frappe et avaler les dernières lettres. Le texte rendu y est jusque-là.
 - **Aperçu du geste d’un autre** : si la liaison de la page qui regarde tombe, l’objet revient à sa dernière place enregistrée, puis saute à la nouvelle au retour.
+- **Espace avalée** : note double-cliquée pendant que la précédente s’enregistre encore ; si la frappe commence par une espace, elle est prise pour un déplacement de la vue, et les mots se collent (« b15c22 »). Vu une fois. Cause : `typedAhead` (`src/typing/typed-keys.ts`) ne sait pas que la note a été demandée.
 - **Retour après `ready`** : une liaison visiteur que le serveur fermerait aussitôt après chaque ouverture se reprendrait toutes les 300 ms. Aucun cas connu ; remarque de relecture.
 
 ## Déjà couvert, pas rejoué au hasard
@@ -67,5 +69,5 @@ Firefox et WebKit dans le banc, vrai cluster, téléphone, plus de cinq pages.
 
 ## Contrôles
 
-Relectures par `enterprise-security-reviewer`, deux agents neufs : aucun bloquant ; trois importants et des mineurs corrigés, sans troisième relecture. **Une relecture humaine reste à faire**, surtout sur `server/visitor-live.mjs`.
+Relectures par `enterprise-security-reviewer`, deux agents neufs : aucun bloquant ; trois importants et des mineurs corrigés, sans troisième relecture. **Une relecture humaine reste à faire**, surtout sur `server/visitor-live.mjs` et sur la lecture de session à l’ouverture (`src/App.tsx`), corrigée après ces relectures.
 
