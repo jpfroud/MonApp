@@ -924,6 +924,8 @@
   "Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.": "A locked or linked sticky note has this tag. Unlock or detach it, then try again.",
   "Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé sur le tableau, sans devenir une ligne.": "A sticky note that is locked, connected, drawn on or formatted, or has a tag, a link or reactions, stays on top of the table instead of becoming a row.",
   "Un post-it vient de changer. Déposez-le de nouveau.": "A sticky note has just changed. Drop it again.",
+  "Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.": "Someone else has changed this object since: it stays as it is. This step can no longer be undone.",
+  "Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.": "Someone else has changed this object since: it stays as it is. This step can no longer be redone.",
   "Un texte a changé depuis la demande. Vérifiez la liste, puis recommencez.": "A text has changed since you asked. Check the list, then try again.",
   "Un verrou reste. S’il est réservé aux animateurs, eux seuls peuvent le lever. | {left} verrous restent. S’ils sont réservés aux animateurs, eux seuls peuvent les lever.": {
     "one": "One lock is still on. If it’s reserved for facilitators, only they can remove it.",

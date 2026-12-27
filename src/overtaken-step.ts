@@ -1,0 +1,37 @@
+import type { BoardObject } from './model';
+
+type Body = { kind: 'create'; object: BoardObject } | { kind: 'update'; objectId: string; patch: object } | { kind: 'delete'; objectId: string };
+
+const plain = (value: unknown) => value === undefined || value === null || value === false || value === '' ? null : value;
+const same = (left: unknown, right: unknown) => plain(left) === plain(right) || JSON.stringify(plain(left)) === JSON.stringify(plain(right));
+/** Le rang se redonne au retour d’un objet ; il ne dit pas que quelqu’un l’a changé. */
+const ranked = new Set(['id', 'layer']);
+
+/** Vrai si un champ diffère. Un champ vide et un champ absent disent la même chose. */
+export const changedObject = (before: BoardObject, now: BoardObject) => [...new Set([...Object.keys(before), ...Object.keys(now)])].some(key => !ranked.has(key)
+  && !same(before[key as keyof BoardObject], now[key as keyof BoardObject]));
+
+/**
+ * Vrai si rejouer cette étape effacerait ce qu’une autre personne a fait depuis. `next` : ce que l’étape va écrire ; `last` : ce qu’elle avait
+ * laissé. Seuls comptent les objets que quelqu’un d’autre a touchés : seul sur un tableau, tout s’annule comme avant.
+ */
+export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean) {
+  const left = new Map(last.map(body => [body.kind === 'create' ? body.object.id : body.objectId, body]));
+  return next.some(body => {
+    const id = body.kind === 'create' ? body.object.id : body.objectId;
+    const object = current(id);
+    if (body.kind === 'create' || !object || !foreign(id)) return false;
+    const before = left.get(id);
+    if (body.kind === 'delete') {
+      if (object.locked) return true;
+      // L’objet que cette page a créé, ou remis, tel qu’elle l’a laissé.
+      if (before?.kind !== 'create') return false;
+      return changedObject(before.object, object);
+    }
+    const patch = body.patch as Partial<BoardObject>;
+    if (object.locked && !Object.hasOwn(patch, 'locked')) return true;
+    if (before?.kind !== 'update') return false;
+    const written = before.patch as Partial<BoardObject>;
+    return Object.keys(written).some(key => !ranked.has(key) && Object.hasOwn(patch, key) && !same(written[key as keyof BoardObject], object[key as keyof BoardObject]));
+  });
+}

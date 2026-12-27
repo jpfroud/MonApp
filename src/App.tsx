@@ -469,6 +469,7 @@ import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
+import { changedObject, overtakenStep } from './overtaken-step';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import { strokesAsDrawings } from './sticky-sketch';
@@ -3093,6 +3094,8 @@ interface SyncState {
   historyOrder: number;
   lockHistory: SelectionLockHistory;
   others: ForeignChanges;
+  /** Objets qu’une autre personne a changés depuis l’ouverture, coupures comprises. */
+  foreign: Set<string>;
   /** Mes changements venus d’ailleurs : un autre onglet, ou une demande HTTP de celui-ci. */
   elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
@@ -3976,6 +3979,7 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
+  for (const [id, before] of state.objects) if (received.has(id) && changedObject(before, received.get(id)!)) state.foreign.add(id);
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
     if (!before || !now) continue;
@@ -5334,7 +5338,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -7178,6 +7182,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (operation.kind === 'delete') state.removed.add(objectId);
           if (authorId !== undefined && authorId !== user.id) {
             state.others.touch(objectId, revision);
+            state.foreign.add(objectId);
             keepLaterChange(state, operation, false);
           } else if (!state.pending.has(operation.id)) {
             state.elsewhere.touch(objectId, revision);
@@ -12577,6 +12582,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.scenePlacement) { undoScenePlacement(entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
+    if (overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id))) {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
+      return;
+    }
     if (undoGridNoteCreation(entry)) return;
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -12722,6 +12732,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (entry.workshopShapeCopy) {
       void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, { redo: entry });
+      return;
+    }
+    if (overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id))) {
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.'));
       return;
     }
     if (cutUnavailable(entry, 'redo')) return;

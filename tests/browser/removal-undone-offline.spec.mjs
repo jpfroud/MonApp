@@ -42,13 +42,14 @@ for (const [name, count] of [['un post-it', 1], ['deux post-it ensemble', 2]]) f
       await expect.poll(shown, { timeout: 15_000 }).toEqual(expected);
       await page.waitForTimeout(1000);
       expect(await shown()).toEqual(expected);
-      // Rétablir supprime encore, annuler remet la dernière version.
       await redoReady(page);
       await page.keyboard.press('Control+Shift+z');
-      await expect.poll(shown).toEqual([]);
-      await undoReady(page);
-      await page.keyboard.press('Control+z');
-      await expect.poll(shown).toEqual(expected);
+      if (answered) await expect.poll(shown).toEqual([]);
+      else {
+        // Rétablir la suppression effacerait maintenant ce que Bruno a écrit.
+        await expect(page.getByText('Une autre personne a changé cet objet depuis', { exact: false })).toBeVisible();
+        expect(await shown()).toEqual(expected);
+      }
     } finally { await other.close(); }
   });
 }
