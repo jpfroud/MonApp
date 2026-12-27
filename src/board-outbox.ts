@@ -24,6 +24,8 @@ interface DraftRecord {
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
   quarantined?: boolean;
+  /** Page qui a écrit ce brouillon (tab-drafts.ts). */
+  tab?: string;
 }
 
 interface StoredDraft extends DraftRecord {
@@ -247,13 +249,13 @@ export class BoardOutbox {
   private tail = Promise.resolve();
 
   private constructor(private userId: string, private boardId: string, private scope: string, private database: IDBDatabase,
-    private key: CryptoKey, private access?: ProtectedBoardLocalDataKey) {}
+    private key: CryptoKey, private access?: ProtectedBoardLocalDataKey, private tab?: string) {}
 
-  static async open(userId: string, boardId: string, scope: string, access?: ProtectedBoardLocalDataKey) {
+  static async open(userId: string, boardId: string, scope: string, access?: ProtectedBoardLocalDataKey, tab?: string) {
     access?.assertCurrent();
     const [database, key] = await Promise.all([openDatabase(), access?.key ?? draftKey(userId)]);
     access?.assertCurrent();
-    return new BoardOutbox(userId, boardId, scope, database, key, access);
+    return new BoardOutbox(userId, boardId, scope, database, key, access, tab);
   }
 
   private scopeFor(version: CipherVersion) {
@@ -296,7 +298,7 @@ export class BoardOutbox {
       const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(seen && { seen }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
-      return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext };
+      return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext, ...(this.tab && { tab: this.tab }) };
     }));
   }
 
@@ -361,13 +363,30 @@ export class BoardOutbox {
           const existing = drafts.getKey([this.userId, this.boardId, next.scope, next.id]);
           existing.onsuccess = () => {
             try { this.access?.assertCurrent(); } catch { return; }
-            if (existing.result === undefined) cursor.update({ ...next, sequence: old.sequence });
+            if (existing.result === undefined) cursor.update({ ...next, sequence: old.sequence, ...(old.tab && { tab: old.tab }) });
             else cursor.delete();
           };
         };
       }
     }, this.access);
     return unreadable;
+  }
+
+  /** File d’une page disparue : elle passe à celle-ci, qui la rend à relire. */
+  async take(tab: string) {
+    const taken = (await this.records(this.lanes())).filter(record => record.tab === tab && !record.quarantined);
+    if (!taken.length) return [];
+    await write(this.database, store => {
+      for (const record of taken) {
+        const request = store.openCursor(record.sequence);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor && sameStoredDraft(record, cursor.value as StoredDraft)) cursor.update({ ...record, tab: this.tab });
+        };
+      }
+    }, this.access);
+    const ids = new Set(taken.map(({ id }) => id));
+    return (await this.read()).entries.filter(({ id }) => ids.has(id));
   }
 
   async read() {

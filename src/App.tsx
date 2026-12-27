@@ -444,6 +444,7 @@ import { isHoldTarget } from '../server/hold-target.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
+import { watchTabs } from './tab-drafts';
 import { ForeignChanges } from './foreign-changes';
 import { goesInList, listLength, listsPerSecond, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
@@ -6584,6 +6585,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       invalidateProjection(state);
     }
 
+    const draftTab = crypto.randomUUID?.() ?? pageTab;
+    /** Une autre page du même compte a disparu : ses écritures en attente partent d’ici, comme celles d’une page rouverte. */
+    const stopTabs = watchTabs({ userId: user.id, boardId: initialBoard.id, tab: draftTab, async gone(tab) {
+      const { outbox } = state;
+      // Sans file ouverte, l’ouverture de l’écriture relira tout.
+      if (!alive || !outbox || !state.writeAllowed) return;
+      const entries = await outbox.take(tab);
+      if (!alive || state.outbox !== outbox || !state.writeAllowed || !entries.length) return;
+      restoreDrafts(state, entries);
+      dispatchPending();
+      refresh();
+    } });
     /** Brouillons déjà rendus par cette page : un retour du réseau ne les montre pas deux fois. */
     const givenBack = new Set<string>();
     /** La file de ce droit n’a jamais pu être relue. */
@@ -6935,7 +6948,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               if (response.mode === 'sso') key = response;
               else releaseOutboxKey();
             }
-            const outbox = await BoardOutbox.open(user.id, initialBoard.id, nextScope!, key);
+            const outbox = await BoardOutbox.open(user.id, initialBoard.id, nextScope!, key, draftTab);
             if (!stillCurrent()) return;
             const recovered = await outbox.read();
             if (!stillCurrent()) return;
@@ -8511,6 +8524,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     connect();
     return () => {
       alive = false;
+      stopTabs();
       finishRichTextWrite(state);
       finishRichCellWrite(state, 'conflict');
       clearPresence();
