@@ -3987,7 +3987,8 @@ function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, Board
     const now = received.get(id);
     if (!now) continue;
     if (changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked)) state.foreign.add(id);
-    if (changedObject(before, now, true)) state.foreignContent.add(id);
+    // Ce que cette page a elle-même en route a pu être enregistré sans que la réponse arrive.
+    if (changedObject(before, now, true) && !state.pendingByObject.has(id)) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
@@ -4398,9 +4399,10 @@ function unsavedTexts(state: SyncState) {
     && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
       : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
   const { texts: written, silent: unreadable } = strandedTexts(state.objects, [{ operations: others }]);
-  // Traits, images, objets collés : rien à recopier, mais leur auteur doit savoir qu’ils sont perdus.
+  // Traits, images, objets collés, texte d’un lot : rien à recopier, mais leur auteur doit savoir qu’ils sont perdus.
   const silent = unreadable || [...state.pending.values()].some(operation => operation.kind === 'create'
-    && (state.batchByOperation.has(operation.id) || !operation.object.text?.trim()));
+    ? state.batchByOperation.has(operation.id) || !operation.object.text?.trim()
+    : operation.kind === 'update' && operation.patch.text !== undefined && state.batchByOperation.has(operation.id));
   return { silent, texts: [...[...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []), ...written] };
 }
 

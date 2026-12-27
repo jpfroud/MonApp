@@ -52,7 +52,7 @@ function TypedDate({ value, min, max, label, save }: { value: string | null; min
   return <input key={shown} ref={field} type="date" value={draft ?? value ?? ''} min={min} max={max} aria-label={label}
     onKeyDown={event => { if (event.key === 'Enter') finish(); else if (event.key !== 'Tab') typing.current = true; }}
     onPointerDown={() => { typing.current = false; }} onBlur={finish}
-    onChange={event => { const next = event.currentTarget.value; if (typing.current) setDraft(next); else save(next || null); }}/>;
+    onChange={event => { const next = event.currentTarget.value; if (typing.current) setDraft(next); else { setDraft(undefined); save(next || null); } }}/>;
 }
 
 export function CardFieldsEditor({ object, update, disabled, compact = false }: {

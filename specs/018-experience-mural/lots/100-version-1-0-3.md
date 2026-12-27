@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : relecture du second passage de corrections, passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -92,6 +92,8 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 | Fin de manche : collage, note tirée, cellule | Le collage rejoint le texte rendu, la note vide n’est pas posée, la cellule revient. Sans essai propre |
 
 **Demandes reçues tard.** **E52, E36, E45** * : `unasked-close.ts`, une seule règle. Après une lettre tapée dans un champ, si le champ se ferme sans Échap, Tab, Entrée ni clic, les touches ne vont nulle part jusqu’à une pause de 700 ms. Le brouillon d’un commentaire reçoit la suite. **« Texte non ajouté »** * : bouton seulement. **G94** * : date tapée. **Banc lent** : deux paquets pouvaient se croiser et casser TLS ; les graines d’avant prouvent la tenue aux coupures et aux serveurs figés, pas à la lenteur. **D26** : pas fait, la suppression en retard demande que le serveur sache quel état elle visait.
+
+**Relecture du second passage, agent neuf, sur `a01c70f6`.** Aucun bloquant, cinq importants. Corrigés : la suite d’une phrase était recueillie après les écouteurs du tableau, donc une lettre pouvait encore s’écrire dans l’objet choisi, elle l’est maintenant dans le premier écouteur ; lettre tenue avalée ; date choisie au calendrier après une frappe ; « Texte copié » affiché pour un texte pas encore copié. **Laissé** : hors ligne, je supprime puis j’annule, et quelqu’un retire l’objet entre-temps : il revient. Rien ne se perd. `board-document-merge:185`, rouge dû à D37 : corrigé. **Ces dernières corrections n’ont pas été relues.**
 
 **Reste.** Autre onglet du même compte : annuler ici une création efface ce qu’on y a ajouté là-bas. Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
 

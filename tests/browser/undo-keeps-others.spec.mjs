@@ -190,3 +190,34 @@ test('droit d’écrire retiré pendant une coupure : la page dit que les traits
     await expect(bruno.getByText('Certaines modifications n’ont pas été enregistrées', { exact: false }).first()).toBeVisible({ timeout: 20_000 });
   } finally { await context.close(); }
 });
+
+const pasteText = (page, text) => page.getByTestId('board-canvas').evaluate((canvas, text) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  // Firefox vide le presse-papiers d’un collage construit par la page.
+  canvas.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true, cancelable: true }), 'clipboardData', { value: clipboardData }));
+}, text);
+// Un objet neuf, ou plusieurs d’un coup : tout ce qui se crée passe par la même garde.
+for (const [name, make] of [
+  ['un texte collé', page => pasteText(page, 'Collé par Anne')],
+  ['une liste collée en plusieurs post-it', async page => { await pasteText(page, 'Un\nDeux\nTrois'); await page.getByRole('button', { name: /post-it/iu }).filter({ hasText: /^Coller/u }).first().click(); }],
+  ['un post-it coupé puis collé', async (page, f) => {
+    await page.mouse.click(...f.at(-300)); await page.keyboard.press('Control+x');
+    await expect.poll(async () => (await f.read()).length).toBe(0);
+    await page.mouse.move(...f.at(200, 100)); await page.keyboard.press('Control+v');
+  }],
+]) test(`${name}, puis changé par quelqu’un d’autre : annuler laisse son travail`, async ({ page, browser, baseURL }) => {
+  const first = note(-380);
+  const f = await pair({ page, browser, baseURL }, [first]);
+  try {
+    await make(page, f);
+    const made = async () => (await f.read()).filter(({ id, x }) => id !== first.id || x !== first.x);
+    await expect.poll(async () => (await made()).length).toBeGreaterThan(0);
+    await page.waitForTimeout(400);
+    const target = (await made())[0];
+    await f.write({ kind: 'update', objectId: target.id, patch: { text: 'Écrit par Bruno' }, expectedText: target.text });
+    await f.undo();
+    await page.waitForTimeout(700);
+    expect((await f.read()).find(({ id }) => id === target.id)?.text).toBe('Écrit par Bruno');
+  } finally { await f.close(); }
+});

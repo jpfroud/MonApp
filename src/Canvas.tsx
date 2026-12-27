@@ -10580,6 +10580,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const onOwnText = action.pressed && hitTest(action.pressed, true)?.id !== action.sourceId && hitTest(action.pressed)?.id === action.sourceId;
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
       // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
+      if (action.begunPrivate && click && action.fromPoint) return;
       if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
