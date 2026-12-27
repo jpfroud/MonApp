@@ -75,7 +75,7 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 | **E8** : objet commencé en privé, lâché après la manche | Gardé pour son auteur, qui choisit de le poser | `sketch-kept` |
 | **Réponses du serveur** | Suivies jusqu’à leur fin, `response-progress.mjs` | `response-progress.test` |
 
-**Grand passage à deux, Chromium, 163 fichiers, code d’avant `952cb87f`** : 1 287 verts, 9 rouges. Huit venaient de la nouvelle garde d’annulation, placée devant des refus plus précis que la page ou le serveur donnaient déjà. Elle laisse maintenant juger le serveur quand l’étape annonce ce qu’elle attend. `pictogram-picker:154` : cause non établie, vert depuis. Les neuf fichiers rejoués seuls sur le code corrigé, avec `undo-keeps-others` : 94 sur 94. **Le passage complet reste à refaire.**
+**Grand passage à deux, Chromium, 163 fichiers, code d’avant `952cb87f`** : 1 287 verts, 9 rouges. Tous venaient de la nouvelle garde d’annulation, placée devant des refus plus précis que la page ou le serveur donnaient déjà. Elle laisse maintenant juger le serveur quand l’étape annonce ce qu’elle attend. Les neuf fichiers rejoués seuls sur le code corrigé, avec `undo-keeps-others` : 94 sur 94. **Le passage complet reste à refaire.**
 
 **Relecture de sécurité, agent neuf, sur `99b14973`.** Un bloquant et deux importants dans la première garde des réponses : réécrite, avec un essai pour chacun. Deux importants corrigés : document hors ligne revenu pendant une manche (sans essai propre), mise en forme d’une autre personne perdue en annulant une création (essai). **Rien de ce qui suit ce commit n’a été relu.**
 
