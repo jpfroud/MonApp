@@ -46,7 +46,7 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 ## Reste
 
 - `comment-preview:95` (« Fil suivant ») échoue sur `38503828` aussi. Confié au lot 100 par le pilotage.
-- **C74**, étape masquée pendant la frappe : le texte revient au lieu de s’enregistrer. Pas d’essai propre.
+- **C74**, étape masquée pendant la frappe : le texte revient au lieu de s’enregistrer. Essai sous les trois moteurs.
 - Entre la dernière lecture du nombre d’objets privés et l’archivage, un objet peut encore s’ajouter : le fermer demande le serveur.
 - Un choix qui n’est pas du texte (type de graphique, nombre de votes) ne se rend pas ; seules les fenêtres de réglages demandent.
 - Bouton Précédent avec une fenêtre ouverte : la page reste, mais son message passe derrière la fenêtre.

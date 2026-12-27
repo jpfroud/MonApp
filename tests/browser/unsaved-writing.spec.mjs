@@ -370,3 +370,23 @@ test('Échap répété : la question reste devant sa fenêtre, et ses deux répo
   await button(question(page), 'Fermer sans enregistrer').click();
   await expect(dialog(page, 'Bloc de code')).toHaveCount(0);
 });
+
+test('étape masquée pendant la frappe d’une carte : le texte revient à son auteur', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const { id } = await start(page, [{ id: 'zone', type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Étape' },
+      { id: 'carte', type: 'card', x: -140, y: -80, w: 280, h: 160, text: 'Carte', frameParentId: 'zone' }]);
+    const plan = await planBoard(page, id, [{ id: 'zone', type: 'frame' }]);
+    const other = await context.newPage();
+    await grantByApi(page, id, await registerByApi(other, 'Noé Membre'), 'editor');
+    await openAtStartView(other, id, undefined, page);
+    const box = await other.getByTestId('board-canvas').boundingBox();
+    await other.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const field = other.getByTestId('canvas-text-editor');
+    await expect(field).toBeFocused();
+    await field.fill('Une longue idée');
+    await plan.cover('hide', { id: 'zone' });
+    await expect(returnedText(other)).toHaveValue('Une longue idée');
+    await expect(field).toHaveCount(0);
+  } finally { await context.close(); }
+});
