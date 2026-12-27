@@ -51,7 +51,7 @@ Essais joués d’abord sur `3850382`, où ils échouent, puis sur le code corri
 
 ## Relecture
 
-Un agent neuf, en lecture seule. **Un bloquant, corrigé** : une image, ou un CSV, choisie pendant une manche privée et prête après sa fin partait sur le tableau commun, visible de tous. Déjà dans la 1.0.3. Elle reste maintenant à son auteur, qui la pose ou l’abandonne (`private-objects`, trois essais).
+Un agent neuf, en lecture seule. **Un bloquant, corrigé** : une image, ou un CSV, choisie pendant une manche privée et prête après sa fin partait sur le tableau commun, visible de tous. Déjà dans la 1.0.3. Elle reste maintenant à son auteur, qui la pose ou l’abandonne (`private-objects`, quatre essais). Isolé et transmis au lot 100 pour la 1.0.3.
 
 Corrigés aussi : « Remplacer l’image » attend comme un ajout ; pourcentages comptés dans les sommes ; dates avec heure ; apostrophe écrite par l’auteur ; texte d’une colonne de cases montré dans la vue « Colonnes » ; 30 diapositives comptées sans les masquées.
 
