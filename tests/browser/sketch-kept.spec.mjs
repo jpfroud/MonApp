@@ -154,6 +154,8 @@ test('les droits changent pendant qu’un croquis remplace un texte : ses traits
     live.up();
     await expect(member.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
     await expect(tools(member)).toHaveCount(0);
+    // Ce sont ses droits qui ont changé, pas le post-it.
+    await expect(member.getByText('Les post-it ont changé.', { exact: false })).toHaveCount(0);
     // Le serveur l’avait enregistré : rien à reposer, et plus rien ne retient la page.
     expect((await objects())[0].stickySketch.length).toBe(1);
     await expect(held(member)).toHaveCount(0);

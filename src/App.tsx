@@ -3881,7 +3881,7 @@ function clearPending(state: SyncState) {
   noticeSettled(state);
   for (const { completion, prototype } of interrupted) completion.reject?.(prototype
     ? prototypeWriteInterrupted : t('Les droits d’édition du document ont changé. Votre brouillon est conservé.'));
-  for (const batch of interruptedSwaps) batch.reject?.();
+  for (const batch of interruptedSwaps) batch.reject?.(lostChangesNotice);
 }
 
 function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
@@ -9501,19 +9501,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return place;
   };
   /** Le papier choisi dirait lui aussi de quel post-it vient ce texte. */
-  const leaveWriting = (note: ReturnType<typeof privateFrom>) => ({ ...leaveWritingPlace(note), ...(!note.object && { w: 160, h: 160, color: defaultStickyColor, round: false }) });
-  const sketchSaves = useRef(new WeakMap<object, Promise<unknown>>());
+  const leaveWriting = (note: ReturnType<typeof privateFrom>) => {
+    if (note.object) return leaveWritingPlace(note);
+    const paper = { w: 160, h: 160, color: defaultStickyColor, round: false };
+    return { ...leaveWritingPlace(paper), ...paper };
+  };
+  const sketchSaves = useRef(new WeakMap<object, Promise<string | undefined>>());
   /** Le croquis s’est refermé seul : ses traits deviennent des dessins privés pendant une manche, sinon la page les garde pour leur auteur. */
   const leftSketch = useRef<(source: { note: BoardObject }, strokes: StickySketch) => void>(() => {});
   leftSketch.current = async (source, strokes) => {
     if (endedSketches.current.has(source)) return;
     // Enregistrement en route : seule sa réponse dit si les traits sont sur le tableau.
-    await sketchSaves.current.get(source);
+    const refusal = await sketchSaves.current.get(source);
     if (endedSketches.current.has(source)) return;
     endedSketches.current.add(source);
     // Enregistrés, mais leur réponse s’est perdue : déjà sur le tableau, ils ne reviennent pas en double.
-    const drawings = strokesAsDrawings(source.note, [...source.note.stickySketch ?? [], ...sync.objects.get(source.note.id)?.stickySketch ?? []], strokes);
-    if (!drawings.length) return;
+    const stored = sync.objects.get(source.note.id)?.stickySketch ?? [];
+    const drawings = strokesAsDrawings(source.note, [...source.note.stickySketch ?? [], ...stored], strokes);
+    if (!drawings.length) {
+      // Seulement gommé, et refusé : rien à rendre, mais le trait revient, et il faut le dire.
+      if (refusal && JSON.stringify(stored) !== JSON.stringify(strokes)) setNotice(refusal);
+      return;
+    }
     // Accès retiré : la page se ferme, elle dit au moins ce qui manque.
     if (sync.terminal) { setLostChanges(lostChangesNotice); return; }
     if (!sync.privateRound) { setHeldImages(held => holdImages(held, drawings)); return; }

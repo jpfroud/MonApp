@@ -21,7 +21,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 **Gestes**
 
-- **Rétablir** : une copie dont on a changé le type revient dans ce type.
+- **Rétablir** : une copie dont on a changé le type revient dans ce type. Le raccourci marche aussi dans une cellule où rien n’est écrit.
 - **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
 - **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
 - **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
