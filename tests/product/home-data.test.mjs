@@ -80,3 +80,9 @@ test('initials never cut an emoji and skip what is not a word', () => {
   assert.equal(personInitials('🦊 👩🏽‍💻'), '🦊');
   assert.equal(personInitials(' '), '?');
 });
+
+test('home finds « cœur » when « coeur » is typed, and the other way round', () => {
+  assert.equal(matchesBoard(board('a', 'Œuvre du cœur'), 'coeur oeuvre'), true);
+  assert.equal(matchesBoard(board('a', 'Une soeur'), 'sœur'), true);
+  assert.equal(matchesBoard(board('a', 'Un chant'), 'choeur'), false);
+});

@@ -47,9 +47,9 @@ export function countBoards(count: number) {
   return count === 0 ? t('Aucun tableau') : plural(count, '1 tableau', '{count} tableaux', { count });
 }
 
-/** Texte comparable sans accents ni casse. */
+/** Texte comparable sans accents, casse ni ligature : « coeur » trouve « cœur ». */
 export function foldText(value: string) {
-  return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase(locale);
+  return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase(locale).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
 }
 
 /** Chaque mot cherché, même incomplet, doit se trouver dans le texte ; leur ordre et la ponctuation ne comptent pas. */

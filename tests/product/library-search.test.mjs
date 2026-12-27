@@ -355,3 +355,13 @@ test('the per-board object index generation follows committed object writes and 
   assert.equal(hits.get('Mimosa').n, 1);
   assert.equal(generation('board-b'), 0);
 });
+
+test('a ligature and its two letters find each other, in titles and contents', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nina');
+  await f.board(owner, 'Œuvre du cœur', [sticky('ligature', 'Nœud à défaire'), sticky('letters', 'Une soeur, un curriculum vitae')]);
+  for (const query of ['coeur', 'CŒUR', 'oeuvre', 'œuvre du coeur']) assert.deepEqual((await f.search(owner, query)).data.results.map(({ kind }) => kind), ['board'], query);
+  assert.equal((await f.search(owner, 'noeud défaire')).data.results[0].excerpt, 'Nœud à défaire');
+  for (const query of ['sœur', 'vitæ', 'soeu']) assert.deepEqual((await f.search(owner, query)).data.results.map(({ sourceId }) => sourceId), ['letters'], query);
+  assert.deepEqual((await f.search(owner, 'choeur')).data.results, []);
+});
