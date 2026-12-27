@@ -3102,6 +3102,8 @@ interface SyncState {
   /** Objets retirés pendant cette visite : l’un d’eux peut revenir par l’historique. */
   removed: Set<string>;
   sent: Set<string>;
+  /** Parties au moins une fois, réponse perdue comprise : le serveur les a peut-être écrites. */
+  departed: Set<string>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
   recovered: Set<string>;
@@ -3740,6 +3742,7 @@ const prototypeWriteInterrupted = t('Connexion interrompue. Vérifiez la liaison
 
 function finishPending(state: SyncState, opId: string, revision?: number, message?: string, code?: string) {
   state.sent.delete(opId);
+  state.departed.delete(opId);
   state.diagramMovesSent.delete(opId);
   state.frameDropsSent.delete(opId);
   state.boardTagsSent.delete(opId);
@@ -3812,6 +3815,21 @@ function waitForStickyCreation(state: SyncState, operationId: string, signal: Ab
   });
 }
 
+/**
+ * Suppressions de cette étape encore dans la file, jamais parties : les retirer suffit à l’annuler. Remettre à la place l’objet
+ * d’avant la coupure effacerait ce que d’autres y ont écrit depuis.
+ */
+function withheldDeletions(state: SyncState, entry: HistoryEntry | undefined) {
+  if (!entry?.undo.length || entry.undo.some(({ kind }) => kind !== 'create') || entry.redo.length !== entry.undo.length || entry.redo.some(({ kind }) => kind !== 'delete')) return;
+  const ids = entry.undo.flatMap(body => body.kind === 'create' ? [body.object.id] : []);
+  const removals = ids.map(id => [...state.pendingByObject.get(id)?.values() ?? []].at(-1));
+  if (removals.some(operation => operation?.kind !== 'delete' || state.departed.has(operation.id) || state.sent.has(operation.id) || !state.objects.has(operation.objectId))) return;
+  const batches = new Set(removals.map(operation => state.batchByOperation.get(operation!.id)));
+  const [batchId] = batches;
+  if (batches.size > 1 || batchId && state.pendingBatches.get(batchId)?.operations.length !== removals.length) return;
+  return { batchId, removals: removals.map(operation => operation!.id) };
+}
+
 function pendingLayerStep(state: SyncState) {
   // A step can change only the neighbor, leaving the selected object out of pendingByObject.
   for (const batch of state.pendingBatches.values()) if (batch.layerStep) return batch.layerStep;
@@ -3873,6 +3891,7 @@ function clearPending(state: SyncState) {
   state.batchByOperation.clear();
   state.pendingCompletions.clear();
   state.sent.clear();
+  state.departed.clear();
   state.diagramMovesSent.clear();
   state.frameDropsSent.clear();
   state.boardTagsSent.clear();
@@ -5314,7 +5333,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
-    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), departed: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -6302,6 +6321,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         for (const operation of atomic.operations) {
           if (state.pending.has(operation.id)) {
             state.sent.add(operation.id);
+            state.departed.add(operation.id);
             if (frameDrop) state.frameDropsSent.add(operation.id);
             if (tagEdit) state.boardTagsSent.add(operation.id);
           }
@@ -6311,6 +6331,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           : isTextBackgroundEdit(op) ? 'op-text-background' : 'op';
         connection.send(JSON.stringify({ type, op: gridOrderMessage(op), draftScope: state.draftScope, ...((type === 'op' || documentMerge) && state.privateWritesKnown && state.privateWrites.has(op.id) && { privateRound: true }) }));
         state.sent.add(op.id);
+        state.departed.add(op.id);
         if (diagramMove) state.diagramMovesSent.add(op.id);
         if (frameDrop) state.frameDropsSent.add(op.id);
         if (tagEdit) state.boardTagsSent.add(op.id);
@@ -12515,6 +12536,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const undoStep = useCallback((step: number) => {
     const entry = undoHistory.find(({ order }) => order === step);
+    const withheld = canEdit && withheldDeletions(sync, entry);
+    if (entry && withheld) {
+      if (withheld.batchId) rejectBatch(sync, withheld.batchId);
+      else for (const id of withheld.removals) finishPending(sync, id);
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => [...history, entry]);
+      refresh();
+      return;
+    }
     if (!canEdit || !entry || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || lockLevelChanging.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
@@ -12711,6 +12741,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (unavailable) { setNotice(unavailable); return; }
     // Une suite se rétablit juste après son geste, qui vient de prendre un nouveau numéro.
     let redone = { ...entry, ...(entry.follows && { follows: sync.historyOrder }), order: ++sync.historyOrder };
+    // Supprimé de nouveau, un objet revient ensuite tel qu’il est maintenant, avec ce que d’autres y ont écrit.
+    if (entry.redo.every(({ kind }) => kind === 'delete')) redone.undo = redone.undo.map(body => body.kind === 'create' ? { ...body, object: getProjectedObject(sync, body.object.id) ?? body.object } : body);
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
     const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayOperation(body, members), sync), sync), sync), sync));
@@ -12805,6 +12837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Un déplacement simple se défait tout de suite, même hors ligne ; une étape gardée se rejoue sur l’état confirmé. */
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
+    if (withheldDeletions(sync, entry)) return true;
     if (requestInFlight() || sync.pendingBatches.size || sync.pendingCompletions.size) return false;
     if (!entry || !canSendNow()) return true;
     // Le retour d’un objet met à jour les étapes suivantes : l’une d’elles ne part pas avant.

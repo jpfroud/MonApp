@@ -119,7 +119,7 @@ test('la liste « Mes votes » d’un visiteur suit ce que le tableau lui montre
     const { address } = await board.link();
     await enterVisit(guest, address, { name: 'Ana' });
     await expect(curtains(guest)).toHaveCount(1);
-    await guest.getByRole('button', { name: /^(?:Rejoindre le vote|Participer|Voter)/u }).first().click();
+    await guest.locator('dialog.voting-invitation').getByRole('button', { name: 'Commencer à voter', exact: true }).click();
     await guest.getByRole('button', { name: 'Voter depuis une liste', exact: true }).click();
     const list = guest.getByRole('dialog', { name: 'Mes votes', exact: true });
     await expect(list).toContainText('Budget 2027');

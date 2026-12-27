@@ -1,0 +1,54 @@
+// Une suppression annulée avant d’être partie ne touche à rien : ce qu’une autre personne a écrit entre-temps reste.
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, openAtStartView, redoReady, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
+
+test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
+
+for (const [name, count] of [['un post-it', 1], ['deux post-it ensemble', 2]]) for (const answered of [false, true]) {
+  test(`${name}, supprimé puis remis pendant une coupure${answered ? ', la demande déjà reçue par le serveur' : ''} : le texte de l’autre personne reste`, async ({ page, browser, baseURL }) => {
+    const live = await slowReceipts(page);
+    await registerByApi(page, 'Anne Coupure');
+    const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: 'sticky', x: -180 + at * 200, y: -80, w: 160, h: 160, text: `Note ${at + 1}`, color: '#fff1a5' }));
+    const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Coupure', objects: notes } })).json();
+    const other = await browser.newContext({ baseURL });
+    try {
+      const bruno = await other.newPage();
+      await grantByApi(page, board.id, await registerByApi(bruno, 'Bruno Direct'), 'editor');
+      await openAtStartView(page, board.id);
+      await bruno.goto('/');
+      const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.map(({ id, text, x }) => ({ id, text, x })).sort((a, b) => a.x - b.x);
+      const box = await page.getByTestId('board-canvas').boundingBox();
+      await page.mouse.click(box.x + box.width / 2 - 100, box.y + box.height / 2);
+      if (count > 1) await page.keyboard.press('Control+a');
+      if (answered) live.hold();
+      else await live.down();
+      await page.keyboard.press('Delete');
+      if (answered) {
+        // Écrite par le serveur, mais la réponse n’arrive jamais : la suppression a eu lieu, et l’annuler la remet vraiment.
+        await expect.poll(read).toEqual([]);
+        await live.down();
+      }
+      await undoReady(page);
+      await page.keyboard.press('Control+z');
+      if (!answered) {
+        await writeAs(bruno, board.id, { kind: 'update', objectId: notes[0].id, patch: { text: 'Note 1, complétée par Bruno', x: -181 }, expectedText: 'Note 1' });
+      }
+      live.resume();
+      live.up();
+      await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+      const expected = notes.map(({ text, x }, at) => !answered && !at ? { text: 'Note 1, complétée par Bruno', x: -181 } : { text, x });
+      const shown = async () => (await read()).map(({ text, x }) => ({ text, x }));
+      await expect.poll(shown, { timeout: 15_000 }).toEqual(expected);
+      await page.waitForTimeout(1000);
+      expect(await shown()).toEqual(expected);
+      // Rétablir supprime encore, annuler remet la dernière version.
+      await redoReady(page);
+      await page.keyboard.press('Control+Shift+z');
+      await expect.poll(shown).toEqual([]);
+      await undoReady(page);
+      await page.keyboard.press('Control+z');
+      await expect.poll(shown).toEqual(expected);
+    } finally { await other.close(); }
+  });
+}
