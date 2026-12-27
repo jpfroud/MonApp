@@ -37,7 +37,7 @@
 
 ## Trouvé en chemin, déjà dans la 1.0.3
 
-- **Grille : « Annuler » et « Rétablir » refusés à tort**. La garde du lot 100 prenait un post-it déplacé par le rangement de sa grille pour un objet changé par quelqu’un. Corrigé ici, dans un commit à part. `grid-note-return` était rouge sur `3850382`.
+- **Grille : « Annuler » et « Rétablir » refusés à tort**. La garde du lot 100 prenait un post-it déplacé par le rangement de sa grille pour un objet changé par quelqu’un. `grid-note-return` avait deux rouges sur `3850382`. Le lot 100 en a corrigé un ; le dernier, « Rétablir » une suppression (ligne 84), l’est ici, en une ligne de `overtaken-step.ts`.
 - **`access-matrix.test`** est rouge sur `3850382` : l’adresse `/api/visitors`, ajoutée par `952cb87f`, manque à la table. Laissé au lot 100.
 
 ## Contrôles

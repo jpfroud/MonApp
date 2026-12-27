@@ -37,7 +37,9 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
     if (body.kind === 'delete') {
       // L’objet que cette page a créé, ou remis, tel qu’elle l’a laissé.
       if (before?.kind !== 'create') return false;
-      return dressed(id) || changedObject(before.object, object);
+      // Resté dans sa grille, un post-it change de place quand un voisin part ou arrive : personne ne l’a touché.
+      const inGrid = Boolean(object.frameParentId && object.frameParentId === before.object.frameParentId && current(object.frameParentId)?.gridArea);
+      return dressed(id) || changedObject(before.object, object, inGrid);
     }
     const layout = body.expectedFrameLayout;
     if (layout && Object.keys(layout).some(key => !bare.has(key))) return false;
