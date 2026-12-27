@@ -2,7 +2,7 @@
 
 **But.** Tâche T120. Réunir les lots 90 (suite), 92, 93, 94, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Gelée sur `0567ef75`, second gel, contrôles en cours.
+**État.** Gelée sur `0567ef75`, prête au bouton du propriétaire dès que la tête de la PR nº 15 est verte et fusionnée.
 
 ## Relecture de l’ensemble
 
@@ -23,8 +23,8 @@ Hypothèse écartée en lisant le serveur : une étape ancienne n’écrase pas 
 
 ## Bancs, graines nouvelles
 
-- **Au hasard**, 100 à 200 gestes par parcours : voir « Résultat des bancs ».
-- **À plusieurs**, quatre pages, deux pods, trente tours.
+- **Au hasard**, 100 à 200 gestes par parcours : 104 parcours, graines 2001 à 2012, 2101 à 2116, 2201 à 2208 (Firefox et WebKit) et 2301 à 2306, ces dernières sur le code publié, sans écart. Ailleurs, écarts sans perte : hauteur d’un texte importé réajustée, étiquette « dernier éditeur » (corrigée), changement de type d’une copie, une réponse de 1,2 s sous WebKit.
+- **À plusieurs**, quatre pages, deux pods, trente tours : 62 parties, graines 801 à 809, 901 à 940, 805 et 921 rejouées, 1001 à 1010 sur le code publié. Une perte trouvée et corrigée (graine 921). Deux parties du dernier groupe à lire : 1002 ne s’est pas jouée, un fichier de la page visiteur n’étant pas venu pendant que d’autres essais créaient des réseaux Docker (cause probable, non prouvée ; la page proposait « Réessayer ») ; 1006, défaut connu de l’espace tapée avant que la note s’ouvre.
 
 Trois défauts des bancs eux-mêmes, corrigés sans rien relâcher : un geste commencé dans une manche était jugé sur la manche suivante ; la touche « l » du robot partait dans une note encore choisie ; un trait droit écrit avec ou sans ses deux points comptait pour deux traits différents.
 
@@ -57,3 +57,28 @@ Passe `52094298307`, rouge sur quatre essais, tous en cause eux-mêmes. L’appl
 - Neige qui n’a pas pu se charger : elle ne se redemande qu’en rechargeant la page.
 - Brouillon rendu à un visiteur : à copier, sans bouton pour le remettre dans sa note.
 - `followPlacement` n’a pas la garde `touched` à trois de ses appels : aucun effet nuisible trouvé.
+
+## Second gel, `0567ef75`
+
+- Passe `52101799069`, **verte entière du premier coup** : 3 000 parcours sous Chromium, 2 961 sous Firefox, 2 963 sous WebKit ; serveur, 3 976 réussis et cinq écarts attendus.
+- Image `sha256:d409d2d10ad4c09aa6c8ed87c8734c10b431fdeabb9ed6ea05fd9a0846056df1`, passe `52101820074`.
+- **Failles.** CVE-2026-146838 seule, couverte par EXC-06. L’image de PostgreSQL n’a pas changé : EXC-07 s’applique telle quelle ; la surveillance du 27 décembre est verte.
+
+| Depuis | Docker | Un pod | Plusieurs pods |
+|---|---|---|---|
+| 1.0.1, ligne à coller, retour et reprise | Réussi | Réussi | Réussi, 0 refus |
+| 1.0.1, `-MettreAJour`, retour et reprise | Réussi | Réussi | Réussi, 0 refus |
+| 1.0.1, tables comparées à chaque passage | 211 identiques | 228 identiques | 228 identiques |
+| Plus longue attente à la mise à jour | environ 15 s | 7 à 23 s | 0,3 s |
+| 1.0.0, `-MettreAJour`, retour et reprise | Réussi | – | – |
+| `17b1daa`, ligne à coller, retour et reprise | Réussi | – | – |
+| `4b48470`, `17b1daa`, 1.0.2, effacement, retour | Réussi, sans `17b1daa` | Réussi | Réussi |
+
+Aussi réussis : installation neuve, page restée ouverte pendant la mise à jour et le retour, clic droit, HTTPS, connexion d’organisation imitée, commandes OpenShift imitées. L’image du premier gel, même application, avait passé les mêmes essais depuis la 1.0.1.
+
+**Pas prouvé.** Vrai Windows avec Docker Desktop, vrai OpenShift, plusieurs nœuds, vrais Safari et téléphone. 120 personnes avec pannes : pas rejoué. **Une relecture humaine reste à faire**, surtout droits, mode privé et concurrence.
+
+## Ordre des gestes du propriétaire
+
+1. PR nº 15, **CI Success** verte : **Create a merge commit**. Jamais « Squash » : le commit gelé ne serait plus dans l’histoire de `main`, et le bouton refuserait.
+2. Aussitôt après, sans fusionner autre chose : **Actions**, **Publier une version**, branche `main`.
