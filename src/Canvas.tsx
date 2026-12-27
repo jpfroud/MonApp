@@ -9057,9 +9057,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
     canvas.focus({ preventScroll: true });
     requestDraw();
+    const { left } = props.stickySketchMode!;
     return () => {
+      const { strokes, gesture } = stickySketchDraft.current!;
+      const drawn = gesture && 'pencil' in gesture && gesture.pencil.length ? [...strokes, gesture.pencil] : strokes;
       resetStickySketchGesture(canvas);
       stickySketchDraft.current = undefined;
+      left(drawn);
       refreshResizeCursor(canvas);
       requestDraw();
     };

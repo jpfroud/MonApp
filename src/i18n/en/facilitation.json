@@ -346,14 +346,11 @@
   "Dans une seule zone": "In a single area",
   "De 500 à 1 000 points par bonne réponse selon le temps restant.": "500 to 1,000 points per correct answer, depending on the time left.",
   "Derniers messages": "Latest messages",
+  "Des objets attendent d’être posés. Posez-les ou abandonnez-les avant de quitter le tableau.": "Some objects are waiting to be placed. Place or discard them before leaving the board.",
   "Descendre": "Move down",
   "Descendre {name}": "Move {name} down",
   "Descendre {options}": "Move {options} down",
   "Dessin": "Drawing",
-  "Dessin non confirmé : {count} objet. Regardez le tableau avant de le refaire. | Dessin non confirmé : {count} objets. Regardez le tableau avant de le refaire.": {
-    "one": "Drawing not confirmed: {count} object. Check the board before you draw it again.",
-    "other": "Drawing not confirmed: {count} objects. Check the board before you draw them again."
-  },
   "Deux cases cochées": "Both checked",
   "Deux heures au plus.": "Two hours at most.",
   "Deuxième case de la condition": "Second checkbox in the condition",
@@ -554,6 +551,8 @@
   "Le micro et la caméra restent coupés jusqu’à leur activation.": "The microphone and camera stay off until you turn them on.",
   "Le microphone est indisponible.": "The microphone isn’t available.",
   "Le minuteur est indisponible.": "The timer isn’t available.",
+  "Le mode privé a commencé : les traits de votre croquis sont devenus des dessins privés.": "Private mode has started: the strokes of your sketch are now private drawings.",
+  "Le mode privé a commencé : votre croquis est devenu des dessins privés, posés ailleurs. Leur place aurait dit que vous en êtes l’auteur.": "Private mode has started: your sketch is now private drawings, placed elsewhere. Their position would have shown that they’re yours.",
   "Le mode privé est en cours.": "Private mode is on.",
   "Le mode privé est terminé": "Private mode has ended",
   "Le mode privé se prépare. Réessayez dans un instant.": "Private mode is getting ready. Try again in a moment.",
@@ -840,6 +839,10 @@
   "Pointeur laser (maintenir H)": "Laser pointer (hold H)",
   "Points": "Points",
   "Poser mes objets": "Place my objects",
+  "Poser mon dessin | Poser mes dessins": {
+    "one": "Place my drawing",
+    "other": "Place my drawings"
+  },
   "Poser mon image | Poser mes images": {
     "one": "Place my image",
     "other": "Place my images"
@@ -1182,6 +1185,14 @@
   "Votre choix": "Your choice",
   "Votre classement": "Your ranking",
   "Votre commentaire": "Your comment",
+  "Votre dessin n’a pas été confirmé. Il attend la fin du mode privé. | Vos {count} dessins n’ont pas été confirmés. Ils attendent la fin du mode privé.": {
+    "one": "Your drawing wasn’t confirmed. It’s waiting for private mode to end.",
+    "other": "Your {count} drawings weren’t confirmed. They’re waiting for private mode to end."
+  },
+  "Votre dessin n’a pas été confirmé. Regardez le tableau avant de le reposer. | Vos {count} dessins n’ont pas été confirmés. Regardez le tableau avant de les reposer.": {
+    "one": "Your drawing wasn’t confirmed. Check the board before you place it again.",
+    "other": "Your {count} drawings weren’t confirmed. Check the board before you place them again."
+  },
   "Votre image attend la fin du mode privé. | Vos {count} images attendent la fin du mode privé.": {
     "one": "Your image is waiting for private mode to end.",
     "other": "Your {count} images are waiting for private mode to end."

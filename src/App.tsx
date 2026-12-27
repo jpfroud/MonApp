@@ -469,6 +469,7 @@ import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
+import { strokesAsDrawings } from './sticky-sketch';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
 import { defaultMindMapBranchStyle, mindMapBranchStyles, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
@@ -2647,7 +2648,10 @@ interface HistoryEntry {
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
   /** `looks` : l’étape demande un serveur qui annonce `objectConversionLooks`. */
   objectConversion?: { draftScope: string; shapeTargetConversion?: true; looks?: true;
-    items: { requestId: string; objectId: string; type: ConversionObject['type']; previousType: ConversionObject['type'] }[] };
+    /** Ce que la personne avait choisi, pour le refaire sur un objet revenu sous un autre identifiant. */
+    destination?: ConversionDestination;
+    /** `proves` : objet que la preuve du serveur désigne. Contrairement à `objectId`, il ne suit pas une copie. */
+    items: { requestId: string; objectId: string; proves: string; type: ConversionObject['type']; previousType: ConversionObject['type'] }[] };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint; parentArea?: true };
   gridArea?: { draftScope: string; plan: GridAreaPlan | AreaLayoutPlan; noteChange?: GridAreaNoteChange };
   pasteChange?: PasteChangeStep;
@@ -2663,6 +2667,7 @@ type ConversionDestination = { type: ConversionObject['type']; look?: Conversion
 type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionDestination;
   /** La personne accepte de perdre les réactions du post-it. */
   dropReactions?: boolean };
+const conversionProof = (requestId: string, objectId: string) => `${requestId}:${objectId}`;
 /** Refus qui retirent une conversion de l’historique : une étape refusée bloquerait les précédentes. */
 const obsoleteConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'workshop_tool_restricted',
   'object_conversion_note_dependencies', 'object_conversion_shape_dependencies', 'object_conversion_note_reactions', 'object_conversion_voting_open']);
@@ -5837,7 +5842,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (hasRichTextWork()) return cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? t('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.')
       : t('Attendez la confirmation du texte avant de quitter le tableau.');
     if (hasPrivateWork()) return privateLeaveNotice();
-    if (heldImagesRef.current) return t('Des images attendent la fin du mode privé. Posez-les ou abandonnez-les avant de quitter le tableau.');
+    if (heldImagesRef.current) return t('Des objets attendent d’être posés. Posez-les ou abandonnez-les avant de quitter le tableau.');
     return hasPresenterDraft() ? t('Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.')
       : t('Attendez la synchronisation des modifications avant de quitter le tableau.');
   }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, privateLeaveNotice]);
@@ -9471,12 +9476,35 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [addPrivateNotes, onSelection, selectPrivateNote]);
   /** Sans auteurs, un texte repris d’un objet commun est posé ailleurs, et la vue l’y suit : personne ne voit ce déplacement. */
-  const leaveWritingPlace = ({ w, h }: { w: number; h: number }) => {
+  const leaveWritingPlace = ({ w, h }: { w: number; h: number }, said = t('Le mode privé a commencé : votre texte est dans un post-it privé, posé ailleurs. Sa place aurait dit que vous l’avez écrit.')) => {
     const place = scatteredPlace({ w, h }, projectObjects(sync), declaredCanvasBounds);
     resumeNavigation();
     setCameraCommand(current => ({ action: 'center', bounds: { x: place.x + w / 2, y: place.y + h / 2, w: 0, h: 0 }, token: (current?.token ?? 0) + 1 }));
-    setNotice(t('Le mode privé a commencé : votre texte est dans un post-it privé, posé ailleurs. Sa place aurait dit que vous l’avez écrit.'));
+    setNotice(said);
     return place;
+  };
+  /** Croquis refermés par leur auteur, ou enregistrés : leurs traits n’ont pas à être gardés. */
+  const endedSketches = useRef(new WeakSet<object>());
+  const sketchSaves = useRef(new WeakMap<object, Promise<unknown>>());
+  /** Le croquis s’est refermé seul : ses traits deviennent des dessins privés pendant une manche, sinon la page les garde pour leur auteur. */
+  const leftSketch = useRef<(source: { note: BoardObject }, strokes: StickySketch) => void>(() => {});
+  leftSketch.current = async (source, strokes) => {
+    if (endedSketches.current.has(source)) return;
+    // Enregistrement en route : seule sa réponse dit si les traits sont sur le tableau.
+    await sketchSaves.current.get(source);
+    if (endedSketches.current.has(source) || sync.terminal) return;
+    endedSketches.current.add(source);
+    const drawings = strokesAsDrawings(source.note, source.note.stickySketch ?? [], strokes);
+    if (!drawings.length) return;
+    if (!sync.privateRound) { setHeldImages(held => holdImages(held, drawings)); return; }
+    setNotice(t('Le mode privé a commencé : les traits de votre croquis sont devenus des dessins privés.'));
+    const left = Math.min(...drawings.map(({ x }) => x)), top = Math.min(...drawings.map(({ y }) => y));
+    const size = { w: Math.max(...drawings.map(({ x, w }) => x + w)) - left, h: Math.max(...drawings.map(({ y, h }) => y + h)) - top };
+    let place: Point | undefined;
+    reclaimPrivateNotes(drawings.map(privateFrom), false, ({ x, y }) => {
+      place ??= leaveWritingPlace(size, t('Le mode privé a commencé : votre croquis est devenu des dessins privés, posés ailleurs. Leur place aurait dit que vous en êtes l’auteur.'));
+      return { x: Math.round(x - left + place.x), y: Math.round(y - top + place.y) };
+    });
   };
   /** La saisie passe dans une note privée. Un post-it neuf, encore vide pour les autres, quitte le tableau ; un texte déjà lu y reste. */
   const moveWriting = (object: BoardObject, before: string, value: string, typing: boolean) => {
@@ -11611,13 +11639,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Un objet, ou plusieurs qui changent de type ensemble et reviennent en une seule annulation. */
   const convertObjects = useCallback(async (targets: readonly ConversionTarget[], options: ConversionOptions) => {
-    const { direction, history, destination } = options;
+    const { direction, history } = options;
     const saved = history?.objectConversion;
+    const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
     const plan = targets.flatMap(({ id, type }) => {
       const step = saved?.items.find(item => item.objectId === id);
+      // Une copie remise par « Rétablir » a un nouvel identifiant : la preuve vise l’ancienne, le même choix se refait donc à neuf.
+      const renewed = direction === 'redo' && step && step.proves !== conversionProof(step.requestId, id);
       const target = step?.previousType ?? (destination && (destination.look && isConversionShapeType(type) ? type : destination.type));
-      return target ? [{ id, type, target, previousId: step?.requestId }] : [];
+      return target ? [{ id, type, target, previousId: renewed ? undefined : step?.requestId }] : [];
     });
     if (!plan.length) return;
     const targetsShapes = isConversionShapeType(destination?.type) || Boolean(saved?.shapeTargetConversion);
@@ -11677,7 +11708,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           ...(sync.noteConversionReleases && type === 'sticky' && direction !== 'undo'
             && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) });
       }
-      attempt = { order: ++sync.historyOrder, options, inputs };
+      attempt = { order: ++sync.historyOrder, options: { ...options, destination }, inputs };
     }
     const { inputs, order } = attempt;
     const flight = new AbortController();
@@ -11704,8 +11735,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           })) throw new Error(t('La conversion n’a pas pu être confirmée.'));
           conversionAttempt.current = undefined;
           const entry: HistoryEntry = { order, afterRevision: Math.max(...receipts.map(({ revision }) => revision)), undo: [], redo: [], atomic: false,
-            objectConversion: { draftScope: scope, items: inputs.map(({ requestId, currentObject: { id, type }, target }) => ({
-              requestId, objectId: id, type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }),
+            objectConversion: { draftScope: scope, ...(destination && { destination }), items: inputs.map(({ requestId, currentObject: { id, type }, target }) => ({
+              requestId, objectId: id, proves: conversionProof(requestId, id), type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }),
             ...((saved?.looks || inputs.length > 1 || inputs.some(({ currentObject, target, look }) => target === currentObject.type
               || isConversionShapeType(currentObject.type) && !isPlainShape(currentObject)
               || look && !isPlainShape({ ...currentObject, type: target, figure: undefined, ...look }))) && { looks: true as const }) } };
@@ -17747,12 +17778,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function closeCanvasStickySketch() {
+    if (canvasStickySketch) endedSketches.current.add(canvasStickySketch);
     leaveCanvasStickySketch();
     setCanvasStickySketch(undefined);
     focusBoardSurface();
   }
 
   async function saveStickySketch(source: typeof stickySketchTarget, strokes: StickySketch | null) {
+    const saving = sendStickySketch(source, strokes);
+    if (source) sketchSaves.current.set(source, saving);
+    const refusal = await saving;
+    if (source && !refusal) endedSketches.current.add(source);
+    return refusal;
+  }
+
+  async function sendStickySketch(source: typeof stickySketchTarget, strokes: StickySketch | null) {
     if (!source || source.scope !== sync.draftScope || !sync.ready || !sync.writeAllowed || sync.terminal) {
       return t('Reconnectez le tableau pour enregistrer le croquis.');
     }
@@ -21916,7 +21956,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, replacesText: canvasSketchScope.replacesText, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
-            finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch,
+            finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch, left: strokes => leftSketch.current(canvasSketchScope, strokes),
           } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           canReuseStickyPaper={() => !cursorChatPrivate.current && !!selectionReplicationAccess()}
@@ -22730,8 +22770,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         else if (canvasStickySketchSource(id)) openCanvasStickySketch(id);
         else openStickySketch(id);
       }}/>}
-    {sketchSession && <Dialog title={t('Croquis du post-it')} icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
-      <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
+    {sketchSession && <Dialog title={t('Croquis du post-it')} icon="edit" onClose={() => { endedSketches.current.add(sketchSession); closeStickySketch(); }} dismissible={!stickySketchSaving}>
+      <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} left={strokes => leftSketch.current(sketchSession, strokes)}
+        close={() => { endedSketches.current.add(sketchSession); closeStickySketch(); }}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
       <Dialog title={t('Ajouter des post-it en série')} icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>

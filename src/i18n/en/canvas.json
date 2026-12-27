@@ -249,7 +249,6 @@
   "Dans un sous-groupe, ajoutez les fichiers depuis le tableau commun.": "In a breakout group, add files from the shared board.",
   "Dans un sous-groupe, ajoutez une image à la fois.": "In a breakout group, add one image at a time.",
   "Dernier éditeur : {name}": "Last editor: {name}",
-  "Des images attendent la fin du mode privé. Posez-les ou abandonnez-les avant de quitter le tableau.": "Some images are waiting for private mode to end. Place or discard them before leaving the board.",
   "Des modifications faites hors ligne n’ont pas été enregistrées : votre droit de modifier ce tableau a changé pendant que la page était fermée.": "Some offline changes weren’t saved: your permission to edit this board changed while the page was closed.",
   "Des modifications faites hors ligne sont perdues : votre droit de modifier ce tableau a changé, et leur clé de protection avec lui.": "Some offline changes are lost: your permission to edit this board changed, and their protection key with it.",
   "Destination": "Destination",
