@@ -27,7 +27,9 @@ const reasonOf = error => {
 /** Pour la personne qui branche le fournisseur : l’écran, lui, ne dit rien de la cause. */
 const answers = new Set(['access_denied', 'account_selection_required', 'consent_required', 'interaction_required', 'invalid_client', 'invalid_grant', 'invalid_request',
   'invalid_scope', 'login_required', 'server_error', 'temporarily_unavailable', 'unauthorized_client', 'unsupported_grant_type', 'unsupported_response_type']);
-const report = (step, reason) => console.error(`Canevif sign-in, ${step}:`, reason);
+const report = (step, reason, reference) => console.error(`Canevif sign-in, ${step}:`, reason, ...(reference ? [`(${reference})`] : []));
+/** Lu par la page une seule fois : la personne le donne à qui tient le journal. Il ne dit rien de la cause. */
+const referenceCookie = reference => `canevif-oidc-ref=${reference}; Path=/; Max-Age=60; Secure; SameSite=Lax`;
 const coded = (message, code) => Object.assign(new Error(message), { code });
 
 const expiredLogin = () => new RequestError(403, 'oidc_flow_expired', 'Cette connexion a expiré. Recommencez depuis l’écran de connexion.');
@@ -341,7 +343,12 @@ export function createOidc(config, auth, store, state) {
       const entry = flow?.entry;
       if (!entry || flow.claimed || entry.state !== states[0] || !await flows.claim(handle, flow).catch(() => false)) return fail();
       // Notre propre demande revient : son refus s’explique dans le journal. Une adresse forgée, elle, n’y écrit rien.
-      const refused = reason => { report(entry.mode, reason); return fail(); };
+      const refused = reason => {
+        const reference = randomBytes(3).toString('hex').toUpperCase();
+        report(entry.mode, reason, reference);
+        response.appendHeader('Set-Cookie', referenceCookie(reference));
+        return fail();
+      };
       /** Dernière étape : retirée avant de servir, donc jamais deux fois. */
       let settled = false; // Terminée ou passée à la suite : plus rien à retirer.
       const finish = async () => {

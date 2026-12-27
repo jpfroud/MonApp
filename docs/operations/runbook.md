@@ -131,7 +131,7 @@ Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne
 
 ### Connexion d’organisation refusée
 
-L’écran dit seulement que la connexion n’a pas pu être confirmée. Le journal donne la cause, sans nom, adresse ni jeton : `Canevif sign-in, <étape>: <code>`. L’étape est `provider discovery` (lecture de la configuration du fournisseur), `login`, `link`, `verify` ou `assure`.
+L’écran dit seulement que la connexion n’a pas pu être confirmée, et donne six signes à transmettre. Le journal donne la cause, sans nom, adresse ni jeton : `Canevif sign-in, <étape>: <code> (<six signes>)`. Chercher ces six signes mène à la bonne ligne. L’étape est `provider discovery` (lecture de la configuration du fournisseur), `login`, `link`, `verify` ou `assure`.
 
 | Code | Cause probable |
 |---|---|
