@@ -52,7 +52,7 @@ test('au repos, un objet verrouillé ressemble aux autres ; choisi, il porte un 
     await page.mouse.click(...press);
     await expect.poll(() => lockAt(page, corner)).toBe(true);
     // La barre se réduit au cadenas ; son nom dit l’état.
-    const bar = page.getByRole('group', { name: /note verrouillée|Commandes de la sélection/u });
+    const bar = page.getByRole('group', { name: /post-it verrouillé|Commandes de la sélection/u });
     await expect(bar.getByRole('button', { name: /^Déverrouiller/u })).toBeVisible();
     await expect(bar.getByRole('button')).toHaveCount(2);
     await page.keyboard.press('Escape');

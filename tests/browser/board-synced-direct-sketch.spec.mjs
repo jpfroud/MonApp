@@ -118,7 +118,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expectPaint(canvas, original.text, [[[-35, -140], [35, -80]]]);
       await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
-      await expect(property.getByText('Note', { exact: true })).toBeVisible();
+      await expect(property.getByText('Post-it', { exact: true })).toBeVisible();
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
 
       await reader.keyboard.press('Control+f');
@@ -127,7 +127,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await search.fill(original.text);
       const result = reader.locator('.outline-row').filter({ hasText: original.text });
       await expect(result).toHaveCount(1);
-      await expect(result).toContainText('Note');
+      await expect(result).toContainText('Post-it');
       const type = searchChoice(reader, 'Type', 'Post-it');
       const yellow = searchChoice(reader, 'Couleur', 'Jaune');
       await expect(type).toHaveAccessibleName('Post-it, 1 objet');
@@ -140,7 +140,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(result).toHaveCount(1);
       await expect(button(reader, 'Tout remplacer')).toBeDisabled();
       await button(reader, 'Remplacer du texte').click();
-      await button(result, `${original.text} Note`).click({ timeout: 5000 });
+      await button(result, `${original.text} Post-it`).click({ timeout: 5000 });
       await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
 
@@ -194,7 +194,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await button(reader.locator('.outline-row'), neutral).click({ timeout: 5000 });
       await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
-      await expect(property.getByText('Note', { exact: true })).toHaveCount(0);
+      await expect(property.getByText('Post-it', { exact: true })).toHaveCount(0);
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
       await expect(reader.locator('#connection-status')).toContainText('En direct');
       const final = await json(await reader.request.get(targetPath));

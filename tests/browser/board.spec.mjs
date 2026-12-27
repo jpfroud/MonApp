@@ -755,7 +755,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await expectFollowOption(stopFollowing);
     await openBoardSearch(page);
     const offset = await freeCentreOffset(page);
-    await page.locator('.outline-list').getByRole('button', { name: 'Destination Note', exact: true }).click();
+    await page.locator('.outline-list').getByRole('button', { name: 'Destination Post-it', exact: true }).click();
     await expect.poll(() => boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
     const formatting = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await expect(formatting).toBeVisible();
@@ -772,7 +772,7 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await viewer.getByTestId('board-canvas').click({ position: { x: 85, y: 105 } });
     await expect(following).toHaveCount(0);
     await expectFollowOption(follow);
-    await page.locator('.outline-list').getByRole('button', { name: 'Départ Note', exact: true }).click();
+    await page.locator('.outline-list').getByRole('button', { name: 'Départ Post-it', exact: true }).click();
     await expect.poll(() => boardCenterShows(page, [189, 233, 225], offset)).toBe(true);
     expect(await boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
 
@@ -910,7 +910,7 @@ async function boardSnapshot(page, id) {
 }
 
 async function renameNote(page, name, text) {
-  await (await openBoardSearch(page)).locator('.outline-list').getByRole('button', { name: `${name} Note`, exact: true }).click();
+  await (await openBoardSearch(page)).locator('.outline-list').getByRole('button', { name: `${name} Post-it`, exact: true }).click();
   await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await input.fill(text);

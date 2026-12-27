@@ -48,7 +48,7 @@
 .object-bar__button--set { background: #e8eef3; }
 .object-bar__button--text { gap: 6px; padding-inline: 9px 11px; font-weight: 620; white-space: nowrap; }
 .object-bar__button--menu { gap: 3px; padding-inline: 7px 5px; }
-.object-bar__button--split { min-width: 18px; border-radius: 6px; }
+.object-bar__button--split { min-width: 24px; border-radius: 6px; }
 .object-bar__button:not(.object-bar__button--split) + .object-bar__button--split { margin-inline-start: -5px; }
 .object-bar__button:is([aria-expanded='true'], [aria-pressed='true'], [aria-checked='true']) { background: #1d2a35; color: #fff; }
 .object-bar__button[aria-pressed='mixed'] { background: #dde5eb; }

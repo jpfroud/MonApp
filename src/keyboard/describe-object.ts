@@ -50,9 +50,6 @@ function tableRows(object: BoardObject) {
   try { return object.type === 'table' ? parseTableText(object.text) : undefined; } catch { return undefined; }
 }
 
-/** Types dits avec le mot des outils et des menus, quand la liste des objets en montre un autre. */
-export const spokenTypes: Readonly<Record<string, string | undefined>> = { [t('Note')]: t('Post-it') };
-
 /** « Post-it (2) et Textes (1) ». */
 export const listKinds = (objects: readonly BoardObject[]) =>
   list.format([...countKinds(objects)].map(([kind, count]) => `${objectKindLabels[kind]} (${count})`));

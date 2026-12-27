@@ -314,7 +314,7 @@ test('formatting follows the painted selection and stays out of inline editing a
 
   const lockedPoint = await screenPoint(canvas, { x: locked.x + 64, y: locked.y + 52 });
   await page.mouse.click(lockedPoint.x, lockedPoint.y);
-  await expect(page.getByRole('group', { name: 'Actions de la note verrouillée', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Actions du post-it verrouillé', exact: true })).toBeVisible();
   await expect(toolbar).toHaveCount(0);
 
   const readerContext = await browser.newContext({ baseURL });

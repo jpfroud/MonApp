@@ -43,8 +43,8 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
 
-    const formulaRow = [formula.id, 'Note', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
-    const decisionRow = [decision.id, 'Note', decision.text, '', decision.linkUrl, ''];
+    const formulaRow = [formula.id, 'Post-it', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
+    const decisionRow = [decision.id, 'Post-it', decision.text, '', decision.linkUrl, ''];
     await button(page, 'Options du tableau').click();
     await openExport(page, 'Exporter en CSV');
     await expect(button(page, 'Exporter la sélection en CSV')).toHaveCount(0);
@@ -81,7 +81,7 @@ test('CSV preserves the literal rich label and announces the text-only format', 
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
   await openExport(page, 'Exporter en CSV');
-  expect(await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName)).toEqual([[note.id, 'Note', note.text, '', '', '']]);
+  expect(await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName)).toEqual([[note.id, 'Post-it', note.text, '', '', '']]);
   await expect(page.getByText('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.',
     { exact: true })).toBeVisible();
 });

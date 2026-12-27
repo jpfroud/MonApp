@@ -329,7 +329,7 @@ import { administers, countBoards, filterRooms, homeSections, matchesBoard, open
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
 import { isBackToBoard } from './keyboard/back-to-board';
-import { describeObject, describeSelection, listKinds, readWhole, spokenTypes } from './keyboard/describe-object';
+import { describeObject, describeSelection, listKinds, readWhole } from './keyboard/describe-object';
 import KindChip from './keyboard/KindChip';
 import type { WalkedKind } from './keyboard/kind-walk';
 import { useFocusReturn } from './keyboard/use-focus-return';
@@ -2597,11 +2597,11 @@ type NoteClusterTransport = {
 };
 type NoteClusterEndpoint = keyof NoteClusterTransport;
 const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
-  'note-clusters': t('Notes regroupées dans une zone.'),
-  'note-color-clusters': t('Notes regroupées par couleur.'),
-  'note-tag-clusters': t('Notes regroupées par étiquette.'),
-  'note-author-clusters': t('Notes regroupées par auteur.'),
-  'note-keyword-clusters': t('Notes regroupées par mots-clés.'),
+  'note-clusters': t('Post-it regroupés dans une zone.'),
+  'note-color-clusters': t('Post-it regroupés par couleur.'),
+  'note-tag-clusters': t('Post-it regroupés par étiquette.'),
+  'note-author-clusters': t('Post-it regroupés par auteur.'),
+  'note-keyword-clusters': t('Post-it regroupés par mots-clés.'),
   'note-theme-clusters': t('Post-it regroupés.'),
 };
 type ConnectorStepIntent = { action: 'insert'; connectorId: string; observedRevision: number; anchor: string }
@@ -18911,7 +18911,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           || getProjectedObject(sync, forCut.id) !== forCut || !checkOrganizationProof.current()) return;
         if (cut.write(() => enqueue(newOperation({ kind: 'delete', objectId: forCut.id })))) {
           leaveSelection(new Set([forCut.id]), origin);
-          setNotice(t('Note coupée.'));
+          setNotice(t('Post-it coupé.'));
         }
         return;
       }
@@ -20916,7 +20916,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   </> : undefined;
   const selectionToolbar = (barControls || pinnedControls) && <ObjectBar pinned={pinnedControls} focusCanvas={focusBoardSurface} request={barRequest}
     queue={commands} untouched={() => untouchedRule().lost} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
-    label={allLocked ? selected?.type === 'sticky' ? t('Actions de la note verrouillée') : t('Commandes de la sélection')
+    label={allLocked ? selected?.type === 'sticky' ? t('Actions du post-it verrouillé') : t('Commandes de la sélection')
       : canEdit ? t('Mise en forme de la sélection') : t('Commandes de la sélection')}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
@@ -21977,12 +21977,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (object) {
               const displayed = resolveCardMirror(object, shownCards);
               const kind = objectLabel(displayed);
-              const type = spokenTypes[kind] ?? kind;
               const shown = objectRowLabel(displayed);
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
               text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? t('Copie liée. Contenu indisponible.')
-                : spoken?.whole ? readWhole(displayed, type, label) : describeObject(displayed, { type, label, ...spoken });
+                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { type: kind, label, ...spoken });
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}/>
@@ -22720,7 +22719,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
-      <Dialog title={t('Ajouter des notes en série')} icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Ajouter des post-it en série')} icon="note" restoreFocus={stickyBatchTrigger.current} onClose={() => setDialog(null)}>
         {StickyBatch ? <StickyBatch canCreate={canEdit && offered('sticky')} unavailable={offered('sticky') ? undefined : workshopToolUnavailable} onSubmit={createStickyBatch} onClose={() => setDialog(null)}/>
           : <p className="field-hint" role={stickyBatchLoadError ? 'alert' : 'status'}>{stickyBatchLoadError
             ? t('La saisie en série n’a pas pu être ouverte. Fermez puis réessayez.') : t('Ouverture de la saisie en série…')}</p>}
@@ -22995,7 +22994,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } })),
       ...actionGroup('Créer', [
       ...(canEdit && workshopShapesAllowed ? [{ icon: 'rectangle' as const, label: t('Choisir une forme'), action: () => { setTool('select'); setToolPanel('shapes'); } }] : []),
-      ...(canEdit && !presenting && offered('sticky') ? [{ icon: 'note' as const, label: t('Ajouter des notes en série'), action: () => setDialog('sticky-batch') }] : []),
+      ...(canEdit && !presenting && offered('sticky') ? [{ icon: 'note' as const, label: t('Ajouter des post-it en série'), action: () => setDialog('sticky-batch') }] : []),
       ...(canEdit && !presenting && wireframeChoices.length ? [{ icon: 'frame' as const, label: t('Composants de maquette'), action: () => openWireframe() }] : []),
       ...(canInsertDiagram ? [
         { icon: 'connector' as const, label: t('Insérer un diagramme Mermaid'), action: () => {
@@ -23952,15 +23951,15 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
   const next = page?.nextBefore;
   return <div className="panel-body">
     <button type="button" className="button button-secondary" onClick={back}>{t('Journal d’activité')}</button>
-    <h3 className="revision-label">{t('{name} · Révision {revision}', { name: objectTitle, revision: target.observedRevision })}</h3>
+    <h3 className="revision-label" data-revision={target.observedRevision}>{objectTitle}</h3>
     {objectText && <p className="field-hint" style={{ overflowWrap: 'anywhere' }}>{objectText}</p>}
     <button type="button" className="text-button" onClick={() => { setQuery({}); refresh(); }}>{t('Actualiser l’activité')}</button>
     {error && <p role="alert" className="form-error">{error}</p>}
     {!page && !error && <p role="status" className="panel-empty">{t('Chargement de l’activité…')}</p>}
     {page && !page.history.length && <p className="panel-empty">{page.nextBefore === null ? t('Aucune modification dans cette période.') : t('Aucune modification dans cette période. Vous pouvez remonter plus loin.')}</p>}
-    {page && !!page.history.length && <ul className="history-list">{page.history.map(entry => <li key={entry.revision}>
+    {page && !!page.history.length && <ul className="history-list">{page.history.map(entry => <li key={entry.revision} data-revision={entry.revision}>
       <Icon name="history" size={15}/><span><strong>{entry.visitorHistoryAction ? visitorHistoryLabels[entry.visitorHistoryAction] : entry.restored ? t('Objet récupéré') : historyLabels[entry.kind]}</strong>
-        <small>{entry.authorKind === 'visitor' ? readName(entry.authorName) : entry.authorName === anonymousAuthor ? t('Participant anonyme') : entry.authorName} · {objectActivityDate.format(new Date(entry.createdAt))}</small></span><span className="history-number">#{entry.revision}</span>
+        <small>{entry.authorKind === 'visitor' ? readName(entry.authorName) : entry.authorName === anonymousAuthor ? t('Participant anonyme') : entry.authorName} · {objectActivityDate.format(new Date(entry.createdAt))}</small></span>
     </li>)}</ul>}
     {page && <span className="sr-only" role="status">{plural(page.history.length, '1 événement affiché', '{count} événements affichés', { count: page.history.length })}</span>}
     <div className="object-activity-pagination">

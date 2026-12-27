@@ -75,7 +75,7 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       await expect(page.getByRole('heading', { name: 'Vérifier l’identité d’organisation', exact: true })).toBeVisible();
       return;
     }
-    const noteButton = page.locator('.outline-list').getByRole('button', { name: marker + ' Note', exact: true });
+    const noteButton = page.locator('.outline-list').getByRole('button', { name: marker + ' Post-it', exact: true });
     await openBoardSearch(page);
     await noteButton.click();
     await showObjectProperties(page);

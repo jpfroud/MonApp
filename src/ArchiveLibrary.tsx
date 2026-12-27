@@ -77,7 +77,7 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
     {!!page?.boards.length && <ul className="archive-library-list" aria-label={t('Tableaux récupérables')}>{page.boards.map(board => <li key={board.id}>
       <span><strong>{board.name}</strong><small>{rich('Archivé le {date}', { date: <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time> })}{board.space && ` · ${board.space.name}`}</small></span>
       <div><button type="button" className="text-button" aria-label={t('Ouvrir {name} en lecture seule', { name: board.name })} disabled={busy} onClick={() => openBoard(board.id)}>{t('Ouvrir')}</button>
-      <button type="button" className="text-button" aria-label={t('Sélectionner {name} pour restauration', { name: board.name })} disabled={busy || picked !== null}
+      <button type="button" className="text-button" aria-label={t('Restaurer {name}', { name: board.name })} disabled={busy || picked !== null}
         onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>{t('Restaurer')}</button></div>
     </li>)}</ul>}
     {picked && <form className="archive-library-confirm" onSubmit={restore}>

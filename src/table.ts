@@ -344,7 +344,7 @@ export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'
     throw new Error(t('Sélectionnez entre 1 et {count} notes par grille.', { count: tableCapacity.rows - 1 }));
   }
   const includeTags = notes.some(note => note.tags?.length);
-  const rows = [includeTags ? [t('Note'), t('Étiquettes')] : [t('Note')]];
+  const rows = [includeTags ? [t('Post-it'), t('Étiquettes')] : [t('Post-it')]];
   for (const note of notes) {
     const row = [note.text ?? ''];
     if (includeTags) row.push(note.tags?.join(' · ') ?? '');

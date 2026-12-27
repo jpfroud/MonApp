@@ -196,7 +196,7 @@ test('la barre d’objet tient sur une ligne pour chaque famille, et un réglage
   for (const [family, object] of Object.entries(families)) {
     await page.goto(`/?board=${id}#object=${object.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    const line = object.locked ? page.getByRole('group', { name: 'Actions de la note verrouillée', exact: true }) : bar(page);
+    const line = object.locked ? page.getByRole('group', { name: 'Actions du post-it verrouillé', exact: true }) : bar(page);
     await expect(line, family).toBeVisible();
     const middles = await line.getByRole('button').evaluateAll(buttons => buttons.filter(node => node.offsetParent)
       .map(node => node.getBoundingClientRect()).map(({ y, height }) => Math.round(y + height / 2)));

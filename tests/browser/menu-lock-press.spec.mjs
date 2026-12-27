@@ -32,7 +32,7 @@ for (const input of ['Espace', 'souris']) {
     await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
     await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByText('3 objets', { exact: true })).toBeVisible();
     await openBoardHistory(page);
-    const activity = value => page.getByRole('heading', { name: 'Activité · Révision ' + value, exact: true });
+    const activity = value => page.locator(`.revision-label[data-revision="${value}"]`);
     await expect(activity(revision)).toBeVisible();
     await canvas.press('Shift+F10');
     const lock = page.getByRole('menuitem', { name: 'Verrouiller', exact: true });

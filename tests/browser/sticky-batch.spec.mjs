@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, registerByApi as registerApiOnly } from './support.mjs';
 
-const batchLabel = 'Ajouter des notes en série';
+const batchLabel = 'Ajouter des post-it en série';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const more = page => button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils');
 const toolMenu = page => page.getByRole('group', { name: 'Plus d’outils', exact: true });

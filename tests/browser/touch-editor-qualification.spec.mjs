@@ -244,7 +244,7 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   await tabTo(page, search);
   await page.keyboard.insertText(placed);
   const plan = page.getByRole('complementary', { name: 'Rechercher' });
-  await tabTo(page, button(plan, `${placed} Note`));
+  await tabTo(page, button(plan, `${placed} Post-it`));
   await page.keyboard.press('Enter');
   // Sur cette largeur, le volet se ferme sur l’objet choisi et le clavier passe au canevas.
   await expect(plan).toHaveCount(0);

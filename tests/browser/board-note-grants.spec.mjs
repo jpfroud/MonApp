@@ -107,7 +107,7 @@ test('explicit note management edits and removes the script note live while pres
     expect(item.status).toBe(201);
     const { objectId } = await item.json();
     const resource = new URL(endpoint.pathname + '/' + objectId, endpoint);
-    await expect(outline(reader).getByRole('button', { name: original + ' Note', exact: true })).toBeVisible();
+    await expect(outline(reader).getByRole('button', { name: original + ' Post-it', exact: true })).toBeVisible();
 
     const current = await send(resource, 'GET');
     expect(current.status).toBe(200);
@@ -116,13 +116,13 @@ test('explicit note management edits and removes the script note live while pres
     const updated = 'Note actualisée du script';
     const patch = await send(resource, 'PATCH', { text: updated }, { 'Idempotency-Key': randomUUID(), 'If-Match': etag });
     expect(patch.status).toBe(200);
-    await expect(outline(reader).getByRole('button', { name: updated + ' Note', exact: true })).toBeVisible();
+    await expect(outline(reader).getByRole('button', { name: updated + ' Post-it', exact: true })).toBeVisible();
     const nextTag = patch.headers.get('etag');
     expect(nextTag).toBeTruthy();
 
     const removed = await send(resource, 'DELETE', undefined, { 'Idempotency-Key': randomUUID(), 'If-Match': nextTag });
     expect(removed.status).toBe(200);
-    await expect(outline(reader).getByRole('button', { name: updated + ' Note', exact: true })).toHaveCount(0);
+    await expect(outline(reader).getByRole('button', { name: updated + ' Post-it', exact: true })).toHaveCount(0);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     if (!await outline(reader).isVisible()) await openBoardSearch(reader);

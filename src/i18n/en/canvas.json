@@ -624,16 +624,16 @@
   "Même largeur ({size} px)": "Same width ({size} px)",
   "Nom de la copie": "Copy name",
   "Nom de la version": "Version name",
-  "Note coupée.": "Note cut.",
+  "Post-it coupé.": "Note cut.",
   "Note créée. | {count} notes créées.": {
     "one": "Note created.",
     "other": "{count} notes created."
   },
-  "Notes regroupées dans une zone.": "Notes grouped into an area.",
-  "Notes regroupées par auteur.": "Notes grouped by author.",
-  "Notes regroupées par couleur.": "Notes grouped by color.",
-  "Notes regroupées par mots-clés.": "Notes grouped by keyword.",
-  "Notes regroupées par étiquette.": "Notes grouped by tag.",
+  "Post-it regroupés dans une zone.": "Notes grouped into an area.",
+  "Post-it regroupés par auteur.": "Notes grouped by author.",
+  "Post-it regroupés par couleur.": "Notes grouped by color.",
+  "Post-it regroupés par mots-clés.": "Notes grouped by keyword.",
+  "Post-it regroupés par étiquette.": "Notes grouped by tag.",
   "Nouveau commentaire ancré à la zone": "New comment attached to the area",
   "Objet ajouté": "Object added",
   "Objet modifié": "Object edited",
@@ -999,7 +999,6 @@
   "{message} Texte non enregistré : « {text} »": "{message} Text not saved: “{text}”",
   "{name} (copie)": "{name} (copy)",
   "{name} peut maintenant choisir de suivre votre vue.": "{name} can now choose to follow your view.",
-  "{name} · Révision {revision}": "{name} · Revision {revision}",
   "{objects} déverrouillé. | {objects} déverrouillés.": {
     "one": "{objects} unlocked.",
     "other": "{objects} unlocked."
