@@ -76,6 +76,7 @@ test('the home of a session closed elsewhere offers to sign in again', async ({ 
 
     await other.goto('/');
     await expect(other.getByRole('heading', { name: 'Accueil', exact: true })).toBeVisible();
+    await other.waitForLoadState('networkidle');
     // Les lectures de fond mèneraient au même écran : seul le geste compte ici, puis seul le retour du focus.
     await other.route('**/api/notifications*', () => {});
     await other.route('**/api/organizations', () => {});
