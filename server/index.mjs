@@ -108,6 +108,7 @@ import { generalAccessInput } from './general-access.mjs';
 import { heldBodyLimit } from './private-held-content.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
+import { createResponseProgress } from './response-progress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
@@ -391,7 +392,7 @@ export function createCanevifServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
   secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
+  groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
   mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -401,6 +402,9 @@ export function createCanevifServer({
   let maintenance = true;
   const canvasWriteBatching = groupCanvasWrites ?? (env.CANEVIF_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
+  const answers = createResponseProgress({ ...answerLimits, owners: request => ({
+    address: ingress.clientAddress(request), person: request.headers.cookie, link: request.headers['x-canevif-visit'],
+  }) });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
   const allowsBoardReadGrants = hasPublicOrigin
     ? request => secureCookies && ingress.allowsHost(request)
@@ -3898,11 +3902,15 @@ export function createCanevifServer({
       return json(response, 503, { ok: false, code: 'service_draining' });
     }
     if (leaving) response.setHeader('Connection', 'close');
+    answers.follow(request, response);
     responses.add(response);
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
     const handler = withPageLanguage(request.headers['x-canevif-language'], async () => {
+      if (request.url.startsWith('/api/') && !request.url.startsWith('/api/health') && !answers.admits(request)) {
+        throw Object.assign(new RequestError(503, 'answers_waiting', 'Trop de demandes en cours. Réessayez dans un instant.'), { retryAfter: 1 });
+      }
       if (isFormerPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
       // Pas sur un fichier : un cache partagé pourrait garder le témoin avec lui.
       const former = request.url.startsWith('/api/') && formerCookies(request.headers.cookie);

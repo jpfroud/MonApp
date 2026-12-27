@@ -5,7 +5,7 @@ import { grantByApi, openAtStartView, redoReady, registerByApi, undoReady, write
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 const note = (x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: -80, w: 160, h: 160, text: 'Note', color: '#fff1a5', ...fields });
-const said = page => page.getByText('Une autre personne a changé cet objet depuis', { exact: false });
+const said = page => page.getByText(/Une autre personne a (?:changé cet objet depuis|verrouillé cet objet)/u);
 
 async function pair({ page, browser, baseURL }, objects) {
   await registerByApi(page, 'Anne Annule');
@@ -68,6 +68,10 @@ test('annuler un déplacement ne reprend pas l’objet qu’une autre personne a
       await page.keyboard.press('Escape');
       await expect(said(page)).toHaveCount(0, { timeout: 10_000 });
     }
+    // Déverrouillé, l’objet peut reprendre sa place.
+    await f.write({ kind: 'update', objectId: locked.id, patch: { locked: false } });
+    await f.undo();
+    await expect.poll(() => place(locked.id)).toEqual([locked.x, locked.y]);
   } finally { await f.close(); }
 });
 

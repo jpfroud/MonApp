@@ -12594,7 +12594,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.scenePlacement) { undoScenePlacement(entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
-    if (overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id))) {
+    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id));
+    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
       return;
@@ -12746,7 +12748,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, { redo: entry });
       return;
     }
-    if (overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id))) {
+    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id));
+    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.'));
       return;

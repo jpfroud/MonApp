@@ -1710,6 +1710,7 @@
   "Trop de commentaires en peu de temps. Réessayez dans une minute.": "Too many comments in a short time. Try again in a minute.",
   "Trop de connexions sont en cours. Réessayez plus tard.": "Too many sign-ins are in progress. Try again later.",
   "Trop de demandes d’appel. Réessayez dans un instant.": "Too many call requests. Try again in a moment.",
+  "Trop de demandes en cours. Réessayez dans un instant.": "Too many requests in progress. Try again in a moment.",
   "Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.": "Too many template requests in a short time. Try again in a minute.",
   "Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.": "Too many room requests in a short time. Try again in a minute.",
   "Trop de dépendances entre les lignes.": "Too many dependencies between rows.",
