@@ -10,7 +10,7 @@ const part = 64 * 1024;
  * puis celles qui avancent de moins de `floor` octets par seconde, laissent leur place. `owner` rend la session, ou rien : une session inventée
  * compte à part, donc un très grand nombre de connexions reste l’affaire du routeur.
  */
-export function createResponseProgress({ idle = 60_000, room = Math.max(128 * mebibyte, Math.floor(getHeapStatistics().heap_size_limit / 4)), queue = 8, settled = 20_000, floor = 8 * 1024, owner }) {
+export function createResponseProgress({ idle = 120_000, room = Math.max(128 * mebibyte, Math.floor(getHeapStatistics().heap_size_limit / 4)), queue = 8, settled = 20_000, floor = 8 * 1024, owner }) {
   const held = new Map(), heavy = new Set(), open = new Set(), queued = new WeakMap();
   let total = 0, timer;
   const add = (key, bytes) => {
@@ -89,7 +89,7 @@ export function createResponseProgress({ idle = 60_000, room = Math.max(128 * me
         add(key, body.length);
         if (total > room) makeRoom();
         // Des demandes simultanées ont pu passer l’entrée ensemble.
-        if (total > room * 1.5 || key && held.get(key) > room * 3 / 8 + body.length) { answer.close(); return response; }
+        if (heavy.size > 1 && total > room * 1.5 || key && held.get(key) > room * 3 / 8 + body.length) { answer.close(); return response; }
         const send = () => {
           while (sent < body.length && !response.destroyed) {
             const next = Math.min(body.length, sent + part);

@@ -305,3 +305,22 @@ test('une neige qui n’a pas pu se charger arrive au retour du réseau, sans re
   await expect(page.getByTestId('snow')).toBeVisible();
   await context.close();
 });
+
+test('le réseau revient pendant que la neige échoue encore à se charger : elle se redemande aussitôt', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: 'block', viewport: screen, locale: 'fr-FR' });
+  const page = await context.newPage();
+  let fail;
+  const held = new Promise(resolve => { fail = resolve; });
+  let asked = 0;
+  await page.route(/\/Snow-[^/]+\.js/u, async route => { if (asked++) return route.continue(); await held; return route.abort('failed'); });
+  await registerByApi(page, 'Lou Retour');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Neige au vol', objects: [] } });
+  await openAtStartView(page, (await imported.json()).board.id);
+  await (await snowLine(page)).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => asked).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  fail();
+  await expect(page.getByTestId('snow')).toBeVisible();
+  await context.close();
+});

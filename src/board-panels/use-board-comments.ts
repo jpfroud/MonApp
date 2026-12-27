@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
 import { underCoverNotice } from '../outline/covers';
-import { catchTypedTail } from '../facilitation/typed-tail.ts';
-import { typedWithin } from '../typing/unasked-close.ts';
+import { catchTypedTail, typedWithin } from '../typing/unasked-close.ts';
 import { holdsRevision, newComment, refusal, ReturnedToAuthor, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
