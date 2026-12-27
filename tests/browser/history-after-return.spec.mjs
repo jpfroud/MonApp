@@ -247,3 +247,24 @@ test('la copie d’un post-it en gras, changée en forme, se refait après avoir
   await press(page, 'Control+Shift+z', redoReady);
   await expect.poll(looks).toEqual(changed);
 });
+
+test('une copie en gras, puis un post-it écrit : tout annuler, tout rétablir, le texte du post-it revient', async ({ page }) => {
+  const { center, objects } = await boardWith(page, [{ id: randomUUID(), type: 'sticky', x: -380.25, y: -40.5, w: 160, h: 160, text: 'Modèle' }]);
+  const texts = async () => (await objects()).map(({ text = '' }) => text).sort();
+  await page.mouse.dblclick(center[0] - 300, center[1] + 40);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Escape');
+  await undoReady(page);
+  await page.keyboard.press('Control+d');
+  await expect.poll(texts).toEqual(['Modèle', 'Modèle']);
+  await page.keyboard.press('Escape');
+  await page.mouse.dblclick(center[0] + 300, center[1] + 200);
+  await page.keyboard.insertText('Écrit ensuite');
+  await page.keyboard.press('Escape');
+  const all = ['Modèle', 'Modèle', 'Écrit ensuite'].sort();
+  await expect.poll(texts).toEqual(all);
+  const steps = [['', 'Modèle', 'Modèle'], ['Modèle', 'Modèle'], ['Modèle']];
+  for (const step of steps) { await press(page, 'Control+z'); await expect.poll(texts).toEqual(step); }
+  for (const step of [steps[1], steps[0], all]) { await press(page, 'Control+Shift+z', redoReady); await expect.poll(texts).toEqual(step); }
+});

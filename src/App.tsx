@@ -468,6 +468,7 @@ import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area
 import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
+import { filedSequel } from './history-sequel';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import { strokesAsDrawings } from './sticky-sketch';
@@ -3168,6 +3169,9 @@ function noticeSettled(state: SyncState) {
 /** Attend que l’objet n’ait plus de modification à confirmer ; « false » si la confirmation tarde. */
 /** Rang d’une étape. Une suite automatique, écrite après un autre geste, reste derrière celui qu’elle complète. */
 const historyRank = (a: HistoryEntry, b: HistoryEntry) => (a.follows ?? a.order) - (b.follows ?? b.order) || a.order - b.order;
+/** Range une étape rejouée. « Rétablir » relit les étapes dans l’ordre où elles ont été annulées : seul « Annuler » les classe par numéro. */
+const withReplayed = (history: HistoryEntry[], entry: HistoryEntry, direction: 'undo' | 'redo') =>
+  (direction === 'undo' ? [...history, entry] : [...history, entry].sort(historyRank)).slice(-50);
 
 function objectSettled(state: SyncState, objectId: string) {
   const busy = () => state.pendingByObject.has(objectId) || Boolean(state.richTextWrite || state.richCellWrite);
@@ -8374,13 +8378,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const textFits = useRef(new Set<string>());
   /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
   const mindMapFits = useRef(new Map<string, { w: number; h: number; /** Taille choisie à la main avant que le texte ne l’agrandisse. */ least?: { w: number; h: number } }>());
+  /** Taille qu’avait chaque nœud avec un texte donné, écrit de la même façon : l’annuler la rend, même si la police avait changé sans lui. */
+  const mindMapSizes = useRef(new Map<string, Map<string, { w: number; h: number }>>());
+  const writtenAs = useCallback((node: BoardObject) => JSON.stringify([node.text, node.fontSize, node.fontWeight, node.fontStyle, sync.richTextFormats.get(node.id)]), [sync]);
   /** Avant un nouveau texte : après un rechargement, seul l’ancien texte dit si la taille du nœud vient de lui. */
   const observeMindMapSize = useCallback((node: BoardObject | undefined) => {
     if (!isMindMapNode(node)) return;
+    const sizes = mindMapSizes.current.get(node.id) ?? new Map<string, { w: number; h: number }>();
+    mindMapSizes.current.set(node.id, sizes.set(writtenAs(node), { w: node.w, h: node.h }));
     const known = mindMapFits.current.get(node.id);
     if (known && known.w === node.w && known.h === node.h) return;
     if (sizedByText(node, canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(node.id), mindMapNodeSize))) mindMapFits.current.set(node.id, { w: node.w, h: node.h });
-  }, [canvasModule, sync]);
+  }, [canvasModule, sync, writtenAs]);
   const fitTextBox = useRef<(id: string) => void>(() => {});
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
@@ -8921,7 +8930,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : connectionSelectionFormat && revision !== undefined ? connectionStyleHistory(entry, revision)
         : stickyStyleCopy && revision !== undefined ? stickyStyleHistory(entry, revision)
         : (richSelection || stickySelectionFormat || mindMapSelectionFormat) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
-      setUndoHistory(history => [...history, accepted].sort(historyRank).slice(-50));
+      setUndoHistory(history => [...history, filedSequel(history, accepted)].sort(historyRank).slice(-50));
       setRedoHistory([]);
     };
     if (batchId && atomic) {
@@ -9077,7 +9086,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!isMindMapNode(node) || node.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive || awaitsBatch(sync, id)) return;
     const fitted: { w: number; h: number; least?: { w: number; h: number } } = mindMapFits.current.get(id) ?? mindMapNodeSize;
     const least = node.w === fitted.w && node.h === fitted.h ? fitted.least ?? mindMapNodeSize : { w: node.w, h: node.h };
-    const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id), least);
+    const sized = node.w === fitted.w && node.h === fitted.h ? mindMapSizes.current.get(id)?.get(writtenAs(node)) : undefined;
+    const size = sized ?? canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id), least);
     if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
     const objects = projectObjects(sync);
     const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
@@ -9102,7 +9112,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...moves])), false)) return;
     mindMapFits.current.set(id, { ...size, least });
     mindMapPushes.current.set(id, pushes);
-  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync]);
+  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync, writtenAs]);
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
     if (isMindMapNode(object)) { fitMindMapNode(id); return; }
@@ -11325,7 +11335,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
             const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
-            to(history => [...history, nextEntry].sort(historyRank).slice(-50));
+            to(history => withReplayed(history, nextEntry, direction));
           }
         },
         reject: (_message, code) => {
@@ -11992,7 +12002,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const replayed = { ...entry, protection: { ...protection, reached: undefined }, afterRevision };
       if (direction === 'redo') {
         const order = nextHistoryOrder(sync, action);
-        onto(entries => [...entries, { ...replayed, order }].sort(historyRank).slice(-50));
+        onto(entries => withReplayed(entries, { ...replayed, order }, direction));
       } else if (sync.historyOrder === historyOrder) onto(entries => [...entries, replayed]);
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -12466,7 +12476,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         accept: () => {
           retire();
           if (direction === 'redo' || sync.historyOrder === order) {
-            to(history => [...history, { ...entry, order }].sort(historyRank).slice(-50));
+            to(history => withReplayed(history, { ...entry, order }, direction));
           }
           if (direction === 'undo' && left) {
             setNotice(plural(left, 'Un objet changé depuis est resté hors de la zone.', '{left} objets changés depuis sont restés hors de la zone.', { left }));

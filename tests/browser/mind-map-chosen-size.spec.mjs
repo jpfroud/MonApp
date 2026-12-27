@@ -1,7 +1,7 @@
 // Un nœud agrandi par son texte reprend, à l’annulation, la taille choisie à la main ; ses voisins reviennent.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
 test.use({ viewport: { width: 1300, height: 840 } });
 for (const [name, w, h] of [['à sa taille d’origine', 176, 56], ['élargi à la main', 233.7, 71.3]]) for (const who of [0, 1]) test(`un nœud ${name} reprend sa taille quand son texte s’annule, ${who ? 'branche' : 'idée centrale'}`, async ({ page }) => {
   await registerByApi(page, 'Anne Carte');
@@ -21,4 +21,43 @@ for (const [name, w, h] of [['à sa taille d’origine', 176, 56], ['élargi à 
   await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(state).toEqual(start);
+});
+
+test('un nœud écrit plus gros puis allongé reprend sa taille quand tout s’annule, puis se rétablit', async ({ page }) => {
+  await registerByApi(page, 'Anne Carte');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Carte', objects: [] } })).json();
+  await openAtStartView(page, board.id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const node = async () => { const [{ w, h, fontSize = 17, text } = {}] = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects; return { w, h, fontSize, text }; };
+  const tool = await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: 'Carte mentale', exact: true }).boundingBox();
+  await page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const long = 'Une idée assez longue pour tenir sur plusieurs lignes dans ce nœud, qui grandit avec elle';
+  await page.keyboard.insertText(long);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await node()).h).toBeGreaterThan(70);
+  await undoReady(page);
+  const start = await node();
+  await page.getByRole('button', { name: 'Augmenter la taille du texte', exact: true }).click();
+  await expect.poll(async () => (await node()).fontSize).not.toBe(start.fontSize);
+  const larger = await node();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(', et encore une suite pour l’agrandir de nouveau');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await node()).h).toBeGreaterThan(start.h + 20);
+  const longer = await node();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(node).toEqual(larger);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(node).toEqual(start);
+  for (const state of [larger, longer]) {
+    await redoReady(page);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(node).toEqual(state);
+  }
 });
