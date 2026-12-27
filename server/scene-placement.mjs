@@ -108,7 +108,7 @@ export function scenePlacementInput(value) {
 
 export function createScenePlacements({
   db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
-  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts,
 }) {
   /**
    * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
@@ -127,6 +127,11 @@ export function createScenePlacements({
   /** Ce qu’un retrait relit : toute la pose, même pour une demande de quelques octets. */
   const weight = db.prepare('SELECT SUM(octet_length(payload)) AS bytes FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ?');
 
+  /** Toute la pose et ce que le tableau en garde, en quelques demandes, quel que soit le nombre d’objets. */
+  const placedOperations = db.prepare('SELECT revision, payload, user_id FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ? ORDER BY revision');
+  const presentObjects = db.prepare('SELECT id, payload, created_revision FROM board_objects WHERE board_id = ? AND id IN (SELECT value FROM json_each(?)) AND deleted = 0');
+  const presentBackgrounds = db.prepare('SELECT object_id, generation, color FROM board_text_backgrounds WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
+
   /** L’opération écrite sous ce numéro. Une demande déjà refusée n’a pas de contenu : elle ne désigne aucune pose. */
   function written(row, id, action) {
     const { scenePlacement: proof, object } = row?.payload ? JSON.parse(row.payload) : {};
@@ -143,11 +148,15 @@ export function createScenePlacements({
 
   const receipt = (id, action, revision) => ({ id, action, revision });
 
-  const currentSidecars = (boardId, object, generation) => sidecars({
-    format: textFormats.read(boardId, object.id, generation),
-    table: object.type === 'table' ? tables.read(boardId, object, generation) : undefined,
-    background: statement.textBackgroundById.get(boardId, object.id, generation)?.color,
-  });
+  function currentSidecars(boardId, ids) {
+    const formatOf = textFormats.several(boardId, ids);
+    const backgrounds = new Map(presentBackgrounds.all(boardId, JSON.stringify(ids)).map(row => [`${row.generation} ${row.object_id}`, row.color]));
+    return (object, generation) => sidecars({
+      format: formatOf(object.id, generation),
+      table: object.type === 'table' ? tables.read(boardId, object, generation) : undefined,
+      background: backgrounds.get(`${generation} ${object.id}`),
+    });
+  }
 
   /** Les textes mis en forme et les colonnes voyagent avec les objets : ils comptent autant qu’eux. */
   function requireSpace(boardId, parts) {
@@ -164,13 +173,15 @@ export function createScenePlacements({
     const restoredFrameParents = new Set();
     // Retirer un contenu est un seul geste : le rideau d’une étape masquée se vérifie une fois, à la fin.
     const curtain = coverGuard(board.id, userId);
+    const newTexts = [];
+    const leftTexts = [];
     const write = () => items.map(({ op, proof, permit, verifiedRecovery = false, before, after }, index) => {
       const revision = board.revision + index + 1;
       const apply = () => {
         before?.();
         // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
         writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
-          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain });
+          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain, newTexts, leftTexts });
         if (op.object?.type === 'frame') restoredFrameParents.add(op.object.id);
         return after?.(revision);
       };
@@ -180,6 +191,7 @@ export function createScenePlacements({
     });
     const commits = gridIds.length ? withGridPermits(board.id, gridIds, write) : write();
     curtain?.check();
+    indexTexts(board.id, newTexts, leftTexts);
     if (commits.length) statement.updateRevision.run(commits.at(-1).revision, time, board.id);
     return commits;
   }
@@ -226,7 +238,7 @@ export function createScenePlacements({
     return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
   }
 
-  function undo(board, userId, { id, draftScope, previousId, restored }, charge) {
+  function undo(board, userId, { id, draftScope, previousId, restored }) {
     const repeated = statement.operationById.get(board.id, userId, id, draftScope, id);
     if (repeated) {
       const { proof } = written(repeated, id, 'undo');
@@ -235,34 +247,39 @@ export function createScenePlacements({
     }
     const first = statement.operationById.get(board.id, userId, previousId, draftScope, previousId);
     const { proof: { size, tags = [] } } = written(first, previousId, 'place');
-    charge(weight.get(board.id, first.revision, first.revision + size - 1).bytes);
+    const rows = placedOperations.all(board.id, first.revision, first.revision + size - 1);
+    const placements = Array.from({ length: size }, (_, index) => {
+      const { proof: placed, object: source } = written(rows[index], previousId, 'place');
+      if (rows[index].user_id !== userId || placed.index !== index) throw conflict();
+      return { placed, source };
+    });
+    const ids = placements.map(({ source }) => source.id);
+    const present = new Map(presentObjects.all(board.id, JSON.stringify(ids)).map(row => [row.id, row]));
+    const sidecarsOf = currentSidecars(board.id, ids);
     const targets = [];
-    for (let index = 0; index < size; index++) {
-      const row = statement.operationAtRevision.get(board.id, first.revision + index);
-      const { proof: placed, object: source } = written(row, previousId, 'place');
-      if (row.user_id !== userId || placed.index !== index) throw conflict();
+    for (const [index, { placed, source }] of placements.entries()) {
       const objectId = source.id;
-      const current = statement.objectById.get(board.id, objectId);
+      const current = present.get(objectId);
       // Déjà supprimé à la main : il ne reste rien à retirer.
-      if (!current || current.deleted) continue;
+      if (!current) continue;
       const object = JSON.parse(current.payload);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de ce contenu est verrouillé.');
       const generation = current.created_revision;
       // Supprimé puis rendu par quelqu’un d’autre, il n’appartient plus à cette pose.
       const returned = generation !== first.revision + index && statement.operationAtRevision.get(board.id, generation)?.user_id !== userId;
-      if (returned || !unchanged(source, object, restored.get(objectId)) || currentSidecars(board.id, object, generation) !== placed.sidecars) throw changed();
+      if (returned || !unchanged(source, object, restored.get(objectId)) || sidecarsOf(object, generation) !== placed.sidecars) throw changed();
       targets.push({ object, generation });
     }
     if (attached.get({ boardId: board.id, targets: JSON.stringify(targets.map(({ object }) => object.id)) })) throw referenced();
     requireUnreferenced(board.id, targets, referenced);
     // Un bulletin est secret : tout objet du vote en cours est refusé de même, qu’il ait reçu des voix ou non.
     if (inVote(board.id, targets.map(({ object }) => object.id))) throw votedOn();
-    const present = targets.map(({ object }) => object);
-    const gridIds = gridAreaIds(present.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), present);
+    const objects = targets.map(({ object }) => object);
+    const gridIds = gridAreaIds(objects.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), objects);
+    // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
+    textFormats.clear(board.id, targets.filter(({ object }) => object.type !== 'table').map(({ object, generation }) => ({ objectId: object.id, generation })));
     const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
-      // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
       if (object.type === 'table') tables.remove(board.id, object.id, generation);
-      else textFormats.write(board.id, object.id, generation, null);
       if (object.type === 'text') statement.clearTextBackground.run(board.id, object.id);
       return {
         op: { id: operationId(id, index), kind: 'delete', objectId: object.id, expectedCreatedRevision: generation },
@@ -279,14 +296,24 @@ export function createScenePlacements({
     authorize(boardId, userId, principal) {
       transaction(() => requireBoard(boardId, userId, principal), 'DEFERRED');
     },
-    /** `charge` compte ce que la demande fait relire, et refuse au-delà du volume admis. */
-    change(boardId, userId, command, principal, charge = () => {}) {
+    /** Ce que la demande fait relire, en octets, à compter avant de l’accepter ; zéro si elle doit être refusée ou répétée. */
+    rereads(boardId, userId, { action, id, draftScope, previousId }, principal) {
+      if (action !== 'undo') return 0;
+      return transaction(() => {
+        requireBoard(boardId, userId, principal);
+        if (statement.operationById.get(boardId, userId, id, draftScope, id)) return 0;
+        const first = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
+        const proof = first?.payload && JSON.parse(first.payload).scenePlacement;
+        return proof?.size ? weight.get(boardId, first.revision, first.revision + proof.size - 1).bytes ?? 0 : 0;
+      }, 'DEFERRED');
+    },
+    change(boardId, userId, command, principal) {
       return transaction(() => {
         const board = requireWriteBoard(boardId, userId, command.draftScope, principal);
         if (privateRound(boardId)) {
           throw new RequestError(409, 'scene_placement_private_round', 'Attendez la fin du mode privé pour poser ou retirer un contenu.');
         }
-        return command.action === 'place' ? place(board, userId, command) : undo(board, userId, command, charge);
+        return command.action === 'place' ? place(board, userId, command) : undo(board, userId, command);
       });
     },
   };
