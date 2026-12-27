@@ -8442,6 +8442,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (sizedByText(node, canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(node.id), mindMapNodeSize))) mindMapFits.current.set(node.id, { w: node.w, h: node.h });
   }, [canvasModule, sync, writtenAs]);
   const fitTextBox = useRef<(id: string) => void>(() => {});
+  /** Hauteur d’un paragraphe au changement de type, avec son texte d’alors : revenu à ce texte, il la reprend, et le changement s’annule encore. */
+  const convertedHeights = useRef(new Map<string, { h: number; text: string; format: string }>());
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
   const textsToRevise = useRef<TextRefusal[]>([]);
@@ -9168,7 +9170,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const object = sync.objects.get(id);
     if (isMindMapNode(object)) { fitMindMapNode(id); return; }
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
-    const height = canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
+    const converted = convertedHeights.current.get(id);
+    const height = converted?.text === object.text && converted.format === JSON.stringify(sync.richTextFormats.get(id) ?? null) ? converted.h
+      : canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
     if (Math.abs(height - object.h) <= 1) return;
     const patch = growText(object, height);
@@ -11825,6 +11829,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               || !Number.isSafeInteger(receipt.revision) || receipt.revision <= input.observedRevision;
           })) throw new Error(t('La conversion n’a pas pu être confirmée.'));
           conversionAttempt.current = undefined;
+          for (const { currentObject: { id, h, text = '' }, currentFormat, target } of inputs) {
+            if (target === 'text') convertedHeights.current.set(id, { h, text, format: JSON.stringify(currentFormat) });
+            else convertedHeights.current.delete(id);
+          }
           const entry: HistoryEntry = { order, afterRevision: Math.max(...receipts.map(({ revision }) => revision)), undo: [], redo: [], atomic: false,
             objectConversion: { draftScope: scope, ...(destination && { destination }), items: inputs.map(({ requestId, currentObject: { id, type }, target }) => ({
               requestId, objectId: id, proves: conversionProof(requestId, id), type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }),

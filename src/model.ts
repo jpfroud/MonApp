@@ -1,6 +1,7 @@
 import { serverText } from './i18n/text.ts';
 import type { MotionFrame } from './motions/object-motions';
 import type { MotionControl } from './motions/use-object-motions';
+import type { KeptText } from './typing/kept-typing';
 import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
@@ -813,7 +814,7 @@ export type CanvasPlacementSurface = {
   /**
    * Rouvre cet objet à la saisie avec un texte gardé d’une page fermée. Faux s’il ne peut pas s’y écrire ; rien tant que le tableau n’est pas prêt.
    */
-  resumeText: (id: string, text: string) => boolean | undefined;
+  resumeText: (id: string, text: string, kept?: Pick<KeptText, 'format' | 'savedFormat'>) => boolean | undefined;
   /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
   moving: () => ReadonlySet<string>;
   /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */

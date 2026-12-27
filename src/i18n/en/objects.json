@@ -241,6 +241,7 @@
   "Ce lien quitte Canevif et s’ouvre dans une nouvelle fenêtre.": "This link leaves Canevif and opens in a new window.",
   "Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.": "This name contains special letters that can imitate another site’s name.",
   "Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.": "This passage can’t be copied with its formatting. Try a shorter selection.",
+  "Ce passage ne peut pas être coupé avec sa mise en forme. Essayez une sélection plus courte.": "This passage can’t be cut with its formatting. Try a shorter selection.",
   "Ce post-it a déjà {limit} étiquettes, le maximum.": "This sticky note already has {limit} tags, the maximum.",
   "Ce post-it porte un croquis : il ne reçoit pas de texte.": "This sticky note holds a sketch, so it can’t hold text.",
   "Ce qui est tranché, ce qui reste ouvert": "What’s settled, what’s still open",
