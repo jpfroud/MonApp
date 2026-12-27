@@ -218,7 +218,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T114 [Lot 92](lots/92-essai-au-hasard.md) : essai au hasard rejouable ; douze défauts corrigés, surtout de l’historique et des verrous, pour la 1.0.2
 - [x] T116 [Lot 96](lots/96-entourage.md) : comptes, accueil, administrations, notifications, IA et exploitation regardés et corrigés
 - [x] T118 [Lot 95](lots/95-relecture-defensive.md) : table des droits jouée en entier, essais à grand nombre, corrections
-- [x] T118 [Lot 94](lots/94-usage-exigeant.md) : ateliers joués et écrans regardés comme une personne exigeante ; dix-neuf défauts corrigés
+- [x] T119 [Lot 94](lots/94-usage-exigeant.md) : ateliers joués et écrans regardés comme une personne exigeante ; dix-neuf défauts corrigés
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture
