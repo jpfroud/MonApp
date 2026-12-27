@@ -531,7 +531,7 @@ test('a removed image whose content the server lost blocks nothing once restored
     await expect(bar(member)).toBeVisible();
     await bring(member, 'paste', ['colle.png']);
     await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
-    await member.route('**/private-workshop/*', route => route.fulfill({ status: 404, json: { code: 'private_note_not_found', error: 'Note privée introuvable.' } }));
+    await member.route('**/private-workshop/*', route => route.fulfill({ status: 404, json: { code: 'private_note_not_found', error: 'Post-it privé introuvable.' } }));
     const lost = member.waitForResponse(response => response.status() === 404 && response.url().includes('/private-workshop/'));
     await member.reload();
     await lost;

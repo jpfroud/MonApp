@@ -37,7 +37,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
       await openBoardSearch(view);
       await view.locator('.outline-list').getByRole('button', { name: /^Évaluer les hypothèses/ }).click();
       await showObjectProperties(view, 'Étiquettes, liens et actions');
-      return view.getByRole('region', { name: 'Étiquettes de la note' });
+      return view.getByRole('region', { name: 'Étiquettes du post-it' });
     };
     const tags = await openNote(page);
     const peerTags = await openNote(peer);

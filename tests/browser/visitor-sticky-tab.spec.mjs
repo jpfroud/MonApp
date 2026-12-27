@@ -45,7 +45,7 @@ async function visit(browser, run, { text = 'Départ', list, paper, obstacle = f
 
 test('a guest chains three distinct sticky notes with Tab, as the field announces', async ({ browser }) => {
   await visit(browser, async ({ guest, field, source, scene, writes }) => {
-    await expect(field).toHaveAccessibleDescription(/Tab enregistre le post-it et ouvre le suivant/u);
+    await expect(field).toHaveAccessibleDescription(/Tab l’enregistre et ouvre le suivant/u);
     await field.fill('Première idée');
     await field.press('Tab');
     await expect(field).toHaveValue('');
@@ -171,7 +171,7 @@ test('a guest saves the source and cannot add the following note to a locked gri
     await field.fill('Texte confirmé');
     await field.press('End');
     await field.press('Tab');
-    await expect(guest.getByText('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.')).toBeVisible();
+    await expect(guest.getByText('Le post-it est enregistré. Le post-it suivant n’a pas pu être ouvert.')).toBeVisible();
     await expect(field).toHaveCount(0);
     const saved = await scene();
     expect(saved.revision).toBe(before.revision + 1);
@@ -205,7 +205,7 @@ test('in a grid of blank notes, Tab opens the next blank one: the second idea is
       await guest.keyboard.press('Tab');
     }
     // Plus aucune note vide : la dernière est gardée, et le clavier reste au tableau.
-    await expect(guest.getByText('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.')).toBeVisible();
+    await expect(guest.getByText('Le post-it est enregistré. Le post-it suivant n’a pas pu être ouvert.')).toBeVisible();
     expect(await guest.evaluate(() => Boolean(document.activeElement?.closest('.canevif-canvas')))).toBe(true);
     await expect.poll(async () => { const { objects } = await board.scene(); return notes.map(note => objects.find(object => object.id === note.id)?.text); })
       .toEqual(['Un concours', 'Déjà écrite', 'Une fanfare', 'Un film']);

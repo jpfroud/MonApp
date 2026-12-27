@@ -19,6 +19,22 @@ export function projectStickySketch(object: Pick<BoardObject, 'x' | 'y' | 'w' | 
   }))) ?? [];
 }
 
+/** Traits ajoutés à `before`, devenus des dessins à part, là où ils se voyaient sur le post-it. */
+export function strokesAsDrawings(note: BoardObject, before: StickySketch, strokes: StickySketch): BoardObject[] {
+  const known = new Set(before.map(stroke => JSON.stringify(stroke)));
+  const added = strokes.filter(stroke => stroke.length && !known.has(JSON.stringify(stroke)));
+  return projectStickySketch({ ...note, stickySketch: added }).map(line => {
+    const drawn = line.map(point => rotateShapePoint(note, point));
+    // Un simple point garde deux extrémités, à peine écartées : un dessin attend un tracé.
+    if (drawn.length === 1) drawn.push({ x: drawn[0].x + 0.1, y: drawn[0].y });
+    const x = Math.min(...drawn.map(point => point.x)), y = Math.min(...drawn.map(point => point.y));
+    return { id: crypto.randomUUID(), type: 'pen', text: '', x, y,
+      w: Math.max(1, ...drawn.map(point => point.x - x)), h: Math.max(1, ...drawn.map(point => point.y - y)),
+      points: drawn.map(point => ({ x: point.x - x, y: point.y - y })),
+      color: sketchInk(note), strokeWidth: Math.max(1, Math.round(stickySketchStrokeWidth(note.w, note.h))) };
+  });
+}
+
 export function boundSketchPoint(x: number, y: number, round = false): SketchPoint {
   const { coordinate } = stickySketchLimits;
   if (round) {

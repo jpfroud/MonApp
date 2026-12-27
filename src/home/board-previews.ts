@@ -133,8 +133,8 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
     const { objects, tagColors } = content;
     let state: PreviewState = {};
     if (objects.length) {
-      const [{ renderBoardSvg }] = await Promise.all([import('../board-svg'), loadPlacedIcons(objects, 2_000)]);
-      const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]), { tagColors });
+      const [{ renderBoardSvg }, { readHiddenSteps }] = await Promise.all([import('../board-svg'), import('../outline/step-label'), loadPlacedIcons(objects, 2_000)]);
+      const svg = renderBoardSvg(readHiddenSteps(objects).flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]), { tagColors });
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
     }

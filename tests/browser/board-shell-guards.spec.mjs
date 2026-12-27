@@ -166,7 +166,7 @@ test('un lien validé avant de refermer son panneau est appliqué sans reprendre
   await expect.poll(() => typeof release).toBe('function');
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
-  const size = bar.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+  const size = bar.getByRole('spinbutton', { name: 'Taille du texte du post-it', exact: true });
   await size.focus();
   release();
   await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();

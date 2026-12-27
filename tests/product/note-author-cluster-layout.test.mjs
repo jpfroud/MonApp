@@ -76,7 +76,7 @@ test('uses the operation budget without an additional author cap', () => {
   const untracked = Array.from({ length: 199 }, (_, index) => sticky(`unknown-${index}`));
   const oneGroup = plan(untracked, new Map());
   assert.deepEqual(oneGroup.groups.map(({ kind, noteCount }) => [kind, noteCount]), [['unknown', 199]]);
-  assert.throws(() => plan([...untracked, sticky('excess')], new Map()), /2 et 199 notes/u);
+  assert.throws(() => plan([...untracked, sticky('excess')], new Map()), /2 et 199 post-it/u);
 });
 
 test('rejects colliding ids, non-root notes, invalid attribution and unrepresentable placement', () => {

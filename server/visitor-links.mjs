@@ -1340,7 +1340,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           commit: { boardId: session.id, op: broadcast, revision, userId: author }, textFormat };
       });
       if (result.historyConflict) {
-        throw new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+        throw new RequestError(409, 'visitor_history_conflict', 'Le post-it a changé depuis cette contribution.');
       }
       if (result.noteRecoveryExpired) {
         throw new RequestError(409, 'visitor_note_removal_unavailable', 'Ce post-it ne peut plus être récupéré.');

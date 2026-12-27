@@ -6,7 +6,7 @@ test.beforeEach(({ page }) => withoutGuides(page));
 
 const actionLabel = 'Regrouper dans une zone';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const dialogOf = page => page.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
+const dialogOf = page => page.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
 const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true });
 const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu de la zone', exact: true });
 const confirmOf = dialog => button(dialog, 'Créer la zone');
@@ -144,7 +144,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     await button(await showSelectionProperties(editor), actionLabel).click();
     const dialog = dialogOf(editor);
     const title = titleOf(dialog);
-    await expect(title).toHaveValue('Notes regroupées');
+    await expect(title).toHaveValue('Post-it regroupés');
     await expect(title).toBeFocused();
     await expect(confirmOf(dialog)).toHaveCount(0);
     const name = '  Idées à explorer  ';

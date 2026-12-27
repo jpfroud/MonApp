@@ -42,7 +42,7 @@ export const latePrivateWriting = error => refusals.has(error.code) ? new Reques
   'Le mode privé est terminé : ce texte, écrit pendant qu’il durait, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.') : error;
 
 export const preparedPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
-  'Le mode privé est en cours : vos notes préparées restent privées. Révélez-les quand il sera terminé.');
+  'Le mode privé est en cours : vos post-it préparés restent privés. Révélez-les quand il sera terminé.');
 
 export const imagePrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Les images se posent après le mode privé. Celle-ci n’a pas été montrée aux autres.');

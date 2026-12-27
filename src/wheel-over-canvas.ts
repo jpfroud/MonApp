@@ -1,5 +1,5 @@
 /** Champs et tableaux posés sur le canevas : la molette y fait avancer le tableau, comme à côté. */
-const boardContent = '.canevif-canvas__editor, .table-cells, .dynamic-table';
+const boardContent = '.canevif-canvas__editor, .table-cells, .dynamic-table, .table-tools__line';
 
 /** Un champ ou une liste qui défile garde la molette, même arrivé au bout. */
 function scrolls(from: Element, root: Element, event: WheelEvent) {

@@ -124,7 +124,7 @@ function AvailableComparison({ access, objects, describe, savedFormats, savedSha
     <button className="button button-secondary" type="button" ref={compareButton} disabled={restoring} onClick={compare}>
       {result ? t('Recalculer la comparaison') : t('Comparer au tableau actuel')}
     </button>
-    {restored && <p className="field-hint" role="status">{t('Texte de la note rétabli.')}</p>}
+    {restored && <p className="field-hint" role="status">{t('Texte du post-it rétabli.')}</p>}
     {unavailable && <p className="field-hint" role="status">{t('La scène confirmée est momentanément indisponible.')}</p>}
     {result && <>
       <p className="field-hint" role="status">{t('Révision comparée {revision}', { revision: result.revision })}
@@ -153,7 +153,7 @@ function AvailableComparison({ access, objects, describe, savedFormats, savedSha
                     expectedText: expectedNoteText, ...(expectedNoteFormat !== undefined && { expectedTextFormat: expectedNoteFormat }) });
                 }}>{t('Rétablir le texte')}</button>
                 {restoration?.objectId === id && <div role="group" aria-label={t('Confirmer le rétablissement du texte')}>
-                  <p className="field-hint">{t('Rétablir le texte de cette note depuis la version enregistrée ?')}</p>
+                  <p className="field-hint">{t('Rétablir le texte de ce post-it depuis la version enregistrée ?')}</p>
                   <button className="button button-secondary" type="button" disabled={restoring} autoFocus onClick={() => {
                     setRestoration(undefined);
                     trigger.current?.focus();

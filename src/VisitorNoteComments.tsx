@@ -237,7 +237,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
     onCancel={event => { event.preventDefault(); close(); }}>
     <div className="dialog-content">
       <div className="dialog-heading">
-        <h2 id={heading}>{t('Commentaires de la note')}</h2>
+        <h2 id={heading}>{t('Commentaires du post-it')}</h2>
         <button type="button" className="button button-secondary" onClick={close}>{t('Fermer les commentaires')}</button>
       </div>
       {shown?.comments.length ? <ul className="visitor-note-comment-list">

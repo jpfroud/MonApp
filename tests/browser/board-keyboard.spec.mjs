@@ -252,7 +252,7 @@ test('Escape cancels a move being placed before it gives all kinds back', async 
   const { canvas, saved } = await openBoard(page, [note]);
   await canvas.press('Alt+ArrowDown');
   await canvas.press('Alt+ArrowRight');
-  await page.locator('.object-bar').getByRole('button', { name: 'Déplacer la note', exact: true }).press('Enter');
+  await page.locator('.object-bar').getByRole('button', { name: 'Déplacer le post-it', exact: true }).press('Enter');
   const waiting = page.getByText('Indiquez la nouvelle position', { exact: false });
   await expect(waiting).toBeVisible();
   const chip = page.getByTestId('walked-kind');

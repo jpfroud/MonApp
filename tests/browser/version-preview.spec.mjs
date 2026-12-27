@@ -129,7 +129,7 @@ test('the private version preview paints the saved range formatting', async ({ p
   ]);
   expect(restored.status()).toBe(200);
   expect(restored.request().postDataJSON().expectedTextFormat).toEqual(updated);
-  await expect(dialog.getByText('Texte de la note rétabli.')).toBeVisible();
+  await expect(dialog.getByText('Texte du post-it rétabli.')).toBeVisible();
 });
 
 test('a private version paints a saved ellipse label and reports when shape styles cannot be compared', async ({ page }) => {

@@ -1025,6 +1025,10 @@ export interface CanvasProps {
     saving: boolean;
     isCurrent: () => boolean;
     finish: (strokes?: StickySketch | null) => Promise<void>;
+    /** Dernier état du croquis, trait en cours compris, quand il se referme. */
+    left: (strokes: StickySketch) => void;
+    /** Le croquis a changé depuis son ouverture. */
+    touched: () => void;
     cancel: () => void;
   };
   notePlacement?: BoardObject;

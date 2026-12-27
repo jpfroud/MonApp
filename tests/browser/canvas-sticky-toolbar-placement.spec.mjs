@@ -121,7 +121,7 @@ test.describe('format du texte en portrait tactile', () => {
       await canvas.tap({ position });
       const toolbar = page.locator('.canevif-canvas__selection-toolbar');
       const fontSize = toolbar.getByRole('group', { name: 'Taille du texte', exact: true });
-      const move = button(toolbar, 'Déplacer la note');
+      const move = button(toolbar, 'Déplacer le post-it');
       await expect.poll(async () => {
         const [size, handle] = await Promise.all([fontSize.boundingBox(), move.boundingBox()]);
         return size && handle && size.y < handle.y + handle.height && handle.y < size.y + size.height;

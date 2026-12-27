@@ -72,10 +72,10 @@ test('groups notes sharing a keyword and restores their original identities and 
 
     await owner.getByTestId('board-canvas').press('Control+a');
     await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
-    const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-    const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
+    const dialog = owner.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
+    const mode = dialog.getByRole('combobox', { name: 'Répartition des post-it', exact: true });
     await expect(mode).toHaveValue('manual');
-    await expect(dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true })).toHaveValue('Notes regroupées');
+    await expect(dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true })).toHaveValue('Post-it regroupés');
     await mode.selectOption({ label: 'Par mots-clés' });
     const confirm = button(dialog, 'Créer les zones');
     await expect(confirm).toHaveCount(0);
@@ -98,7 +98,7 @@ test('groups notes sharing a keyword and restores their original identities and 
     await expect(preview.getByRole('heading')).toBeFocused();
     await expect(preview.getByText(keywordGroup.frame.text, { exact: true })).toBeVisible();
     await expect(preview.getByText('Aucun mot-clé commun', { exact: true })).toBeVisible();
-    await expect(preview.getByText('2 notes', { exact: true })).toHaveCount(2);
+    await expect(preview.getByText('2 post-it', { exact: true })).toHaveCount(2);
     expect(await scene()).toEqual(original);
     expect(events).toEqual([]);
 

@@ -159,7 +159,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     expect(Math.abs(point.x - insertion.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(point.y - insertion.y)).toBeLessThanOrEqual(1);
     await page.touchscreen.tap(point.x, point.y);
-    await button(page, 'Plus d’actions pour la note').tap();
+    await button(page, 'Plus d’actions pour le post-it').tap();
     const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     await actions.getByRole('menuitem', { name: 'Informations', exact: true }).tap();
     await actions.getByRole('menuitem', { name: 'Propriétés', exact: true }).tap();

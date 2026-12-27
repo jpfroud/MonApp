@@ -191,7 +191,7 @@ test('a pending sticky save cannot add a note when a member locks its source bef
     expect(box).toBeTruthy();
     await ownerCanvas.click({ position: { x: Math.round(box.width / 2 + board.note.x + board.note.w / 2),
       y: Math.round(box.height / 2 + board.note.y + board.note.h / 2) } });
-    await button(page, 'Verrouiller la note').click();
+    await button(page, 'Verrouiller le post-it').click();
     await expect.poll(async () => (await snapshot(page, board)).objects).toEqual([{ ...before.objects[0], locked: true }]);
     const locked = await snapshot(page, board);
     held.release();

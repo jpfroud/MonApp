@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Point } from './model';
+import { holdsBoardFocus } from './typing/typed-keys';
 
 export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export type PlacementBox = Point & {
@@ -91,7 +92,11 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
       onMouseDown(event: MouseEvent<HTMLButtonElement>) {
         if (event.button === 0) event.preventDefault();
       },
-      onBlur: cancel,
+      onBlur(event: FocusEvent<HTMLButtonElement>) {
+        // Le tableau reprend le curseur quand une création se termine : le geste commencé depuis continue, et Échap l’abandonne encore.
+        if (drag.current && holdsBoardFocus(event.relatedTarget)) event.currentTarget.focus({ preventScroll: true, focusVisible: false });
+        else cancel();
+      },
       onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(own)),
       onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(own)),
       onLostPointerCapture: cancel,

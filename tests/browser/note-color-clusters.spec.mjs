@@ -85,8 +85,8 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
 
     await editor.getByTestId('board-canvas').press('Control+a');
     await button(await showSelectionProperties(editor), 'Regrouper dans une zone').click();
-    const dialog = editor.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-    const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
+    const dialog = editor.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
+    const mode = dialog.getByRole('combobox', { name: 'Répartition des post-it', exact: true });
     const previewButton = button(dialog, 'Prévisualiser le regroupement');
     const apply = button(dialog, 'Créer les zones');
     await expect(mode).toHaveValue('manual');
@@ -97,8 +97,8 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     expect(new Map(initial.data.preview.groups.map(group => [group.color, group.noteCount]))).toEqual(new Map([[turquoise, 2], [yellow, 1]]));
     const preview = dialog.getByRole('region', { name: 'Aperçu des zones', exact: true });
     await expect(preview.getByRole('heading', { name: 'Aperçu des zones', exact: true })).toBeFocused();
-    await expect(preview.getByText('2 notes', { exact: true })).toBeVisible();
-    await expect(preview.getByText('1 note', { exact: true })).toBeVisible();
+    await expect(preview.getByText('2 post-it', { exact: true })).toBeVisible();
+    await expect(preview.getByText('1 post-it', { exact: true })).toBeVisible();
     const names = new Map([[turquoise, 'Préparation et idées'], [yellow, 'Retours à réunir']]);
     for (const [color, title] of names) {
       await preview.getByRole('textbox', { name: new RegExp(`^Titre pour la couleur ${color}\\b`, 'u') }).fill(` ${title} `);

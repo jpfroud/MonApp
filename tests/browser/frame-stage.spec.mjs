@@ -5,7 +5,7 @@ import { grantByApi, openBoardSearch, registerByApi, selectFromSearch, openExpor
 
 const preparation = 'Préparer une révélation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const note = (view, number) => view.getByRole('textbox', { name: `Note ${number}`, exact: true });
+const note = (view, number) => view.getByRole('textbox', { name: `Post-it ${number}`, exact: true });
 const reveal = view => button(view, 'Révéler sur le tableau');
 const outlineText = (view, text) => view.locator('.outline-list').getByText(text, { exact: true });
 
@@ -35,13 +35,13 @@ async function openPreparation(view, frame) {
   const properties = await showObjectProperties(view, 'Animation et présentation');
   await button(properties, preparation).click();
   const dialog = view.getByRole('dialog', { name: preparation, exact: true });
-  await expect(button(dialog, 'Ajouter une note privée')).toBeEnabled();
+  await expect(button(dialog, 'Ajouter un post-it privé')).toBeEnabled();
   return dialog;
 }
 
 async function saveNotes(dialog, texts) {
   for (const [index, text] of texts.entries()) {
-    await button(dialog, 'Ajouter une note privée').click();
+    await button(dialog, 'Ajouter un post-it privé').click();
     await note(dialog, index + 1).fill(text);
   }
   await button(dialog, 'Enregistrer la préparation').click();

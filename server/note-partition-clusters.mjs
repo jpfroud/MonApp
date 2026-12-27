@@ -61,7 +61,7 @@ export function createNotePartitionClusterCommands(receipts, {
     const operations = [...created.map(object => ({ id: randomUUID(), kind: 'create', object })), ...updates];
     const commits = clusterCommits(operations, userId, board.revision + 1);
     if (Buffer.byteLength(JSON.stringify({ type: 'ops', operations: commits })) > atomicLifecycleMessageLimit) {
-      throw new RequestError(413, 'note_tag_cluster_too_large', 'Le lot de notes est trop volumineux. Réduisez la sélection.');
+      throw new RequestError(413, 'note_tag_cluster_too_large', 'Le lot de post-it est trop volumineux. Réduisez la sélection.');
     }
     if (plan.copies.length) {
       const positionGrowth = updates.reduce((bytes, { objectId, patch }) => {

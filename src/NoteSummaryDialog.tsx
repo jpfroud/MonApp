@@ -24,13 +24,13 @@ export default function NoteSummaryDialog({ notes, canRefresh, onRefresh, onSour
   }, [canRefresh, summary]);
 
   return <section className="note-summary" aria-labelledby={title}>
-    <h3 ref={heading} id={title} tabIndex={-1}>{notes ? t('Extraits des notes sélectionnées') : t('Aperçu à recalculer')}</h3>
+    <h3 ref={heading} id={title} tabIndex={-1}>{notes ? t('Extraits des post-it sélectionnés') : t('Aperçu à recalculer')}</h3>
     {!summary && <div>
-      <p className="field-hint" role="status">{canRefresh ? t('Une note a changé depuis le calcul de l’aperçu.')
-        : t('La sélection a changé ou se synchronise. Attendez la synchronisation ou sélectionnez de nouveau les notes.')}</p>
+      <p className="field-hint" role="status">{canRefresh ? t('Un post-it a changé depuis le calcul de l’aperçu.')
+        : t('La sélection a changé ou se synchronise. Attendez la synchronisation ou sélectionnez de nouveau les post-it.')}</p>
       <button ref={refresh} className="button button-secondary" type="button" disabled={!canRefresh} onClick={onRefresh}>{t('Recalculer l’aperçu')}</button>
     </div>}
-    {summary && <p className="field-hint">{plural(cited, 'Aperçu calculé dans ce navigateur. 1 note citée sur {count}.', 'Aperçu calculé dans ce navigateur. {cited} notes citées sur {count}.', { cited, count })}</p>}
+    {summary && <p className="field-hint">{plural(cited, 'Aperçu calculé dans ce navigateur. 1 post-it cité sur {count}.', 'Aperçu calculé dans ce navigateur. {cited} post-it cités sur {count}.', { cited, count })}</p>}
     {!!summary?.keywords.length && <p className="field-hint note-summary-keywords"><strong>{t('Mots-clés communs')}</strong> {summary.keywords.join(' · ')}</p>}
     {summary && !summary.excerpts.length && <p className="field-hint">{t('La sélection ne contient aucun texte à citer.')}</p>}
     {!!summary?.excerpts.length && <ol aria-label={t('Extraits et sources')}>
@@ -38,7 +38,7 @@ export default function NoteSummaryDialog({ notes, canRefresh, onRefresh, onSour
         <blockquote>{excerpt.text}</blockquote>
         <div className="note-summary-sources">
           {excerpt.sourceIds.map(id => <button key={id} type="button" className="text-button"
-            aria-label={t('Aller à la note source {number}', { number: numbers.get(id) ?? '' })} onClick={() => onSource(id)}>{t('Note {number}', { number: numbers.get(id) ?? '' })}</button>)}
+            aria-label={t('Aller au post-it source {number}', { number: numbers.get(id) ?? '' })} onClick={() => onSource(id)}>{t('Post-it {number}', { number: numbers.get(id) ?? '' })}</button>)}
         </div>
       </li>)}
     </ol>}

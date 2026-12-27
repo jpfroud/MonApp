@@ -29,7 +29,8 @@ type TypingSurface = {
 };
 
 /** Frappe gardée pendant que la saisie `from` s’enregistre. `open` ouvre la suivante ; absent si elle s’ouvre d’elle-même. */
-type Ahead = { from: string; to?: string; text?: string; open?: () => boolean };
+/** `wanted` : objet que `open` ouvrira ; la frappe destinée à un autre ne le rejoint pas. */
+type Ahead = { from: string; to?: string; text?: string; open?: () => boolean; wanted?: string };
 
 /** Touches gardées avec la frappe, puis rejouées dans la saisie qui suit. */
 const replayedKeys = new Map([['\t', 'Tab'], ['\v', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape'], [' ', 'Space']]);
@@ -41,7 +42,7 @@ type TypingControl = {
   rest: () => void;
   write: (event: KeyboardEvent) => boolean;
   release: () => void;
-  afterSave: (open: () => boolean) => void;
+  afterSave: (open: () => boolean, wanted?: string) => void;
 };
 const idle: TypingControl = { composing: () => false, follows: () => false, await: () => undefined, rest: () => undefined, write: () => false, release: () => undefined, afterSave: () => undefined };
 
@@ -125,10 +126,10 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     const lose = () => {
       const kept = ahead;
       ahead = undefined;
-      if (kept?.text || kept?.open && !kept.to) latest.current.refuse(kept.text && plainAhead(kept.text));
+      if (kept?.text || kept?.open && !kept.to && !kept.wanted) latest.current.refuse(kept.text && plainAhead(kept.text));
     };
     /** Frappe déjà gardée pour cette même suite. Une note demandée entre-temps passe avant l’objet sélectionné. */
-    const startedAhead = (from: string, to?: string | null) => ahead?.from === from && (ahead.to === to || ahead.open && !ahead.to) ? ahead : undefined;
+    const startedAhead = (from: string, to?: string | null) => ahead?.from === from && (ahead.to === to || ahead.open && !ahead.to && (!ahead.wanted || !to || ahead.wanted === to)) ? ahead : undefined;
     const hold = (from: string, to: string | null | undefined, text: string) => {
       const started = startedAhead(from, to);
       if (!started) lose();
@@ -239,13 +240,13 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (to && !text) return;
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
       // Un croquis dit lui-même pourquoi il ne prend pas la frappe.
-      else if ((text || openNext && !to) && !(to && latest.current.target() === to && latest.current.closed())) latest.current.refuse(text && plainAhead(text));
+      else if ((text || openNext && !to && !kept.wanted) && !(to && latest.current.target() === to && latest.current.closed())) latest.current.refuse(text && plainAhead(text));
       if (!ahead) leaveNext();
     };
-    const afterSave = (openNext: () => boolean) => {
+    const afterSave = (openNext: () => boolean, wanted?: string) => {
       const edited = latest.current.edited();
       if (ahead?.text) lose();
-      if (edited?.saving) ahead = { from: edited.id, open: openNext };
+      if (edited?.saving) ahead = { from: edited.id, open: openNext, wanted };
       else if (edited) latest.current.refuse();
     };
 
@@ -476,6 +477,6 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     follows: () => control.current.follows(),
     write: (event: KeyboardEvent) => control.current.write(event),
     /** Reprend un geste quand la saisie en cours sera enregistrée, ou dit qu’elle reste ouverte. */
-    afterSave: (open: () => boolean) => control.current.afterSave(open),
+    afterSave: (open: () => boolean, wanted?: string) => control.current.afterSave(open, wanted),
   };
 }

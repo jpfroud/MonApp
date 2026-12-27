@@ -65,7 +65,7 @@ async function assertDropPosition({ page, browser, baseURL }, type) {
     let from = objectPoint;
     if (type === 'sticky') {
       await page.mouse.click(objectPoint.x, objectPoint.y);
-      const handle = page.getByRole('button', { name: 'Déplacer la note', exact: true });
+      const handle = page.getByRole('button', { name: 'Déplacer le post-it', exact: true });
       await expect(handle).toBeVisible();
       const knob = await handle.boundingBox();
       from = { x: knob.x + knob.width / 2, y: knob.y + knob.height / 2 };

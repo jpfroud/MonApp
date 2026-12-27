@@ -707,7 +707,7 @@
   "Réessayer l’import": "Try the import again",
   "Résultat de l’import": "Import result",
   "Rétablir le texte": "Restore text",
-  "Rétablir le texte de cette note depuis la version enregistrée ?": "Restore this note’s text from the saved version?",
+  "Rétablir le texte de ce post-it depuis la version enregistrée ?": "Restore this sticky note’s text from the saved version?",
   "Rétablissement…": "Restoring text…",
   "Révision comparée {revision}": "Compared revision {revision}",
   "Révision {revision}": "Revision {revision}",
@@ -766,7 +766,7 @@
   "Taille": "Size",
   "Taille réelle": "Actual size",
   "Texte OpenDocument": "OpenDocument text",
-  "Texte de la note rétabli.": "The note’s text was restored.",
+  "Texte du post-it rétabli.": "The sticky note’s text was restored.",
   "Texte trop long pour un tableau": "Text too long for a table",
   "Titres, intertitres et paragraphes. 2 Mio maximum.": "Headings, subheadings and paragraphs. 2 MB maximum.",
   "Tout choisir": "Select all",
@@ -1101,5 +1101,9 @@
   "Événement de début": "Start event",
   "Événement de fin": "End event",
   "Événement intermédiaire": "Intermediate event",
-  "Événement temporisé": "Timer event"
+  "Événement temporisé": "Timer event",
+  "{count} note | {count} notes": {
+    "one": "{count} note",
+    "other": "{count} notes"
+  }
 }

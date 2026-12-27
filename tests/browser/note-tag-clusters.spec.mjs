@@ -77,8 +77,8 @@ test('groups a multi-tag note with one copy and restores both original notes thr
 
     await owner.getByTestId('board-canvas').press('Control+a');
     await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
-    const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-    await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par étiquette' });
+    const dialog = owner.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
+    await dialog.getByRole('combobox', { name: 'Répartition des post-it', exact: true }).selectOption({ label: 'Par étiquette' });
     const confirm = button(dialog, 'Créer les zones et les copies');
     await expect(confirm).toHaveCount(0);
     const prepared = await submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
@@ -96,7 +96,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     await expect(preview.getByRole('listitem')).toHaveCount(3);
     await expect(preview.getByText('Sans étiquette', { exact: true })).toBeVisible();
     await expect(preview.getByRole('listitem').filter({ hasText: 'Zèbre' })).toContainText('1 copie');
-    await expect(preview.locator('dl')).toHaveText(/Notes d’origine déplacées\s*2\s*Copies à créer\s*1/u);
+    await expect(preview.locator('dl')).toHaveText(/Post-it d’origine déplacés\s*2\s*Copies à créer\s*1/u);
     expect(await scene()).toEqual(original);
     expect(events).toEqual([]);
 

@@ -373,7 +373,7 @@ test.describe('server answers', () => {
       await page.getByRole('menuitem', { name: 'Retirer de l’espace', exact: true }).click();
       const removal = page.getByRole('dialog');
       await expect(removal).toContainText('possède 2 tableaux et 1 tableau archivé');
-      await expect(removal).toContainText('Les notes préparées en privé dans un tableau seront effacées.');
+      await expect(removal).toContainText('Les post-it préparés en privé dans un tableau seront effacés.');
       await expect(button(removal, 'Retirer et transmettre')).toBeEnabled();
       await page.keyboard.press('Escape');
 

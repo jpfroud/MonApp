@@ -200,7 +200,7 @@ test('formatting follows the painted selection and stays out of inline editing a
   const lockLabel = 'Options de verrouillage';
   const lockOptions = toolbar.getByRole('button', { name: lockLabel, exact: true });
   const lockMenu = page.getByRole('menu', { name: lockLabel, exact: true });
-  const place = toolbar.getByRole('button', { name: 'Déplacer la note', exact: true });
+  const place = toolbar.getByRole('button', { name: 'Déplacer le post-it', exact: true });
   const cancelPlacement = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
   await expect(lockOptions).toBeEnabled();
   const commands = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -344,7 +344,7 @@ test('a concurrent edit or same-ID replacement ends two-step placement before th
   const canvas = await openBoard(page, boardId);
   const source = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + note.h / 2 });
   const drop = await screenPoint(canvas, { x: 185, y: 120 });
-  const place = formatting(page).getByRole('button', { name: 'Déplacer la note', exact: true });
+  const place = formatting(page).getByRole('button', { name: 'Déplacer le post-it', exact: true });
   const cancel = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
   const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'canevif_session');
   expect(session).toBeTruthy();

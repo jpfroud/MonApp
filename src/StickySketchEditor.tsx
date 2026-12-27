@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { stickySketchLimits, type SketchPoint, type StickySketch } from '../server/sticky-sketch.mjs';
 import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject } from './model';
@@ -9,10 +9,13 @@ import { t } from './i18n/text.ts';
 const { coordinate } = stickySketchLimits;
 const middle = coordinate / 2;
 
-export function StickySketchEditor({ note, save, close }: {
+export function StickySketchEditor({ note, save, close, left, touched }: {
   note: BoardObject;
   save: (draft: StickySketch | null) => Promise<string | undefined>;
   close: () => void;
+  /** Dernier état du croquis, trait en cours compris, quand l’éditeur disparaît. */
+  left: (strokes: StickySketch) => void;
+  touched: () => void;
 }) {
   const [sketch, setSketch] = useState<StickySketch>(note.stickySketch ?? []);
   const [tool, setTool] = useState<'pencil' | 'eraser'>('pencil');
@@ -28,6 +31,13 @@ export function StickySketchEditor({ note, save, close }: {
   const clip = useId();
   const round = roundedSticky(note);
   const changed = JSON.stringify(sketch) !== JSON.stringify(note.stickySketch ?? []);
+  const last = useRef({ sketch, left });
+  useLayoutEffect(() => { last.current = { sketch, left }; });
+  useLayoutEffect(() => { if (changed || workingStroke.length) touched(); });
+  useLayoutEffect(() => () => {
+    const { sketch, left } = last.current;
+    left(stroke.current.length ? [...sketch, stroke.current] : sketch);
+  }, []);
 
   function draw(point: SketchPoint) {
     const next = appendStickySketchPoint(sketch, stroke.current, point);

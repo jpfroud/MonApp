@@ -432,7 +432,7 @@ export function createVersions(db, {
           const version = versionForBoard(boardId, versionId);
           const objects = JSON.parse(version.snapshot);
           const note = objects.find(object => object.id === input.objectId && object.type === 'sticky');
-          if (!note) throw new RequestError(404, 'version_note_not_found', 'Cette note n’est pas présente dans la version.');
+          if (!note) throw new RequestError(404, 'version_note_not_found', 'Ce post-it n’est pas présent dans la version.');
           const richText = versionRichText(boardId, version, objects).find(entry => entry.objectId === note.id);
           return { text: note.text ?? '', format: richText?.format ?? null, revision: version.revision };
         });

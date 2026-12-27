@@ -161,3 +161,24 @@ test('sans image déjà posée, glisser « Images » ouvre le panneau pour en ch
   await expect(button(toolbar(page), 'Images')).toHaveAttribute('aria-expanded', 'false');
   await expect(button(toolbar(page), 'Images')).toBeFocused();
 });
+
+test('le tableau qui reprend le curseur pendant le geste ne l’annule pas ; Échap, encore', async ({ page }) => {
+  const { objects, at } = await open(page);
+  const steal = () => canvas(page).evaluate(surface => surface.focus());
+  const box = await button(toolbar(page), 'Post-it (N)').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await steal();
+  await page.mouse.move(at(-180, 90).x, at(-180, 90).y, { steps: 5 });
+  await steal();
+  await drop(page, at(-180, 90), [160, 160]);
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  await page.keyboard.press('Escape');
+  await pull(page, 'Post-it (N)', at(200, 90));
+  await steal();
+  await expect(preview(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview(page)).toHaveCount(0);
+  await page.mouse.up();
+  expect(await objects()).toHaveLength(1);
+});

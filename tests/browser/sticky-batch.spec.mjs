@@ -12,7 +12,7 @@ async function openBatch(page, input = 'click') {
 }
 const dialogOf = page => page.getByRole('dialog', { name: batchLabel, exact: true });
 const editorOf = dialog => dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true });
-const submit = dialog => button(dialog, 'Créer les notes');
+const submit = dialog => button(dialog, 'Créer les post-it');
 const statusOf = page => page.locator('#connection-status');
 const notesOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const paletteLabel = 'Actions';
@@ -107,13 +107,13 @@ test('an editor previews notes before creating one atomic batch and a reader rec
     await expect(input).toHaveValue(wrong);
     await expect(dialog.getByRole('alert')).toContainText('La ligne 2 dépasse 600 caractères');
     await expect(submit(dialog)).toBeDisabled();
-    await expect(dialog.getByRole('list', { name: 'Aperçu des notes', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('list', { name: 'Aperçu des post-it', exact: true })).toHaveCount(0);
 
     const notes = ['Choisir le cap', 'Comparer les options 🌿', 'Retour client'];
     const lines = `  ${notes[0]}  \n\n${notes[1]}\u2028 ${notes[2]} `;
     await input.fill(lines);
-    await expect(dialog.getByRole('status')).toHaveText('3 notes à créer');
-    const preview = dialog.getByRole('list', { name: 'Aperçu des notes', exact: true });
+    await expect(dialog.getByRole('status')).toHaveText('3 post-it à créer');
+    const preview = dialog.getByRole('list', { name: 'Aperçu des post-it', exact: true });
     await expect(preview.getByRole('listitem')).toHaveText(notes);
     expect(editorWire.writes).toEqual([]);
     expect(readerWire.committed).toEqual([]);
@@ -245,7 +245,7 @@ test('the form keeps its draft after a refusal and a committed retry replays aft
   expect(commits).toEqual([]);
 
   await submit(dialog).click();
-  await expect(dialog.getByText('Création des notes en cours…', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Création des post-it en cours…', { exact: true })).toBeVisible();
   await expect(editorOf(dialog)).toHaveValue(draft);
   await expect.poll(() => commits.length).toBe(1);
   expect(sends.map(send => send.socket)).toEqual([1]);
@@ -313,10 +313,10 @@ test('spreadsheet cells keep their original grid slots and literal text in one d
     await sheet.fill(tsv);
     await format.selectOption('lines');
     await expect(editorOf(dialog)).toHaveValue(lineDraft);
-    await expect(dialog.getByRole('list', { name: 'Aperçu des notes', exact: true }).getByRole('listitem')).toHaveText(lineDraft.split('\n'));
+    await expect(dialog.getByRole('list', { name: 'Aperçu des post-it', exact: true }).getByRole('listitem')).toHaveText(lineDraft.split('\n'));
     await format.selectOption('cells');
     await expect(sheet).toHaveValue(tsv.replaceAll('\r\n', '\n'));
-    await expect(dialog.getByRole('status')).toHaveText('4 notes à créer');
+    await expect(dialog.getByRole('status')).toHaveText('4 post-it à créer');
     await expect(dialog.getByText('3 lignes × 4 colonnes', { exact: true })).toBeVisible();
     const items = cellPreview.getByRole('listitem');
     await expect(items).toHaveCount(cells.length);

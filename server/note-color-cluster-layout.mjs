@@ -22,26 +22,26 @@ function colorKey(fill) {
 
 function classifyNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   const byColor = new Map();
   const ids = new Set();
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky' || note.groupId != null) {
-      throw invalid('Sélectionnez des notes hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it hors des groupes existants.');
     }
     const { id, x, y, w, h, locked, fill } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }), fill: note.fill ?? note.color ?? defaultFill });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
+    if (ids.has(id)) throw invalid('Les identifiants des post-it doivent être distincts.');
     ids.add(id);
     const key = colorKey(fill);
     if (!byColor.has(key)) byColor.set(key, []);
     byColor.get(key).push({ id, x, y, w, h, parentId: note.frameParentId ?? null });
   }
   if (byColor.size < 2 || byColor.size > maximumColors) {
-    throw invalid(phrase('Sélectionnez des notes de 2 à {max} couleurs.', { max: maximumColors }));
+    throw invalid(phrase('Sélectionnez des post-it de 2 à {max} couleurs.', { max: maximumColors }));
   }
   if (notes.length + byColor.size > maximumOperations) {
     throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
@@ -74,7 +74,7 @@ export function planNoteColorClusters(notes, options) {
   const titles = titlesByColor(input.titles, classified.groups);
   const placements = placeClusterFrames(classified.groups.map(([color, members]) => ({ color, members })), ({ color }) => {
     const id = `color-cluster-${digest([requestId, color])}`;
-    if (classified.ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
+    if (classified.ids.has(id)) throw invalid('La zone et les post-it doivent avoir des identifiants distincts.');
     return id;
   }, ({ color }) => titles.get(color));
   const groups = [];

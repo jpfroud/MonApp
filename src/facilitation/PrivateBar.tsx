@@ -85,7 +85,7 @@ function PrivateList({ mode, getCenter }: { mode: PrivateMode; getCenter: () => 
 
 /** Ce qui n’est pas parti pendant la manche. Ce texte n’existe plus qu’ici : une copie refusée le montre, au lieu de se taire. */
 function UnsavedBar({ mode, active }: { mode: PrivateMode; active: boolean }) {
-  const { texts, removals, drawings } = mode.unsaved;
+  const { texts, removals } = mode.unsaved;
   const text = texts.join('\n\n');
   const [attempt, setAttempt] = useState<{ text: string; copied: boolean }>();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -102,8 +102,7 @@ function UnsavedBar({ mode, active }: { mode: PrivateMode; active: boolean }) {
     <VenetianMask size={20} aria-hidden="true"/>
     <p role="alert"><strong>{writing ? t('À vérifier avant de continuer') : active ? t('Vous ne pouvez plus écrire') : t('Le mode privé est terminé')}</strong>
       {texts.length > 0 && <span>{plural(texts.length, 'Texte non confirmé : {count} objet. Regardez le tableau avant de le reposer.', 'Texte non confirmé : {count} objets. Regardez le tableau avant de le reposer.', { count: texts.length })}</span>}
-      {removals > 0 && <span>{plural(removals, 'Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau.', 'Retrait non confirmé : {count} objets. Supprimez-le s’il est sur le tableau.', { count: removals })}</span>}
-      {drawings > 0 && <span>{plural(drawings, 'Dessin non confirmé : {count} objet. Regardez le tableau avant de le refaire.', 'Dessin non confirmé : {count} objets. Regardez le tableau avant de le refaire.', { count: drawings })}</span>}</p>
+      {removals > 0 && <span>{plural(removals, 'Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau.', 'Retrait non confirmé : {count} objets. Supprimez-le s’il est sur le tableau.', { count: removals })}</span>}</p>
     <div>{texts.length > 0 && <button type="button" className="voting-bar__quiet" onClick={() => void copy()}>{t('Copier le texte')}</button>}
       <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>{t('Fermer')}</button></div>
     {answer?.copied && <p className="voting-bar__hint" role="status">{t('Texte copié.')}</p>}
@@ -123,7 +122,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
 
   // Un texte non confirmé passe avant le reste, même pendant la manche suivante : quitter la page le perdrait.
-  if (unsaved.texts.length || unsaved.removals || unsaved.drawings) return <UnsavedBar mode={mode} active={active}/>;
+  if (unsaved.texts.length || unsaved.removals) return <UnsavedBar mode={mode} active={active}/>;
   if (!active) return null;
 
   const others = outlines.length ? plural(outlines.length, '{count} objet des autres', '{count} objets des autres', { count: outlines.length }) : t('rien des autres pour l’instant');

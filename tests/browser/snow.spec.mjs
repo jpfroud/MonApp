@@ -285,3 +285,23 @@ test('la neige ne se charge qu’allumée, n’entre pas dans un export et s’a
   await expect(page.getByTestId('snow')).toHaveCount(0);
   expect((await picture()).equals(snowing)).toBe(true);
 });
+
+test('une neige qui n’a pas pu se charger arrive au retour du réseau, sans recharger la page', async ({ browser }) => {
+  // Le travailleur de service irait chercher le fichier lui-même, hors de portée de l’essai.
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: 'block', viewport: screen, locale: 'fr-FR' });
+  const page = await context.newPage();
+  let refused = 0;
+  let down = true;
+  await page.route(/\/Snow-[^/]+\.js/u, route => { if (!down) return route.continue(); refused++; return route.abort('failed'); });
+  await registerByApi(page, 'Lou Flocon');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Neige en retard', objects: [] } });
+  await openAtStartView(page, (await imported.json()).board.id);
+  await (await snowLine(page)).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => refused).toBeGreaterThan(0);
+  await expect(page.getByTestId('snow')).toHaveCount(0);
+  down = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByTestId('snow')).toBeVisible();
+  await context.close();
+});

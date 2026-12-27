@@ -257,7 +257,7 @@ test.describe('touch input', () => {
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();
     await canvas.tap({ position: { x: area.width / 2, y: area.height / 2 } });
-    const dialog = await openSketch(page, board.id, () => button(page, 'Plus d’actions pour la note').tap(), { replacesText: true });
+    const dialog = await openSketch(page, board.id, () => button(page, 'Plus d’actions pour le post-it').tap(), { replacesText: true });
     await surface(dialog).tap({ position: { x: 54, y: 44 } });
     await button(dialog, 'Enregistrer le croquis').tap();
     await expect(dialog).toHaveCount(0);

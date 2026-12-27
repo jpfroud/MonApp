@@ -812,7 +812,7 @@ test('notes refused after a series, a removal or an undo are kept once, or not a
     await dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Première\nSeconde');
     live.hold();
     await startRound(owner.page);
-    await button(dialog, 'Créer les notes').click();
+    await button(dialog, 'Créer les post-it').click();
     await live.waitFor('sticky_private_workshop');
     live.flush();
     await expect(dialog).toHaveCount(0);

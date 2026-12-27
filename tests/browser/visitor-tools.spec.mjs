@@ -1044,3 +1044,14 @@ for (const width of [1440, 390]) test(`le premier cadrage d’un visiteur ne cac
     await expect.poll(free).toBeGreaterThan(0);
   } finally { await board.close(); }
 });
+
+test('la suite reliée créée au clavier se dit au lecteur d’écran d’un visiteur', async ({ browser }) => {
+  const source = { id: newId(), type: 'sticky', text: 'Départ', x: -80, y: -80, w: 160, h: 160, color: '#f5c8d3' };
+  await visit(browser, { objects: [source] }, async ({ guest, objects }) => {
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    await guest.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await guest.keyboard.press('Alt+Shift+ArrowRight');
+    await expect.poll(async () => (await objects('connector')).length).toBe(1);
+    await expect(guest.getByTestId('canvas-object-announcement')).toHaveText('Objet relié créé.');
+  });
+});

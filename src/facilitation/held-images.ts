@@ -2,7 +2,7 @@ import type { BoardObject } from '../model';
 import type { RecoveredScene } from '../versions/recovered-scene';
 import { plural, t } from '../i18n/text.ts';
 
-/** Images et tableaux demandés pendant une manche privée. Ils restent dans cette page : la personne les posera à la fin. */
+/** Images et tableaux demandés pendant une manche privée, dessins jamais confirmés. Ils restent dans cette page : la personne les posera à la fin. */
 export function holdImages(held: RecoveredScene | undefined, images: readonly BoardObject[]): RecoveredScene {
   const before = held?.scene.objects ?? [];
   // À la suite, puis à la ligne : une longue rangée ne tiendrait pas dans un petit canevas.
@@ -22,9 +22,11 @@ export function holdImages(held: RecoveredScene | undefined, images: readonly Bo
 /** Ce qui attend la fin d’une manche : une image ou un tableau ne tient pas dans une note privée. */
 export const waitsForRound = (object: BoardObject) => object.type === 'image' && Boolean(object.url) || object.type === 'table';
 
-/** Nature de ce qui attend : des images, des tableaux à cases, ou les deux. */
+/** Nature de ce qui attend : des images, des tableaux à cases, des dessins et formes, ou un mélange. */
 export function heldKind(objects: readonly BoardObject[]) {
   const tables = objects.filter(({ type }) => type === 'table').length;
+  const drawings = objects.filter(({ type }) => type !== 'table' && type !== 'image').length;
+  if (drawings) return drawings === objects.length ? 'drawing' : 'mixed';
   return !tables ? 'image' : tables === objects.length ? 'table' : 'mixed';
 }
 

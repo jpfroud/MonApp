@@ -21,7 +21,7 @@ type Feedback = { kind: 'error' | 'status'; text: string };
 
 const actions = [
   ['table', t('Ajouter les résultats en grilles')],
-  ['notes', t('Ajouter les résultats en notes')],
+  ['notes', t('Ajouter les résultats en post-it')],
 ] as const;
 const pendingReceipt = t('L’ajout n’a pas pu être confirmé. Réessayez pour vérifier la même demande.');
 const accessDenied = new Set([401, 403, 404, 410]);

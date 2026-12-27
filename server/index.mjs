@@ -3309,7 +3309,7 @@ export function createCanevifServer({
       case 'presenter-notes': {
         if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
         if (request.headers['x-canevif-account'] !== user.id) {
-          throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes privées.');
+          throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes de présentation.');
         }
         const frameId = segment(itemId);
         const principal = organizationMemberPrincipal(request, user, hash);

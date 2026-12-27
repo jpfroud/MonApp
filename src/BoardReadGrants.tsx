@@ -177,7 +177,7 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
   const disabled = Boolean(pending) || grants === null || needsRefresh || confirmation !== null;
 
   return <div className="board-read-grants">
-    <p className="dialog-subtitle">{notes ? t('Autorisez un script à ajouter des notes à ce tableau pendant une heure.')
+    <p className="dialog-subtitle">{notes ? t('Autorisez un script à ajouter des post-it à ce tableau pendant une heure.')
       : t('Autorisez un script à lire les objets de ce tableau pendant une durée limitée, y compris ceux des étapes masquées du plan.')}</p>
     <p className="field-hint"><code>{notes ? 'POST' : 'GET'} {itemEndpoint}</code><br/>
       {rich('Envoyez le jeton dans l’en-tête <code>Authorization: Bearer …</code>.', { code: text => <code>{text}</code> })}{notes && <>{' '}{rich('Indiquez une clé unique dans <code>Idempotency-Key</code>.', { code: text => <code>{text}</code> })}</>}</p>
@@ -186,8 +186,8 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
         disabled={disabled} maxLength={80} required/></label>
       {notes && <label>{t('Autorisation')}<select value={noteScope} disabled={disabled}
         onChange={event => setNoteScope(event.currentTarget.value === 'manage-created' ? 'manage-created' : 'create')}>
-        <option value="create">{t('Ajouter des notes')}</option>
-        <option value="manage-created">{t('Ajouter et gérer les notes du jeton')}</option>
+        <option value="create">{t('Ajouter des post-it')}</option>
+        <option value="manage-created">{t('Ajouter et gérer les post-it du jeton')}</option>
       </select></label>}
       {!notes && <label>{t('Durée de validité')}<select value={lifetime} disabled={disabled}
         onChange={event => setLifetime(event.currentTarget.value === '24h' ? '24h' : '1h')}>
@@ -199,7 +199,7 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
     {secret && <section className="board-read-secret stack-form" aria-labelledby={secretId}>
       <h3 id={secretId}>{t('Nouveau jeton')}</h3>
       <p className="field-hint">{t('Copiez ce jeton maintenant. Il ne sera plus affiché après fermeture.')}</p>
-      <label>{notes ? t('Jeton de création de notes') : t('Jeton de lecture')}<textarea ref={output} rows={3} readOnly spellCheck={false} autoComplete="off" value={secret.token}/></label>
+      <label>{notes ? t('Jeton de création de post-it') : t('Jeton de lecture')}<textarea ref={output} rows={3} readOnly spellCheck={false} autoComplete="off" value={secret.token}/></label>
       <div className="button-row">
         <button type="button" className="button button-secondary" onClick={() => void copyToken()}>{t('Copier le jeton')}</button>
         <button type="button" className="text-button" onClick={() => {
@@ -220,7 +220,7 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
         {grants.map(grant => <li key={grant.id}>
           <div>
             <strong>{grant.label}</strong>
-            {notes && <p className="field-hint">{grant.scope === 'manage-created' ? t('Création et gestion des notes du jeton') : t('Création de notes')}</p>}
+            {notes && <p className="field-hint">{grant.scope === 'manage-created' ? t('Création et gestion des post-it du jeton') : t('Création de post-it')}</p>}
             <p className="field-hint">{rich('Expire le {date}', { date: <time dateTime={grant.expiresAt}>{dates.format(new Date(grant.expiresAt))}</time> })}</p>
           </div>
           <button className="button button-secondary" type="button" aria-label={t('Révoquer {name}', { name: grant.label })}

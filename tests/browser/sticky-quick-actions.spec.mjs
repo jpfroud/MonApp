@@ -60,7 +60,7 @@ async function moveHandle(page, canvas, sticky) {
   const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
   if (await views.isVisible()) await button(views, 'Rechercher').click();
   await at(canvas, center(sticky));
-  const handle = button(toolbar(page), 'Déplacer la note');
+  const handle = button(toolbar(page), 'Déplacer le post-it');
   await expect(handle).toBeEnabled();
   return handle;
 }
@@ -141,7 +141,7 @@ test('the ordinary sticky lock keeps the note observed when pressed', async ({ p
     const [canvas, editorCanvas] = await Promise.all([open(page, boardId), open(editor, boardId)]);
     await Promise.all([moveHandle(page, canvas, sticky), moveHandle(editor, editorCanvas, sticky)]);
     const before = await scene(page, boardId);
-    const lock = button(toolbar(page), 'Verrouiller la note');
+    const lock = button(toolbar(page), 'Verrouiller le post-it');
 
     await page.bringToFront();
     await lock.hover();
@@ -194,7 +194,7 @@ test.describe('touch handle', () => {
     const canvas = await open(page, boardId);
     const surface = await canvas.boundingBox();
     await page.touchscreen.tap(surface.x + surface.width / 2 + center(sticky).x, surface.y + surface.height / 2 + center(sticky).y);
-    const handle = button(toolbar(page), 'Déplacer la note');
+    const handle = button(toolbar(page), 'Déplacer le post-it');
     await expect(handle).toBeEnabled();
     const box = await handle.boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(40);
@@ -235,7 +235,7 @@ for (const width of [390, 1280]) {
     expect(bounds.x).toBeGreaterThanOrEqual(8);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 8);
 
-    const fontSize = quick.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+    const fontSize = quick.getByRole('spinbutton', { name: 'Taille du texte du post-it', exact: true });
     await expect(fontSize).toHaveValue('26');
     const unchanged = (await scene(page, boardId)).revision;
     await fontSize.fill('257');
@@ -262,16 +262,16 @@ for (const width of [390, 1280]) {
     await expect(automatic).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
 
-    await button(quick, 'Déplacer la note').click();
+    await button(quick, 'Déplacer le post-it').click();
     await expect(button(page, 'Annuler le déplacement')).toBeVisible();
     await expect(canvas).toBeFocused();
     await canvas.press('Escape');
     await expect(quick).toBeVisible();
     await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: sticky.x, y: sticky.y });
-    await button(quick, 'Déplacer la note').click();
+    await button(quick, 'Déplacer le post-it').click();
     await button(page, 'Annuler le déplacement').click();
     await expectBoardFocused(page);
-    await button(quick, 'Déplacer la note').click();
+    await button(quick, 'Déplacer le post-it').click();
     const destination = { x: 48, y: 137 };
     await at(canvas, destination);
     const moved = { x: destination.x - sticky.w / 2, y: destination.y - sticky.h / 2 };
@@ -280,7 +280,7 @@ for (const width of [390, 1280]) {
       return Math.hypot(current.x - moved.x, current.y - moved.y);
     }).toBeLessThan(1);
     const position = await placed(page, boardId, sticky);
-    await button(quick, 'Déplacer la note').click();
+    await button(quick, 'Déplacer le post-it').click();
     await canvas.press('Shift+ArrowLeft');
     await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ x: position.x - 10, y: position.y });
 
@@ -294,13 +294,13 @@ for (const width of [390, 1280]) {
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await placed(page, boardId, sticky)).linkUrl).toBe('https://example.test/note');
 
-    await button(quick, 'Verrouiller la note').click();
+    await button(quick, 'Verrouiller le post-it').click();
     await expect.poll(async () => (await placed(page, boardId, sticky)).locked).toBe(true);
     const locked = toolbar(page, true);
     await expect(locked).toBeVisible();
-    await expect(locked.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true })).toHaveCount(0);
-    await expect(button(locked, 'Déplacer la note')).toHaveCount(0);
-    await button(locked, 'Déverrouiller la note').click();
+    await expect(locked.getByRole('spinbutton', { name: 'Taille du texte du post-it', exact: true })).toHaveCount(0);
+    await expect(button(locked, 'Déplacer le post-it')).toHaveCount(0);
+    await button(locked, 'Déverrouiller le post-it').click();
     await expect.poll(async () => (await placed(page, boardId, sticky)).locked).toBe(false);
     await expect(quick).toBeVisible();
 
@@ -364,7 +364,7 @@ test('right-click gives each account the permitted sticky actions and comments t
     // La barre du commentateur garde les réactions, sans poignée de déplacement.
     await at(target, center(sticky));
     await expect(button(commenter, 'Réactions du post-it')).toBeVisible();
-    await expect(button(commenter, 'Déplacer la note')).toHaveCount(0);
+    await expect(button(commenter, 'Déplacer le post-it')).toHaveCount(0);
     await at(target, center(sticky), 'right');
     await expect(await command(commenter, 'Ajouter un commentaire')).toBeVisible();
     for (const name of ['Couper', 'Coller ici', 'Mettre au premier plan']) await expect(await command(commenter, name)).toHaveCount(0);
@@ -446,16 +446,16 @@ test.describe('verrou du post-it à 390 pixels', () => {
 
       const label = locks;
       const choice = button(toolbar(page), label);
-      const ordinary = button(toolbar(page), 'Verrouiller la note');
+      const ordinary = button(toolbar(page), 'Verrouiller le post-it');
       const menu = page.getByRole('menu', { name: label, exact: true });
       const menuOrdinary = menu.getByRole('menuitemradio', { name: members, exact: true });
       const animation = menu.getByRole('menuitemradio', { name: animators, exact: true });
       const state = () => scene(page, id);
       const { revision } = await state();
       await expect(button(editor, label)).toHaveCount(0);
-      await expect(button(toolbar(editor), 'Verrouiller la note')).toBeEnabled();
+      await expect(button(toolbar(editor), 'Verrouiller le post-it')).toBeEnabled();
       await expect(button(reader, label)).toHaveCount(0);
-      await expect(button(reader, 'Verrouiller la note')).toHaveCount(0);
+      await expect(button(reader, 'Verrouiller le post-it')).toHaveCount(0);
       const choiceBox = await choice.boundingBox();
       const lockBox = await ordinary.boundingBox();
       expect(choiceBox.width).toBeGreaterThanOrEqual(44);
@@ -478,7 +478,7 @@ test.describe('verrou du post-it à 390 pixels', () => {
       await expect(menuOrdinary).toHaveAttribute('aria-checked', 'true');
       await expect(animation).toHaveAttribute('aria-checked', 'false');
       await page.keyboard.press('Escape');
-      await button(toolbar(page, true), 'Déverrouiller la note').tap();
+      await button(toolbar(page, true), 'Déverrouiller le post-it').tap();
       await expect(toolbar(editor)).toBeVisible();
       await expect(button(page, label)).toBeVisible();
       expect((await state()).revision).toBe(revision + 2);
@@ -497,12 +497,12 @@ test.describe('verrou du post-it à 390 pixels', () => {
       await expect(animation).toHaveAttribute('aria-checked', 'true');
       await page.keyboard.press('Escape');
       // Un membre ne le lève pas ; le propriétaire, si, en un geste.
-      await button(toolbar(editor, true), 'Déverrouiller la note').click();
+      await button(toolbar(editor, true), 'Déverrouiller le post-it').click();
       await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
       expect((await state()).revision).toBe(revision + 3);
       // Sur téléphone, ce volet couvre le tableau : le refermer rend la barre.
       await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-      await button(toolbar(page, true), 'Déverrouiller la note').tap();
+      await button(toolbar(page, true), 'Déverrouiller le post-it').tap();
       await expect(toolbar(editor)).toBeVisible();
       expect((await state()).revision).toBe(revision + 4);
     } finally { await Promise.all([editor.close(), reader.close()]); }
@@ -545,7 +545,7 @@ test('la lecture d’animation retardée ne remplace pas le verrou ordinaire con
     await button(toolbar(page), locks).press('Enter');
     await page.getByRole('menu', { name: locks, exact: true }).getByRole('menuitemradio', { name: animators, exact: true }).press('Enter');
     await page.waitForFunction(() => typeof window.releaseAnimationLock === 'function');
-    await button(toolbar(editor), 'Verrouiller la note').click();
+    await button(toolbar(editor), 'Verrouiller le post-it').click();
     await expect(toolbar(page, true)).toBeVisible();
     expect(await page.evaluate(() => window.releaseAnimationLock())).toBe(false);
     await expect(page.getByText('L’objet a changé. Relisez le verrou.', { exact: true })).toBeVisible();
@@ -595,7 +595,7 @@ test('facilitator lock from the note menu and keyboard verifies the target and r
     await expect(toolbar(editor, true)).toBeVisible();
     await expect(canvas).toBeFocused();
     await expectState(1, ['facilitator']);
-    await button(toolbar(page, true), 'Déverrouiller la note').click();
+    await button(toolbar(page, true), 'Déverrouiller le post-it').click();
     await expect(toolbar(editor)).toBeVisible();
     await expectState(2, ['facilitator', 'open']);
 
@@ -653,7 +653,7 @@ test('a late lock inspection cannot replace a newer export dialog', async ({ pag
       return response;
     };
   }, path);
-  await button(toolbar(page, true), 'Déverrouiller la note').click();
+  await button(toolbar(page, true), 'Déverrouiller le post-it').click();
   await page.waitForFunction(() => typeof window.releaseLockReading === 'function');
   const exporting = page.getByRole('dialog', { name: 'Exporter', exact: true });
   await canvas.press('Control+KeyE');
@@ -691,7 +691,7 @@ test('quick facilitator lock supports root text and ellipses and skips framed co
   await expect(item(page, 'Verrouiller')).toBeVisible();
   await expect(await command(page, animators)).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(button(toolbar(page), 'Verrouiller la note')).toBeVisible();
+  await expect(button(toolbar(page), 'Verrouiller le post-it')).toBeVisible();
   await expect(button(toolbar(page), locks)).toHaveCount(0);
   const { revision } = await scene(page, id);
   await canvas.press('Control+Shift+s');
