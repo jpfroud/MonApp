@@ -5,7 +5,7 @@ import { roomRoleLabels, type Room, type RoomRecord, type RoomRole } from './hom
 import { organizationsPath, request, useCollection } from './home/workspace-api';
 import SpaceClassificationDefault from './SpaceClassificationDefault';
 import './workspace-library.css';
-import { t } from './i18n/text.ts';
+import { plural, t } from './i18n/text.ts';
 
 type Person = { userId: string; name: string; email: string };
 type OrganizationMember = Person & { role: 'owner' | 'member' };
@@ -42,6 +42,7 @@ function SpaceRoster({ space, accountId, directory, revision, changed }: {
       <Feedback error={action.error}/>
       {!roster.items && !roster.error && <p className="workspace-help" role="status">{t('Chargement des membres du salon…')}</p>}
       {roster.items?.length === 0 && <p className="workspace-help">{t('Aucun membre dans ce salon.')}</p>}
+      {!!roster.items?.length && <p className="workspace-help">{plural(roster.items.length, '{count} membre', '{count} membres', { count: roster.items.length })}</p>}
       {!!roster.items?.length && <ul className="workspace-person-list" aria-label={t('Membres du salon')}>
         {roster.items.map(member => <li key={member.userId}>
           <span className="workspace-person"><strong>{member.name}</strong><span>{member.email}</span></span>

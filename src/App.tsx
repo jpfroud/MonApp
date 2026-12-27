@@ -159,6 +159,8 @@ import type { BoardSpaceMoveOptions, BoardSpaceMovePreview, BoardSpaceMoveResult
 import { timelineMilestoneLimit, type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneState } from './timeline-milestone';
 import AccountSessions from './AccountSessions';
 import BoardReadGrants from './BoardReadGrants';
+import { signInReference } from './sign-in-reference';
+import { openedByInvitation, rememberInvitation } from './sharing/used-invitations';
 import ArchiveLibrary from './ArchiveLibrary';
 import { RequestBoardAccess } from './AccessRequests';
 import { ArrivalNotice } from './sharing/ArrivalNotice';
@@ -600,6 +602,8 @@ type IdentityOutcome = 'linked' | 'error' | null;
 type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
 const identityError = t('La connexion avec votre organisation n’a pas pu être confirmée.');
+const identityHelp = signInReference ? t('Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.', { code: signInReference })
+  : t('Si cela continue, contactez la personne qui gère Canevif.');
 
 function identityFromUrl(): IdentityOutcome {
   const state = new URLSearchParams(window.location.search).get('oidc');
@@ -685,7 +689,7 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
       <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? t('Connexion en cours…') : mode === 'login' ? t('Se connecter') : t('Créer mon compte')}<Icon name="arrow" size={17}/></button>
     </form>
     {mode === 'login' && <p className="auth-hint">{t('Mot de passe oublié\u202f? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.')}</p>}
-    {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
+    {mode === 'login' && identityFailed && <><p className="form-error" role="alert">{identityError}</p><p className="auth-hint">{identityHelp}</p></>}
     {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={invitation ? () => {
         forgetParticipationIntent();
@@ -1137,6 +1141,8 @@ export default function App() {
     if (!(error instanceof ApiRequestError) || error.status >= 500 || error.status === 429) return false;
     const code = errorCode(error);
     if (code === 'invite_account_mismatch') return false;
+    const used = code === 'invite_unavailable' || code === 'organization_invite_unavailable';
+    const opened = used ? openedByInvitation(accountId, invitation.kind, invitation.token) : undefined;
     if (isOrganizationSsoDenial(error.status, error.details)) setPendingInvitation({ accountId, invitation, reason: 'proof' });
     else if (error.status === 401) {
       setInvitationHeld(true);
@@ -1145,7 +1151,8 @@ export default function App() {
       // Un autre onglet a changé de compte : la page se relit et redemande l’accord, avec le compte actif.
       holdInvitationForConsent();
       window.location.reload();
-    } else finishInvitation(undefined, null, code === 'invite_unavailable' || code === 'organization_invite_unavailable'
+    } else if (opened) finishInvitation(...(invitation.kind === 'board' ? [opened] as const : [undefined, opened] as const));
+    else finishInvitation(undefined, null, used
       ? t('{message} Demandez-en une nouvelle à la personne qui vous a invité.', { message: error.message }) : error.message);
     return true;
   }
@@ -1173,9 +1180,11 @@ export default function App() {
         if (kind === 'organization') {
           const { organization } = await request<{ organization: { id: string } }>('/organization-invites/redeem', 'POST', { token }, signal, headers);
           organizationId = organization.id;
+          rememberInvitation(accountId, kind, token, organizationId);
         } else {
           const { board } = await request<{ board: BoardSummary }>('/invites/redeem', 'POST', { token }, signal, headers);
           destination = board.id;
+          rememberInvitation(accountId, kind, token, destination);
         }
         if (current()) finishInvitation(destination, organizationId);
       } catch (error) {
@@ -1897,6 +1906,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         : place.view === 'search' ? (boards ?? []).filter(board => matchesBoard(board, query)) : inOrganization;
   const sort = place.view === 'search' ? searchSort : librarySort;
   const sections = homeSections(inOrganization, openings);
+  /** Qui administre l’espace voit tous ses salons, pas leurs tableaux. */
+  const closedRoom = place.view === 'room' && selectedSpace?.role === null && !inSpace.length;
   const filtered = place.view === 'boards' || place.view === 'favorites' || place.view === 'room' || place.view === 'search';
   const results = filtered ? organizeLibraryBoards((sort === 'opened' ? openedFirst(inSpace, openings) : inSpace).filter(board => statusFilter === 'all' || (board.status ?? 'unset') === statusFilter),
     { accountId: user.id, ownership, sort: sort === 'opened' ? 'modified' : sort })
@@ -2110,7 +2121,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     boards: organization ? t('Tableaux accessibles dans {name}.', { name: organization.name }) : t('Tous vos tableaux et ceux partagés avec vous.'),
     favorites: roomNotes ? t('Les salons et les tableaux marqués d’une étoile.') : t('Les tableaux marqués d’une étoile.'),
     spaces: t('Les espaces de travail dont vous êtes membre.'),
-    room: selectedSpace && [selectedSpace.organizationName, countBoards(inSpace.length), selectedSpace.description].filter(Boolean).join(' · '),
+    room: selectedSpace && [selectedSpace.organizationName, !closedRoom && countBoards(inSpace.length), selectedSpace.description].filter(Boolean).join(' · '),
     application: [t('Toute l’installation'), applicationPage.hint].join(' · '), organization: [organization && t('Espace {name}', { name: organization.name }), administration.hint].filter(Boolean).join(' · '), account: accountPage.hint,
   };
   // Un filtre gardé d’une autre visite n’a pas de sens si le serveur ne connaît pas les salons favoris.
@@ -2185,7 +2196,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         </div>
       </div>
       {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">{t('Votre identité d’organisation est associée à ce compte.')}</p>}
-      {identityOutcome === 'error' && <p className="error-banner" role="alert">{identityError}</p>}
+      {identityOutcome === 'error' && <div className="error-banner"><p role="alert">{identityError}</p><p>{identityHelp}</p></div>}
       {identityVerified === true && <p className="identity-feedback" role="status">{t('Votre identité d’organisation a été vérifiée pour cette session.')}</p>}
       {identityVerified === false && <p className="error-banner" role="alert">{t('La vérification de votre identité d’organisation n’a pas pu être confirmée.')}</p>}
       {invitationError && <p className="error-banner" role="alert">{invitationError}</p>}
@@ -2281,8 +2292,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         ? !favoriteRooms.length && <HomeEmpty icon={<Star size={30}/>} title={t('Aucun favori pour l’instant')} text={roomNotes ? t('L’étoile d’un tableau ou d’un salon le garde ici, à portée de main.') : t('L’étoile d’un tableau le garde ici, à portée de main.')}/>
         : place.view === 'recent' && inOrganization.length > 0
           ? <HomeEmpty icon={<Clock size={30}/>} title={t('Rien d’ouvert récemment')} text={t('Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici.')}/>
-          : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? t('Ce salon est vide') : organization && inOrganization.length !== boards.length ? t('Aucun tableau accessible') : t('Votre espace est prêt')}
-            text={place.view === 'room' && selectedSpace?.canCreate === false ? t('Ses membres n’y ont pas encore créé de tableau.') : t('Créez un tableau pour commencer à poser vos idées.')}
+          : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? closedRoom ? t('Aucun tableau accessible') : t('Ce salon est vide') : organization && inOrganization.length !== boards.length ? t('Aucun tableau accessible') : t('Votre espace est prêt')}
+            text={closedRoom ? t('Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.') : place.view === 'room' && selectedSpace?.canCreate === false ? t('Ses membres n’y ont pas encore créé de tableau.') : t('Créez un tableau pour commencer à poser vos idées.')}
             action={!(place.view === 'room' && selectedSpace?.canCreate === false) && <button type="button" className="button button-primary"
               onClick={() => { setError(''); setCreateOpen('blank'); }}><Icon name="plus" size={17}/>{' '}{t('Créer un tableau')}</button>}/>)}
     {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? t('Autres créations') : t('Mon compte')}

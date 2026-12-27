@@ -174,3 +174,46 @@ test('first arrival joins a workspace with a real invitation link', async ({ pag
   await expect(page.locator('.error-banner')).toHaveCount(0);
   await other.close();
 });
+
+test('an invitation link opened again leads where it already led', async ({ page, browser }) => {
+  const other = await browser.newPage();
+  await registerByApi(other, 'Nour Invite');
+  const { organization } = await studio(other, []);
+  const { board } = await create(other, '/api/boards', { name: 'Plan partagé' });
+  const links = [`/#organization-invite=${(await create(other, `/api/organizations/${organization.id}/invites`, {})).token}`,
+    `/#invite=${(await create(other, `/api/boards/${board.id}/invite`, { role: 'editor' })).token}`];
+  await registerByApi(page, 'Sacha Arrive');
+  const arrived = [() => expect(button(page, 'Espace de travail : Studio Horizon')).toBeVisible(), () => expect(page.locator('#connection-status')).toContainText('En direct')];
+  for (const [index, link] of links.entries()) for (const visit of ['première', 'seconde']) {
+    await page.goto('about:blank');
+    await page.goto(link);
+    await arrived[index]();
+    await expect(page.locator('.error-banner'), visit).toHaveCount(0);
+  }
+  // Une autre personne, elle, apprend que le lien a servi.
+  await other.goto(links[1]);
+  await expect(other.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
+  await other.close();
+});
+
+test('a room its administrator has not joined says so, and its members are counted', async ({ page, browser }) => {
+  await registerByApi(page, 'Ana Gestion');
+  const { organization, spaces: [room] } = await studio(page, ['Recherche']);
+  const member = await browser.newPage();
+  await registerByApi(member, 'Bilal Membre');
+  const { token } = await create(page, `/api/organizations/${organization.id}/invites`, {});
+  expect((await member.request.post('/api/organization-invites/redeem', { data: { token } })).ok()).toBe(true);
+  const { user } = await (await member.request.get('/api/auth/me')).json();
+  const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+  expect((await page.request.put(`/api/spaces/${room.id}/members/${user.id}`, { data: { role: 'editor' }, headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
+  await create(member, '/api/boards', { name: 'Notes de Bilal', spaceId: room.id });
+  await page.goto('/');
+  await openRoom(page, 'Recherche');
+  await expect(page.getByText('Vous gérez ce salon sans en être membre', { exact: false })).toBeVisible();
+  await expect(page.getByText('Ce salon est vide')).toHaveCount(0);
+  await expect(page.getByText('Aucun tableau', { exact: false })).toHaveText('Aucun tableau accessible');
+  await button(page, 'Accès et réglages').click();
+  await page.getByText('Membres du salon « Recherche »').click();
+  await expect(page.getByText('1 membre', { exact: true })).toBeVisible();
+  await member.close();
+});
