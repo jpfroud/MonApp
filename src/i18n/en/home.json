@@ -747,5 +747,6 @@
   "à l’instant": "just now",
   "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. You can add yourself in “Access and settings”.",
   "Si cela continue, contactez la personne qui gère Canevif.": "If this keeps happening, contact the person who manages Canevif.",
-  "Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.": "If this keeps happening, contact the person who manages Canevif and give them this code: {code}."
+  "Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.": "If this keeps happening, contact the person who manages Canevif and give them this code: {code}.",
+  "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. Le propriétaire de l’espace peut vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. The workspace owner can add you."
 }

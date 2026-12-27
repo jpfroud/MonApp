@@ -59,7 +59,7 @@ async function fixture(t, options = {}) {
         response.on('end', () => {
           const cookieFor = key => (response.headers['set-cookie'] ?? []).find(value => value.startsWith(key + '=') && !value.includes('Max-Age=0'))?.split(';')[0];
           resolve({ status: response.statusCode, data: contents && JSON.parse(contents), location: response.headers.location,
-            flow: cookieFor(flowName), session: cookieFor(sessionName) });
+            flow: cookieFor(flowName), session: cookieFor(sessionName), reference: cookieFor('canevif-oidc-ref')?.split('=')[1] });
         });
       });
       request.on('error', reject);
@@ -250,11 +250,14 @@ test('a refused sign-in tells the operator why, without repeating what the provi
   for (const [answer, reason] of [['access_denied', 'access_denied'], ['Jean_Dupont', 'provider_error'], [`${email} <refusé>`, 'provider_error']]) {
     const { data, flow } = await call(login + 'start', undefined, {});
     const state = new URL(data.authorizationUrl).searchParams.get('state');
-    assert.equal((await call(`${login}callback?${new URLSearchParams({ error: answer, error_description: email, state })}`, flow)).location, '/?oidc=error');
-    assert.match(said().join('\n'), coded(reason));
+    const refused = await call(`${login}callback?${new URLSearchParams({ error: answer, error_description: email, state })}`, flow);
+    assert.equal(refused.location, '/?oidc=error');
+    assert.match(refused.reference, /^[0-9A-F]{6}$/u);
+    assert.deepEqual(said(), [`Canevif sign-in, login: ${reason} (${refused.reference})`]);
   }
   // Une adresse forgée, sans demande en cours, n’écrit rien.
-  assert.equal((await call(`${login}callback?${new URLSearchParams({ error: 'access_denied', state: 'x' })}`)).location, '/?oidc=error');
+  const forged = await call(`${login}callback?${new URLSearchParams({ error: 'access_denied', state: 'x' })}`);
+  assert.deepEqual([forged.location, forged.reference], ['/?oidc=error', undefined]);
   assert.deepEqual(said(), []);
 
   const moved = await fixture(t, { metadata: { token_endpoint: 'https://127.0.0.1:4899/token' } });

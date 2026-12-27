@@ -1421,6 +1421,7 @@ export default function App() {
       <h1>{t('Vérifier l’identité pour cette invitation')}</h1>
       <p>{t('Cette invitation nécessite une vérification d’identité.')}</p>
       {invitationRecovery.identityFailed && <p role="alert">{t('La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.')}</p>}
+      {invitationRecovery.identityFailed && <p>{identityHelp}</p>}
       {identity?.enabled ? identity.linked
         ? <IdentityVerificationForm accountId={user.id} canRedirect={canRedirect} onCancel={cancel} beforeRedirect={() => prepare('verify')}/>
         : <IdentityLinkForm accountId={user.id} onCancel={cancel} beforeRedirect={() => prepare('link')}/>
@@ -1695,11 +1696,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '', accountSection: place.accountSection, applicationSection: place.applicationSection, boardId: place.boardId, personId: place.personId });
       // Une preuve d’identité expirée retire aussi l’espace de la liste : le message vaut pour tous et propose de la renouveler.
       if (administered) setRefusedSpace(place.organizationId);
+      // Un ancien lien d’invitation peut mener à un espace quitté depuis.
+      else if (place.organizationId === initialOrganizationId) setNotice(t('Cet espace n’est pas accessible avec cette session.'));
     } else if (lostRoom || lostSettings) {
       go('rooms');
       if (lostSettings) setNotice(organization?.administrators ? t('L’administration de cet espace est réservée à son propriétaire et à ses administrateurs.') : t('L’administration de cet espace est réservée à son propriétaire.'));
     }
-  }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.accountSection, place.applicationSection, place.boardId, place.organizationId, place.personId, place.view]);
+  }, [go, initialOrganizationId, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.accountSection, place.applicationSection, place.boardId, place.organizationId, place.personId, place.view]);
   // L’adresse de l’administration générale, ouverte par une personne qui n’en est pas, ramène à l’accueil.
   useEffect(() => {
     if (place.view !== 'application' || applicationRole !== false) return;
@@ -2293,7 +2296,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         : place.view === 'recent' && inOrganization.length > 0
           ? <HomeEmpty icon={<Clock size={30}/>} title={t('Rien d’ouvert récemment')} text={t('Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici.')}/>
           : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? closedRoom ? t('Aucun tableau accessible') : t('Ce salon est vide') : organization && inOrganization.length !== boards.length ? t('Aucun tableau accessible') : t('Votre espace est prêt')}
-            text={closedRoom ? t('Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.') : place.view === 'room' && selectedSpace?.canCreate === false ? t('Ses membres n’y ont pas encore créé de tableau.') : t('Créez un tableau pour commencer à poser vos idées.')}
+            text={closedRoom ? organizations.items?.find(({ id }) => id === selectedSpace?.organizationId)?.role === 'owner'
+              ? t('Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.')
+              : t('Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. Le propriétaire de l’espace peut vous y ajouter.') : place.view === 'room' && selectedSpace?.canCreate === false ? t('Ses membres n’y ont pas encore créé de tableau.') : t('Créez un tableau pour commencer à poser vos idées.')}
             action={!(place.view === 'room' && selectedSpace?.canCreate === false) && <button type="button" className="button button-primary"
               onClick={() => { setError(''); setCreateOpen('blank'); }}><Icon name="plus" size={17}/>{' '}{t('Créer un tableau')}</button>}/>)}
     {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? t('Autres créations') : t('Mon compte')}

@@ -57,10 +57,10 @@ Attribution d’un groupe d’annuaire à un salon et pose depuis la bibliothèq
 - `pnpm check` et `pnpm build` : réussis. Aucun secret trouvé.
 - `account-sessions`, `home`, `inbox` et `application-administration` sous les trois moteurs, dernier état : 19 essais réussis par moteur.
 - Quatorze autres fichiers de parcours voisins, Chromium seul : 49 essais réussis.
-- Suite (salons, invitations, code de refus, page hors connexion) : cinq fichiers de parcours sous les trois moteurs, huit voisins sous Chromium, réussis. Suite produit entière non rejouée depuis ; sept fichiers touchés réussis.
-- Suite produit complète, avant cette suite : 3 961 essais, 3 898 réussis, 58 ignorés, 5 écarts déjà connus du pont d’essai, aucun échec nouveau.
+- Suite (salons, invitations, code de refus, page hors connexion) : parcours touchés sous les trois moteurs, réussis.
+- Suite produit complète, rejouée après cette suite, avant l’intégration des lots 92 et 93 : 3 961 essais, 3 898 réussis, 58 ignorés, 5 écarts déjà connus du pont d’essai, aucun échec nouveau.
 
-Relecture indépendante, orientée sécurité : rien de bloquant, un point important et sept mineurs, tous corrigés. Elle ne couvre pas la suite ajoutée après. Une relecture humaine reste à faire.
+Relecture indépendante, orientée sécurité : rien de bloquant, un point important et sept mineurs, tous corrigés. Une seconde relecture couvre la suite : cinq points mineurs, corrigés. Le texte montré à un administrateur qui n’est pas propriétaire n’a pas d’essai propre. Une relecture humaine reste à faire.
 
 ## Décisions prises en autonomie
 

@@ -190,7 +190,21 @@ test('an invitation link opened again leads where it already led', async ({ page
     await arrived[index]();
     await expect(page.locator('.error-banner'), visit).toHaveCount(0);
   }
-  // Une autre personne, elle, apprend que le lien a servi.
+  // Retirée de l’espace, la même personne n’y revient pas par son ancien lien, et l’apprend.
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { user: owner } = await (await other.request.get('/api/auth/me')).json();
+  expect((await other.request.delete(`/api/organizations/${organization.id}/members/${user.id}`, { headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
+  await page.goto('about:blank');
+  await page.goto(links[0]);
+  await expect(page.getByText('Cet espace n’est pas accessible avec cette session.')).toBeVisible();
+  await expect(button(page, 'Espace de travail : Studio Horizon')).toHaveCount(0);
+  // Un second compte du même navigateur ne profite pas de ce souvenir.
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await registerByApi(page, 'Lou Seconde');
+  await page.goto('about:blank');
+  await page.goto(links[1]);
+  await expect(page.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
+  // Une autre personne apprend aussi que le lien a servi.
   await other.goto(links[1]);
   await expect(other.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
   await other.close();
