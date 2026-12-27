@@ -470,6 +470,7 @@ import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from '
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { changedObject, overtakenStep } from './overtaken-step';
+import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import { strokesAsDrawings } from './sticky-sketch';
@@ -4352,7 +4353,8 @@ function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: reado
   }
   const readable = [...texts].flatMap(([id, { type, before, text }]) => {
     if (text === objects.get(id)?.text) return [];
-    const words = type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
+    const written = type === 'document' ? decodeBoardDocument(text) : undefined;
+    const words = written ? boardDocumentText(written) : type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
     if (words.trim()) return [words];
     silent = true;
     return [];
@@ -8263,6 +8265,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (refused?.kind === 'update' && (returnsTypedText(state, refused) || state.textSteps.has(refused.id))) {
               reviseText.current(refused, data.message, data.code);
               break;
+            }
+            // Écrit hors ligne avant de fermer la page : plus aucun champ ne tient ce tableau, ce document ou ce code. Son auteur le reprend dans la fenêtre.
+            if (refused?.kind === 'update' && typeof refused.patch.text === 'string' && state.recovered.has(refused.id) && !state.batchByOperation.has(refused.id)) {
+              const { texts } = strandedTexts(state.objects, [{ operations: [refused] }]);
+              if (texts.length) {
+                finishPending(state, refused.id, undefined, data.message, data.code);
+                setRefusedText(current => ({ reason: data.message, texts: [...current?.texts ?? [], ...texts] }));
+                refresh();
+                break;
+              }
             }
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
