@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { t } from './i18n/text.ts';
+import { personInitials } from './person-initials';
 
 export type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'shield' | 'lock' | 'unlock' | 'tag' | 'duplicate' | 'paste' | 'image';
 
@@ -67,7 +68,7 @@ export function IconButton({ icon, label, onClick, active, disabled, ref, classN
 
 /** `decorative` : le nom est annoncé à côté ; les initiales sont alors peintes, pas ajoutées au texte. */
 export function Avatar({ name, color, small = false, decorative = false }: { name: string; color?: string; small?: boolean; decorative?: boolean }) {
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toLocaleUpperCase()).join('') || '?';
+  const initials = personInitials(name);
   return <span className={`avatar${small ? ' avatar-small' : ''}`} style={color ? { '--avatar-color': color } as CSSProperties : undefined}
     title={decorative ? undefined : name} aria-label={decorative ? undefined : name} aria-hidden={decorative || undefined}
     data-initials={decorative ? initials : undefined}>{!decorative && initials}</span>;

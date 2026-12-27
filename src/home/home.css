@@ -127,6 +127,7 @@ a.home-entry { text-decoration: none; }
 .library-intro p { margin-top: 5px; color: var(--muted); font-size: 14px; }
 .library-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .home-section { margin-bottom: 36px; }
+.muted + .home-section { margin-top: 28px; }
 .home-section > h2 { margin-bottom: 14px; font-size: 17px; letter-spacing: -.02em; }
 .home-all { margin-top: -6px; }
 .library-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin-bottom: 20px; }

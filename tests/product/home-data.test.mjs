@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addOpening, filterRooms, homeSections, matchesBoard, openedBoards, parseOpenings, relativeDate } from '../../src/home/home-data.ts';
+import { personInitials } from '../../src/person-initials.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const board = (id, name = id) => ({ id, name, description: null });
@@ -69,4 +70,13 @@ test('the board list names the last content author, not who renamed the board', 
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal((await call(owner, `/api/boards/${id}`, 'PATCH', { name: 'Atelier de rentrée' })).status, 200);
   assert.equal((await listed()).lastEditor, undefined);
+});
+
+test('initials never cut an emoji and skip what is not a word', () => {
+  assert.equal(personInitials('Camille Martin'), 'CM');
+  assert.equal(personInitials('élodie'), 'É');
+  assert.equal(personInitials('Zoé 🎉 Müller-Øster'), 'ZM');
+  assert.equal(personInitials('Camille (Externe)'), 'CE');
+  assert.equal(personInitials('🦊 👩🏽‍💻'), '🦊');
+  assert.equal(personInitials(' '), '?');
 });
