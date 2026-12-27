@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cardFields, cardPriorities, cardPriorityLabels, cardStatuses, cardStatusLabels, type CardFields, type CardPriority, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
 import type { BoardObject, Member } from './model';
@@ -30,6 +30,31 @@ export function CardAssigneePicker({ object, members, update, disabled, focus = 
   </label>;
 }
 
+/** Tapée au clavier, une date passe par l’an 2, 20 puis 202 : elle ne part qu’entière, en sortant du champ ou avec Entrée. Choisie au calendrier, elle part aussitôt. */
+function TypedDate({ value, min, max, label, save }: { value: string | null; min: string; max: string; label?: string; save: (value: string | null) => void }) {
+  const [draft, setDraft] = useState<string>();
+  const [shown, setShown] = useState(0);
+  const typing = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
+  const finish = () => {
+    typing.current = false;
+    // Le champ retiré ne dit plus s’il était vidé ou à moitié tapé : dans le doute, la date reste.
+    if (draft === undefined || !draft && !field.current) return;
+    setDraft(undefined);
+    const wanted = draft || null;
+    // Une date à moitié tapée, ou d’avant 1900, n’en est pas une : l’ancienne se réaffiche.
+    if (draft ? Number(draft.slice(0, 4)) < 1900 : field.current?.validity.badInput) setShown(count => count + 1);
+    else if (wanted !== value) save(wanted);
+  };
+  const leave = useRef(finish);
+  useLayoutEffect(() => { leave.current = finish; });
+  useLayoutEffect(() => () => leave.current(), []);
+  return <input key={shown} ref={field} type="date" value={draft ?? value ?? ''} min={min} max={max} aria-label={label}
+    onKeyDown={event => { if (event.key === 'Enter') finish(); else if (event.key !== 'Tab') typing.current = true; }}
+    onPointerDown={() => { typing.current = false; }} onBlur={finish}
+    onChange={event => { const next = event.currentTarget.value; if (typing.current) setDraft(next); else save(next || null); }}/>;
+}
+
 export function CardFieldsEditor({ object, update, disabled, compact = false }: {
   object: BoardObject;
   update: (patch: CardFields) => void;
@@ -48,10 +73,10 @@ export function CardFieldsEditor({ object, update, disabled, compact = false }: 
       onChange={event => update({ cardPriority: event.currentTarget.value as CardPriority })}>
       {cardPriorities.map(value => <option key={value} value={value}>{cardPriorityLabels[value]}</option>)}
     </select></label>
-    <label>{t('Début')}<input type="date" value={cardStartDate ?? ''} max={cardDueDate ?? '9999-12-31'} min="0001-01-01" aria-label={compact ? t('Début de {name}', { name }) : undefined}
-      onChange={event => update({ cardStartDate: event.currentTarget.value || null })}/></label>
-    <label>{t('Échéance')}<input type="date" value={cardDueDate ?? ''} max="9999-12-31" min={cardStartDate ?? '0001-01-01'} aria-label={compact ? t('Échéance de {name}', { name }) : undefined}
-      onChange={event => update({ cardDueDate: event.currentTarget.value || null })}/></label>
+    <label>{t('Début')}<TypedDate key={`start:${object.id}`} value={cardStartDate ?? null} max={cardDueDate ?? '9999-12-31'} min="0001-01-01" label={compact ? t('Début de {name}', { name }) : undefined}
+      save={value => update({ cardStartDate: value })}/></label>
+    <label>{t('Échéance')}<TypedDate key={`due:${object.id}`} value={cardDueDate ?? null} max="9999-12-31" min={cardStartDate ?? '0001-01-01'} label={compact ? t('Échéance de {name}', { name }) : undefined}
+      save={value => update({ cardDueDate: value })}/></label>
   </fieldset>;
 }
 

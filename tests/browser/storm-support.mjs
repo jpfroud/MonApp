@@ -85,12 +85,15 @@ export async function network(t, pods, home) {
   const state = { home, delay: () => 0, down: false };
   function lane(from, to) {
     let last = 0;
+    const waiting = [];
     from.on('data', chunk => {
       last = Math.max(last, performance.now() + state.delay());
-      setTimeout(() => { if (!to.destroyed) to.write(chunk); }, Math.max(0, last - performance.now()));
+      waiting.push(chunk);
+      // Deux minuteries de même échéance peuvent se croiser : chacune livre le plus ancien paquet, pas le sien.
+      setTimeout(() => { const next = waiting.shift(); if (!to.destroyed) to.write(next); }, Math.max(0, last - performance.now()));
     });
     from.on('error', () => {});
-    from.on('close', () => setTimeout(() => to.destroy(), Math.max(0, last - performance.now())));
+    from.on('close', function close() { if (waiting.length) setTimeout(close, 1 + Math.max(0, last - performance.now())); else to.destroy(); });
   }
   const server = createServer(client => {
     client.on('error', () => {});

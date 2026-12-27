@@ -1,11 +1,15 @@
+import { setCatching } from '../typing/unasked-close.ts';
+
 /**
  * La manche se termine au milieu d’une phrase : le champ se ferme, mais les touches continuent. Jusqu’à une pause, elles s’ajoutent au texte
  * rendu à leur auteur, au lieu d’agir sur le tableau commun comme des raccourcis. Un clic, Échap ou une commande arrêtent aussitôt.
  */
 export function catchTypedTail(written: string, give: (text: string) => void, pause = 1500) {
   let tail = '';
+  setCatching(true);
   let timer = window.setTimeout(finish, pause);
   function finish() {
+    setCatching(false);
     window.clearTimeout(timer);
     window.removeEventListener('keydown', key, true);
     window.removeEventListener('pointerdown', finish, true);

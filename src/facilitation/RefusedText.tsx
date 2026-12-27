@@ -8,7 +8,7 @@ export default function RefusedText({ texts, reason, close }: { texts: readonly 
   const [copied, setCopied] = useState<boolean>();
   const field = useRef<HTMLTextAreaElement>(null);
   const text = texts.join('\n\n');
-  return <Dialog title={plural(texts.length, 'Texte non ajouté', 'Textes non ajoutés')} icon="note" initialFocus={field} onClose={close}>
+  return <Dialog title={plural(texts.length, 'Texte non ajouté', 'Textes non ajoutés')} icon="note" initialFocus={field} byButton onClose={close}>
     <p className="dialog-subtitle">{t('{reason} Gardez votre texte avant de fermer.', { reason })}</p>
     <textarea ref={field} className="refused-text" readOnly rows={Math.min(8, text.split('\n').length + 1)} aria-label={t('Votre texte')} value={text} onFocus={event => event.target.select()}/>
     {copied === false && <p className="form-error" role="alert">{t('Le texte n’a pas pu être copié. Sélectionnez-le, puis copiez-le.')}</p>}

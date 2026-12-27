@@ -16,9 +16,11 @@ async function serve(t, options) {
   await writeFile(file, body);
   t.after(() => rm(folder, { recursive: true, force: true }));
   const progress = createResponseProgress({ owner: request => request.headers.cookie, ...options });
+  let served = 0;
   const server = createServer(async (request, response) => {
     if (!progress.admits(request)) { response.writeHead(503, { 'Retry-After': '1' }); response.end(); return; }
-    progress.follow(request, response);
+    if (!progress.follow(request, response)) return;
+    served++;
     if (request.url === '/tard') await new Promise(resolve => setTimeout(resolve, 150));
     if (request.url === '/fichier') return pipeline(createReadStream(file), response, () => {});
     response.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -44,7 +46,7 @@ async function serve(t, options) {
     socket.write(`GET ${path} HTTP/1.1\r\nHost: a\r\nCookie: ${cookie}\r\n\r\n`.repeat(times));
     return socket;
   };
-  return { progress, port, ask, ignore, sockets };
+  return { progress, port, ask, ignore, sockets, served: () => served };
 }
 const until = async (check, limit = 5000) => { for (const end = Date.now() + limit; !check(); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end, 'attente dépassée'); };
 
@@ -100,7 +102,7 @@ test('fichiers jamais lus et demandes enchaînées : la connexion se ferme', asy
   const [one, many] = [ignore('fichier', '/fichier'), ignore('enchaîne', '/fichier', 500)];
   await until(() => progress.open() > 0);
   await new Promise(resolve => setTimeout(resolve, 100));
-  assert.ok(progress.open() <= 33, `${progress.open()} réponses`);
+  assert.ok(progress.open() <= 9, `${progress.open()} réponses`);
   await until(() => progress.open() === 0);
   for (const socket of [one, many]) { socket.resume(); await until(() => socket.closed); }
   assert.deepEqual(await ask('/fichier'), [200, body.length]);
@@ -113,4 +115,52 @@ test('une session qui change de témoin ne ferme pas le service : la réponse la
   await new Promise(resolve => setTimeout(resolve, 300));
   for (let index = 0; index < 5; index++) assert.deepEqual(await ask('/', `personne ${index}`), [200, body.length]);
   assert.ok(progress.waiting() <= 64 * 1024 * 1024 + body.length);
+});
+
+test('de grosses réponses enchaînées sur une connexion coupée rendent toute leur place', async t => {
+  const { progress, ignore, served } = await serve(t, { idle: 60_000, room: 1024 * 1024 * 1024 });
+  const socket = ignore('enchaîne', '/', 8);
+  await until(() => served() === 8 && progress.waiting() >= 8 * body.length);
+  socket.destroy();
+  await until(() => progress.waiting() === 0 && progress.open() === 0);
+});
+
+test('au-delà de la limite, les demandes déjà reçues ne sont pas servies', async t => {
+  const { progress, ignore, served } = await serve(t, { idle: 60_000 });
+  ignore('enchaîne', '/petite', 5);
+  await until(() => served() === 5);
+  ignore('enchaîne', '/tard', 500);
+  await until(() => progress.open() === 0);
+  assert.ok(served() <= 13, `${served()} demandes servies`);
+});
+
+test('une réponse qui laisse sa place ferme sa connexion, et sa file avec elle', async t => {
+  const { progress, ask, ignore, served } = await serve(t, { idle: 60_000, settled: 200, room: 64 * 1024 * 1024 });
+  const sockets = Array.from({ length: 4 }, (_, index) => ignore(`témoin ${index}`, '/', 2));
+  await until(() => served() === 8);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual(await ask('/', 'personne'), [200, body.length]);
+  await until(() => progress.waiting() <= 64 * 1024 * 1024);
+  for (const socket of sockets) socket.resume();
+  await until(() => sockets.some(socket => socket.closed));
+});
+
+test('des lectures lentes et régulières gardent leur place devant une réponse arrêtée', async t => {
+  const { progress, ask, ignore, port, sockets } = await serve(t, { idle: 60_000, settled: 400, room: 40 * 1024 * 1024 });
+  const read = index => new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let length = 0;
+    sockets.push(socket);
+    socket.on('data', chunk => { length += chunk.length; socket.pause(); setTimeout(() => socket.resume(), 12); });
+    socket.on('close', () => resolve(length));
+    socket.on('error', reject);
+    socket.write(`GET / HTTP/1.1\r\nHost: a\r\nCookie: lent ${index}\r\nConnection: close\r\n\r\n`);
+  });
+  const slow = [0, 1, 2].map(read);
+  ignore('muet');
+  ignore('muet 2');
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert.deepEqual(await ask('/', 'arrive'), [200, body.length]);
+  for (const length of await Promise.all(slow)) assert.ok(length > body.length, `${length} octets`);
+  await until(() => progress.waiting() === 0, 3000).catch(() => assert.ok(progress.waiting() <= 2 * body.length));
 });

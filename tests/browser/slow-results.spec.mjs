@@ -439,7 +439,7 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
       }
       const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
       await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('De moi');
-      await page.keyboard.press('Escape');
+      await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
       await expect(returned).toHaveCount(0);
       await expect.poll(shown).toBeUndefined();
       await everythingConfirmed(page);

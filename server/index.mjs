@@ -249,6 +249,11 @@ function failNotFound() {
   throw new RequestError(404, 'not_found', 'Ressource introuvable.');
 }
 
+/** Le chemin que lira la route : « /./api/… » et une adresse entière y mènent aussi. Vide si l’adresse est illisible. */
+function addressOf(request) {
+  try { return new URL(request.url, 'http://canevif.local').pathname; } catch { return ''; }
+}
+
 function requestUrl(request) {
   try { return new URL(request.url, 'http://canevif.local'); } catch { throw invalid('Adresse de requête invalide.'); }
 }
@@ -404,7 +409,7 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${request.url.startsWith('/api/visitors') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    const name = `${addressOf(request).startsWith('/api/visitors') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -3904,13 +3909,14 @@ export function createCanevifServer({
       return json(response, 503, { ok: false, code: 'service_draining' });
     }
     if (leaving) response.setHeader('Connection', 'close');
-    answers.follow(request, response);
+    if (!answers.follow(request, response)) return;
     responses.add(response);
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
     const handler = withPageLanguage(request.headers['x-canevif-language'], async () => {
-      if (request.url.startsWith('/api/') && !request.url.startsWith('/api/health') && !answers.admits(request)) {
+      const address = addressOf(request);
+      if (request.method === 'GET' && address.startsWith('/api/') && !address.startsWith('/api/health') && !answers.admits(request)) {
         throw Object.assign(new RequestError(503, 'answers_waiting', 'Trop de demandes en cours. Réessayez dans un instant.'), { retryAfter: 1 });
       }
       if (isFormerPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
