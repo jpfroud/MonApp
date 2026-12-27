@@ -41,7 +41,7 @@ const linkPath = '/api/auth/oidc/link';
 const configPath = '/api/auth/oidc/config';
 const genericFailure = '/?oidc=error';
 const password = 'Local-fixture-password';
-const appCookie = (lines) => lines.find((line) => line.startsWith('canevif_session='))?.split(';')[0];
+const appCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif_session='))?.split(';')[0];
 const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif-oidc='))?.split(';')[0];
 
 function mockProvider(options = {}) {
@@ -130,7 +130,7 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     return { id: result.data.user.id, name, email, cookie: appCookie(result.cookies) };
   }
   const complete = (path, cookie) => call(path, { cookie, crossSite: true });
-  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('canevif_session='.length)).digest('hex');
+  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('__Host-canevif_session='.length)).digest('hex');
   function proofFor(cookie, { includeAuthTime = false, includeFingerprints = false } = {}) {
     const hash = fixtureSessionHash(cookie);
     const db = new DatabaseSync(database.path, { readOnly: true });
@@ -242,7 +242,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
   assert.equal(login.location, '/');
-  assert.match(login.cookies.find((line) => line.startsWith('canevif_session=')), /SameSite=Strict; .*; Secure$/);
+  assert.match(login.cookies.find((line) => line.startsWith('__Host-canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
   assert.deepEqual(proofFor(oidcCookie), { issuer, verifiedAt: now() });
@@ -543,7 +543,7 @@ test('OIDC verification proves fresh identity without a member cookie at callbac
   assertVerificationDenied(replay, replay.status, replay.status === 401 ? 'unauthorized' : 'oidc_verification_unavailable');
   assert.equal(success.data.user.id, owner.id);
   assert.equal(success.cache, 'no-store');
-  assert.ok(success.cookies.some(line => line.startsWith('canevif_session=') && line.includes('SameSite=Strict')
+  assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif_session=') && line.includes('SameSite=Strict')
     && line.includes('HttpOnly') && line.includes('Secure')));
   assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif-oidc=') && line.includes('Max-Age=0')));
   const rotated = appCookie(success.cookies);

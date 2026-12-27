@@ -294,7 +294,7 @@ try {
     method: 'POST', body: { name: 'Compte d’essai', email: 'fixture-' + token + '@example.test', password: 'Qa-' + randomUUID() },
   });
   assert.equal(account.status, 201);
-  const session = account.headers['set-cookie']?.find(value => value.startsWith('canevif_session='));
+  const session = account.headers['set-cookie']?.find(value => value.startsWith('__Host-canevif_session='));
   assert.ok(session && /; Secure(?:;|$)/u.test(session) && /; HttpOnly(?:;|$)/u.test(session), 'Cookie sécurisé requis.');
   const cookie = session.split(';')[0];
   const board = await http(first.port, '/api/boards', { method: 'POST', cookie, body: { name: 'Tableau d’essai Docker' } });

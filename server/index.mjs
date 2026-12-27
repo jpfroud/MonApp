@@ -29,7 +29,7 @@ import { organizationVisitorPolicyInput } from './organization-visitor-policy.mj
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
 import { reads, visits } from './asker.mjs';
-import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
+import { createAuth, passwordRegistrationOpen, publicSessionId, sessionCookieName, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -107,7 +107,7 @@ import { facilitatorInput } from './facilitation.mjs';
 import { generalAccessInput } from './general-access.mjs';
 import { heldBodyLimit } from './private-held-content.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
-import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
+import { createPublicIngress, encryptedOf, requireCanonicalOrigin } from './public-ingress.mjs';
 import { createResponseProgress } from './response-progress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
@@ -412,7 +412,7 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    const name = `${addressOf(request).startsWith('/api/visitors') ? '__Host-canevif_visitor' : sessionCookieName(secureCookies || encryptedOf(request))}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -549,7 +549,8 @@ export function createCanevifServer({
   const sharedLimits = createSharedLimits({ state: sharedState, secret: createProcessKeys(storeRules.processSecret)('limits') });
   const assistant = createAssistant(aiOptions?.env ?? env, { ...aiOptions, ...pods && { limits: sharedLimits } });
   if (assistant.config.problems.length) console.error('Canevif AI: incomplete settings, run node server/ai/check.mjs');
-  const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration });
+  const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration,
+    deviceKey: createProcessKeys(storeRules.processSecret)('known-device'), formerCookie: Boolean(pods) });
   const nativeArchiveTransfers = new Map();
   const activityWrites = pods ? createBoardWriteQueues(store.commitActivityRequests, { boardOf: pods.fence.board, guard: pods.guard })
     : createActivityWriteQueue(store.commitActivityRequests);
@@ -557,7 +558,7 @@ export function createCanevifServer({
     databasePath: dbPath, store: store.presentationQuizzes, queue: activityWrites,
     report: phase => console.error('Canevif quiz publication cleanup:', phase), enter: pods?.enter,
   });
-  const oidc = createOidc(oidcConfig, auth, store, sharedState);
+  const oidc = createOidc(oidcConfig, auth, store, sharedState, createProcessKeys(storeRules.processSecret)('oidc-start'));
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
   // Chaque commentaire part à toute la salle et revient à chaque ouverture ; une version ou un contenu gardé se relit en entier.
@@ -607,7 +608,7 @@ export function createCanevifServer({
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
-  const limitVisitors = visitorOrigin ? createVisitorRateLimits(sharedLimits, 'visitors', { reads: 1200 }) : null;
+  const limitVisitors = visitorOrigin ? createVisitorRateLimits(sharedLimits, 'visitors', { reads: 1200, open: true }) : null;
   const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
@@ -637,8 +638,8 @@ export function createCanevifServer({
     },
   });
   let scheduledDiscovery = startDiscovery();
-  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds') : null;
-  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds') : null;
+  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds', { open: true }) : null;
+  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds', { open: true }) : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants');
   const limitReadTokens = createVisitorRateLimits(sharedLimits, 'board-read-tokens');
@@ -1049,13 +1050,15 @@ export function createCanevifServer({
         const address = ingress.clientAddress(request);
         await limitVisitors('redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
+        await limitVisitors('redeem-link', store.visitorLinks.recognized(token));
         const previous = visitorSessionHash(request);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          await limitVisitors('password-ip', address);
-          await limitVisitors('password-link', challenge.linkId);
-          if (!await visitorVerifier.verify(passphrase, challenge)) throw visitorPassphraseRequired();
+          if (!await visitorVerifier.verify(passphrase, challenge, { address, async before() {
+            await limitVisitors('password-ip', address);
+            await limitVisitors('password-link', challenge.linkId);
+          } })) throw visitorPassphraseRequired();
           if (response.destroyed) return;
         }
         const result = store.visitorLinks.redeem(token, previous, challenge);
@@ -2615,7 +2618,7 @@ export function createCanevifServer({
           let expectedBasis;
           if (passphrase !== null) {
             expectedBasis = store.visitorLinks.prepareIssue(boardId, user.id, role, principal);
-            secret = await visitorVerifier.derive(passphrase);
+            secret = await visitorVerifier.derive(passphrase, { address: ingress.clientAddress(request) });
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
@@ -2636,7 +2639,7 @@ export function createCanevifServer({
           }
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
           store.visitorLinks.requireLink(boardId, user.id, linkId, principal);
-          const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
+          const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase, { address: ingress.clientAddress(request) }) : passphrase;
           if (response.destroyed) return;
           requirePrincipalSession(request, principal);
           const link = store.visitorLinks.change(boardId, user.id, linkId, { end, secret }, principal);

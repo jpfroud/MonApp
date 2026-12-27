@@ -1,3 +1,4 @@
+import { sessionCookieName } from './auth.mjs';
 import { createPublicIngress } from './public-ingress.mjs';
 
 const routes = new Map([
@@ -35,7 +36,7 @@ function trustedBrowserRequest(request, kind, origin, ingress) {
   const headers = request?.headersDistinct;
   if (!headers || !single(headers.host) || !ingress.allowsHost(request) || headers.authorization !== undefined) return false;
   const cookie = single(headers.cookie);
-  if (!cookie || cookie.split(';').filter(part => part.trim().startsWith('canevif_session=')).length !== 1) return false;
+  if (!cookie || cookie.split(';').filter(part => part.trim().startsWith(`${sessionCookieName(origin.startsWith('https:'))}=`)).length !== 1) return false;
   const supplied = single(headers.origin);
   if (headers.origin !== undefined && supplied !== origin) return false;
   const site = single(headers['sec-fetch-site']);

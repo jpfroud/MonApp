@@ -10,9 +10,10 @@ export const oidcCallbackPath = '/api/auth/oidc/callback';
 const flowCookieName = '__Host-canevif-oidc';
 const flowLifetime = 5 * 60 * 1000;
 /** Pour toute l’installation, tous pods confondus : le matin, des milliers de personnes passent en même temps chez leur fournisseur. */
-const maxPending = 4096;
+const maxPending = 4096; // Associations et vérifications en cours ; une simple connexion n’y entre pas (oidc-flows.mjs).
 const verificationClockToleranceSeconds = 30;
 const opaquePattern = /^[A-Za-z0-9_-]{43}$/;
+const startPattern = /^s1\.[A-Za-z0-9_-]{100,2000}$/;
 const random = () => randomBytes(32).toString('base64url');
 const unavailable = () => new RequestError(503, 'oidc_unavailable', 'La connexion au fournisseur est indisponible.');
 const verificationUnavailable = () => new RequestError(403, 'oidc_verification_unavailable', 'La vérification de votre identité d’organisation n’a pas pu être confirmée.');
@@ -111,7 +112,7 @@ function incomingCookie(request) {
   const values = request.headers.cookie?.split(';').map((part) => part.trim())
     .filter((part) => part.startsWith(`${flowCookieName}=`));
   const token = values?.length === 1 ? values[0].slice(flowCookieName.length + 1) : '';
-  return opaquePattern.test(token) ? token : null;
+  return opaquePattern.test(token) || startPattern.test(token) ? token : null;
 }
 
 function flowCookie(token, age) {
@@ -119,9 +120,10 @@ function flowCookie(token, age) {
 }
 
 /** `state` : ce que tous les pods gardent ensemble (postgres/shared.mjs). */
-export function createOidc(config, auth, store, state) {
+export function createOidc(config, auth, store, state, startKey) {
   if (!config) return { enabled: false, async cleanup() {}, async cancel() {}, async endSessions() {} };
-  const flows = createOidcFlows(state, { now: config.now, most: maxPending });
+  if (!startKey) throw new TypeError('OIDC requires the installation key');
+  const flows = createOidcFlows(state, { now: config.now, most: maxPending, startKey });
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
   });
@@ -259,17 +261,16 @@ export function createOidc(config, auth, store, state) {
       const time = config.now();
       const state = random();
       const nonce = random();
-      const handle = random();
       const authorization = client.buildAuthorizationUrl(configured, {
         redirect_uri: redirectUri.href, response_type: 'code', response_mode: 'query', scope: config.autoLogin && mode === 'login' ? 'openid email profile' : 'openid',
         code_challenge: pkceChallenge, code_challenge_method: 'S256', state, nonce,
         ...(session || challenge ? { prompt: 'login', max_age: '0' } : {}),
       });
       const expiresAt = challenge?.expiresAt ?? time + flowLifetime;
-      const begun = await flows.begin(handle, { mode, state, nonce, verifier, subject, startedAt: time,
+      const handle = await flows.begin({ mode, state, nonce, verifier, subject, startedAt: time,
         ...(session && { session: { hash: session.hash, user: { id: session.user.id } } }),
         ...(challenge && { identity: challenge.identity, accountId: challenge.accountId }) }, expiresAt);
-      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessayez plus tard.');
+      if (!handle) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessayez plus tard.');
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
     },

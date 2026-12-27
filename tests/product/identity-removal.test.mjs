@@ -13,7 +13,11 @@ const issuer = 'https://identity.example.test';
 
 function browser() {
   const request = { headers: {} };
-  return { request, response: { appendHeader: (_, value) => { request.headers.cookie = value.split(';')[0]; } } };
+  const jar = new Map();
+  return { request, response: { appendHeader(_, value) {
+    jar.set(value.split('=')[0], value.split(';')[0]);
+    request.headers.cookie = [...jar.values()].join('; ');
+  } } };
 }
 
 async function fixture(t, path = ':memory:') {
