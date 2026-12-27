@@ -995,6 +995,10 @@ export interface CanvasProps {
   ownWrites?: OwnWrites;
   /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
   onSeparateOperations?: (operations: BoardOperation[]) => void;
+  /** Un pas au clavier va s’écrire, ou vient de l’être ; les pas d’une même flèche tenue portent le même numéro. */
+  onNudge?: (press: number | undefined) => void;
+  /** Un trait trop long pour un seul objet : ses morceaux forment un dessin, annulé d’un coup. */
+  onLongStroke?: (pieces: BoardObject[]) => boolean;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;

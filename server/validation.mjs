@@ -333,14 +333,14 @@ export function pictogramColorOperationInput(input) {
   const { x, y, parentId, pictogramColor } = requireRecord(expectedFrameLayout);
   const { observedRevision, w, h, url } = requireRecord(pictogramColor);
   if (Object.keys(input).length !== 5 || kind !== 'update' || Object.keys(requireRecord(patch)).length !== 1
-    || Object.keys(expectedFrameLayout).length !== 4 || parentId !== null || Object.keys(pictogramColor).length !== 4
+    || Object.keys(expectedFrameLayout).length !== 4 || Object.keys(pictogramColor).length !== 4
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || !Number.isFinite(w) || !Number.isFinite(h)
     || w <= 0 || h <= 0 || url === patch.url
     || ![url, patch.url].every(value => typeof value === 'string' && value.length <= 64_000 && value.startsWith('data:image/png;base64,'))) {
     throw invalid('Modification de couleur de pictogramme invalide.');
   }
   return { id: identifier(id), kind, objectId: identifier(objectId), patch: { url: imageUrl(patch.url) },
-    expectedFrameLayout: { x: coordinate(x), y: coordinate(y), parentId, pictogramColor: {
+    expectedFrameLayout: { x: coordinate(x), y: coordinate(y), parentId: parentId === null ? null : identifier(parentId), pictogramColor: {
       observedRevision, w: dimension(w), h: dimension(h), url: imageUrl(url),
     } } };
 }
@@ -471,7 +471,7 @@ function frameLayoutComparison(input, allowStickyBatch) {
   if (resizingText) {
     const { observedRevision, w, h, fontSize, rotation, active } = requireRecord(guard.textResize);
     if (Object.keys(guard.textResize).length !== 6 || !Number.isSafeInteger(observedRevision) || observedRevision < 0
-      || typeof active !== 'boolean' || layout.parentId !== null) throw invalid('Dimensions observées du texte invalides.');
+      || typeof active !== 'boolean') throw invalid('Dimensions observées du texte invalides.');
     return { ...layout, textResize: { observedRevision, w: dimension(w), h: dimension(h),
       fontSize: fontSize === null ? null : dimension(fontSize), rotation: coordinate(rotation), active } };
   }

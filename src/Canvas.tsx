@@ -173,6 +173,8 @@ import { boxCorner, diagonalEnd, scaledFromMiddle, scaledSelection, stretchedSel
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
 import SpacingSliders, { placeSpacingSliders, type SpacingBoxes, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
+import { relinkedLineArea } from './line-area';
+import { strokeRuns } from './drawing/stroke-runs';
 import { applyBoardObjectPatch } from './model';
 import type { CanvasGesture, DropReason } from './command-queue';
 import { gestureChanges, movedObjects, placeObjects, type HeldGesture } from './held-gestures';
@@ -2811,6 +2813,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const caretLayer = useRef<HTMLDivElement>(null);
   const caretColumn = useRef<number | undefined>(undefined);
   const restoreSurfaceFocus = useRef(false);
+  const nudgePress = useRef(0);
   const beforeTextInput = useRef<TextSelection | null>(null);
   const editorChanged = useRef(false);
   const richInputSelection = useRef<TextSelection | null>(null);
@@ -7175,6 +7178,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(object) };
   }
 
+  /** Une ligne rattachée ailleurs quitte la zone où elle n’est plus. */
+  function relinked(line: BoardObject, patch: ReturnType<typeof lineEndPatch>) {
+    const parentId = current.current.areaBatches ? relinkedLineArea(current.current.layoutObjects ?? previousObjects.current, applyBoardObjectPatch(line, patch), areaLimit()) : undefined;
+    return parentId === undefined ? { patch } : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(line) };
+  }
+
   function dropFrameObject({ source }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number, autoParent: boolean, since?: number) {
     const { layoutObjects, onOperation, onInteractionError } = current.current;
     if (movesWithoutLink([source], since)) return false;
@@ -10060,7 +10069,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else if (action.kind !== 'pan') action.end = point;
     if (action.kind === 'move') updateGridMovePreview(action, event.ctrlKey || event.metaKey);
     if (action.kind === 'move' && action.branch) aimBranch(action.branch, action, event.ctrlKey || event.metaKey);
-    if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
+    if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
       action.path.push(point);
     }
     watchEdge(event, screen);
@@ -10259,7 +10268,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const latest = objectsById.current.get(line.id);
         if (!latest) return false;
         if (movedByOthers(action.object, latest, since)) return current.current.onInteractionError?.(t('La ligne a changé. Reprenez son extrémité.'));
-        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch: lineEndPatch(latest, action) });
+        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, ...relinked(latest, lineEndPatch(latest, action)) });
         current.current.onMoveFinished?.();
         return accepted;
       }), () => heldGesture(action));
@@ -10633,6 +10642,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.type === 'connector') Object.assign(object, current.current.connectorStyle);
         else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
+      }
+      if (object.type === 'pen' && action.path.length > drawingPointLimit) {
+        const pieces = strokeRuns(action.path, drawingPointLimit).map((run, index) =>
+          makeObject(action.type, index ? crypto.randomUUID() : action.id, run[0], run[run.length - 1], run, false, shape, action.strokeStyle));
+        if (action.begunPrivate && current.current.keepDrawn) { for (const piece of pieces) current.current.keepDrawn(piece); return; }
+        const accepted = current.current.onLongStroke ? current.current.onLongStroke(pieces)
+          : pieces.map(piece => onOperation({ id: crypto.randomUUID(), kind: 'create', object: piece })).every(result => result !== false);
+        if (accepted) initialViewEstablished.current = true;
+        return accepted;
       }
       if (action.begunPrivate && current.current.keepDrawn) { current.current.keepDrawn(object); return; }
       if (action.type === 'connector' && !click) {
@@ -11151,6 +11169,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function moveWithKeyboard(ids: string[], dx: number, dy: number, repeated: boolean) {
     const chosen = ids;
+    const press = nudgePress.current += Number(!repeated);
     ids = withTableContents(withMindMapBranches(ids));
     const nudge: NonNullable<typeof lastNudge.current> = { key: ids.join(), dx, dy };
     const known = new Set(carriedIds(ids));
@@ -11161,7 +11180,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
         placeGrid(selected, { x: selected.x + nudge.dx, y: selected.y + nudge.dy, w: selected.w }, true);
       } else {
-        latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy, undefined, undefined, undefined, false, known);
+        current.current.onNudge?.(press);
+        try { latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy, undefined, undefined, undefined, false, known); }
+        finally { current.current.onNudge?.(undefined); }
         tellLockedStayed(chosen, known);
         current.current.onMoveFinished?.();
       }

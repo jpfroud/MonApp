@@ -345,7 +345,7 @@ import { LeaveOrganizationDialog, LeaveRoomDialog, RemoveRoomDialog, RenameRoomD
 import ArchivedBoardView, { type ArchivedScene } from './ArchivedBoard';
 import { readHomePlace, readHomePreferences, rememberHome } from './home/home-place';
 import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
-import { joinSketch } from './drawing/sketch';
+import { joinSketch, newSketch } from './drawing/sketch';
 import { sameTrace, strokePieces } from './drawing/stroke-cut';
 import { useDrawingTools } from './drawing/use-drawing-tools';
 import { useSketch } from './drawing/use-sketch';
@@ -377,6 +377,7 @@ import { connectorCells, followedCells } from './connector-cells';
 import { automaticRoute } from './shape-connector';
 import { rankChange, relinkedStep, type RankChange } from './connector-history';
 import { lineEndPatch, type LineEdge } from './line-end';
+import { relinkedLineArea } from './line-area';
 import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
@@ -470,6 +471,7 @@ import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
+import { withNudge } from './history-nudge';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
@@ -2640,6 +2642,8 @@ interface HistoryEntry {
   /** Objets à remonter quand l’annulation rend le tableau qui les portait. */
   raised?: string[];
   order: number;
+  /** Appui sur une flèche qui a fait ce pas : ceux du même appui n’en font qu’une étape. */
+  press?: number;
   afterRevision?: number;
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
@@ -4118,7 +4122,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     const next = operation.patch;
     return { kind: 'update', objectId: operation.objectId,
       patch: { ...(next.w !== undefined && { x, y, w, h }), ...(next.fontSize !== undefined && { fontSize }) },
-      expectedFrameLayout: { x: next.x ?? x, y: next.y ?? y, parentId: null, textResize: { ...textResize,
+      expectedFrameLayout: { x: next.x ?? x, y: next.y ?? y, parentId: operation.expectedFrameLayout.parentId, textResize: { ...textResize,
         w: next.w ?? w, h: next.h ?? h, fontSize: next.fontSize === undefined ? fontSize : next.fontSize } } };
   }
   if (operation.expectedImageSizing) {
@@ -8620,6 +8624,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return layers.size ? operations.map(operation => operation.kind === 'update' && moves.has(operation.objectId) && layers.has(operation.objectId)
       ? { ...operation, patch: { ...operation.patch, layer: layers.get(operation.objectId)! } } : operation) : operations;
   }, [currentAreaScene, sync]);
+  /** Appui sur une flèche dont le pas s’écrit en ce moment. */
+  const nudgePress = useRef<number>(undefined);
   const cellArrivals = useRef<(operations: readonly BoardOperation[]) => (() => void) | undefined>(() => undefined);
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
     stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; area?: true; pasteChange?: PasteChangeStep; strokeCut?: true; held?: true; waitForCommit?: boolean;
@@ -9002,7 +9008,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || richSelection || pasteChange || strokeCut || held || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
-    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(gridLines && { gridLines }), ...(area && { area }), ...((atomic?.follows || single?.follows) && { follows: atomic?.follows ?? single?.follows }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
+    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(nudgePress.current !== undefined && { press: nudgePress.current }), ...(gridLines && { gridLines }), ...(area && { area }), ...((atomic?.follows || single?.follows) && { follows: atomic?.follows ?? single?.follows }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
       ...(atomic?.styleBackground !== undefined && { copiedStyle: true }), ...(connectedShape && { connectedShape }),
       ...(layerStep && { layerStep }), ...(strokeCut && { strokeCut: true as const }), ...(held && { held }), ...(pictogramSeries && { pictogramSeries }),
       ...(richSelection && sync.draftScope && { richSelection: {
@@ -9016,7 +9022,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : connectionSelectionFormat && revision !== undefined ? connectionStyleHistory(entry, revision)
         : stickyStyleCopy && revision !== undefined ? stickyStyleHistory(entry, revision)
         : (richSelection || stickySelectionFormat || mindMapSelectionFormat) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
-      setUndoHistory(history => [...history, filedSequel(history, accepted)].sort(historyRank).slice(-50));
+      setUndoHistory(history => withNudge(history, filedSequel(history, accepted)).sort(historyRank).slice(-50));
       setRedoHistory([]);
     };
     if (batchId && atomic) {
@@ -13238,17 +13244,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return newOperation({ kind: 'update', ...change,
           ...(object?.rotationActive && { patch: { ...change.patch, ...turnedAngle(object, shapeRotationDegrees(object)) } }) });
       });
-      // Un tableau garni part avec ce qui est posé dessus, en un seul lot.
+      // Un tableau garni part avec ce qui est posé dessus, et un objet sorti de sa zone la quitte, en un seul lot.
       const moves = operations.every(operation => operation.kind === 'update' && Object.keys(operation.patch).every(field => field === 'x' || field === 'y'));
-      if (moves && sync.tableContents && areaGestures.current) {
+      if (moves && areaGestures.current) {
         const areas = currentAreaScene();
         const places = new Map(operations.flatMap(operation => operation.kind === 'update' ? [[operation.objectId, operation.patch] as const] : []));
-        const carried = carriedPlaces(areas, places);
-        if (carried !== places) {
+        const carried = sync.tableContents ? carriedPlaces(areas, places) : places;
+        const { parents } = placedMembers(areas, carried);
+        if (carried !== places || parents.size) {
           if (carried.size > areaMemberLimit) { setNotice(t('Ces tableaux portent trop d’objets pour ce rangement : {areaMemberLimit} au plus d’un seul geste.', { areaMemberLimit })); return; }
-          const updates = areaUpdates(areas.objects, placedMembers(areas, carried).parents, carried);
+          const updates = areaUpdates(areas.objects, parents, carried);
           if (!updates.ok) { setNotice(updates.error.message); return; }
-          enqueueOperations(updates.operations.map(newOperation), true, { area: true, ...(isPackingArrangement(action) && { accept: () => setNotice(t('Sélection rangée.')) }) });
+          const completion = isPackingArrangement(action) ? { accept: () => setNotice(t('Sélection rangée.')) } : {};
+          if (updates.operations.length > 1) enqueueOperations(updates.operations.map(newOperation), true, { area: true, ...completion });
+          else enqueueOperations(updates.operations.map(newOperation), true, undefined, completion);
           return;
         }
       }
@@ -13639,6 +13648,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) return enqueueArea(operation);
     return enqueue(operation);
   }, [cardLookup, enqueue, enqueueArea, enqueueOperations, linkedCopyIds, placeInAreas, rememberStickyDimensions, sync]);
+
+  const addLongStroke = useCallback((pieces: BoardObject[]) => {
+    // Pendant une manche privée, chaque morceau suit la règle des traits ordinaires.
+    if (cursorChatPrivate.current) return pieces.map(object => enqueueCanvasOperation(newOperation({ kind: 'create', object }))).every(Boolean);
+    const [first, ...others] = pieces;
+    const { stroke, joined, groupId } = joinSketch(sketch.current ?? newSketch(), first, id => getProjectedObject(sync, id), id => awaitsBatch(sync, id));
+    for (const { id } of others) sketch.current?.ids.add(id);
+    const placed = placeInAreas([stroke, ...others].map(object => ({ ...object, groupId })));
+    return enqueueOperations([...joined.map(objectId => newOperation({ kind: 'update', objectId, patch: { groupId } })),
+      ...placed.map(object => newOperation({ kind: 'create', object }))]);
+  }, [enqueueCanvasOperation, enqueueOperations, placeInAreas, sync]);
 
   const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
     [initialBoard.id, user.id]);
@@ -15016,13 +15036,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     finally { gridCutWriting.current = false; }
   }), [commands, copiedContent, enqueueOperations, gridAreaScope, leaveSelection, linkedCopyIds, sync]);
 
+  /** Une grille choisie, ou posée dans une zone choisie : un planificateur est une zone dont les colonnes sont des grilles. */
+  const carriesGrid = useCallback((selection: readonly BoardObject[]) => selection.some(isGridArea) || Boolean(areaGestures.current)
+    && selection.some(object => object.type === 'frame') && areaContentSelection(projectObjects(sync), selection.map(object => object.id)).some(isGridArea), [sync]);
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
   const cutConfirmed = useQueued(commands, useCallback(() => {
     const selection = withMindMapBranches(getSelection());
-    if (selection.some(isGridArea)) void cutGridSelection(selection);
+    if (carriesGrid(selection)) void cutGridSelection(selection);
     else void cutRichSelection(withTables(hasSelectedFrameContents(selection, sync) && areaGestures.current
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection));
-  }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches, withTables]), () => selectionRule(true, 'couper'));
+  }, [carriesGrid, cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches, withTables]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
     if (!sync.workshopShapePaste) {
@@ -19164,7 +19187,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const chosen = getSelection();
     const selection = cut ? withMindMapBranches(chosen) : chosen;
     if (!selection.length || !replication.current.allowed) return;
-    if (cut && selection.some(isGridArea)) { cutConfirmed(); return; }
+    if (cut && carriesGrid(selection)) { cutConfirmed(); return; }
     const activeSession = contextWriteSession.current;
     const forCut = chosen[0];
     const formatted = sync.richTextFormats.has(forCut.id);
@@ -20057,7 +20080,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     const copies: BoardContextAction[] = [];
     if (canReplicateContent) copies.push(menuItem(t('Copie'), t('Copier'), 'copy', () => void copyBoardContext(), { shortcut: 'Control+C Meta+C' }));
-    const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && selection.some(isGridArea) && selection.every(object => !object.locked);
+    const gridCut = canEdit && canReplicateContent && sync.gridAreaCutBatches && carriesGrid(selection) && selection.every(object => !object.locked);
     const writable = canEdit && !selectedSyncedCopy && single && !single.locked;
     if (gridCut || writable && !single.groupId && canReplicateContent && (sticky || richTextLabel(single) && sync.richTextFormats.has(single.id))) {
       copies.push(menuItem(t('Copie'), t('Couper'), 'edit', cutBoardContext, { shortcut: 'Control+X Meta+X' }));
@@ -20255,8 +20278,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (targetId && !target) { setNotice(t('Cet objet n’est plus sur le tableau.')); return false; }
     const { start: from, end: to } = connectionGeometry(line, new Map(objects.map(object => [object.id, object])));
     const end = target ? { x: target.x + target.w / 2, y: target.y + target.h / 2 } : edge === 'from' ? from : to;
+    const patch = lineEndPatch(line, { edge, end, fixed: edge === 'from' ? to : from, targetId: target?.id });
+    const parentId = areaGestures.current ? relinkedLineArea(projectObjects(sync), applyBoardObjectPatch(line, patch), areaMemberLimit) : undefined;
     return enqueue(newOperation({ kind: 'update', objectId: line.id,
-      patch: lineEndPatch(line, { edge, end, fixed: edge === 'from' ? to : from, targetId: target?.id }) }));
+      ...(parentId === undefined ? { patch } : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(line) }) }));
   }
 
   const connectionScope = sync.draftScope;
@@ -22129,7 +22154,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
-          onToolChange={setTool} onOperation={movingHeld ? operation => sendHeldMove([operation]) : enqueueCanvasOperation} onOperations={movingHeld ? sendHeldMove : enqueueAtomic} onSeparateOperations={movingHeld ? sendHeldMove : enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
+          onToolChange={setTool} onOperation={movingHeld ? operation => sendHeldMove([operation]) : enqueueCanvasOperation} onOperations={movingHeld ? sendHeldMove : enqueueAtomic} onSeparateOperations={movingHeld ? sendHeldMove : enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onLongStroke={addLongStroke} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           textResizeRevision={sync.textResize ? scene.observedRevision : undefined}
           textResizeBusy={sync.textResize && (!sync.ready || !sync.writeAllowed)}
@@ -22155,7 +22180,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
           gridAreaPreview={pendingGridPreview ?? scene.gridPreview}
-          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
+          prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onNudge={press => { nudgePress.current = press; }} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
           turnsSelection={canTurnSelection && !dialog && !turning && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking}

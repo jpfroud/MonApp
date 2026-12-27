@@ -3,7 +3,7 @@ import { createMutationRate } from './mutation-rate.mjs';
 import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText } from './private-note-style.mjs';
 import { createHeldContent, isHeldType } from './private-held-content.mjs';
 import { coarseObject, coarseSize, drawnAgain, measuredLength, packPrivateObject, privateObjectInput, privateObjectTools, privateSize, unpackPrivateObject } from './private-object-style.mjs';
-import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
+import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText, requireRecord } from './validation.mjs';
 import { workshopToolRestriction } from './workshop-tools.mjs';
 
 export const privateWorkshopSchema = `
@@ -49,6 +49,8 @@ const authorRowLimit = 1000;
 const noteTextLimit = 1000;
 // Chaque relecture rend à une personne tout ce qu’elle a posé, tracés compris. Compté en octets.
 const authorStoredLimit = 1_600_000;
+/** Une série collée part en quelques envois : un par un, elle mettait plus de trente secondes et la fin de la manche la coupait. */
+const batchNoteLimit = 40;
 const mutationWindow = 10_000;
 const mutationLimit = 30;
 const maxTrackedUsers = 8192;
@@ -77,6 +79,17 @@ export function privateWorkshopAction(input) {
       };
     case 'settings':
       return { action, roundId: identifier(input.roundId), allowSelfReveal: boolean(input.allowSelfReveal) };
+    case 'save-notes': {
+      const { notes } = input;
+      if (!Array.isArray(notes) || !notes.length || notes.length > batchNoteLimit) throw invalid('Série d’objets privés invalide.');
+      const roundId = identifier(input.roundId);
+      // Chaque note passe par le contrôle d’un envoi seul. Un contenu rangé à part, lui, part toujours seul.
+      const checked = Array.from(notes, note => privateWorkshopAction({ ...requireRecord(note), action: 'save-note', roundId }));
+      if (checked.some(({ object }) => isHeldType(object?.type)) || new Set(checked.map(({ noteId }) => noteId)).size !== checked.length) {
+        throw invalid('Série d’objets privés invalide.');
+      }
+      return { action, roundId, notes: checked };
+    }
     case 'save-note': {
       const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
       const object = input.object === undefined ? undefined : privateObjectInput(input.object);
@@ -187,6 +200,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       objects: true,
       // Et images et tableaux, dont le contenu se lit à part.
       contents: true,
+      // Nombre d’objets qu’un même envoi peut porter.
+      batch: batchNoteLimit,
     };
   }
 
@@ -315,6 +330,10 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         return { notify: 'all', commits: [] };
       case 'save-note':
         saveNote(board, round, userId, input);
+        return { notify: 'author', commits: [] };
+      // Dans la même transaction : toutes entrent, ou aucune.
+      case 'save-notes':
+        for (const note of input.notes) saveNote(board, round, userId, note);
         return { notify: 'author', commits: [] };
       case 'delete-note':
         deleteNote(round, userId, input.noteId);
