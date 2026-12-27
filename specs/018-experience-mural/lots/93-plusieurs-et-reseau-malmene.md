@@ -73,7 +73,7 @@ Firefox et WebKit dans le banc, vrai cluster, téléphone, plus de cinq pages.
 - Suite Chromium entière, 572 fichiers, jouée ici sur `f93b6657` : 2 946 réussis, 0 échec, 3 ignorés.
 - Suite serveur, 640 fichiers, en deux fois (le conteneur a redémarré entre les deux) : aucun échec hors des écarts attendus avec SQLite. `pod-trials` passe seul et à deux fichiers à la fois ; à côté de trois autres fichiers lourds il échoue, faute de processeur (attente médiane 331 ms au lieu de 16 ms avant tout accident).
 - Fichiers d’essai touchés joués sous Chromium, Firefox et WebKit. Suites entières sous Firefox et WebKit : pas jouées, laissées à la CI.
-- Banc : environ 160 parties, graines 1 à 3, 11 à 57, 101 à 121, 201 à 212, 301 à 321, 401 à 415, 501 à 516 (cinq pages, trois pods), 601 à 616, 701 à 743. Aucun écart final entre pages, serveur et base ; aucune écriture confirmée perdue ou doublée ; aucun texte privé reçu avant la fin de sa manche.
+- Banc : plus de 150 parties, graines 1 à 3, 11 à 57, 101 à 121, 201 à 212, 301 à 321, 401 à 415, 501 à 516 (cinq pages, trois pods), 601 à 616, 701 à 743. Aucun écart final entre pages, serveur et base ; aucune écriture confirmée perdue ou doublée ; aucun texte privé reçu avant la fin de sa manche.
 
 Relectures par `enterprise-security-reviewer`, trois agents neufs : aucun bloquant ; trois importants et des mineurs corrigés, sans troisième relecture. **Une relecture humaine reste à faire**, surtout sur `server/visitor-live.mjs` et sur la lecture de session à l’ouverture (`src/App.tsx`), relue à part : une issue de secours et une reprise sans recharger ajoutées, sans seconde relecture.
 
