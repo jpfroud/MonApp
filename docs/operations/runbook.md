@@ -118,6 +118,17 @@ Sans résultat aux deux, rien à faire : l’ancien paquet ignore les couleurs e
 
 Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
 
+## Lire le journal en cas de panne
+
+Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne l’endroit et un code.
+
+| Ligne | Sens | Geste |
+|---|---|---|
+| `Canevif ne démarre pas : …` | Un réglage ou la base empêche le démarrage | Corriger ce que dit la phrase, puis relancer |
+| `… n’est pas compris et reste sans effet` | Un interrupteur vaut autre chose que `0` ou `1` | Écrire `1` ou `0`, puis relancer |
+| `database_link_lost` | PostgreSQL ne répond plus. `/api/ready` répond 503, les pages affichent « Hors ligne » | Relancer PostgreSQL. Canevif se reconnecte seul et reprend ce que les pages gardaient |
+| `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | Agrandir le volume ou libérer de la place. Ne supprimer aucun fichier du dossier de PostgreSQL |
+
 ## Revenir à la version précédente
 
 1. Sauvegarder la base et noter l’empreinte de l’image en service.

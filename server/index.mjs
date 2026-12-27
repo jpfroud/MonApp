@@ -1,4 +1,5 @@
 import { sealedName } from './former-name.mjs';
+import { errorName } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -554,9 +555,9 @@ export function createCanevifServer({
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive, revision: store.boardRevision,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
-    report: error => console.error('Canevif visitor presence:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor presence:', errorName(error)) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
-    report: error => console.error('Canevif visitor audience:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor audience:', errorName(error)) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
@@ -572,19 +573,19 @@ export function createCanevifServer({
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
-    const failed = error => console.error('Canevif session cleanup:', error.code ?? error.name, error.errcode ?? '');
+    const failed = error => console.error('Canevif session cleanup:', errorName(error), error.errcode ?? '');
     try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
     Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', error.code ?? error.name); }
-    try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', error.code ?? error.name); }
+    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', errorName(error)); }
+    try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', errorName(error)); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('Canevif import cleanup:', error.code ?? error.name); }
+    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('Canevif import cleanup:', errorName(error)); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
@@ -644,32 +645,32 @@ export function createCanevifServer({
   const visitorCleanup = visitorOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.visitorLinks.prune(); } catch (error) {
-      console.error('Canevif visitor link cleanup:', error.code ?? error.name);
+      console.error('Canevif visitor link cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
-      console.error('Canevif activity audience cleanup:', error.code ?? error.name);
+      console.error('Canevif activity audience cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
   const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.versionEmbeds.pruneExpired(); } catch (error) {
-      console.error('Canevif version embed cleanup:', error.code ?? error.name);
+      console.error('Canevif version embed cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
 
   const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
-      console.error('Canevif live board embed cleanup:', error.code ?? error.name);
+      console.error('Canevif live board embed cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
 
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
-    void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', error.code ?? error.name));
+    void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', errorName(error)));
     for (const hash of ended) live.endSession(hash, { renewed });
   }
 
@@ -3913,7 +3914,7 @@ export function createCanevifServer({
       const lost = error.code === databaseLinkLost || isLeaseLost(error);
       if (isLeaseLost(error)) pods?.doubt();
       if (lost) response.setHeader('Retry-After', '1');
-      if (!expected) console.error('Canevif request:', error.code ?? error.name);
+      if (!expected) console.error('Canevif request:', errorName(error));
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
         code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
@@ -3952,7 +3953,7 @@ export function createCanevifServer({
       if (visitorLive && url.pathname === '/api/visitors/live') void visitUpgrade(request, socket, head, url).catch(() => socket.destroy());
       else live.upgrade(request, socket, head, url);
     } catch (error) {
-      console.error('Canevif WebSocket:', error.code ?? error.name);
+      console.error('Canevif WebSocket:', errorName(error));
       socket.destroy();
     }
   };

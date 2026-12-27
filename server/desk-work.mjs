@@ -114,11 +114,11 @@ export function sentError(error) {
     const { message, stack, spoken, ...fields } = error;
     return { refusal: true, spoken: plainPhrase(spoken), fields };
   }
-  return { message: String(error?.message ?? error), name: error?.name, code: error?.code, errcode: error?.errcode };
+  return { message: String(error?.message ?? error), name: error?.name, code: error?.code, errcode: error?.errcode, postgres: error?.postgres };
 }
-export function receivedError({ refusal, spoken, fields, message, name, code, errcode }) {
+export function receivedError({ refusal, spoken, fields, message, name, code, errcode, postgres }) {
   if (refusal) return Object.assign(new RequestError(fields.status, fields.code, livePhrase(spoken)), fields);
-  return Object.assign(new Error(message), { name, code, ...(errcode !== undefined && { errcode }) });
+  return Object.assign(new Error(message), { name, code, ...(errcode !== undefined && { errcode }), ...(postgres !== undefined && { postgres }) });
 }
 
 /** Les réponses d’un envoi groupé, gestes, bulletins ou arrivées, portent leurs refus : { ok, value: { rejection } } ou { ok, error }. */
