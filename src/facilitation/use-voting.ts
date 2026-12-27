@@ -67,7 +67,7 @@ export function useVoting(access: VotingAccess | null) {
     const { active } = next;
     if (previous && previous.id !== active?.id) {
       // Une session supprimée ou d’un autre tableau n’a pas de résultat à montrer.
-      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, unconfirmed: Boolean(draft.current?.unanswered) });
+      if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, unconfirmed: Boolean(draft.current?.unanswered || draft.current?.sending) });
       if (draft.current?.unanswered) setError('');
       setJoinedId(undefined);
       draft.current = null;
@@ -210,7 +210,12 @@ export function useVoting(access: VotingAccess | null) {
       for (let sent: string[] | undefined; sent !== ballot.votes;) {
         lastSent = sent = ballot.votes;
         const result = await write({ action: 'vote', id: ballot.roundId, expectedVersion: ballot.version, votes: sent });
-        if (!result || draft.current !== ballot) return;
+        if (!result) return;
+        if (draft.current !== ballot) {
+          // La fin s’est vue pendant l’envoi, qui a pourtant abouti.
+          setEnded(shown => shown?.id === ballot.roundId ? { ...shown, unconfirmed: false } : shown);
+          return;
+        }
         if (result.active) ballot.version = result.active.mine.version;
         if (ballot.unanswered) {
           ballot.unanswered = undefined;
@@ -229,6 +234,10 @@ export function useVoting(access: VotingAccess | null) {
         ballot.failures = (ballot.failures ?? 0) + 1;
         ballot.retryAt = Date.now() + Math.min(15_000, 1_000 * 2 ** (ballot.failures - 1));
         setError(t('Connexion interrompue. Vos votes partiront dès son retour.'));
+      } else if (failure instanceof VotingRequestError && failure.code === 'voting_closed') {
+        // Arrivé après la fin : la bande du vote terminé dira que ces voix n’ont pas compté.
+        ballot.unanswered = lastSent;
+        setError('');
       } else {
         // Refusé : le bulletin du serveur fait foi, la prochaine lecture le remet à l’écran.
         draft.current = null;
