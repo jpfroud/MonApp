@@ -4393,6 +4393,8 @@ function unsavedTexts(state: SyncState) {
   }
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
   const others = [...state.pending.values()].filter(operation => !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
+    // Un document qui attend sa réponse est encore ouvert dans son éditeur, qui garde le brouillon et le dit.
+    && !(state.objects.get(operationObjectId(operation))?.type === 'document' && state.pendingCompletions.has(operation.id))
     && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
       : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
   const { texts: written, silent: unreadable } = strandedTexts(state.objects, [{ operations: others }]);

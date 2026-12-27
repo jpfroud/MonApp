@@ -16,6 +16,10 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
 - **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
 - **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière et l’objet en cours vous reviennent, au lieu de partir sur le tableau.
+- **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
+- **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
+- **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.
+- **Date d’une carte tapée au clavier** : elle s’enregistre entière, en sortant du champ ou avec Entrée. Avant, l’an 2 ou une date vide partait pour tout le monde.
 - **Fond d’un texte** : gardé en copiant le texte et en dupliquant le tableau. L’archive JSON ne le contient pas encore.
 - **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
 
