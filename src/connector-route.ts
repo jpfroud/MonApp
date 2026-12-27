@@ -176,7 +176,8 @@ export function cheaperElbow(from: End, to: End, around: readonly Box[], beside:
     for (let index = 1; index < points.length; index += 1) cost += distance(points[index - 1], points[index]);
     // Déjà plus long qu’un autre : inutile de chercher ce qu’il traverse.
     if (cost >= (best?.cost ?? ceiling)) continue;
-    for (let index = 1; index < points.length; index += 1) {
+    // Le coût ne fait que monter : au-delà du meilleur, le reste du tracé n’a plus à être comparé aux objets.
+    for (let index = 1; index < points.length && cost < (best?.cost ?? ceiling); index += 1) {
       const start = points[index - 1], end = points[index];
       if (index > 1 && crosses(start, end, from.box) || index < points.length - 1 && crosses(start, end, to.box)
         || around.some(box => crosses(start, end, box))) cost += blockedRoute;
