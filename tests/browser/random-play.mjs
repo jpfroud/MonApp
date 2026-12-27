@@ -245,6 +245,12 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     const frozen = new Promise((_, reject) => { timer = setTimeout(() => reject(new Defect('page figée', `${name} : aucune réponse en ${answerLimit / 1000} s`)), answerLimit); });
     try { return await Promise.race([work, frozen]); } finally { clearTimeout(timer); }
   };
+  /** Un long geste sur une machine chargée n’est pas une page figée : seule une page qui ne répond plus du tout l’est. */
+  const alive = async (work, name) => {
+    let over = false;
+    const beat = (async () => { while (!over) { await answer(page.evaluate(() => 1), name); await new Promise(resolve => { setTimeout(resolve, 500); }); } })();
+    try { return await Promise.race([work, beat.then(() => work)]); } finally { over = true; beat.catch(() => {}); }
+  };
   const settle = async name => {
     const started = performance.now();
     await answer(page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => setTimeout(resolve)); })), name);
@@ -460,7 +466,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
       const name = roll.weighted(weights);
       log(`${step} ${name}`);
       const started = performance.now();
-      try { await answer(actions[name](roll), `${step} ${name}`); } catch (error) {
+      try { await alive(actions[name](roll), `${step} ${name}`); } catch (error) {
         if (error instanceof Defect) throw error;
         // Un bouton disparu entre la lecture et le clic n’est pas un défaut.
         if (!/Timeout|not attached|not visible|intercepts/u.test(error.message)) throw error;

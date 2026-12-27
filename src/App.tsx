@@ -8268,7 +8268,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const textFits = useRef(new Set<string>());
   /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
-  const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
+  const mindMapFits = useRef(new Map<string, { w: number; h: number; /** Taille choisie à la main avant que le texte ne l’agrandisse. */ least?: { w: number; h: number } }>());
   /** Avant un nouveau texte : après un rechargement, seul l’ancien texte dit si la taille du nœud vient de lui. */
   const observeMindMapSize = useCallback((node: BoardObject | undefined) => {
     if (!isMindMapNode(node)) return;
@@ -8970,9 +8970,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const fitMindMapNode = useCallback((id: string) => {
     const node = getProjectedObject(sync, id);
     if (!isMindMapNode(node) || node.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive || awaitsBatch(sync, id)) return;
-    const fitted = mindMapFits.current.get(id) ?? mindMapNodeSize;
-    const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id),
-      node.w === fitted.w && node.h === fitted.h ? mindMapNodeSize : node);
+    const fitted: { w: number; h: number; least?: { w: number; h: number } } = mindMapFits.current.get(id) ?? mindMapNodeSize;
+    const least = node.w === fitted.w && node.h === fitted.h ? fitted.least ?? mindMapNodeSize : { w: node.w, h: node.h };
+    const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id), least);
     if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
     const objects = projectObjects(sync);
     const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
@@ -8995,7 +8995,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return from ? [[moved, { from: { x: from.x, y: from.y }, to }]] : [];
     })) });
     if (!enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...moves])), false)) return;
-    mindMapFits.current.set(id, size);
+    mindMapFits.current.set(id, { ...size, least });
     mindMapPushes.current.set(id, pushes);
   }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync]);
   fitTextBox.current = id => {
