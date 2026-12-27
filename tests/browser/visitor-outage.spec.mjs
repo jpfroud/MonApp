@@ -168,6 +168,41 @@ test('a slow network while reconnecting never says the link has expired', async 
   } finally { await board.close(); }
 });
 
+test('after a wrongly announced end, reloading brings the board back; a withdrawn link stays closed', async ({ browser }) => {
+  const board = await visitorBoard(browser, { objects: [note('Toujours là', -80, -80)] });
+  try {
+    const { address, id } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    // Ce qu’un serveur 1.0.0 ou 1.0.1 envoie à tort quand la page met trop longtemps à se présenter.
+    let lying = false;
+    await guest.routeWebSocket(url => url.pathname === '/api/visitors/live', socket => {
+      if (lying) { socket.onMessage(() => { socket.send('{"type":"ended"}'); }); return; }
+      const server = socket.connectToServer();
+      socket.onMessage(message => server.send(message));
+    });
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    const closed = guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true });
+    lying = true;
+    board.liveSockets.at(-1).destroy();
+    await expect(closed).toBeVisible({ timeout: 20_000 });
+    lying = false;
+    await guest.reload();
+    await expect(live(guest)).toBeAttached();
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+
+    // Lien vraiment retiré, liaison déjà tombée : ni le retour, ni un rechargement ne le rouvre.
+    board.hooks.refuseLive = true;
+    board.liveSockets.at(-1).destroy();
+    expect((await board.revoke(id)).ok()).toBe(true);
+    board.hooks.refuseLive = false;
+    await expect(closed).toBeVisible({ timeout: 20_000 });
+    await guest.reload();
+    await expect(closed).toBeVisible();
+    await expect(guest.getByTestId('board-canvas')).toHaveCount(0);
+  } finally { await board.close(); }
+});
+
 test('a link withdrawn during a cut gives the text back and saves nothing', async ({ browser }) => {
   const first = note('Avant', -80, -80);
   const board = await visitorBoard(browser, { objects: [first] });
