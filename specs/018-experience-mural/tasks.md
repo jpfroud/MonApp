@@ -219,6 +219,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T116 [Lot 96](lots/96-entourage.md) : comptes, accueil, administrations, notifications, IA et exploitation regardés et corrigés
 - [ ] T119 [Lot 97](lots/97-version-1-0-2.md) : relire l’ensemble, geler, contrôler et préparer la 1.0.2
 - [x] T118 [Lot 95](lots/95-relecture-defensive.md) : table des droits jouée en entier, essais à grand nombre, corrections
+- [x] T119 [Lot 94](lots/94-usage-exigeant.md) : ateliers joués et écrans regardés comme une personne exigeante ; dix-neuf défauts corrigés
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

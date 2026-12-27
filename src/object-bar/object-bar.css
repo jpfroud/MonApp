@@ -48,7 +48,7 @@
 .object-bar__button--set { background: #e8eef3; }
 .object-bar__button--text { gap: 6px; padding-inline: 9px 11px; font-weight: 620; white-space: nowrap; }
 .object-bar__button--menu { gap: 3px; padding-inline: 7px 5px; }
-.object-bar__button--split { min-width: 18px; border-radius: 6px; }
+.object-bar__button--split { min-width: 24px; border-radius: 6px; }
 .object-bar__button:not(.object-bar__button--split) + .object-bar__button--split { margin-inline-start: -5px; }
 .object-bar__button:is([aria-expanded='true'], [aria-pressed='true'], [aria-checked='true']) { background: #1d2a35; color: #fff; }
 .object-bar__button[aria-pressed='mixed'] { background: #dde5eb; }
@@ -126,7 +126,7 @@
 .object-bar__choice[data-separated]::before { position: absolute; inset: -6px 4px auto; height: 1px; background: #e1e7ec; content: ''; }
 .object-bar__choice-icon { display: grid; flex: none; place-items: center; }
 .object-bar__choice-text { flex: 1; }
-.object-bar__choice kbd { margin-inline-start: 14px; color: #6b7d8b; font: inherit; font-size: 12px; }
+.object-bar__choice kbd { margin-inline-start: 14px; color: #5d6f7d; font: inherit; font-size: 12px; }
 .object-bar__choice[aria-checked='true'] kbd { color: #c4d0da; }
 .object-bar__choice-check { flex: none; }
 
@@ -214,7 +214,7 @@
   .tag-picker__option[aria-pressed='true']:hover svg { display: none; }
   .tag-picker__option[aria-pressed='true']:hover .tag-picker__remove { display: block; }
 }
-.tag-picker__option small { color: #6b7d8b; }
+.tag-picker__option small { color: #5d6f7d; }
 .tag-picker__option:hover { background: #edf2f6; }
 .tag-picker__option[aria-pressed='true'] { background: #e8eef3; }
 .tag-picker__option[aria-disabled='true'] { color: #9aa9b5; }

@@ -1,3 +1,4 @@
+import { plainText } from '../server/plain-text.mjs';
 import { serializeTableText, tableCellLimit, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
@@ -331,12 +332,8 @@ export async function tableFromCsv(file: File, center: Point): Promise<BoardObje
     throw new Error(t('Impossible de lire le fichier CSV.'));
   }
 
-  let contents: string;
-  try {
-    contents = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new Error(t('Enregistrez le fichier CSV au format UTF-8.'));
-  }
+  const contents = plainText(new Uint8Array(bytes));
+  if (contents === undefined) throw new Error(t('Enregistrez le fichier CSV au format UTF-8.'));
 
   const { rows, text } = readTableCsv(contents);
   return gridObject(rows, text, center);
@@ -347,7 +344,7 @@ export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'
     throw new Error(t('Sélectionnez entre 1 et {count} notes par grille.', { count: tableCapacity.rows - 1 }));
   }
   const includeTags = notes.some(note => note.tags?.length);
-  const rows = [includeTags ? [t('Note'), t('Étiquettes')] : [t('Note')]];
+  const rows = [includeTags ? [t('Post-it'), t('Étiquettes')] : [t('Post-it')]];
   for (const note of notes) {
     const row = [note.text ?? ''];
     if (includeTags) row.push(note.tags?.join(' · ') ?? '');

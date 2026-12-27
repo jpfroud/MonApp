@@ -8,17 +8,20 @@ const radius = defaultStickyDimensions.h / 2;
 type StickyContext = {
   isVisible: (object: BoardObject) => boolean;
   linkedCopyIds?: ReadonlySet<string>;
+  /** Vrai pour une zone libre : ses post-it sont des voisins comme ceux du tableau. Une grille garde les siens pour elle. */
+  isFreeArea?: (id: string) => boolean;
   grid?: { id: string; roundNotes: boolean; noteAppearance: boolean };
   size?: StickyGeometry;
 };
 
 export function nearbyStickyPaper(point: Point, ordered: readonly BoardObject[], context: StickyContext):
   (StickyGeometry & { color: string }) | undefined {
+  const holder = ({ frameParentId }: BoardObject) => frameParentId && !context.isFreeArea?.(frameParentId) ? frameParentId : undefined;
   let nearest: BoardObject | undefined;
   let distanceSquared = radius * radius;
   // Paint order is back to front. On a tie the last painted paper wins.
   for (const note of ordered) {
-    if (note.type !== 'sticky' || note.opacity === 0 || (note.frameParentId ?? undefined) !== context.grid?.id
+    if (note.type !== 'sticky' || note.opacity === 0 || holder(note) !== context.grid?.id
       || context.linkedCopyIds?.has(note.id) || !context.isVisible(note)) continue;
     const local = rotateShapePoint(note, point, true);
     const dx = Math.max(note.x - local.x, 0, local.x - note.x - note.w);

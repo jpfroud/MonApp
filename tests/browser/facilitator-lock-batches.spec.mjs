@@ -258,7 +258,7 @@ for (const source of ['barre', 'menu']) {
     const change = await prepareEditor(page, request, board);
     const canvas = await selectAll(page, board);
     await openBoardHistory(page);
-    const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (board.before.revision + delta), exact: true });
+    const activity = delta => page.locator(`.revision-label[data-revision="${board.before.revision + delta}"]`);
     await expect(activity(0)).toBeVisible();
     if (source === 'menu') await canvas.press('Shift+F10');
     else await levels(page).click();

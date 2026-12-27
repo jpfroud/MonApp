@@ -546,7 +546,7 @@
   "Supprimer le salon": "Delete room",
   "Supprimer « {name} » ?": "Delete “{name}”?",
   "Sélectionner des tableaux": "Select boards",
-  "Sélectionner {name} pour restauration": "Select {name} to restore",
+  "Restaurer {name}": "Restore {name}",
   "Sélectionner « {name} »": "Select “{name}”",
   "Sélectionnez au plus {libraryArchiveSelectionLimit} tableaux.": "Select up to {libraryArchiveSelectionLimit} boards.",
   "Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.": "Select a Canevif JSON export that contains the board’s name and objects.",

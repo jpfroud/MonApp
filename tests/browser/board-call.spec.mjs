@@ -240,7 +240,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await canvas.press('Control+f');
       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-      const row = plan.getByRole('button', { name: `${initialText} Note`, exact: true });
+      const row = plan.getByRole('button', { name: `${initialText} Post-it`, exact: true });
       await expect(row).toBeVisible();
       const call = await openCallPanel(page);
       const closeCall = call.getByRole('button', { name: 'Fermer l’appel', exact: true });
@@ -260,7 +260,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await noteText.fill(editedText);
       await noteText.press('Tab');
       await openBoardSearch(page);
-      await expect(plan.getByRole('button', { name: `${editedText} Note`, exact: true })).toBeVisible();
+      await expect(plan.getByRole('button', { name: `${editedText} Post-it`, exact: true })).toBeVisible();
       await expect(closeCall).toBeVisible();
       await expect.poll(async () => {
         const response = await page.request.get(`/api/boards/${boardId}`);

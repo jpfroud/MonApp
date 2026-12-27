@@ -6,7 +6,7 @@ import { serializeTableText } from '../../server/table-text.mjs';
 import { chooseContextCommand, contextCommand, expectBoardFocused, grantByApi, redoReady, registerByApi, undoReady } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
-  name: locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection', exact: true,
+  name: locked ? 'Actions du post-it verrouillé' : 'Mise en forme de la sélection', exact: true,
 });
 const selectionMenu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const button = (container, name) => container.getByRole('button', { name, exact: true });

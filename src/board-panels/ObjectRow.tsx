@@ -12,7 +12,7 @@ import { Icon, type IconName } from '../ui';
 import { t, tc } from '../i18n/text.ts';
 
 export const objectLabels: Record<BoardObject['type'], string> = {
-  sticky: t('Note'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'), arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'), table: tc('à cases', 'Tableau'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
+  sticky: t('Post-it'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'), arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'), table: tc('à cases', 'Tableau'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
 };
 export const objectIcons: Record<BoardObject['type'], IconName> = {
   sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',

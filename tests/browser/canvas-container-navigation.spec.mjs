@@ -78,7 +78,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const announce = page.getByTestId('canvas-object-announcement');
       const labels = { frame: 'Zone', sticky: 'Post-it', text: 'Texte', rect: 'Rectangle arrondi' };
-      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + (object.type === 'sticky' ? 'Note' : labels[object.type]) + '(?:$| )', 'u') });
+      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + (object.type === 'sticky' ? 'Post-it' : labels[object.type]) + '(?:$| )', 'u') });
       async function selected(object) {
         await canvas.press('Alt+KeyD');
         await expect(announce).toHaveText(announced(labels[object.type], object.text));

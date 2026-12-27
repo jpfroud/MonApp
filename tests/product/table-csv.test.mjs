@@ -53,6 +53,6 @@ test('a UTF-8 CSV file becomes one editable, centered grid', async () => {
   assert.deepEqual(parseTableText(boardObject.text), [['Prénom', 'Équipe'], ['Ana', 'Développement']]);
   const validated = operationInput({ id: 'csv-import', kind: 'create', object: boardObject });
   assert.deepEqual(validated.object, boardObject);
-  await assert.rejects(tableFromCsv(new File([new Uint8Array([0xc3, 0x28])], 'invalid.csv'), { x: 0, y: 0 }), /UTF-8/);
+  await assert.rejects(tableFromCsv(new File([new Uint8Array([0xc3, 0xa9, 0xc3, 0x28])], 'invalid.csv'), { x: 0, y: 0 }), /UTF-8/);
   await assert.rejects(tableFromCsv(new File([new Uint8Array(csvFileByteLimit + 1)], 'too-large.csv'), { x: 0, y: 0 }), /256 Kio/);
 });

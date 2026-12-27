@@ -31,7 +31,7 @@ test('the owner recovers the original archived board privately from the library'
 
     await page.getByRole('button', { name: 'Tableaux archivés', exact: true }).click();
     const archive = page.getByRole('dialog', { name: 'Tableaux archivés' });
-    const restore = archive.getByRole('button', { name: `Sélectionner ${name} pour restauration` });
+    const restore = archive.getByRole('button', { name: `Restaurer ${name}` });
     await restore.click();
     await archive.getByRole('button', { name: 'Annuler' }).click();
     await expect(restore).toBeFocused();

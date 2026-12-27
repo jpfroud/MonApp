@@ -65,11 +65,19 @@ export class Drawing {
   }
   lines(text, width, size) { return Math.max(...[text].flat().map(value => countLines(value, width, size))); }
 
+  /**
+   * Objets dans l’ordre où ils se peignent, sans rang : un rang laissé dans le modèle ferait passer derrière lui tout ce que l’on ajoute ensuite.
+   */
+  painted() {
+    return [...this.objects].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0)).map(({ layer: _layer, ...object }) => object);
+  }
+
   add(object) { this.objects.push(object); return object; }
 
+  /** Hors d’une zone, l’encre reste automatique : le texte se lit sur tous les fonds du tableau, « Nuit » compris. */
   text(x, y, w, text, { size = 20, bold, color = ink, align, zone } = {}) {
     const h = Math.ceil(this.lines(text, w - 4, size) * size * leading + 4);
-    return this.add({ id: this.id(), type: 'text', x, y, w, h, text: this.say(text), fontSize: size, ...(bold && { fontWeight: 'bold' }), textColor: color,
+    return this.add({ id: this.id(), type: 'text', x, y, w, h, text: this.say(text), fontSize: size, ...(bold && { fontWeight: 'bold' }), ...(zone && { textColor: color }),
       ...(align && { textAlign: align }), ...(zone && { frameParentId: zone.id, layer: 1 }) });
   }
 
@@ -77,7 +85,7 @@ export class Drawing {
   header(w, title, lead) {
     const leadHeight = Math.ceil(this.lines(lead, w - 4, 24) * 24 * leading + 4);
     this.text(0, -44 - leadHeight - 84, w, title, { size: 56, bold: true });
-    this.text(0, -44 - leadHeight, w, lead, { size: 24, color: '#40566a' });
+    this.text(0, -44 - leadHeight, w, lead, { size: 24 });
   }
 
   /** Étapes numérotées, côte à côte ; rend le bas de la rangée. */

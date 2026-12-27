@@ -106,7 +106,7 @@ test('a change without effect does not hold back the next command', async ({ pag
   // La couleur déjà en place est posée de nouveau : le tableau avance d’une révision, l’écran ne change pas.
   const [note] = await scene();
   const revision = await writeAs(page, board, { kind: 'update', objectId: note.id, patch: { color: note.color } });
-  await expect(page.getByRole('heading', { name: `Activité · Révision ${revision}`, exact: true })).toBeVisible();
+  await expect(page.locator(`.revision-label[data-revision="${revision}"]`)).toBeVisible();
   await canvas.press('Control+Backspace');
   await expect.poll(async () => (await scene())[0].text ?? '').toBe('');
 });

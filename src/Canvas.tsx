@@ -92,7 +92,7 @@ import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-l
 import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
-import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -6467,7 +6467,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
     return nearbyStickyPaper(point, orderedObjects.current, {
-      size, linkedCopyIds,
+      size, linkedCopyIds, isFreeArea: id => !isGridArea(objectsById.current.get(id)),
       grid: area && { id: area.id, roundNotes: !!gridAreaControls?.roundNotes, noteAppearance: !!gridAreaControls?.noteAppearance },
       isVisible: object => objectIsVisible(object, view, objectsById.current, camera.zoom),
     }) ?? size;
@@ -6653,7 +6653,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
     const origin = { x: point.x - choice.w / 2, y: point.y - choice.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
-    const area = gridAreaAt(point);
+    // Une note privée ne se range pas dans une grille : posée sans viser, elle évite ce qui s’y trouve.
+    const area = current.current.placePrivateNote ? undefined : gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const corner = position || area ? aligned : beside(aligned, choice, spacing, limit);
@@ -7422,7 +7423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
-      current.current.onInteractionError?.(t('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.'));
+      current.current.onInteractionError?.(t('Pendant le mode privé, ce texte est lu par tous. Pour écrire, ajoutez votre propre post-it.'));
       return;
     }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
@@ -7883,6 +7884,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return target === null && Boolean(toolbar?.firstElementChild?.matches('[data-link-open], [data-color-palette-open]'));
   }
 
+  /** Le post-it vide qui suit dans la même zone, sans ceux où quelqu’un d’autre écrit en ce moment. Un visiteur, qui n’ajoute rien à une grille, y passe les post-it déjà écrits. */
+  function blankNoteAfter(id: string) {
+    const { linkedCopyIds, readOnlyTexts, richTextFormats, freeNotesOverGrids, typing: others } = current.current;
+    const source = objectsById.current.get(id);
+    const area = source?.frameParentId ? objectsById.current.get(source.frameParentId) : undefined;
+    if (!source || area?.type !== 'frame') return undefined;
+    const notes = followingNotes(source, orderedObjects.current, area).filter(note => !others?.overlay.byObject.has(note.id));
+    return (isGridArea(area) && freeNotesOverGrids ? notes : notes.slice(0, 1)).find(note => !note.text && !note.locked && !note.stickySketch?.length
+      && !linkedCopyIds?.has(note.id) && !readOnlyTexts?.has(note.id) && !richTextFormats?.has(note.id));
+  }
+
   async function saveAndContinueSticky() {
     const active = editing.current;
     const rich = active?.rich;
@@ -7895,6 +7907,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const observed = active.noteObservation && notePermissions?.stickyEpoch
       ? { generation: active.noteObservation.generation, epoch: notePermissions.stickyEpoch } : undefined;
     const gridId = active.stickyGridId ?? gridAreaParent(objectsById.current.get(object.id) ?? object)?.id;
+    const awaited = Boolean(gridId && current.current.awaitsGridFollower?.(object.id));
     const gridFollower = gridId && gridAreaControls?.createNote
       ? prepareGridStickyFollower?.(object.id, gridId, value, gridAreaControls.observedRevision) : undefined;
     const task = new AbortController();
@@ -7918,7 +7931,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     let failure = t('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
     if (!task.signal.aborted) {
       try {
-        if (gridId) {
+        next = awaited ? undefined : blankNoteAfter(object.id);
+        // Un modèle se remplit : la place attend déjà.
+        if (next) current.current.onBlankFollower?.(object.id);
+        else if (gridId && !current.current.freeNotesOverGrids) {
           if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {
@@ -11275,7 +11291,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
     && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
     && !richTextReadOnly && !edit.rich.conflicted
-    && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
+    && (!sequenceGrid || props.freeNotesOverGrids || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (

@@ -45,7 +45,7 @@ test('a board copied, archived then restored stays in its room', async ({ page }
   await button(page, 'Tableaux archivés').click();
   const archives = dialogNamed(page, 'Tableaux archivés');
   await expect(archives.getByRole('listitem')).toContainText(design.name);
-  await button(archives, 'Sélectionner Plan (copie) pour restauration').click();
+  await button(archives, 'Restaurer Plan (copie)').click();
   await expect(archives.getByText('Les membres du salon y auront accès.')).toBeVisible();
   await button(archives, 'Restaurer dans le salon').click();
   await expect(page.locator('#connection-status')).toContainText('En direct');

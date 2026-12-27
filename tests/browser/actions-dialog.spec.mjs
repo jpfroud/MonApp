@@ -47,3 +47,23 @@ test('les actions et les raccourcis se lisent par catégorie, dans l’ordre des
   await expect(actions).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Commentaire (C)', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+for (const height of [900, 420]) test(`la fenêtre Actions s’arrête sous sa liste, qui défile dedans, sur ${height} px de haut`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height });
+  await registerByApi(page, 'Camille');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Actions', objects: [] } })).json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.keyboard.press('Control+/');
+  const list = page.locator('.command-list');
+  await expect(list).toBeVisible();
+  const { below, window: bottom, room, rows } = await list.evaluate(element => {
+    const dialog = element.closest('dialog').getBoundingClientRect(), box = element.getBoundingClientRect();
+    return { below: dialog.bottom - box.bottom, window: innerHeight - dialog.bottom, room: element.clientHeight, rows: element.scrollHeight };
+  });
+  expect(below).toBeGreaterThanOrEqual(0);
+  expect(below).toBeLessThan(40);
+  expect(bottom).toBeGreaterThanOrEqual(0);
+  expect(room).toBeGreaterThan(120);
+  expect(rows).toBeGreaterThan(room);
+});

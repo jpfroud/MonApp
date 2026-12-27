@@ -7,7 +7,7 @@ import {
   type EditableBoardPresentationShape,
   type EditableBoardPresentationSlide,
 } from './board-pptx.ts';
-import { automaticPassageInk, hasAutomaticInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
+import { automaticPassageInk, hasAutomaticInk, objectBodyFill, orderObjects, overlaidColor, paintedAreas, paperUnder, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, shapeLabelFontSize, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
 import { centersShapeLabel } from './shape-geometry.ts';
@@ -15,6 +15,7 @@ import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
+import type { BoardPaper } from './board-background';
 import type { BoardObject } from './model';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
 import { t } from './i18n/text.ts';
@@ -24,7 +25,8 @@ const blankText = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 const titleLimit = 160;
 
 type Refuse = (reason: string) => never;
-type Slide = { x: number; y: number; w: number; h: number };
+/** `paperOf` : ce qui se voit sous un objet, le fond de la zone ou d’une colonne. */
+type Slide = { x: number; y: number; w: number; h: number; paperOf: (object: BoardObject) => BoardPaper };
 export type EditablePowerPointTextFormat = { objectId: string; format: BoardLabelTextFormat };
 
 function validBounds({ x, y, w, h }: BoardObject) {
@@ -136,7 +138,9 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   };
   if (!text) return shape;
 
-  const style = textStyle(object);
+  const paper = frame.paperOf(object);
+  const style = textStyle(object, false, paper.surface);
+  if (paper.ink && object.type === 'text' && hasAutomaticInk(object)) style.textColor = paper.ink;
   const textColor = normalizedColor(style.textColor, refuse);
   if (!textColor || textColor.length !== 7 || !Number.isFinite(style.fontSize) || style.fontSize <= 0
     || (style.textAlign !== 'left' && style.textAlign !== 'center' && style.textAlign !== 'right')) {
@@ -157,7 +161,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
     ...(sticky && { textInset: stickyTextBox(object).padding, ...(object.fontSize === undefined && { automaticSize: true }) }),
     ...((sticky || centersShapeLabel(object)) && { textAnchor: 'center' }),
-    paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor),
+    paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor, paper),
       automatic: hasAutomaticInk(object) }, refuse),
   };
 }
@@ -195,19 +199,20 @@ export function buildEditablePowerPointScene(
     };
     if (label !== title) refuse(t('son titre est trop long ou contient un caractère incompatible.'));
     verifyObject(frame, linkedCopyIds, refuse);
-    if (frame.fill !== undefined && normalizedColor(frame.fill, refuse) !== '#ffffff') {
-      refuse(t('son arrière-plan n’est pas blanc.'));
-    }
+    // Une diapositive a un fond plein : une couleur translucide prend celle que l’on voit sur du blanc.
+    const fill = frame.fill === undefined ? null : normalizedColor(frame.fill, refuse);
+    const background = fill === null ? '#ffffff' : overlaidColor(fill)!;
     const branch = frameContentSelection(objects, [frame.id]);
     count += branch.length;
     if (count > limits.objects) refuse(t('la présentation dépasse {objects} objets, zones comprises.', { objects: limits.objects }));
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse(t('la hiérarchie de la zone est invalide.'));
-    const slide = frameBox(frame);
+    const areas = paintedAreas(branch.filter(object => object.id === frame.id || plannerColumnIds?.has(object.id)));
+    const slide = { ...frameBox(frame), paperOf: (object: BoardObject) => paperUnder(object, areas, { surface: '#ffffff' }) };
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
       .flatMap(object => plannerColumnIds?.has(object.id) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
         : projectShape(object, slide, linkedCopyIds, formats, refuse));
     const heading = projectTitle(frame, slide, formats, refuse);
-    return { title, width: slide.w, height: slide.h, ...(heading && { heading }), shapes };
+    return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
   });
 }
 

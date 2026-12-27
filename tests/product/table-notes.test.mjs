@@ -13,12 +13,12 @@ test('notes become literal ordered rows and keep their tags in a second column',
   assert.equal(grid.x + grid.w / 2, 470);
   assert.equal(grid.y + grid.h / 2, 120);
   assert.deepEqual(parseTableText(grid.text), [
-    ['Note', 'Étiquettes'],
+    ['Post-it', 'Étiquettes'],
     [notes[0].text, 'Risque · Équipe'],
     ['=2+2', ''],
     ['', 'Sans texte'],
   ]);
-  assert.deepEqual(parseTableText(tableFromNotes([{ text: 'Une note' }], { x: 0, y: 0 }).text), [['Note'], ['Une note']]);
+  assert.deepEqual(parseTableText(tableFromNotes([{ text: 'Une note' }], { x: 0, y: 0 }).text), [['Post-it'], ['Une note']]);
 });
 
 test('the grid conversion uses the existing per-cell, row and total limits', () => {

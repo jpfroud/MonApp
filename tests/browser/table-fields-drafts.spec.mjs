@@ -14,7 +14,7 @@ async function pickFromOutline(page, name) {
 }
 
 async function renameNote(page, note, text) {
-  await pickFromOutline(page, note.text + ' Note');
+  await pickFromOutline(page, note.text + ' Post-it');
   await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(note.text);
