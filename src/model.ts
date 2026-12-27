@@ -885,6 +885,8 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  /** Sans liaison : le suivant se pose sur l’appareil. */
+  appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
     BoardObject | undefined | Promise<BoardObject | undefined>;
   /** Tab a ouvert un post-it vide déjà là : une création restée sans réponse depuis cette note n’est plus à retrouver. */

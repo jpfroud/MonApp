@@ -5679,14 +5679,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       current.current.onInteractionError?.(t('Le post-it suivant a été confirmé. Ouvrez-le dans la grille s’il est encore disponible.'));
       return;
     }
-    if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
+    if (!note || !props.canEdit || !props.appendSticky && !props.appendStickyOffline || note.type !== 'sticky' || note.locked
       || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) { catchFocus(); return; }
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
       && ownerDocument.activeElement !== editor.current && ownerDocument.activeElement !== nextField.current) return;
     revealBox(note, true);
     openAtOnce(() => beginEditing(note));
-  }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
+  }, [props.appendSticky, props.appendStickyOffline, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
   useLayoutEffect(() => {
     if (!props.appendSticky) stickyContinuation.current?.abort();
@@ -7919,6 +7919,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const notes = followingNotes(source, orderedObjects.current, area).filter(note => !others?.overlay.byObject.has(note.id));
     return (isGridArea(area) && freeNotesOverGrids ? notes : notes.slice(0, 1)).find(note => !note.text && !note.locked && !note.stickySketch?.length
       && !linkedCopyIds?.has(note.id) && !readOnlyTexts?.has(note.id) && !richTextFormats?.has(note.id));
+  }
+
+  /** Sans liaison, Tab enregistre sur l’appareil et ouvre le suivant tout de suite : aucun reçu à attendre. */
+  function continueStickyOffline() {
+    const active = editing.current;
+    if (!active) return;
+    const { object: { id } } = active;
+    const blank = blankNoteAfter(id);
+    stopEditing(true, { explicit: true });
+    if (editing.current) return; // Le champ reste ouvert et dit ce qu’il attend.
+    const next = blank ?? current.current.appendStickyOffline?.(id);
+    if (!next) {
+      catchFocus();
+      current.current.onInteractionError?.(t('Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.'));
+      return;
+    }
+    stickyToOpen.current = { id: next.id, from: id };
+    flushSync(() => current.current.onSelection([next.id]));
   }
 
   async function saveAndContinueSticky() {
@@ -10482,6 +10500,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.clickSelection && still) onSelection(action.clickSelection);
         return;
       }
+      // Rien ne suit le pointeur : le geste dit pourquoi il est refusé, comme au clavier.
+      if (!action.ids.length && action.frameLayout && !action.frameLayout.ok) return current.current.onInteractionError?.(action.frameLayout.error.message);
       if (!action.ids.some(id => objectsById.current.has(id))) return false;
       if (selectedIds.some(id => action.ids.includes(id))) tellLockedStayed(selectedIds, new Set(action.ids));
       if (action.branch?.target) {
@@ -11781,6 +11801,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               if (stickySequence && !event.currentTarget.readOnly && active?.value.trim()) {
                 event.preventDefault();
                 if (!event.repeat) void saveAndContinueSticky();
+                return;
+              }
+              if (!props.appendSticky && props.appendStickyOffline && !event.currentTarget.readOnly && active?.object.type === 'sticky' && active.value.trim()
+                && props.selectedIds.length === 1 && props.selectedIds[0] === active.object.id) {
+                event.preventDefault();
+                if (!event.repeat && !event.nativeEvent.isComposing) continueStickyOffline();
                 return;
               }
             }

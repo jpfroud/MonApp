@@ -13774,6 +13774,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
     [initialBoard.id, user.id]);
 
+  /** Post-it vide posé après celui-ci par Tab, de même aspect. */
+  const followingSticky = useCallback((source: BoardObject) => {
+    const parent = source.frameParentId ? sync.objects.get(source.frameParentId) : undefined;
+    const { x, y } = nextStickyPlace(source, projectObjects(sync), parent);
+    const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && y >= parent.y
+      && x + source.w <= parent.x + parent.w && y + source.h <= parent.y + parent.h ? parent.id : undefined;
+    return { ...canvasModule.createCanvasSticky({ x, y }, source.color),
+      w: source.w, h: source.h, fill: source.fill, stroke: source.stroke, strokeWidth: source.strokeWidth, shape: source.shape, textColor: source.textColor,
+      fontWeight: source.fontWeight, fontStyle: source.fontStyle, textAlign: source.textAlign, fontSize: source.fontSize,
+      ...(frameParentId && { frameParentId }) } satisfies BoardObject;
+  }, [canvasModule, sync]);
+  const appendStickyOffline = useCallback((sourceId: string) => {
+    const source = getProjectedObject(sync, sourceId);
+    if (source?.type !== 'sticky' || source.locked || linkedCopyIds.has(sourceId) || cursorChatPrivate.current
+      || isGridArea(source.frameParentId ? getProjectedObject(sync, source.frameParentId) : undefined)) return undefined;
+    const note = followingSticky(source);
+    return enqueueOperations([newOperation({ kind: 'create', object: note })]) ? note : undefined;
+  }, [enqueueOperations, followingSticky, linkedCopyIds, sync]);
+
   const appendSticky = useMemo<NonNullable<CanvasProps['appendSticky']>>(() => commands.track(async (action, sourceId: string, savedText: string, signal: AbortSignal) => {
     const scope = richTextView.current;
     const draftScope = sync.draftScope;
@@ -13808,13 +13827,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     }
 
-    const { x, y } = nextStickyPlace(source, projectObjects(sync), parent);
-    const frameParentId = parent?.type === 'frame' && !parent.locked && x >= parent.x && y >= parent.y
-      && x + source.w <= parent.x + parent.w && y + source.h <= parent.y + parent.h ? parent.id : undefined;
-    const note: BoardObject = { ...canvasModule.createCanvasSticky({ x, y }, source.color),
-      w: source.w, h: source.h, fill: source.fill, stroke: source.stroke, strokeWidth: source.strokeWidth, shape: source.shape, textColor: source.textColor,
-      fontWeight: source.fontWeight, fontStyle: source.fontStyle, textAlign: source.textAlign, fontSize: source.fontSize,
-      ...(frameParentId && { frameParentId }) };
+    const note = followingSticky(source);
     const operation = newOperation({ kind: 'create', object: note });
     const attempt: StickyFollower = { scope: draftScope, sourceText: savedText, operationId: operation.id, noteId: note.id };
     return new Promise<BoardObject | undefined>(resolve => {
@@ -13841,7 +13854,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         reject: () => { release(); finish(); },
       }))) { release(); finish(); }
     });
-  }), [canvasModule, commands, enqueueOperations, linkedCopyIds, sync]);
+  }), [commands, enqueueOperations, followingSticky, linkedCopyIds, sync]);
 
   const forgetStickyFollower = useCallback((sourceId: string) => { pendingStickyFollowers.current.delete(sourceId); }, []);
   const awaitsGridFollower = useCallback((sourceId: string) => pendingGridStickyFollowers.current.has(sourceId), []);
@@ -22235,6 +22248,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting && offered('sticky') ? appendSticky : undefined}
+          appendStickyOffline={canEdit && status !== 'live' && !dialog && !presenting && offered('sticky') ? appendStickyOffline : undefined}
           onBlankFollower={forgetStickyFollower} awaitsGridFollower={awaitsGridFollower} prepareGridStickyFollower={prepareGridStickyFollower}
           workshopCreation={canvasCreation}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}

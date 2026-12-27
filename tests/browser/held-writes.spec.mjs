@@ -121,3 +121,48 @@ test('la file d’un onglet fermé est reprise par l’autre, sans passer sur un
   await expect(second.getByText('Cet objet a changé depuis votre geste', { exact: false })).toBeVisible();
   expect((await (await second.request.get(`/api/boards/${board.id}`)).json()).objects.find(({ id }) => id === repris.id).y).toBe(before);
 });
+
+const many = (count, fields) => Array.from({ length: count }, (_, index) => ({ id: randomUUID(), type: 'rect', x: -600 + index % 50 * 24, y: -300 + Math.floor(index / 50) * 24, w: 20, h: 20, ...fields }));
+
+test('mille objets déplacés ensemble partent en quelques secondes, et chacun arrive', async ({ page, browser, baseURL }) => {
+  const objects = many(1000);
+  const f = await pair({ page, browser, baseURL }, objects);
+  try {
+    await page.keyboard.press('Control+a');
+    const started = Date.now();
+    await f.drag([-590, -290], 0, 60);
+    const moved = async () => {
+      const now = new Map((await f.read()).map(({ id, y }) => [id, y]));
+      return objects.filter(({ id, y }) => now.get(id) === y + 60).length;
+    };
+    await expect.poll(moved, { timeout: 30_000, intervals: [250] }).toBe(1000);
+    const took = Date.now() - started;
+    console.log(`1 000 objets : ${took} ms`);
+    expect(took).toBeLessThan(9000);
+  } finally { await f.close(); }
+});
+
+test('plus de 600 objets avec une zone : le refus se dit, rien ne bouge en silence', async ({ page, browser, baseURL }) => {
+  const f = await pair({ page, browser, baseURL }, [...many(605), { id: randomUUID(), type: 'frame', x: -600, y: 60, w: 200, h: 160, text: 'Zone' }]);
+  try {
+    await page.keyboard.press('Control+a');
+    await f.drag([-590, -290], 0, 60);
+    await expect(page.getByText('Déplacez au plus 600 objets à la fois, zones comprises.')).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('hors ligne, Tab garde le post-it et ouvre le suivant : les mots d’après n’y restent pas collés', async ({ page, browser, baseURL }) => {
+  const f = await pair({ page, browser, baseURL }, [note(-300, { text: '' })]);
+  try {
+    await f.link.down();
+    await page.mouse.dblclick(...f.at(-220));
+    await page.keyboard.type('Premier', { delay: 20 });
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Second', { delay: 20 });
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Troisième', { delay: 20 });
+    await page.keyboard.press('Escape');
+    await f.back();
+    await expect.poll(async () => (await f.read()).sort((a, b) => a.x - b.x).map(({ text }) => text)).toEqual(['Premier', 'Second', 'Troisième']);
+  } finally { await f.close(); }
+});
