@@ -1,0 +1,32 @@
+/** Ce que la personne qui installe Canevif lit quand un réglage est faux : une phrase, pas une trace de programme. */
+
+const switches = ['CANEVIF_ACTIVITY_AUDIENCE', 'CANEVIF_AUDIENCE_QUIZ_RANKING', 'CANEVIF_BOARD_CALLS', 'CANEVIF_BOARD_NOTE_API',
+  'CANEVIF_BOARD_RECORDING', 'CANEVIF_GENERAL_ACCESS_ACCOUNTS', 'CANEVIF_LIVE_BOARD_EMBEDS', 'CANEVIF_MIND_MAP_BRANCH_STYLES',
+  'CANEVIF_SECURE_COOKIES', 'CANEVIF_VERSION_EMBEDS', 'CANEVIF_VISITOR_CONTRIBUTION', 'CANEVIF_VISITOR_HISTORY_V13_STYLES', 'CANEVIF_VISITOR_LINKS'];
+
+/** Un « oui » ou un « true » n’ouvre rien : sans cette ligne, l’option resterait éteinte en silence. La valeur, inconnue, n’est pas recopiée. */
+export const ignoredSwitches = env => switches.filter(name => !['', '0', '1'].includes(env[name] ?? ''))
+  .map(name => `Canevif : ${name} n’est pas compris et reste sans effet. Écrire 1 pour activer, 0 pour laisser éteint.`);
+
+export function listeningPort(value) {
+  const port = Number(value?.trim() || '4173');
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT doit être un nombre entre 0 et 65535.');
+  return port;
+}
+
+const listening = {
+  EADDRINUSE: 'un autre programme utilise déjà ce port. L’arrêter, ou en choisir un autre avec PORT.',
+  EACCES: 'ce port est réservé au système. En choisir un autre avec PORT, au-dessus de 1024.',
+  EADDRNOTAVAIL: 'cette machine n’a pas cette adresse. Vérifier HOST.',
+  ENOTFOUND: 'cette adresse est introuvable. Vérifier HOST.',
+};
+
+/** Un refus prévu se lit seul, avec son code s’il en a un. Une panne du programme garde sa trace, utile à qui la corrige. */
+export function startupFailure(error) {
+  if (error?.syscall === 'listen' || error?.syscall === 'getaddrinfo') {
+    const reason = listening[error.code];
+    if (reason) return `Canevif ne démarre pas : ${reason} (${error.code}, ${error.address ?? error.hostname ?? 'adresse par défaut'}${error.port === undefined ? '' : `:${error.port}`})`;
+  }
+  if (!(error instanceof Error) || error.constructor !== Error || error.syscall) return error;
+  return `Canevif ne démarre pas : ${error.message}${typeof error.code === 'string' ? ` (${error.code})` : ''}`;
+}

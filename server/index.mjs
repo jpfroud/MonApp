@@ -129,6 +129,7 @@ import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
 import { searchTerms } from './library-search.mjs';
+import { ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
 import { withPageLanguage } from './board-words.mjs';
@@ -4071,6 +4072,10 @@ export const forcedExit = 28_000;
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stopOnFormerSettings();
   try { await refuseFormerInstallation(); } catch (error) { console.error(error.message); process.exit(1); }
+  const failed = error => { console.error(startupFailure(error)); process.exit(1); };
+  process.once('uncaughtException', failed);
+  for (const line of ignoredSwitches(process.env)) console.error(line);
+  const port = listeningPort(process.env.PORT);
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
   const dbPath = configuredDatabase();
@@ -4081,13 +4086,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
   const { server } = app;
-  const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
   await app.relay?.listen();
   await app.relay?.agree();
-  server.listen(port, host, () => console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
+  server.listen(port, host, () => {
+    process.off('uncaughtException', failed);
+    console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`);
+  });
   let forced;
   async function stop() {
     forced ??= setTimeout(() => process.exit(1), forcedExit).unref();
