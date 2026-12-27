@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 26 décembre 2026 : « Si tu n’as plus rien à faire, continue à chercher et corriger des défauts ». La 1.0.0 figeait la page au clic droit sur un objet à place fractionnaire ; 8 700 parcours ne l’avaient pas vu, car ils n’emploient que des valeurs rondes.
 
-**État.** Commits locaux sur `c21d4359`, rien de poussé avant le dégel de la 1.0.1. Aucune passe de CI sur ces commits.
+**État.** Commits locaux sur `11d85f8f`, la 1.0.1 gelée ; rien de poussé avant le dégel. Prévu pour la 1.0.2. Aucune passe de CI sur ces commits.
 
 ## L’essai
 
@@ -26,6 +26,8 @@ Les défauts marqués ● ont été vérifiés sur la 1.0.0 (`fac3cc08`). Les fr
 | Faible | Objet changé de type, supprimé, remis : le changement ne s’annule plus | Même famille | `history-after-return` |
 | Faible | Nœud de carte mentale élargi à la main : l’annulation d’un texte le rend plus petit | Taille choisie oubliée | `mind-map-chosen-size` |
 | Faible | Connecteur façonné, annulé puis rétabli : « tracé changé depuis » | Un trait sans points n’était pas reconnu | `hand-route.test` |
+| Faible | Texte tourné, déplacé puis ajusté à son contenu : le déplacement ne s’annule plus | La page glisse elle-même le texte quand sa hauteur change ; le serveur croyait à un autre déplacement | `history-after-return` |
+| Moyenne | Présentation lancée entre les deux écritures d’un verrou : l’objet reste déverrouillé | L’accès au verrou se fermait pendant la présentation | `lock-level-left` |
 | Faible | Ranger deux fois échange deux objets d’une rangée | Reste de calcul dans le tri | `random-values.test` |
 
 Aucun n’efface un contenu enregistré : les étapes perdues sont celles de l’historique de la page.
@@ -43,15 +45,20 @@ Environ 250 parcours et 23 000 gestes, graines 1 à 1301, de 0 à 5 000 objets, 
 
 ## Pas corrigé, ou pas établi
 
+- **Premier affichage de 5 000 objets d’un coup** : environ 5 s sans carte graphique, dont 3,6 s à mesurer les textes, une seule fois par texte. Pas de petite correction sûre : il faudrait étaler ce travail sur plusieurs images.
 - **5 000 objets** : quelques réponses de 1 à 1,7 s en jouant seul, sans carte graphique (3 s machine chargée). Au-dessus de la seconde demandée. 1 000 objets : rien au-dessus d’une seconde en jouant seul.
 - 40 dessins de 1 000 points superposés : environ 0,2 s par image sans carte graphique. C’est le dessin par le navigateur, pas nos calculs.
-- Texte tourné dont la hauteur change après un déplacement : ce déplacement ne s’annule pas. Vu trois fois, sur des textes importés à une hauteur qui ne leur convient pas.
 - Cartes mentales superposées : une branche écartée peut rester écartée après l’annulation. Vu une fois.
 - Un lot de nombreux objets collés, non annulé : vu une fois (graine 807), non reproduit.
-- Verrou : si une présentation ou le mode privé commence entre les deux écritures, l’objet peut rester déverrouillé, avec un message après 10 s. Relevé en relecture, sans essai.
+- Verrou : si le mode privé ou une navigation imposée commence entre les deux écritures, l’objet peut rester déverrouillé, avec un message après 10 s. Relevé en relecture, sans essai.
+- Étape de verrou ou de conversion restée sans réponse, puis objet supprimé et remis : un ou deux appuis perdus. Relevé en relecture, sans essai.
 - Reconnexion au milieu d’une étape : l’historique garde alors l’ancien comportement. Relevé en relecture, sans essai.
 - L’essai n’exerce pas les tableaux dynamiques, les minuteurs, les votes, la visioconférence, ni deux personnes ensemble.
 - T106, page figée sous WebKit : pas revue en 39 parcours WebKit. Cause toujours non établie.
+
+## Mesure à 5 000 objets
+
+Traits en coude : un tracé déjà plus coûteux que le meilleur n’est plus comparé à tous les objets. 4 000 comparaisons donnent des tracés identiques. Temps passé dans ce calcul après une création ou une annulation : de 271 à 381 ms avant, de 149 à 185 ms après. Le reste (texte, dessin) domine : le gain sur la durée totale reste dans le bruit de mesure.
 
 ## Décisions prises en autonomie
 
@@ -63,4 +70,8 @@ Environ 250 parcours et 23 000 gestes, graines 1 à 1301, de 0 à 5 000 objets, 
 
 ## Contrôles
 
-`pnpm check` et construction : passés. Suite produit entière : 3 892 réussis, 5 échecs, tous classés « écarts attendus » par la suite. Parcours touchés sous les trois moteurs. Suite navigateur entière : **non jouée**. Relecture par `enterprise-reviewer` : un bloquant et deux importants, corrigés, sans seconde relecture. **Une relecture humaine reste à faire** : verrous et contrôles de concurrence.
+- `pnpm check` et construction : passés.
+- Suite navigateur Chromium entière, 574 fichiers, sur la base `c21d4359` : 2 954 réussis, 3 ignorés, **1 échec**, `auto-grid-area:250`. Il échoue autant sans ce lot (6 fois sur 6) et passe sur la 1.0.0 ; la 1.0.1 gelée l’a corrigé (`65ec8853`).
+- Suite produit entière, avant les trois derniers commits de produit : 3 892 réussis, 5 échecs classés « écarts attendus » par la suite.
+- Firefox et WebKit : parcours touchés seulement. CI : non jouée.
+- Deux relectures par `enterprise-reviewer`. Première : un bloquant et deux importants, corrigés. Seconde, par un agent neuf : aucun bloquant ni important ; un mineur corrigé, un noté ci-dessus. **Une relecture humaine reste à faire** : verrous et contrôles de concurrence.
