@@ -470,7 +470,7 @@ import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
-import { changedObject, overtakenStep } from './overtaken-step';
+import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -3106,6 +3106,8 @@ interface SyncState {
   /** Objets qu’une autre personne a changés depuis l’ouverture, coupures comprises. */
   foreign: Set<string>;
   foreignLook: Set<string>;
+  /** Changés par quelqu’un d’autre, autrement que par leur place. */
+  foreignContent: Set<string>;
   /** Mes changements venus d’ailleurs : un autre onglet, ou une demande HTTP de celui-ci. */
   elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
@@ -3989,13 +3991,34 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
-  for (const [id, before] of state.objects) if (received.has(id) && changedObject(before, received.get(id)!)) state.foreign.add(id);
+  for (const [id, before] of state.objects) {
+    const now = received.get(id);
+    if (!now) continue;
+    if (changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked)) state.foreign.add(id);
+    // Ce que cette page a elle-même en route a pu être enregistré sans que la réponse arrive.
+    if (changedObject(before, now, true) && !state.pendingByObject.has(id)) state.foreignContent.add(id);
+  }
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
     if (!before || !now) continue;
     for (const field of new Set([...Object.keys(before), ...Object.keys(now)])) {
       const [was, is] = [before, now].map(object => JSON.stringify(object[field as keyof BoardObject]));
       if (was !== is && !objectReferences.has(field)) fields.add(field);
+    }
+  }
+}
+
+type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
+/** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
+function keepMissedLooks(state: SyncState, before: StoredLooks) {
+  for (const name of ['richTextFormats', 'tableTextFormats', 'textBackgrounds', 'tableLayouts'] as const) {
+    const was = before[name] as ReadonlyMap<string, unknown> | undefined;
+    if (!was) continue;
+    for (const [id, look] of state[name] as ReadonlyMap<string, unknown> | undefined ?? []) {
+      // Ce que cette page a elle-même en route n’est pas le travail d’un autre.
+      if (!state.objects.has(id) || state.pendingByObject.has(id) || JSON.stringify(was.get(id)) === JSON.stringify(look)) continue;
+      state.foreign.add(id);
+      state.foreignLook.add(id);
     }
   }
 }
@@ -4379,9 +4402,15 @@ function unsavedTexts(state: SyncState) {
   }
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
   const others = [...state.pending.values()].filter(operation => !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
+    // Un document qui attend sa réponse est encore ouvert dans son éditeur, qui garde le brouillon et le dit.
+    && !(state.objects.get(operationObjectId(operation))?.type === 'document' && state.pendingCompletions.has(operation.id))
     && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
       : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
-  const { texts: written, silent } = strandedTexts(state.objects, [{ operations: others }]);
+  const { texts: written, silent: unreadable } = strandedTexts(state.objects, [{ operations: others }]);
+  // Traits, images, objets collés, texte d’un lot : rien à recopier, mais leur auteur doit savoir qu’ils sont perdus.
+  const silent = unreadable || [...state.pending.values()].some(operation => operation.kind === 'create'
+    ? state.batchByOperation.has(operation.id) || !operation.object.text?.trim()
+    : operation.kind === 'update' && operation.patch.text !== undefined && state.batchByOperation.has(operation.id));
   return { silent, texts: [...[...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []), ...written] };
 }
 
@@ -5351,7 +5380,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -7192,10 +7221,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
-          if (operation.kind === 'delete') { state.removed.add(objectId); state.foreignLook.delete(objectId); }
+          if (operation.kind === 'delete') { state.removed.add(objectId); state.foreignLook.delete(objectId); state.foreignContent.delete(objectId); }
           if (authorId !== undefined && authorId !== user.id) {
             state.others.touch(objectId, revision);
             state.foreign.add(objectId);
+            if (operation.kind === 'update' && changesContent(operation.patch)) state.foreignContent.add(objectId);
             // Style, colonnes et fond vivent à côté de l’objet : le comparer ne les verrait pas.
             if (textFormat !== undefined || tableTextFormat !== undefined || textBackground !== undefined || fields) state.foreignLook.add(objectId);
             keepLaterChange(state, operation, false);
@@ -7664,6 +7694,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               if (!canWrite(richCellHistoryRetry.current?.entry.richCell?.op)) richCellHistoryRetry.current = null;
               if (!canWrite(state.richCellWrite?.op)) finishRichCellWrite(state, 'conflict');
             }
+            const looks: StoredLooks = { richTextFormats: state.richTextFormats, tableTextFormats: state.tableTextFormats, textBackgrounds: state.textBackgrounds, tableLayouts: state.tableLayouts };
             state.richTextCells = richTextCells;
             state.richTextCellLists = richTextCellLists;
             state.richTextCellLinks = richTextCellLinks;
@@ -7714,6 +7745,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               }
               const received = objectIndex(data.objects);
               keepMissedChanges(state, received);
+              keepMissedLooks(state, looks);
               state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
@@ -12467,7 +12499,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { plan, noteChange } = entry.gridArea ?? {};
     if (!plan || 'areaId' in plan || noteChange?.kind !== 'create' || !sync.gridNoteEdits) return false;
     const object = getProjectedObject(sync, noteChange.id);
-    if (object && sync.foreign.has(object.id)) {
+    if (object && (sync.foreignContent.has(object.id) || sync.foreignLook.has(object.id))) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
       return true;
@@ -12911,9 +12943,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
   useEffect(() => {
     if (status !== 'live' || !sync.ready || !sync.withdrawn.size) return;
-    const missing = [...sync.withdrawn.values()].filter(({ object }) => !getProjectedObject(sync, object.id));
-    sync.withdrawn.clear();
-    if (missing.length) enqueueOperations(orderGridReturns(missing.map(body => replayOperation(body, members))), false);
+    // Supprimé de nouveau depuis : c’est cette dernière demande qui compte.
+    const removedAgain = new Set([...sync.pending.values()].flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []));
+    const missing = [...sync.withdrawn.values()].filter(({ object }) => !removedAgain.has(object.id) && !getProjectedObject(sync, object.id));
+    if (!missing.length || enqueueOperations(orderGridReturns(missing.map(body => replayOperation(body, members))), false)) sync.withdrawn.clear();
   }, [enqueueOperations, members, revision, status, sync]);
   const historySteps = useRef({ undoStep, redoStep, undoHistory, redoHistory, historyReady, shownRevision });
   useLayoutEffect(() => { historySteps.current = { undoStep, redoStep, undoHistory, redoHistory, historyReady, shownRevision }; });

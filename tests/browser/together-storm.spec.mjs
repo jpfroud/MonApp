@@ -71,3 +71,22 @@ for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le mê
     expect(verdict.problems).toEqual([]);
   } finally { for (const work of undo) await Promise.resolve().then(work).catch(() => {}); }
 });
+
+test('au réseau lent, sans coupure, une page s’ouvre et passe « En direct »', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const undo = [];
+  const t = { after: work => undo.unshift(work) };
+  try {
+    const server = await cluster(t, 1);
+    const line = await network(t, server.pods, 0);
+    const context = await browser.newContext({ baseURL: server.origin, ignoreHTTPSErrors: true, proxy: line.proxy });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    await registerByApi(page, 'Anne Lente');
+    const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Lent', objects: [] } })).json();
+    // Beaucoup de paquets de même échéance : dans le désordre, ils cassaient la liaison chiffrée au lieu de la ralentir.
+    line.delay = () => 150;
+    await page.goto(`/?board=${board.id}`, { timeout: 90_000 });
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 60_000 });
+  } finally { for (const work of undo) await Promise.resolve().then(work).catch(() => {}); }
+});
