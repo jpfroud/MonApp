@@ -99,7 +99,8 @@ export function useUnsavedWriting(text: string, { brief = false } = {}) {
   }, [held]);
   const done = useCallback(() => {
     const own = entry.current;
-    if (holds(own)) own.sent = own.text;
+    // Un envoi sans texte remplace aussi le précédent : son refus n’a rien à rendre.
+    if (!own.taken) own.sent = own.text;
     own.taken = true;
   }, []);
   /** L’envoi a échoué après `done` : la saisie compte de nouveau, ou revient à son auteur si sa fenêtre a disparu entre-temps. */

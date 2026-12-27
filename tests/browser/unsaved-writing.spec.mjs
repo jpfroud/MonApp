@@ -390,3 +390,71 @@ test('étape masquée pendant la frappe d’une carte : le texte revient à son 
     await expect(field).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+test('un envoi sans texte refusé ne rend pas le texte de l’envoi d’avant', async ({ page }) => {
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const network = await slowReceipts(page);
+  const { id, pick } = await start(page, [{ id: 'photo', type: 'image', x: -100, y: -100, w: 200, h: 200, url: pixel }]);
+  await pick();
+  const properties = await showObjectProperties(page);
+  const kind = properties.getByRole('combobox', { name: 'Description de l’image' });
+  await kind.selectOption('description');
+  await properties.getByRole('textbox', { name: 'Texte alternatif', exact: true }).fill('Une équipe');
+  await button(properties, 'Enregistrer le texte alternatif').click();
+  await expect(properties.getByText('Texte alternatif enregistré.', { exact: true })).toBeVisible();
+  network.hold();
+  const other = await page.context().newPage();
+  await other.goto('/');
+  await writeAs(other, id, { kind: 'delete', objectId: 'photo' });
+  await kind.selectOption('decorative');
+  await button(properties, 'Enregistrer le texte alternatif').click();
+  await expect.poll(() => network.waiting('error')).toBeGreaterThan(0);
+  network.resume();
+  await expect(kind).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(returned(page)).toHaveCount(0);
+});
+
+test('participation : la réponse close par l’animation revient, celle qu’on abandonne non', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const { id, path, account } = await start(page);
+    const activity = async data => expect((await page.request.post(`${path}/activities`, { headers: account, data })).ok()).toBe(true);
+    const open = async () => {
+      const activityId = randomUUID();
+      await activity({ action: 'start', id: activityId, kind: 'text', prompt: 'Un avis ?', settings: {} });
+      return activityId;
+    };
+    const guest = await context.newPage();
+    await grantByApi(page, id, await registerByApi(guest, 'Sam Réponse'), 'viewer');
+    const first = await open();
+    await guest.goto(`/?atelier=${id}`);
+    const answer = guest.getByRole('region', { name: 'Activités', exact: true }).getByRole('textbox');
+    await answer.fill('Mon avis commencé');
+    await activity({ action: 'close', id: first });
+    await expect(returnedText(guest)).toHaveValue('Mon avis commencé', { timeout: 15_000 });
+    await button(returned(guest), 'Fermer').last().click();
+    await open();
+    await answer.fill('Abandonné', { timeout: 15_000 });
+    await guest.getByRole('link', { name: 'Mes tableaux', exact: true }).click();
+    await button(question(guest), 'Fermer sans enregistrer').click();
+    await expect(guest).not.toHaveURL(/atelier/u);
+    await guest.locator('[data-board-id], .board-card').first().waitFor();
+    await guest.evaluate(board => { history.pushState(null, '', `/?board=${board}`); dispatchEvent(new PopStateEvent('popstate')); }, id);
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await expect(returned(guest)).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('session finie, liaison coupée sans motif : le commentaire commencé attend sur l’écran de connexion', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperties(CloseEvent.prototype, { code: { get: () => 1006 }, reason: { get: () => '' } });
+  });
+  await start(page);
+  await choosePaletteCommand(page, 'Commentaires');
+  const field = page.getByRole('complementary', { name: 'Commentaires', exact: true }).getByRole('textbox', { name: 'Commentaire', exact: true });
+  await field.fill('Commentaire commencé');
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
+  await expect(returnedText(page)).toHaveValue('Commentaire commencé');
+});

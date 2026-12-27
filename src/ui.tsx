@@ -101,7 +101,7 @@ export function ChangedElsewhere({ reload, keep }: { reload: () => void; keep: (
 /** Fermer jetterait une saisie : la personne choisit. Échap revient à la saisie. */
 export function DiscardQuestion({ keep, discard }: { keep: () => void; discard: () => void }) {
   const stay = useRef<HTMLButtonElement>(null);
-  return <Dialog title={t('Fermer sans enregistrer ?')} icon="edit" initialFocus={stay} onClose={keep} closed={keep}>
+  return <Dialog title={t('Fermer sans enregistrer ?')} icon="edit" initialFocus={stay} onClose={keep}>
     <p className="dialog-subtitle">{t('Ce que vous avez saisi n’est pas enregistré et sera perdu.')}</p>
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" onClick={discard}>{t('Fermer sans enregistrer')}</button>
@@ -113,10 +113,9 @@ export function DiscardQuestion({ keep, discard }: { keep: () => void; discard: 
 /**
  * `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. `byButton` : seul un bouton la ferme, car son contenu serait perdu.
  * `writing` : la saisie du composant qui rend cette fenêtre.
- * `closed` : le navigateur l’a fermée sans passer par `onClose`.
  * Une saisie déclarée par `useUnsavedWriting`, ou `unsaved`, fait poser la question avant toute fermeture.
  */
-export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, unsaved = false, writing: outer, closed, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; unsaved?: boolean; writing?: { join: (own: WindowWriting) => () => void }; closed?: () => void; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, unsaved = false, writing: outer, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; unsaved?: boolean; writing?: { join: (own: WindowWriting) => () => void }; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [writing] = useState(() => new WindowWriting());
   useLayoutEffect(() => outer?.join(writing), [outer, writing]);
@@ -156,10 +155,10 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
     onClose={event => {
       // Un second Échap ferme parfois la fenêtre sans rien demander à la page.
       if (event.target !== event.currentTarget || !event.currentTarget.isConnected || event.currentTarget.open) return;
-      if (!byButton && !held()) { closed?.(); return; }
+      if (dismissible && !byButton && !held()) { onClose(); return; }
       event.currentTarget.showModal();
       setRaised(count => count + 1);
-      if (!byButton) setAsking(true);
+      if (dismissible && !byButton) setAsking(true);
     }}
     onFocusCapture={({ target }) => { if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.matches(typedField) && !touched.current.has(target)) touched.current.set(target, target.value); }}
     onPointerDownCapture={event => { pressedBeside.current = event.target === event.currentTarget; }}

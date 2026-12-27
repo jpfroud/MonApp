@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import { ParticipantActivities } from './Activities';
 import RefusedText from './facilitation/RefusedText';
 import { DiscardQuestion } from './ui';
-import { receiveWriting, writingOpen } from './unsaved-writing';
+import { receiveWriting, WindowWriting, writingOpen, WritingWindow } from './unsaved-writing';
 import './workshop.css';
 import './activity-participation.css';
 import { t } from './i18n/text.ts';
@@ -13,6 +13,7 @@ export default function ActivityParticipation({ boardId, accountId, leave }: {
   leave: () => void;
 }) {
   const [lost, setLost] = useState<readonly string[]>([]);
+  const [writing] = useState(() => new WindowWriting());
   const [asking, setAsking] = useState(false);
   // L’animation clôt l’activité pendant la frappe : la réponse commencée revient à son auteur.
   useLayoutEffect(() => receiveWriting(text => setLost(current => [...current, text])), []);
@@ -27,9 +28,9 @@ export default function ActivityParticipation({ boardId, accountId, leave }: {
           else leave();
         }}>{t('Mes tableaux')}</a>
       </header>
-      <ParticipantActivities boardId={boardId} accountId={accountId}/>
+      <WritingWindow value={writing}><ParticipantActivities boardId={boardId} accountId={accountId}/></WritingWindow>
     </div>
-    {asking && <DiscardQuestion keep={() => setAsking(false)} discard={leave}/>}
+    {asking && <DiscardQuestion keep={() => setAsking(false)} discard={() => { writing.drop(); leave(); }}/>}
     {lost.length > 0 && <RefusedText texts={lost} reason={t('L’activité s’est terminée avant l’envoi.')} close={() => setLost([])}/>}
   </main>;
 }

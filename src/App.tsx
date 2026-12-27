@@ -6741,6 +6741,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     function requireOrganizationVerification() {
       if (state.terminal) return;
+      lostWriting.add(returnedTexts.current);
       loseAccess(false);
       window.clearTimeout(organizationProofTimer);
       window.clearTimeout(retryTimer);
@@ -7213,7 +7214,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
           if (!renewingBeforeSnapshot && response && [401, 404].includes(response.status)) {
             loseAccess(response.status === 404);
-            if (response.status === 401) onSessionEnded();
+            if (response.status === 401) endSession();
             return;
           }
         }

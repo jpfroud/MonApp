@@ -37,7 +37,7 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
       event.preventDefault();
       const next = name.current?.value.trim();
       const text = described ? description.current?.value.trim().replace(/\s+/gu, ' ') ?? '' : undefined;
-      if (!next || (next === room.name && text === room.description)) { if (next) close(); return; }
+      if (!next || (next === room.name && text === room.description)) { if (next) { writing.done(); close(); } return; }
       void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { ...(next !== room.name && { name: next }), ...(text !== undefined && text !== room.description && { description: text }) }),
         ({ space }) => { writing.done(); renamed(space); close(); });
     }}>
