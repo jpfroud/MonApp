@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie, trouvailles D1, G1, G23 et E4 comprises. **Prochaine étape** : passe verte de la tête, puis gel. Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : relecture neuve de l’historique, du mode privé et de `response-progress.mjs`, passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -66,6 +66,20 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 | **E4** : liste de vote d’un visiteur | Accordée à ce que montre son tableau | `visitor-covers` |
 
 **Relecture neuve de ces corrections.** Un bloquant sur l’import des fonds, sans objet depuis que l’archive a été retirée de cette version. Un important : une suppression annulée ici mais déjà envoyée par un autre onglet du même compte perdait l’objet ; il est remis au retour, avec un essai. Deux mineurs corrigés sans essai propre : réouverture sans fin si le navigateur refuse d’écrire son compteur, rang d’un tableau remis devant ses objets. Ces corrections n’ont pas été relues à leur tour. Reste : la copie d’un texte **groupé** perd son fond, car le serveur ne pose un fond que sur un texte seul.
+
+| Ajouts du soir | Correction | Essai rouge avant |
+|---|---|---|
+| **D22, D3, D23, D42** : annuler ou rétablir effaçait le texte, la place ou la mise en forme donnés depuis par une autre personne | Une seule garde, `overtaken-step.ts` : valeur actuelle comparée à celle que l’étape avait laissée, et seulement si quelqu’un d’autre a touché l’objet. L’étape se retire et la page le dit. Sur un verrou, elle attend | `undo-keeps-others` |
+| **D37** : cellules écrites hors ligne, page fermée, puis refusées | Texte rendu à copier. Document et code aussi, sans essai propre | `offline-cells-reopened` |
+| **E23** : fin de manche au milieu d’une phrase | La suite rejoint le texte rendu, jusqu’à une pause de 1,5 s | `private-workshop` |
+| **E8** : objet commencé en privé, lâché après la manche | Gardé pour son auteur, qui choisit de le poser | `sketch-kept` |
+| **Réponses du serveur** | Suivies jusqu’à leur fin, `response-progress.mjs` | `response-progress.test` |
+
+**Grand passage à deux, Chromium, 163 fichiers, code d’avant `952cb87f`** : 1 287 verts, 9 rouges. Huit venaient de la nouvelle garde d’annulation, placée devant des refus plus précis que la page ou le serveur donnaient déjà. Elle laisse maintenant juger le serveur quand l’étape annonce ce qu’elle attend. `pictogram-picker:154` : cause non établie, vert depuis. Les neuf fichiers rejoués seuls sur le code corrigé, avec `undo-keeps-others` : 94 sur 94. **Le passage complet reste à refaire.**
+
+**Relecture de sécurité, agent neuf, sur `99b14973`.** Un bloquant et deux importants dans la première garde des réponses : réécrite, avec un essai pour chacun. Deux importants corrigés : document hors ligne revenu pendant une manche (sans essai propre), mise en forme d’une autre personne perdue en annulant une création (essai). **Rien de ce qui suit ce commit n’a été relu.**
+
+**Reste.** Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
 
 **E7, pas fait.** Garder les textes privés d’un membre passé en lecture contredirait la décision du propriétaire du 22 décembre 2026 ([lot 07](07-mode-prive.md)) : il doit la changer lui-même.
 

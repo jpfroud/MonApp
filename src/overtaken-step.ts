@@ -1,6 +1,6 @@
 import type { BoardObject } from './model';
 
-type Body = { kind: 'create'; object: BoardObject } | { kind: 'update'; objectId: string; patch: object } | { kind: 'delete'; objectId: string };
+type Body = { kind: 'create'; object: BoardObject } | { kind: 'update'; objectId: string; patch: object; expectedText?: string | null; expectedFrameLayout?: object } | { kind: 'delete'; objectId: string };
 
 const plain = (value: unknown) => value === undefined || value === null || value === false || value === '' ? null : value;
 const same = (left: unknown, right: unknown) => plain(left) === plain(right) || JSON.stringify(plain(left)) === JSON.stringify(plain(right));
@@ -14,6 +14,7 @@ export const changedObject = (before: BoardObject, now: BoardObject) => [...new 
 /**
  * « changed » si rejouer cette étape effacerait ce qu’une autre personne a fait depuis. `next` : ce que l’étape va écrire ; `last` : ce qu’elle avait
  * laissé. Seuls comptent les objets que quelqu’un d’autre a touchés : seul sur un tableau, tout s’annule comme avant.
+ * Une étape qui annonce au serveur ce qu’elle attend est jugée par lui, avec un message plus précis : le texte par `expectedText`, le reste par `expectedFrameLayout`.
  * « locked » : un verrou posé par quelqu’un d’autre arrête un changement ; l’étape reste, pour après. Le serveur refuse lui-même de retirer un objet verrouillé.
  */
 export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean, dressed: (id: string) => boolean = () => false): 'changed' | 'locked' | undefined {
@@ -29,11 +30,12 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
       if (before?.kind !== 'create') return false;
       return dressed(id) || changedObject(before.object, object);
     }
+    if (body.expectedFrameLayout) return false;
     const patch = body.patch as Partial<BoardObject>;
     if (object.locked && !Object.hasOwn(patch, 'locked')) locked = true;
     if (before?.kind !== 'update') return false;
     const written = before.patch as Partial<BoardObject>;
-    return Object.keys(written).some(key => !ranked.has(key) && Object.hasOwn(patch, key) && !same(written[key as keyof BoardObject], object[key as keyof BoardObject]));
+    return Object.keys(written).some(key => !ranked.has(key) && !(key === 'text' && body.expectedText !== undefined) && Object.hasOwn(patch, key) && !same(written[key as keyof BoardObject], object[key as keyof BoardObject]));
   });
   return changed ? 'changed' : locked ? 'locked' : undefined;
 }

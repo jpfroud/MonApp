@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { catchTypedTail } from './typed-tail.ts';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
 import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
@@ -38,6 +39,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [selectedId, setSelectedId] = useState<string>();
   const [editingId, setEditingId] = useState<string>();
+  const typed = useRef<{ editing?: string; at: number }>({ at: -Infinity });
+  if (active) typed.current.editing = editingId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [offline, showOffline] = useState(false);
@@ -111,6 +114,15 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     if (holdsContent(note)) return note.object?.content === undefined || note.object.content !== known?.object?.content ? { object: note } : {};
     return !known && withoutText(note) ? { object: note } : { ...(note.text !== known?.text && { text: note.text }) };
   }, []);
+  /** La manche finit pendant une phrase : la suite rejoint son texte, rendu à son auteur, au lieu d’aller au tableau. */
+  const keepTail = useCallback(() => {
+    const { editing, at } = typed.current;
+    typed.current = { at: -Infinity };
+    const written = editing !== undefined && performance.now() - at < 1500 ? latest.current.find(({ id }) => id === editing) : undefined;
+    if (written) catchTypedTail(written.text, text => setUnsaved(unsaved => ({ ...unsaved,
+      texts: [...unsaved.texts.filter(other => other !== written.text.trim()), text.trim()] })));
+  }, []);
+  useLayoutEffect(() => { if (!active) keepTail(); }, [active, keepTail]);
   /** `own` : la note dont cet état suit l’envoi. */
   const receive = useCallback((next: PrivateState | null, own?: string) => {
     const { current } = work;
@@ -147,6 +159,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       current.removed.clear();
       current.moves.clear();
       publishDrafts();
+      keepTail();
       setSelectedId(undefined);
       setEditingId(undefined);
       setError('');
@@ -173,7 +186,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     current.state = next;
     setState(next);
     leavePlaces();
-  }, [adopt, giveBack, giveBackObjects, leavePlaces, publishDrafts, unsent]);
+  }, [adopt, giveBack, giveBackObjects, keepTail, leavePlaces, publishDrafts, unsent]);
 
   useEffect(() => {
     const { current } = work;
@@ -473,6 +486,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const change = useCallback((id: string, patch: Partial<PrivateNote>, typing = false) => {
     const note = find(id);
     if (!note || Object.entries(patch).every(([key, value]) => note[key as keyof PrivateNote] === value)) return;
+    if (patch.text !== undefined) typed.current.at = performance.now();
     if (!typing) remember({ id, note });
     write(id, { ...note, ...patch }, typing);
   }, [remember, write]);

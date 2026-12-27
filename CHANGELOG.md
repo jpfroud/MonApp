@@ -13,7 +13,9 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 - **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
-- **Suppression annulée pendant une coupure** : ce qu’une autre personne a écrit entre-temps dans l’objet reste.
+- **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
+- **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
+- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière et l’objet en cours vous reviennent, au lieu de partir sur le tableau.
 - **Fond d’un texte** : gardé en copiant le texte et en dupliquant le tableau. L’archive JSON ne le contient pas encore.
 - **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
 
@@ -32,6 +34,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 ### Amélioré
 
+- **Serveur** : une page qui ne lit plus ses réponses ne garde plus de mémoire.
 - **Page qui n’a pas pu s’ouvrir** : elle s’ouvre seule dès que le serveur répond, à la même adresse.
 - **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
 - **Lecteur d’écran** : « Objet relié créé » est aussi dit à un visiteur.
