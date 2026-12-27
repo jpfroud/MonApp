@@ -6715,6 +6715,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const [before, after] = [drag.scene.objects.get(id), scene.objects.get(id)];
       return !before || !after || !stillPlaced(before, after, since);
     })) return onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
+    // La liaison est tombée pendant le geste : la zone part avec son contenu, comme déplacée hors ligne.
+    if (!current.current.areaBatches) {
+      moveSelection(ids, dx, dy);
+      return;
+    }
     const drop = resolveAreaDrag(latest.drag, dx, dy, keepParent);
     const updates = areaUpdates(scene.objects, drop.parents,
       new Map(objects.map(({ id, x, y }) => [id, drop.places?.get(id) ?? { x: x + dx, y: y + dy }])));
@@ -7042,8 +7047,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Boolean(places || wide) || objects.some(({ frameParentId }) => frameParentId && isGridArea(objectsById.current.get(frameParentId)));
   }
 
+  /** La liaison est tombée pendant le geste : il se garde comme un déplacement fait hors ligne, sans changer de zone, si l’objet n’a pas bougé. */
+  function movesWithoutLink(sources: readonly BoardObject[], since?: number) {
+    return current.current.frameDropRevision === undefined && sources.every(source => {
+      const latest = objectsById.current.get(source.id);
+      return latest && canMove(latest) && stillPlaced(source, latest, since);
+    });
+  }
+
   function dropFrameSelection(selection: FrameSelectionObservation, ids: string[], dx: number, dy: number, autoParent: boolean, since?: number) {
     const { layoutObjects, onOperations, onInteractionError } = current.current;
+    if (movesWithoutLink(selection.sources, since)) return moveSelection(ids, dx, dy);
     const latest = observeFrameSelection(ids);
     // La sélection garde l’ordre des clics, le déplacement celui du tableau : on compare objet par objet, pas rang par rang.
     const placed = new Map(latest?.sources.map(object => [object.id, object]));
@@ -7105,6 +7119,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function dropFrameObject({ source }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number, autoParent: boolean, since?: number) {
     const { layoutObjects, onOperation, onInteractionError } = current.current;
+    if (movesWithoutLink([source], since)) return false;
     const latest = objectsById.current.get(source.id);
     const observed = latest && canMove(latest) ? observeFrameObject(latest) : undefined;
     if (!latest || !observed) {
