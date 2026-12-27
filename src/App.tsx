@@ -170,6 +170,7 @@ import ShareDialog from './sharing/ShareDialog';
 import { AccessNotices as AccessNoticeList } from './account/AccessNotices';
 import SpaceRequestNotices from './account/SpaceRequestNotices';
 import AccountProfile from './account/AccountProfile';
+import { IdentityNotice } from './account/IdentityNotice';
 import { byPeriod, formatMoment } from './account/inbox-periods';
 import { markAnswersSeen, waitingNotices } from './account/seen-answers';
 import { roleNames } from './sharing/access';
@@ -2216,6 +2217,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
             close={restoreFocus => { setRoomMenu(null); if (restoreFocus) roomMenu.focus({ preventScroll: true }); }}/>}
         </div>
       </div>
+      <IdentityNotice userId={user.id} request={request}/>
       {identityOutcome === 'linked' && identity?.linked && <p className="identity-feedback" role="status">{t('Votre identité d’organisation est associée à ce compte.')}</p>}
       {identityOutcome === 'error' && <div className="error-banner"><p role="alert">{identityError}</p><p>{identityHelp}</p></div>}
       {identityVerified === true && <p className="identity-feedback" role="status">{t('Votre identité d’organisation a été vérifiée pour cette session.')}</p>}

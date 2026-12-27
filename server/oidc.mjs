@@ -426,7 +426,7 @@ export function createOidc(config, auth, store, state) {
         const user = store.oidcUser(iss, sub);
         if (!user) return refused('oidc_account_not_linked');
         if (!await finish()) return fail();
-        const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, verifiedAt });
+        const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, subject: sub, verifiedAt });
         return { location: '/', previous };
       } catch (error) {
         return refused(reasonOf(error));

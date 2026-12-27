@@ -125,6 +125,18 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     return { user: { id: row.id, name: row.name, email: row.email }, passwordHash: row.password_hash };
   }
 
+  /** La personne connectée redonne son mot de passe pour changer son compte. */
+  async function ownPassword(request, password) {
+    const session = readSession(request);
+    if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
+    store.accountProfile.requirePassword(session.user.id);
+    try { return { session, verified: (await verifyPassword(request, session.user.email, password)).passwordHash }; } catch (error) {
+      if (error.code !== 'invalid_credentials') throw error;
+      // 401 dirait à la page que la session est finie.
+      throw new RequestError(403, 'wrong_password', 'Le mot de passe actuel est incorrect.');
+    }
+  }
+
   return {
     limitBoardJoin,
     readSession,
@@ -179,21 +191,19 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       const { user, passwordHash } = await verifyPassword(request, email, input.password);
       return startSession(request, response, user, 'password', undefined, passwordHash);
     },
-    /** Exige l’ancien mot de passe ; ferme toutes les autres sessions et rend leurs empreintes. */
-    async changePassword(request, { currentPassword, newPassword, ...rest }) {
-      if (Object.keys(rest).length) throw invalid('Changement de mot de passe invalide.');
-      const session = readSession(request);
-      if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
+    /** Exige l’ancien mot de passe ; ferme toutes les autres sessions et rend leurs empreintes. `fresh` : account-profile.mjs. */
+    async changePassword(request, { currentPassword, newPassword, removeIdentity = false, ...rest }, fresh) {
+      if (Object.keys(rest).length || typeof removeIdentity !== 'boolean') throw invalid('Changement de mot de passe invalide.');
       const next = passwordInput(newPassword, true);
-      store.accountProfile.requirePassword(session.user.id);
-      let verified;
-      try { ({ passwordHash: verified } = await verifyPassword(request, session.user.email, currentPassword)); } catch (error) {
-        if (error.code !== 'invalid_credentials') throw error;
-        // 401 dirait à la page que la session est finie.
-        throw new RequestError(403, 'wrong_password', 'Le mot de passe actuel est incorrect.');
-      }
+      const { session, verified } = await ownPassword(request, currentPassword);
       if (next === currentPassword) throw invalid('Choisissez un mot de passe différent de l’actuel.');
-      return store.accountProfile.changePassword(session.user.id, session.hash, verified, await passwordDigest(next));
+      return store.accountProfile.changePassword(session.user.id, session.hash, verified, await passwordDigest(next), { removeIdentity, fresh });
+    },
+    /** Exige le mot de passe ; retire l’identité d’organisation associée et ferme les autres sessions. */
+    async removeIdentity(request, { password, ...rest }, fresh) {
+      if (Object.keys(rest).length) throw invalid('Retrait invalide.');
+      const { session, verified } = await ownPassword(request, password);
+      return store.accountProfile.removeIdentity(session.user.id, session.hash, verified, fresh);
     },
     async confirmPassword(request, password) {
       const session = readSession(request);

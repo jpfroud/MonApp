@@ -205,6 +205,9 @@ function departurePrincipal(request, user, sessionHash) {
 }
 
 /** Son propre compte : l’en-tête évite qu’une page ouverte change celui qui l’a remplacé. */
+/** Une identité associée depuis moins longtemps se signale à la personne. */
+const identityNoticePeriod = 30 * 24 * 60 * 60 * 1000;
+
 function accountPrincipal(request, user, sessionHash) {
   const principal = organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin: true });
   if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
@@ -683,6 +686,12 @@ export function createCanevifServer({
     }
   }, 60_000).unref() : undefined;
 
+  /** Cette session vient-elle de prouver son identité auprès du fournisseur ? Relu dans la transaction qui s’en sert. */
+  const freshIdentity = (userId, sessionHash) => () => {
+    const expiresAt = oidc.enabled ? store.sessionInfo(sessionHash)?.expiresAt : undefined;
+    return expiresAt !== undefined && oidc.verificationOwner({ userId, sessionHash, expiresAt }).status === 'fresh';
+  };
+
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
     void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', errorName(error)));
@@ -984,7 +993,8 @@ export function createCanevifServer({
     }
     if (method === 'GET' && path === '/api/auth/me') {
       const user = auth.readSession(request)?.user ?? null;
-      return json(response, 200, { user, ...(user && store.applicationAdministration.isAdministrator(user.id) && { applicationAdministrator: true }) });
+      const linked = user && store.accountProfile.recentIdentity(user.id, Date.now() - identityNoticePeriod);
+      return json(response, 200, { user, ...(linked && { identityLinked: linked }), ...(user && store.applicationAdministration.isAdministrator(user.id) && { applicationAdministrator: true }) });
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
       return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
@@ -1316,7 +1326,7 @@ export function createCanevifServer({
     }
     if (path === '/api/auth/profile' && !url.search) {
       const principal = accountPrincipal(request, user, hash);
-      if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash));
+      if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash, freshIdentity(user.id, hash)));
       if (method === 'PATCH') {
         await signedIn(limitPeople('issue', user.id));
         const name = profileInput(await readJson(request, false, 1024));
@@ -1332,7 +1342,13 @@ export function createCanevifServer({
     }
     if (path === '/api/auth/password' && method === 'PUT' && !url.search) {
       accountPrincipal(request, user, hash);
-      const ended = await auth.changePassword(request, await readJson(request, false, 4096));
+      const ended = await auth.changePassword(request, await readJson(request, false, 4096), freshIdentity(user.id, hash));
+      endSessions(ended);
+      return json(response, 200, { endedCount: ended.length });
+    }
+    if (path === '/api/auth/oidc/unlink' && method === 'POST' && !url.search) {
+      accountPrincipal(request, user, hash);
+      const ended = await auth.removeIdentity(request, await readJson(request, false, 1024), freshIdentity(user.id, hash));
       endSessions(ended);
       return json(response, 200, { endedCount: ended.length });
     }

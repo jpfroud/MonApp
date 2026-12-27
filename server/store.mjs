@@ -7312,6 +7312,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
           throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
         }
+        // Une identité retirée pendant le retour du fournisseur n’ouvre plus rien.
+        if (oidcProof?.subject !== undefined && statement.oidcUser.get(oidcProof.issuer, oidcProof.subject)?.id !== userId) {
+          throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+        }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);
