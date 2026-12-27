@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, selectFromSearch, sharingView } from './support.mjs';
+import { register, registerByApi, selectFromSearch, sharingView } from './support.mjs';
 
 async function createBoard(page, name, objects) {
   const created = await page.request.post(objects ? '/api/boards/import' : '/api/boards', { data: { name, ...(objects && { objects }) } });
@@ -79,4 +79,27 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await openActivity(' (2 notifications non lues)');
     await expect(inbox.getByRole('button', { name: /Camille Loiseau a mentionné le tableau/ })).toBeVisible();
   } finally { await guest.close(); }
+});
+
+test('a comment opened from the inbox comes to the screen with its commands', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    await registerByApi(page, 'Ana Comptoir');
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const { board } = await (await page.request.post('/api/boards', { data: { name: 'Fil fourni' } })).json();
+    const writer = await context.newPage();
+    await registerByApi(writer, 'Bilal Fournier');
+    const { token } = await (await page.request.post(`/api/boards/${board.id}/invite`, { data: { role: 'editor' } })).json();
+    expect((await writer.request.post('/api/invites/redeem', { data: { token } })).ok()).toBe(true);
+    for (let index = 0; index < 16; index += 1) {
+      const sent = await writer.request.post(`/api/boards/${board.id}/comments`, { data: { text: `Remarque ${index}`, ...(index === 12 && { mentions: [user.id] }) } });
+      expect(sent.status()).toBe(201);
+    }
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Activité/u }).click();
+    await page.getByRole('dialog', { name: 'Activité', exact: true }).getByRole('button', { name: /vous a mentionné/u }).click();
+    const comments = page.getByRole('complementary', { name: 'Commentaires', exact: true });
+    const card = comments.getByRole('article').filter({ hasText: 'Remarque 12' });
+    await expect(card.getByRole('button', { name: /^Répondre/u })).toBeInViewport({ ratio: 1 });
+  } finally { await context.close(); }
 });

@@ -223,6 +223,9 @@ test('long, emoji and right-to-left names stay in their column', async ({ page }
   await page.goto('/');
   await expect(page.locator('.home-account .avatar')).toHaveAttribute('data-initials', 'ZM');
   await expect(page.locator('.board-card-caption strong')).toHaveCSS('direction', 'rtl');
+  await page.locator('.board-card').click();
+  await expect(page.locator('.board-title button > span')).toHaveCSS('direction', 'rtl');
+  await page.goto('/');
   await chooseOrganization(page, organization.id);
   const side = page.getByRole('navigation', { name: 'Navigation de l’accueil', exact: true });
   await expect(side.locator('.home-side-rooms .home-entry')).toBeVisible();

@@ -2388,7 +2388,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     {sessionsTrigger && <Dialog title={t('Sessions du compte')} icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
       <AccountSessions request={request} accountId={user.id}/>
     </Dialog>}
-    {archiveTrigger && <Dialog title={t('Tableaux archivés')} icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
+    {archiveTrigger && <Dialog title={t('Tableaux archivés')} icon="archive" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
       <ArchiveLibrary request={request} openBoard={(id, outcome) => {
         if (!outcome) { openBoard(id); return; }
         setArchiveTrigger(null);
@@ -23813,7 +23813,7 @@ function ArchiveDialog({ board, accountId, close, onArchive, canArchive }: { boa
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
-  return <Dialog title={t('Archiver le tableau')} icon="trash" onClose={close}><p className="dialog-subtitle">{t('« {name} » sera retiré de la liste de toutes les personnes qui y ont accès. Son accès général repassera à « Restreint ».', { name: board.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>{t('Annuler')}</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>{t('Confirmer l’archivage')}</button></div></Dialog>;
+  return <Dialog title={t('Archiver le tableau')} icon="archive" onClose={close}><p className="dialog-subtitle">{t('« {name} » sera retiré de la liste de toutes les personnes qui y ont accès. Son accès général repassera à « Restreint ».', { name: board.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>{t('Annuler')}</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>{t('Confirmer l’archivage')}</button></div></Dialog>;
 }
 
 function StartViewDialog({ boardId, saved, currentView, close, onSave }: { boardId: string; saved: BoardView | null; currentView: () => BoardView; close: () => void; onSave: (view: BoardView | null) => void }) {

@@ -52,7 +52,8 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     const target = linked.current;
     if (!target) return;
     // Lay out the thread after the Activity dialog closes, before WebKit focuses it.
-    target.scrollIntoView({ block: 'nearest' });
+    // Au milieu : sa réponse et ses commandes viennent à l’écran avec lui.
+    target.scrollIntoView({ block: 'center' });
     target.focus({ preventScroll: true });
     if (target.ownerDocument.activeElement !== target) return;
     shownLink.current = link;
