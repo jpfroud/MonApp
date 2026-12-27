@@ -9,7 +9,7 @@ RUN ["node", "-e", "if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.
 WORKDIR /opt/canevif
 
 FROM base AS toolchain
-RUN npm install --global pnpm@11.25.0 --ignore-scripts --no-audit --no-fund
+RUN npm install --global pnpm@11.29.1 --ignore-scripts --no-audit --no-fund
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 FROM toolchain AS build

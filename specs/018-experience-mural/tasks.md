@@ -220,6 +220,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T120 [Lot 97](lots/97-version-1-0-2.md) : relire l’ensemble, geler, contrôler et préparer la 1.0.2
 - [x] T118 [Lot 95](lots/95-relecture-defensive.md) : table des droits jouée en entier, essais à grand nombre, corrections
 - [x] T119 [Lot 94](lots/94-usage-exigeant.md) : ateliers joués et écrans regardés comme une personne exigeante ; dix-neuf défauts corrigés
+- [x] T122 [Lot 99](lots/99-mises-a-jour-signalees.md) : Playwright 1.66.0, Trivy 0.77.0, pnpm 11.29.1 ; ni LiveKit ni PostgreSQL n’ont d’image corrigée
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

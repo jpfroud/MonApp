@@ -43,7 +43,7 @@ Les exceptions expirées bloquent la promotion jusqu'à réexamen. Un mécanisme
 
 ### Relais d’appels · failles de LiveKit
 
-**Aucune exception, aucun accord.** Option éteinte par défaut, jamais livrée dans une version. Relevé du 26 décembre 2026 par Trivy : LiveKit 1.13.11, neuf alertes hautes, huit failles. La version 1.14.1, dernière parue, en garde cinq. **Ne pas ouvrir le relais à Internet en l’état.**
+**Aucune exception, aucun accord.** Option éteinte par défaut, jamais livrée dans une version. Relevé du 26 décembre 2026 par Trivy : LiveKit 1.13.11, neuf alertes hautes, huit failles. La version 1.14.1, dernière parue, en garde cinq ; revérifié le 27 décembre, comme l’image de développement du jour. **Ne pas ouvrir le relais à Internet en l’état.**
 
 | CVE | Effet, d’après l’avis | Reste en 1.14.1 |
 |---|---|---|

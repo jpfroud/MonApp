@@ -21,4 +21,4 @@ export const accordBase = {
   // Paquet, version, numéros des failles de 2026.
   flaws: covered.flatMap(([composant, version, ids]) => ids.map(id => ({ id: `CVE-2026-${id}`, composant, version }))),
 };
-export const trivy = 'aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c'; // 0.76.1
+export const trivy = 'aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'; // 0.77.0

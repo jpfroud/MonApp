@@ -15,6 +15,8 @@ Rien de planifié ne tourne avant que la v3 soit dans la branche de référence,
 
 GitHub arrête les flux planifiés d’un dépôt public resté 60 jours sans activité. Ils se relancent dans l’onglet **Actions**.
 
+L’heure d’un réveil n’est pas garantie : GitHub le retarde, parfois le saute, quand ses serveurs sont chargés ([documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)). Le 27 décembre 2026, les trois réveils du jour sont partis avec six à sept heures de retard ; celui de la surveillance, prévu à 3 h 41 UTC, à 10 h 41. Avant de le dire perdu, attendre la fin de la journée.
+
 ## Ce qui se fusionne seul
 
 Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis au moins sept jours, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
