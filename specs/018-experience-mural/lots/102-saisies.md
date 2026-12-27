@@ -31,6 +31,7 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 - Relecture de sécurité par un agent neuf : un bloquant et six importants, corrigés. Ces corrections n’ont pas été relues à leur tour.
 - Écrans regardés à 1440 et 390 px. Ce regard a trouvé un défaut que les essais ne voyaient pas : « Fermer sans enregistrer » rendait quand même le texte d’une description. Corrigé, avec son essai.
 - `board-document-merge:185` échouait déjà sur `38503828` ; le correctif du lot 100 (`a01c70f6`) est repris par fusion.
+- Code fusionné avec `53624617`, trois moteurs, `unsaved-writing` et huit fichiers voisins : 287 verts, un rouge. `undo-keeps-others:147`, WebKit, message attendu absent ; six reprises vertes. **Cause non établie.**
 - Suite produit entière, avant la fusion : cinq échecs. Quatre passent rejoués seuls. **`access-matrix` échoue toujours** : l’adresse `/api/visitors`, citée dans `server/index.mjs` depuis `952cb87f` (lot 100), manque à sa table. Ce lot ne touche pas au serveur.
 
 ## Décisions prises en autonomie
