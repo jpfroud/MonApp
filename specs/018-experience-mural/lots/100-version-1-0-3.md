@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie. Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Étape 1 finie, trouvailles D1, G1, G23 et E4 comprises. **Prochaine étape** : passe verte de la tête, puis gel. Rien n’est gelé : le gel attend le message du pilotage.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -55,6 +55,19 @@ Un échec, WebKit : `released-object:109`. **Cause établie, l’application**, 
 ## Relecture des causes et de la réouverture
 
 Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recharger après avoir retiré le lien d’un visiteur de son adresse. Deux importants corrigés : une taille de nœud retenue à tort après un agrandissement à la main, et un script qui retardait la page. Trois mineurs corrigés : charge au retour du serveur, réouvertures sans fin, suite d’un post-it rendu par un tableau.
+
+## Trouvailles des enquêtes, ajoutées par le pilotage
+
+| Défaut | Correction | Essai rouge avant |
+|---|---|---|
+| **D1, texte perdu** : supprimer puis annuler pendant une coupure remettait la copie d’avant, sans ce qu’une autre personne y avait écrit | Une suppression jamais partie se retire de la file ; l’objet n’a pas bougé. Si elle est partie, la réponse perdue comprise, il est remis comme avant. Rétablir puis annuler rend la dernière version | `removal-undone-offline` |
+| **G1** : fond d’un texte perdu en dupliquant le tableau et dans l’archive | Il suit le tableau. Une archive d’avant s’importe toujours ; une version d’avant refuse une archive qui a des fonds, comme pour les étiquettes | `text-background-copies.test` |
+| **G23** : fond perdu en copiant le texte | Joint au presse-papiers, posé juste après la copie, annulé et rétabli avec elle | `text-background-copy` |
+| **E4** : liste de vote d’un visiteur | Accordée à ce que montre son tableau | `visitor-covers` |
+
+**E7, pas fait.** Garder les textes privés d’un membre passé en lecture contredirait la décision du propriétaire du 22 décembre 2026 ([lot 07](07-mode-prive.md)) : il doit la changer lui-même.
+
+**Pas regardé** : le fond des textes dans les versions enregistrées d’un tableau. `server/versions.mjs` n’en parle pas.
 
 ## Faille CVE-2026-155333, `vim` de l’image PostgreSQL
 

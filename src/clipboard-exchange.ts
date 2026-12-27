@@ -1,3 +1,4 @@
+import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { formerClipboard } from '../server/former-name.mjs';
 import { boardTagList, type BoardTag } from '../server/board-tag-rules.mjs';
 import { clipboardCodeLimit, clipboardSelection, readableSelectionText, selectionRows } from './clipboard.ts';
@@ -12,6 +13,8 @@ import { plural, t } from './i18n/text.ts';
 const tagsFormat = 'application/x-canevif-tags';
 const codeAttribute = 'data-canevif-selection';
 const tagsAttribute = 'data-canevif-tags';
+const backgroundsFormat = 'application/x-canevif-text-backgrounds';
+const backgroundsAttribute = 'data-canevif-text-backgrounds';
 
 // Un navigateur récrit ce HTML à sa façon : une espace insécable y devient « &nbsp; ».
 const entities: Record<string, string> = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;', '\u00a0': '&#160;' };
@@ -35,14 +38,19 @@ function readableHtml(objects: readonly BoardObject[]) {
 }
 
 /** Remplace le code des objets, déjà écrit par `writeClipboardScene`, par un texte lisible, et le range là où il ne se voit pas. */
-export function dressClipboard(data: DataTransfer, encoded: string, objects: readonly BoardObject[], tags: readonly BoardTag[]) {
+export function dressClipboard(data: DataTransfer, encoded: string, objects: readonly BoardObject[], tags: readonly BoardTag[],
+  textBackgrounds?: ReadonlyMap<string, string>) {
+  // Joints à part, comme les étiquettes : un onglet d’avant colle toujours la sélection, sans eux.
+  const painted = objects.flatMap(({ id }) => textBackgrounds?.has(id) ? [[id, textBackgrounds.get(id)!]] : []);
+  const paints = painted.length ? JSON.stringify(painted) : '';
   const colors = tags.length ? JSON.stringify(tags) : '';
-  const html = `<meta charset="utf-8"><span ${codeAttribute}="${escapeHtml(encoded).replace(/\n/gu, '&#10;')}"${colors && ` ${tagsAttribute}="${escapeHtml(colors)}"`}></span>`
+  const html = `<meta charset="utf-8"><span ${codeAttribute}="${escapeHtml(encoded).replace(/\n/gu, '&#10;')}"${colors && ` ${tagsAttribute}="${escapeHtml(colors)}"`}${paints && ` ${backgroundsAttribute}="${escapeHtml(paints)}"`}></span>`
     + readableHtml(objects);
   data.setData('text/plain', readableSelectionText(objects)
     || (plural(objects.length, 'Sélection Canevif : 1 objet', 'Sélection Canevif : {count} objets', { count: objects.length })));
   data.setData('text/html', html);
   if (colors) data.setData(tagsFormat, colors);
+  if (paints) data.setData(backgroundsFormat, paints);
 }
 
 export const noClipboardImage = t('Le presse-papiers ne contient pas d’image.');
@@ -59,6 +67,17 @@ export function clipboardTags(data: DataTransfer): BoardTag[] {
   if (!raw || raw.length > 64 * 1024) return [];
   try { return boardTagList(JSON.parse(raw)) ?? []; }
   catch { return []; }
+}
+
+/** Fonds copiés avec les textes, par identifiant d’origine ; vide si rien de valide n’est joint. */
+export function clipboardTextBackgrounds(data: DataTransfer): ReadonlyMap<string, string> {
+  const raw = data.getData(backgroundsFormat) || attribute(data.getData('text/html'), backgroundsAttribute);
+  if (!raw || raw.length > 64 * 1024) return new Map();
+  try {
+    const entries: unknown = JSON.parse(raw);
+    return Array.isArray(entries) && entries.length <= 200 && entries.every(entry => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && isTextBackgroundColor(entry[1]))
+      ? new Map(entries as [string, string][]) : new Map();
+  } catch { return new Map(); }
 }
 
 /** Copie par un bouton : le navigateur n’y accepte que du texte et du HTML. Sans HTML, le code reste dans le texte, comme avant. */
