@@ -35,6 +35,17 @@
 - Lot de zone, ou suppression dont le reste est mis en forme : si un objet a changé, rien ne part et la page le dit. En envoyer une partie casserait la zone ou perdrait la mise en forme à l’annulation.
 - Listes de 96 au lieu de 200 : limite existante du serveur pour une transaction.
 
+## Trouvé en chemin, déjà dans la 1.0.3
+
+- **Grille : « Annuler » et « Rétablir » refusés à tort**. La garde du lot 100 prenait un post-it déplacé par le rangement de sa grille pour un objet changé par quelqu’un. Corrigé ici, dans un commit à part. `grid-note-return` était rouge sur `3850382`.
+- **`access-matrix.test`** est rouge sur `3850382` : l’adresse `/api/visitors`, ajoutée par `952cb87f`, manque à la table. Laissé au lot 100.
+
+## Contrôles
+
+- Suite produit entière : 3 966 verts sur 4 031, 58 ignorés, 7 rouges : 5 écarts attendus, `access-matrix` ci-dessus, et `op-list` absent de la table des droits, ajouté puis rejoué vert.
+- Trois moteurs, sept fichiers dont `held-writes`, `visitor-outage`, `grid-note-return` et `board` : verts. Une trentaine d’autres fichiers sous Chromium. Le passage complet reste à la CI.
+- **Un essai change de règle** : `canvas-selection-scale` disait qu’une taille donnée hors ligne l’emportait sur celle d’une autre personne. Elle est maintenant gardée, et la page le dit. `board` et `table-fields-drafts` comparent l’écriture renvoyée sans le champ `seen`, vérifié à part.
+
 ## Relectures
 
 Sécurité et produit, deux agents neufs, avant les corrections suivantes : une écriture de sa propre file désarmait la garde ; une zone de plus de 200 objets ne se supprimait plus ; journal relu trop souvent ; garde perdue si un autre envoi partait au milieu ; reconnexion qui faisait oublier un changement déjà reçu ; message partiel pour un lot abandonné en entier ; fausse annonce de perte. Tout est corrigé. **Ces corrections n’ont pas été relues à leur tour.** Sans essai propre : reconnexion, envoi au milieu d’un autre, message du lot entier, fausse annonce.
