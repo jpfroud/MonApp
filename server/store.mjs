@@ -1685,7 +1685,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Retiré avec des cellules mises en forme, un tableau attend un retour complet : une création ordinaire ne prend pas sa place.
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
-      if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
+      if (object.type === 'sticky' && !previous && !revealed && hidesWriting(boardId)) throw stickyPrivateWorkshop();
       if (!previous && !revealed && bornPrivate(object) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
       if (!previous && (object.type === 'image' || object.url) && !revealed && !writingVisibility.open(boardId)) throw imagePrivateWorkshop();
       if (!revealed && !verifiedRecovery && !writingVisibility.open(boardId)) requireSharedText(boardId, object, previous);
@@ -3095,7 +3095,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate, isIcon: isPictogram,
     canUseTool: (boardId, userId, tool) => !workshopTools.isHidden(boardId, userId, tool) });
   const liveWorkshops = createLiveWorkshops(db);
-  const writingVisibility = createWritingVisibility({ privateRound: privateWorkshop.isActive,
+  /** Vrai le temps d’une écriture faite pendant une manche : les règles de la manche s’y appliquent, même arrivée après elle. */
+  let fromPrivateRound = false;
+  const hidesWriting = boardId => fromPrivateRound || privateWorkshop.isActive(boardId);
+  const writingVisibility = createWritingVisibility({ privateRound: hidesWriting,
     hides: (boardId, objectId) => presentationOutline.hides(boardId, objectId) });
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
@@ -5855,7 +5858,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-      if (privateWorkshop.isActive(boardId)) {
+      if (hidesWriting(boardId)) {
         throw new RequestError(409, 'rich_cell_private_workshop', 'Terminez l’atelier privé avant de modifier cette cellule.');
       }
       const { id, objectId, observedRevision, expectedTableFields, rowId, columnId, expectedText, text } = operation;
@@ -7212,6 +7215,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     documentSuggestions,
     privateWorkshop,
     liveWorkshops,
+    writtenInPrivate(run) {
+      fromPrivateRound = true;
+      try { return run(); } finally { fromPrivateRound = false; }
+    },
     writingVisibility,
     versionEmbeds,
     liveBoardEmbeds,
@@ -7829,6 +7836,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { ssoLease, snapshot: readSnapshot(boardId, userId, board, { includeWorkshopTimer: true }) };
       }, 'DEFERRED');
     },
+    boardRevision: boardId => statement.boardRevision.get(boardId)?.revision,
     liveAccess(boardId, principal) {
       return transaction(() => {
         const userId = principal.accountId;

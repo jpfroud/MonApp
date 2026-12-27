@@ -135,6 +135,20 @@ const newer = (a, b) => { const [x, y] = [semver(a), semver(b)], at = x.findInde
 /** Un outil figé se signale quand il manque deux versions mineures, ou une majeure. */
 export const late = (current, latest) => newer(latest, current) && (semver(latest)[0] > semver(current)[0] || semver(latest)[1] - semver(current)[1] >= 2);
 
+/** Ce que dependabot.yml écarte, une fois passée la date de réexamen écrite au-dessus. Une mise à jour écartée sans date se perdrait. */
+export function reviews(text, day) {
+  const list = []; let date;
+  // Une ligne écrite autrement serait oubliée sans bruit : elle arrête le contrôle.
+  for (const line of text.split(/\r?\n/u).filter(line => !/^ *#(?! Réexamen)/u.test(line))) {
+    date = line.match(/# Réexamen : (\d{4}-\d{2}-\d{2})\./u)?.[1] ?? date;
+    const name = line.match(/^ +- dependency-name: (\S+)$/u)?.[1];
+    if (!name && line.includes('dependency-name:')) failed(`dependabot.yml : ligne illisible, ${line.trim()}`);
+    if (!name) continue;
+    list.push([name, date ?? failed(`${name} : écarté dans dependabot.yml sans date de réexamen`)]);
+    date = undefined;
+  }
+  return list.filter(([, due]) => due <= day).map(([name, due]) => ({ composant: name, propose: due, ouvre: true, ecarte: true }));
+}
 /** [référence, nom, étiquette, empreinte] de chaque image figée, une fois chacune. Une image de tiers sans empreinte arrête tout. */
 export function composedImages(texts) {
   const found = new Map();
@@ -237,8 +251,8 @@ const controls = {
     ];
     if (pins.some(pin => !pin.every(Boolean) || !/^\d+\.\d+\.\d+$/u.test(pin[2]) || pin[2] === '0.0.0')) failed('version d’un outil illisible');
     const missed = line.some(({ version, security }) => security && newer(version.slice(1), node));
-    return { alerts: [], moindres: 0, entretien: pins.filter(([, version, propose]) => newer(propose, version))
-      .map(([composant, version, propose]) => ({ composant, version, propose, ouvre: late(version, propose) || (composant === 'Node de la CI' && missed) })) };
+    return { alerts: [], moindres: 0, entretien: [...pins.filter(([, version, propose]) => newer(propose, version))
+      .map(([composant, version, propose]) => ({ composant, version, propose, ouvre: late(version, propose) || (composant === 'Node de la CI' && missed) })), ...reviews(read('.github/dependabot.yml'), today)] };
   },
 };
 

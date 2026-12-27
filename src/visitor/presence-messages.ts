@@ -30,12 +30,12 @@ export interface VisitorPresentation {
 type VisitorTyping = { type: 'visitor-typing'; person: string | null } & Omit<TypingPreview, 'userId'>;
 
 export type VisitorPresenceMessage =
-  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1; /** Il montre aussi ce que tape un visiteur. */ typingWrites?: 1; motions?: 1; /** Il donne l’heure des gestes et accepte celle de cette page. */ paths?: 1 }
+  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1; /** Il montre aussi ce que tape un visiteur. */ typingWrites?: 1; motions?: 1 | /** Et l’objet lâché qui garde sa place. */ 2; /** Il donne l’heure des gestes et accepte celle de cette page. */ paths?: 1 }
   | VisitorTyping
   | { type: 'visitor-typing-batch'; previews: VisitorTyping[] }
-  | { type: 'visitor-typing-end'; ids: string[] }
+  | { type: 'visitor-typing-end'; ids: string[]; /** État du tableau à peindre avant d’effacer. */ revision?: number }
   | { type: 'visitor-typing-rule'; epoch: string | null; private: boolean }
-  | ({ type: 'visitor-motions' } & MotionFrame)
+  | ({ type: 'visitor-motions'; revision?: number } & MotionFrame)
   | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
   | { type: 'visitor-cursors'; cursors: [id: string, x: number, y: number][]; at?: number }
   | { type: 'visitor-cursor-paths'; at: number; moves: CursorMove[] }

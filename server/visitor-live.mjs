@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { databaseLinkLost } from './database.mjs';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
+import { createStandstill } from './standstill.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorSessionHash } from './visitor-links.mjs';
@@ -68,6 +69,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   const returned = new Map(); // Visite → retours déjà accordés dans la minute.
   const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
   let closed = false;
+  const standstill = createStandstill(joinedMessageLimit);
+  const pulse = setInterval(standstill.beat, 100).unref();
   let timer;
   let immediate = false;
 
@@ -247,7 +250,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > joinedMessageLimit) return end(client);
+    if (++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill)) return end(client);
     if (presence && isVisitorPresence(message)) {
       try { presence.receive(client, message, bytes); } catch { end(client); }
       return;
@@ -430,7 +433,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       if (place && (admission.boardId !== place.board || !place.current())) return reject(socket, 503, 'Service Unavailable');
       wss.handleUpgrade(request, socket, head, websocket => {
         const time = Date.now();
-        const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time, leaveBoard: place?.hold() };
+        const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time, standstill: standstill.account(), leaveBoard: place?.hold() };
         clients.add(client);
         connectionCounts.set(sessionHash, (connectionCounts.get(sessionHash) ?? 0) + 1);
         client.joinTimer = setTimeout(() => end(client), joinDeadlineMs).unref();
@@ -514,6 +517,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     },
     close() {
       closed = true;
+      clearInterval(pulse);
       clearTimeout(timer);
       for (const client of clients) forget(client);
       for (const socket of wss.clients) socket.terminate();

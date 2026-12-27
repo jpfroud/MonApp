@@ -2,6 +2,28 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.1 · 27 décembre 2026
+
+Corrections de la 1.0.0. **Mise à jour conseillée à tous** : dans la 1.0.0, un clic droit pouvait figer la page. PostgreSQL ne change pas.
+
+### Corrigé
+
+- **Page figée par un clic droit**, ou en choisissant plusieurs objets. Cela arrivait à de rares places, après un déplacement ou un dessin à un zoom autre que 100 %. Ce qui était enregistré n’était pas touché.
+- **Mode privé** : un texte écrit pendant la manche mais reçu après sa fin ne se montre plus à tout le monde. Il revient à son auteur, qui choisit de le montrer ou non.
+- **Texte refusé en mode privé** : il n’est plus renvoyé tout seul après la fin, et le corriger n’affiche plus « modifiée par quelqu’un d’autre » à tort.
+- **Objet lâché ou texte écrit par une autre personne** : il ne repasse plus un instant par son ancienne place ou son ancien contenu quand le réseau ou le serveur est lent.
+- **Serveur figé quelques secondes** : les personnes actives ne sont plus déconnectées à son réveil.
+- **Stockage du navigateur bloqué** : vos modifications partent quand même après trois secondes, avec un avertissement.
+
+### Amélioré
+
+- **Neige** : de vrais flocons, qui tombent dans le tableau et le suivent quand on se déplace. Elle reste éteinte par défaut, et pour soi seul.
+
+### Exploiter
+
+- L’effacement des volumes de l’ancien nom vérifie mieux qu’ils sont bien ceux de Canevif, et que les clés ont été copiées.
+- `jose`, la bibliothèque de connexion d’entreprise, passe à la version 6.3.1.
+
 ## 1.0.0 · 26 décembre 2026
 
 Première version numérotée.

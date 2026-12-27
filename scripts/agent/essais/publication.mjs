@@ -22,6 +22,12 @@ export async function publishHere({ files, folder, version, work }) {
   if (!command) throw new Error('Le guide n’a pas de commande à coller.');
   const sums = `v${version}/SHA256SUMS.txt`, right = publication.files[sums];
   return {
+    /** PAR=mettre-a-jour : la version plus ancienne se met à jour par son propre -MettreAJour, à partir de la 1.0.0. Elle décompresse à côté d’elle. */
+    own(older, script) {
+      const own = join(older, 'mise-a-jour.ps1');
+      writeFileSync(own, publication.script(readFileSync(own, 'utf8')));
+      return { args: [join(older, script), '-MettreAJour'], placed: join(older, '..', `canevif-${version}`), refusal: 'sa somme diffère' };
+    },
     next, home, close: publication.close,
     /** Où la commande décompresse. */
     placed: join(home, 'Canevif', `canevif-${version}`),

@@ -1,7 +1,7 @@
 /** scripts/passage-ancien-nom.sh effacer : ce qui part, et tout ce qui l’empêche. Le cluster est imité par un kubectl qui note ses ordres. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -108,4 +108,20 @@ for (const [label, given, reason] of [
   assert.equal(status, 1, said);
   assert.match(said, reason);
   assert.doesNotMatch(orders, new RegExp(`etape=efface|persistentvolumeclaim|/${old}`, 'u'));
+});
+
+test('two keys that are both empty or unreadable are not the same key', t => {
+  const windows = readFileSync(new URL('../../scripts/windows/ancien-nom.ps1', import.meta.url), 'utf8');
+  const compare = windows.split("$comparaisonDeVolumes = @'")[1].split("\n'@")[0];
+  const folder = mkdtempSync(join(tmpdir(), 'canevif-volumes-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const [from, to] = ['de', 'vers'].map(name => { mkdirSync(join(folder, name)); return join(folder, name); });
+  const answer = (before, now) => {
+    writeFileSync(join(from, 'visitor-link-key'), before);
+    writeFileSync(join(to, 'visitor-link-key'), now);
+    return spawnSync('bash', ['-c', compare.replaceAll('/vers', to).replaceAll('find /de', `find ${from}`)], { encoding: 'utf8' });
+  };
+  assert.equal(answer('a', 'a').status, 0);
+  assert.match(answer('a', 'b').stderr, /different/u);
+  assert.match(answer('', '').stderr, /vide/u);
 });

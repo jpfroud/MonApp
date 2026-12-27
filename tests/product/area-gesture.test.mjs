@@ -425,3 +425,9 @@ test('previewing the move of a full area stays well under one frame', () => {
   for (let step = 0; step < 20; step += 1) resolveAreaDrag(gesture, 5200 + step, 0);
   assert.ok((performance.now() - start) / 20 < 16, 'one preview fits in one frame');
 });
+
+test('une zone neuve se pose aussi autour d’un cadre dont l’excès se perd dans l’arrondi', () => {
+  // L’excès de -287,6 + 314,3 est trop petit pour changer 314,3 : le retrait tournait sans fin et figeait la page.
+  const placed = areaAround(areaScene([note('a', -255.6, 0, { w: 250.3 })]), ['a'], 32);
+  assert.ok(placed.x + placed.w <= -255.6 + 250.3 + 32 && placed.w > 314.29, JSON.stringify(placed));
+});

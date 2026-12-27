@@ -147,7 +147,10 @@ test('la neige tombe derrière les barres, pour soi seul, et se tait avec les an
   await expect(await line()).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(snow).toBeVisible();
-  expect(await snow.locator('i').evaluateAll(flakes => flakes.every(flake => flake.getAnimations().length === 1))).toBe(true);
+  // Elle tombe : ce qui est peint change tout seul.
+  const painted = () => snow.evaluate(canvas => canvas.toDataURL());
+  const first = await painted();
+  await expect.poll(painted).not.toBe(first);
   // Rien ne la touche : le bouton de la barre et le tableau reçoivent le pointeur.
   const { x, y, width, height } = await page.getByRole('button', { name: 'Post-it (N)', exact: true }).boundingBox();
   expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top).closest('button')?.getAttribute('aria-label'), [x + width / 2, y + height / 2])).toBe('Post-it (N)');

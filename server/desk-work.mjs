@@ -64,6 +64,8 @@ export const deskWork = {
     if (!commands.has(name)) throw new Error(`Écriture inconnue d’un poste : ${name}`);
     return store.withinBoard(boardId, () => store[name](boardId, ...args));
   },
+  /** La même écriture, faite par sa page pendant une manche privée. */
+  privateCommand: (store, ...given) => store.writtenInPrivate(() => deskWork.command(store, ...given)),
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);

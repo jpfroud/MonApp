@@ -220,7 +220,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
   const saving = useRef(false);
   saving.current = editing.settling;
-  const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), saving: () => saving.current, showView, say });
+  const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), saving: () => saving.current, object: id => editing.objects.find(object => object.id === id), revision: snapshot.revision, showView, say });
   const shownView = useRef<BoardView>(undefined);
   const { shareView } = presence;
   const shareShownView = useCallback(() => {

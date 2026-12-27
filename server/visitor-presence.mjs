@@ -34,7 +34,7 @@ const none = { view: () => undefined, following: () => [], followersOf: () => []
  * et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
  * Rien n’est enregistré. `suspended` : une manche privée cache les curseurs ; `paused` : elle ou un vote arrête le suivi.
  */
-export function createVisitorPresence({ colorOf, timer: timerOf = () => null, theme: themeOf = () => undefined, report = () => {}, now = Date.now, ...reads }) {
+export function createVisitorPresence({ colorOf, timer: timerOf = () => null, theme: themeOf = () => undefined, revision: revisionOf = () => undefined, report = () => {}, now = Date.now, ...reads }) {
   // Une lecture de la base qui échoue cache les curseurs et arrête le suivi : la minuterie, elle, continue.
   // Dix passages par seconde : une panne ne s’écrit qu’une fois dans les journaux.
   const watched = (read, otherwise) => {
@@ -53,6 +53,9 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   };
   const closed = read => watched(read, true);
   const readTheme = watched(themeOf);
+  const readRevision = watched(revisionOf);
+  /** Un aperçu s’efface une fois peint l’état qui le remplace : le visiteur le relit par un autre chemin, parfois plus lent. */
+  const paintedFirst = boardId => { const revision = readRevision(boardId); return revision === undefined ? {} : { revision }; };
   const [suspended, paused] = [closed(reads.suspended), closed(reads.paused)];
   const key = randomBytes(32);
   const boards = new Map();
@@ -150,7 +153,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true, voting: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 1, paths: 1 });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 2, paths: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -415,7 +418,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         presence.moves = () => Boolean(client.presence?.writes());
         return;
       }
-      if (type === 'visitor-motion' && fields <= (at === undefined ? 6 : 7)) {
+      if (type === 'visitor-motion' && fields <= (at === undefined ? 6 : 7) + (message.kept === true ? 1 : 0)) {
         // Une lecture seule n’annonce rien. Une demande mal formée s’ignore, comme celle d’un membre.
         if (presence.moves?.()) members.moving(presence.boardId, presence.guest.id, presence, message, at);
         return;
@@ -580,18 +583,22 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     /**
      * Gestes que la salle des membres vient d’autoriser. Chacun reçoit ce qui lui manque ; faux si l’un d’eux attend encore la suite.
      */
-    motions(boardId, shown) {
+    motions(boardId, shown, kept = []) {
       const board = boards.get(boardId);
       let settled = true;
       if (!board) return settled;
+      // Un visiteur au réseau lent apprend plus tard que l’objet lâché garde sa place.
+      board.keptMotions ??= new Set();
+      for (const id of kept) board.keptMotions.add(id);
       const streams = new Map((suspended(boardId) ? [] : shown).map(stream => [stream.id, stream]));
       for (const { presence: { motions, offer } } of board.clients) {
         if (!motions) continue;
         const ended = [...motions.keys()].filter(id => !streams.has(id));
         const started = [];
         const moved = [];
+        const dropped = [];
         let bytes = 0;
-        for (const [id, { key, ids, from, kind, values, at }] of streams) {
+        for (const [id, { key, ids, from, kind, values, at, dropped: released }] of streams) {
           if (motions.get(id) === values) continue;
           const timed = at !== undefined;
           const entry = motions.has(id) ? timed ? [id, values, at] : [id, values] : { id, key, ids, from, kind, values, ...(timed && { at }) };
@@ -601,13 +608,16 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
           if (bytes + weight > motionBytes) { settled = false; break; }
           bytes += weight;
           (motions.has(id) ? moved : started).push(entry);
+          if (released) dropped.push(id);
         }
         if (!ended.length && !started.length && !moved.length) continue;
-        if (!offer(JSON.stringify({ type: 'visitor-motions', started, moved, ended }))) { settled = false; continue; }
+        const stays = ended.filter(id => board.keptMotions.has(id));
+        if (!offer(JSON.stringify({ type: 'visitor-motions', started, moved, ended, ...(stays.length && { kept: stays }), ...(dropped.length && { dropped }), ...(ended.length && paintedFirst(boardId)) }))) { settled = false; continue; }
         for (const id of ended) motions.delete(id);
         for (const { id, values } of started) motions.set(id, values);
         for (const [id, values] of moved) motions.set(id, values);
       }
+      for (const id of board.keptMotions) if (![...board.clients].some(({ presence }) => presence.motions?.has(id))) board.keptMotions.delete(id);
       return settled;
     },
     /**
@@ -634,7 +644,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         if (!typing) continue;
         const gone = [...typing.keys()].filter(id => !streams.has(id));
         if (gone.length) {
-          if (!offer(JSON.stringify({ type: 'visitor-typing-end', ids: gone }))) { settled = false; continue; }
+          if (!offer(JSON.stringify({ type: 'visitor-typing-end', ids: gone, ...paintedFirst(boardId) }))) { settled = false; continue; }
           for (const id of gone) typing.delete(id);
         }
         if (writer) {

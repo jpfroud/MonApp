@@ -1012,7 +1012,11 @@ function commonHolder(scene: AreaScene, units: readonly AreaUnit[]): BoardObject
 /** Longueur d’un bord à l’autre, sans dépasser le second à cause d’un arrondi. */
 function reach(from: number, to: number) {
   let size = to - from;
-  while (from + size > to) size -= from + size - to;
+  // L’excès peut être plus petit que le plus petit pas de cette longueur : le retrait grandit jusqu’à compter.
+  for (let excess = from + size - to; excess > 0; excess *= 2) {
+    while (size - excess < size && from + size > to) size -= excess;
+    if (from + size <= to) break;
+  }
   return size;
 }
 

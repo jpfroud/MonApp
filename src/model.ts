@@ -626,7 +626,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; privateWrites?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
@@ -1078,6 +1078,8 @@ export interface CanvasProps {
   onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onVideoRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onPresence: (point: Point | null) => void;
+  /** Neige devant les objets, pour soi seul. */
+  snowing?: boolean;
   onViewCenter?: (point: Point, zoom: number) => void;
   /** Faux quand le tableau a des objets et que la vue n’en montre aucun. */
   onContentInView?: (shown: boolean) => void;

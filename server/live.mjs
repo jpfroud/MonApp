@@ -15,6 +15,8 @@ import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createObjectMotions, motionInput } from './object-motions.mjs';
 import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
 import { createLivePace, quickInterval } from './live-pace.mjs';
+import { latePrivateWriting } from './private-writing.mjs';
+import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
@@ -67,6 +69,7 @@ const laserMessageLimit = 2048;
 const laserStreamLimit = 16;
 /** Aperçus d’une personne retenus derrière ses propres écritures : une base lente ne les fait pas s’accumuler. */
 const heldPreviewLimit = 64;
+const messagesPerSecond = 120;
 /** Écritures d’un compte qui attendent la base, toutes ses connexions ensemble. */
 const waitingWriteLimit = 128;
 /** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
@@ -260,7 +263,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -1384,13 +1387,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const tabs = connectedUsers.get(client.session.user.id)?.size || 1;
     return Math.max(1, Math.min(waitingWriteLimit / tabs, waitingWorkLimit / client.writeTime));
   }
+  const standstill = createStandstill(messagesPerSecond);
   function intake(client, raw, binary) {
     const time = Date.now();
     if (time - client.messageWindow >= 1000) {
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
+    if (++client.messages > messagesPerSecond && !standstill.forgives(client.standstill)) return disconnect(client, 'Message limit exceeded');
     // Le tableau part vers un autre pod : sans accusé, la page renverra ce geste là-bas.
     if (client.room.moving) return;
     if (!client.inbox) return receive(client, raw, binary);
@@ -1520,7 +1524,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   /** Un geste refusé s’ignore sans réponse, comme un aperçu : son enregistrement dira ce qui ne va pas. */
   function receiveMotion(client, input, byteLength, at) {
-    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength, at);
+    if (!canEdit(client.role)) return;
+    // Une place refusée ne se garde pas : l’objet revient chez les autres comme chez son auteur.
+    const refused = input.kept && client.refusedWrite;
+    // Un refus d’avant ce geste ne dit rien de lui.
+    if (input.kept || input.ids) client.refusedWrite = false;
+    moveObjects(client.room, client.session.user.id, client, refused ? { ...input, kept: undefined } : input, byteLength, at);
   }
 
   function flushMotions(room) {
@@ -1548,7 +1557,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (send(client, message, true) === ephemeralBackpressure) motionPending.add(client);
       else motionPending.delete(client);
     }
-    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown()) ?? true;
+    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown(), frame?.kept) ?? true;
     if (motions.idle && !motionPending.size && reachedGuests) room.motions = undefined;
   }
 
@@ -1627,6 +1636,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function flushPresence() {
+    standstill.beat();
     for (const boardId of cursorPaths.waiting()) if (!livePace.awaits(boardId, 'cursors')) flushCursors(boardId);
     for (const room of rooms.values()) {
       if (room.awaiting.size) { const time = Date.now(); forgetAwaited(room, 'left', ({ until }) => until <= time); }
@@ -2017,6 +2027,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return closeBoard(client.boardId);
     }
     if (!expected) console.error('Canevif live operation:', error.code ?? error.name);
+    client.refusedWrite = true;
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
@@ -2143,7 +2154,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function queueCanvasWrite(client, operation, scope, byteLength) {
     const room = client.room;
-    if (!canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
+    if (client.fromPrivateRound || !canvasWriteGroupEnabled || byteLength > 16 * 1024 || room.clients.size < 24 || room.privateRoundActive || room.sharedPresentation ||
       room.breakoutSession || !store.mayGroupCanvasOperation(operation)) return false;
     // Seul l’objet dit s’il accepte un envoi groupé. La transaction le vérifie ; ici, on ne le relit que s’il a déjà refusé.
     if (room.writtenAlone.has(operation.objectId)) {
@@ -2303,6 +2314,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
       }
+      client.fromPrivateRound = input.privateRound === true;
+      delete input.privateRound;
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
@@ -2448,6 +2461,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
    */
   function writeApart(client, method, args, publish, { opId, batchId, front = false }) {
     const { room, session } = client;
+    const fromPrivateRound = !front && client.fromPrivateRound;
     if (!front) {
       // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
       pushWrites(room, true);
@@ -2464,7 +2478,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];
     };
-    desks.run(client.boardId, 'command', depart, (failure, result) => {
+    desks.run(client.boardId, fromPrivateRound ? 'privateCommand' : 'command', depart, (failure, result) => {
       room.alone--;
       client.apart--;
       // La page est partie et une autre a rouvert le tableau entre-temps : cette écriture se publie à ceux qui y sont.
@@ -2472,7 +2486,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Un objet rétabli ou déplacé peut ramener une étape masquée.
       client.room.uncovered = false;
       try {
-        if (failure) throw failure;
+        if (failure) throw fromPrivateRound && !client.room.privateRoundActive ? latePrivateWriting(failure) : failure;
         publish(result);
       } catch (error) { sendOperationError(client, error, opId, batchId); }
       if (client.writingSince !== undefined) client.writingTime += Math.max(0, Date.now() - client.writingSince);
@@ -2837,7 +2851,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     }
     Object.assign(client, {
-      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), creditWindow: Date.now(),
+      socket: websocket, room, role: snapshot.board.role, draftScope: snapshot.draftScope, lastSeen: Date.now(), lastMessageAt: Date.now(), messageWindow: Date.now(), standstill: standstill.account(), creditWindow: Date.now(),
       presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
     });
     room.clients.add(client);

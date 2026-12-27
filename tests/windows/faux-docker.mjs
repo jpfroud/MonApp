@@ -91,9 +91,9 @@ else if (verb === 'version') finish('linux');
 else if (verb === 'load') finish('Loaded image');
 else if (verb === 'image') finish(line.includes('Labels') ? JSON.stringify({ 'org.opencontainers.image.revision': all.commits[args.at(-1)] }) : line.includes('Env') ? '["PATH=/bin"]' : 'sha256:connue');
 else if (verb === 'volume') {
-  const name = /canevif-app_([\w-]+)/u.exec(args.at(-1))[1];
+  const name = /canevif-app_([\w-]+)/u.exec(line)[1];
   if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
-  if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) ? name : '');
+  if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) && !(line.includes('label=') && all.sansEtiquette === name) ? name : '');
 } else if (verb === 'run' && args.at(-2) === 'true') finish(all.processeur ?? '', all.processeur ? 127 : 0);
 else if (verb === 'run') {
   // La comparaison de deux volumes : ce que l’un a et que l’autre n’a pas.

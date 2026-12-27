@@ -113,6 +113,10 @@ async function meetings(t, base, servers, people) {
   return { rooms, boards, frames: deck, id, secret, round, people, host, servers };
 }
 
+/** Une place montrée à d’autres. Lue dans son champ : un identifiant tiré au sort ou une heure contient parfois les mêmes chiffres. */
+const pointed = ({ type, peers = [], moves = [] }) => type === 'presence' && peers.some(({ x, y, active }) => active || x === 4321 || y === 1234)
+  || type === 'cursors' && moves.some(([, ...path]) => path.length);
+
 /** Coupe, puis vérifie que chacun retrouve sa place sans geste et que rien de caché ne s’est montré. */
 async function survives(t, scene, cut, back = servers => servers) {
   const { rooms, boards, frames, id, secret, round, people, host } = scene;
@@ -150,7 +154,7 @@ async function survives(t, scene, cut, back = servers => servers) {
   await pause(300);
   for (const { since } of suivi) {
     assert.ok(!since.some(({ type, animatorsOnly }) => type === 'cursor-policy' && !animatorsOnly), 'les curseurs sont revenus');
-    assert.ok(!JSON.stringify(since.filter(({ type }) => type === 'presence' || type === 'cursors')).includes('4321'), 'un curseur masqué s’est montré');
+    assert.deepEqual(since.filter(pointed), [], 'un curseur masqué s’est montré');
   }
 
   assert.ok(manche.every(({ snapshot }) => snapshot.privateRoundActive));
