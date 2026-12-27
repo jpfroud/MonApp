@@ -38,7 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
-| La 1.0.0 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : environ 20 secondes avec Docker, 7 à 23 à un pod. À plusieurs pods, le service continue |
+| La 1.0.0 ou la 1.0.1 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : environ 20 secondes avec Docker, 7 à 23 à un pod. À plusieurs pods, le service continue |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
 | `52b40a9` ou une version plus ancienne | Canevif **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
@@ -375,7 +375,6 @@ Il n’est pas utile de les signaler.
 
 - **Page restée ouverte pendant un changement de nom**, depuis `4b48470` ou `aa058e7` : elle demande de se recharger, puis de se reconnecter. Ne pas la fermer avant : le texte pas encore envoyé se retrouve après la reconnexion, dans le même navigateur.
 - **Après un retour vers ces versions**, un texte pas encore envoyé n’est pas retrouvé par la version d’avant. L’envoyer avant de revenir.
-- **Visiteur, réseau très lent** : après une coupure, il peut lire à tort que son lien a expiré. Rouvrir le lien le ramène au tableau.
 - **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
 - **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
@@ -383,12 +382,12 @@ Il n’est pas utile de les signaler.
 
 **Un contenu se perd**
 
+- **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 
 - **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
 - **Cellule modifiée par deux personnes à la fois** : si la vôtre est refusée après que vous l’avez quittée, votre texte n’est plus que dans un message, qui s’efface. *En attendant* : le recopier avant de fermer ce message.
 - **Visiteur, dans une zone en grille** : après un post-it, **Tab** n’ouvre pas le suivant, et ce que l’on tape ensuite n’est pas écrit. Le premier texte est bien enregistré. *En attendant* : double-cliquer sur le post-it suivant.
-- **Visiteur qui tape pendant une coupure de sa liaison** (réseau, serveur redémarré) : les lettres tapées pendant la coupure ne sont pas prises, et rien ne le dit. Les membres ne sont pas concernés. *En attendant* : attendre le retour de « En direct » avant de continuer, puis relire sa note.
 
 **Une commande surprend**
 
@@ -400,11 +399,15 @@ Il n’est pas utile de les signaler.
 - **Stockage du navigateur bloqué dès l’ouverture d’un tableau** : le tableau reste en lecture, sans message. *En attendant* : fermer les autres onglets de Canevif, ou redémarrer le navigateur, puis rouvrir le tableau.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
 - **Outil glissé depuis la barre juste après avoir créé un objet, avec le moteur de Safari** : il est arrivé une fois, dans un essai automatique, que rien ne se pose. Cause non établie, rien ne se perd. *En attendant* : refaire le geste.
-- **Plusieurs objets déplacés ensemble, ou un même objet deux fois de suite** : chez les autres, une partie peut repasser un instant par son ancienne place, puis se poser au bon endroit. Rien ne se perd.
+- **Plusieurs objets déplacés ensemble** : chez les autres, une partie peut repasser un instant par son ancienne place, puis se poser au bon endroit. Rien ne se perd.
+- **Personne dont la liaison tombe pendant qu’elle déplace un objet** : chez les autres, il revient à sa dernière place enregistrée, puis va à la nouvelle au retour. Rien ne se perd.
+- **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
+- **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
+- **Note double-cliquée pendant que la précédente s’enregistre encore** : si l’on commence par une espace, elle n’est pas prise, et deux mots se collent.
+- **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
+- **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
-- **« Seuls les animateurs peuvent déverrouiller », réseau lent** : si l’on clique ailleurs juste après ce choix sur un objet déjà verrouillé, il peut se retrouver déverrouillé, sans message. *En attendant* : attendre que le cadenas change, et vérifier le verrou.
-- **Tout annuler puis tout rétablir après avoir créé une forme et écrit dedans** : la forme revient sans son texte, avec un message. *En attendant* : le réécrire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.

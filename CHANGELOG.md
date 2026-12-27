@@ -2,6 +2,50 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.2 · 27 décembre 2026
+
+Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plusieurs pertes de texte et resserre la sécurité. PostgreSQL ne change pas.
+
+### Corrigé
+
+**Textes et gestes perdus**
+
+- **Visiteur** : ce qu’il tape pendant une coupure n’est plus perdu. Une liaison lente ne le met plus dehors avec « Ce lien a expiré ».
+- **Mode privé** : un texte refusé par la manche revient à son auteur, même si quelqu’un a supprimé la note entre-temps. Une étiquette ou un croquis arrivé après la fin lui revient aussi.
+- **Coupure pendant un geste** : un objet déplacé, une zone étirée ou une flèche en cours restent où vous les avez lâchés, et s’enregistrent au retour.
+- **Vote arrivé après la fin** : la page le dit, au lieu de laisser croire qu’il a compté.
+
+**Annuler et rétablir**
+
+- Une forme écrite, annulée puis rétablie, retrouve son texte.
+- Un objet supprimé puis remis garde ses étapes d’avant : place, taille, mise en forme.
+- La copie d’un tableau de cellules s’annule de nouveau après avoir été modifiée.
+- Le choix de qui peut déverrouiller n’est plus perdu si l’on quitte l’objet aussitôt.
+
+**Ouvrir Canevif**
+
+- Si le serveur manque ou tarde, la page l’attend, au lieu de montrer la connexion ou de rester blanche.
+- Une session fermée ailleurs ramène à la connexion.
+- Une invitation déjà acceptée ramène où elle menait. Un espace complet le dit avant l’envoi de l’invitation.
+
+**Sécurité**
+
+- Un droit retiré pendant la préparation d’une réponse est vérifié de nouveau avant l’envoi.
+- Le serveur referme ses fichiers dès qu’un envoi s’interrompt.
+
+### Amélioré
+
+- **Neige** : elle se pose sur le bord haut des post-it. Toujours éteinte par défaut, et pour soi seul.
+- **Recherche** : « coeur » trouve « cœur », et l’inverse.
+- **Textes très longs et contours en tirets** : affichés plus vite.
+- **Accueil et administration** : noms longs, arabes ou hébreux bien coupés, membres d’un salon comptés, panneaux ouverts à l’écran.
+
+### Exploiter
+
+- Un réglage faux au démarrage se lit en une phrase ; un interrupteur mal écrit est annoncé.
+- Le journal dit pourquoi une connexion d’entreprise est refusée, sans donnée personnelle. L’écran donne un code qui retrouve la ligne.
+- Une panne de PostgreSQL, disque plein compris, est nommée dans le journal.
+
 ## 1.0.1 · 27 décembre 2026
 
 Corrections de la 1.0.0. **Mise à jour conseillée à tous** : dans la 1.0.0, un clic droit pouvait figer la page. PostgreSQL ne change pas.
