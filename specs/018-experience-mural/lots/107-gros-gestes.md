@@ -33,6 +33,14 @@ Même machine, quatre cœurs, PostgreSQL local, sonde de `/api/health` toutes le
 
 Le temps par post-it révélé croît peu : environ 4 ms, à 300 comme à 1 000. Une révélation complète dure un peu plus longtemps qu’avant (1 000 : 4,0 à 4,6 s au lieu de 4,2 s), les parts laissant passer le reste.
 
+## Contrôles
+
+- Nouveau `tests/postgres/service/long-gestures.test.mjs`, six essais : le geste est retenu dans la base, le service doit répondre. Sur l’ancien serveur, le fichier échoue ; sans la relecture de l’accès à l’origine, son essai échoue.
+- Après fusion de la branche : 240 essais des domaines touchés, 237 réussis, 2 ignorés, 1 échec. Cet échec venait de l’essai nouveau, qui voyait les verrous d’une autre base ; corrigé, puis rejoué cinq fois avec succès.
+- Avec les postes, essais du produit (`served.sh`) : 31 réussis. Types : bons. Secrets : aucun.
+- Relecture `enterprise-security-reviewer` : aucun bloquant ni important, quatre mineurs laissés, ci-dessous.
+- **Pas joué** : parcours navigateur, `pnpm build`, suites entières (CI).
+
 ## Décisions prises en autonomie
 
 - **Poste et parts ensemble**, plutôt que l’un ou l’autre : un poste libère le fil principal, des parts courtes libèrent les écritures qui attendent la fin des travaux. Retour en arrière : `revealPartNotes`.

@@ -60,7 +60,7 @@ async function studio(t) {
         let over = false;
         const running = gesture().finally(() => { over = true; });
         running.catch(() => {});
-        await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL")).length);
+        await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
         for (let n = 0; n < 3; n++) assert.equal((await fetch(`${app.url}/api/health`, { signal: AbortSignal.timeout(3000) })).status, 200);
         assert.equal(over, false, 'le geste attend encore');
         await client.query('COMMIT');
@@ -163,7 +163,7 @@ test('linked copies are read off the main thread; a source withdrawn meanwhile i
 
   const withdrawn = await f.stalled('board_rich_text', async () => {
     const reading = f.ask(f.editor, path, 'GET', undefined, linkFormats);
-    await until(async () => (await query(f.base, 'SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL')).length);
+    await until(async () => (await query(f.base, 'SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL AND database = (SELECT oid FROM pg_database WHERE datname = current_database())')).length);
     await query(f.base, 'DELETE FROM board_members WHERE board_id = $1 AND user_id = $2', [source, f.editor.id]);
     return reading;
   });
