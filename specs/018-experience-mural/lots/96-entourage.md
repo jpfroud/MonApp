@@ -1,8 +1,8 @@
-# Lot 96 · T118 : Tout ce qui entoure le tableau
+# Lot 96 · T116 : Tout ce qui entoure le tableau
 
 **But.** Demande du propriétaire, 26 décembre 2026 : « Continue en autonomie cette nuit. Si tu n’as plus rien à faire, continue à chercher et corriger des défauts ». Comptes, accueil, administrations, notifications, IA, exploitation, avec le skill `qa`, des yeux et des captures. Rien n’est poussé avant le « Dégel » de la 1.0.1.
 
-**État.** Fini en local, branche `lot-96-entourage`. Tous les défauts ci-dessous sont déjà dans la 1.0.0.
+**État.** Replacé sur les lots 92 et 93 pour la 1.0.2. Tous les défauts ci-dessous sont déjà dans la 1.0.0.
 
 ## Conditions
 
@@ -58,7 +58,7 @@ Attribution d’un groupe d’annuaire à un salon et pose depuis la bibliothèq
 - `account-sessions`, `home`, `inbox` et `application-administration` sous les trois moteurs, dernier état : 19 essais réussis par moteur.
 - Quatorze autres fichiers de parcours voisins, Chromium seul : 49 essais réussis.
 - Suite (salons, invitations, code de refus, page hors connexion) : parcours touchés sous les trois moteurs, réussis.
-- Suite produit complète, rejouée après cette suite, avant l’intégration des lots 92 et 93 : 3 961 essais, 3 898 réussis, 58 ignorés, 5 écarts déjà connus du pont d’essai, aucun échec nouveau.
+- Suite produit complète, rejouée après cette suite, avant l’intégration des lots 92 et 93 ; ensuite, neuf fichiers de parcours sous les trois moteurs, les nouveaux parcours des lots 92 et 93 sous Chromium et treize fichiers produit, réussis : 3 961 essais, 3 898 réussis, 58 ignorés, 5 écarts déjà connus du pont d’essai, aucun échec nouveau.
 
 Relecture indépendante, orientée sécurité : rien de bloquant, un point important et sept mineurs, tous corrigés. Une seconde relecture couvre la suite : cinq points mineurs, corrigés. Le texte montré à un administrateur qui n’est pas propriétaire n’a pas d’essai propre. Une relecture humaine reste à faire.
 
