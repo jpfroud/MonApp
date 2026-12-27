@@ -18,6 +18,7 @@ import { account, connectBoard, designate, request, startServer } from '../../pr
 import { create, sticky as visitorSticky, visitorServer } from '../../support/visitor-guests.mjs';
 import { servedDatabase } from '../served.mjs';
 import { query, relay, serviceBase, until } from './support.mjs';
+import { holdBoard, nameOf, waiting, workshop } from './workshop.mjs';
 
 const undo = [];
 before(async () => {
@@ -27,51 +28,6 @@ before(async () => {
 after(async () => { for (const work of undo) await work(); });
 
 const note = (text = 'Idée') => ({ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 80, h: 60, text });
-const nameOf = path => new URL(path).pathname.slice(1);
-
-/** Retient les écritures de ce tableau pendant `ms`, à partir du retour ; `released` : la fin. */
-async function holdBoard(base, id, ms) {
-  const done = query(base, "SELECT pg_advisory_xact_lock(4, hashtext($1)), pg_sleep($2::float8 / 1000)", [id, ms]);
-  await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 4 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
-  return { released: done };
-}
-const waiting = base => until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).length);
-
-/** Un serveur, une personne propriétaire, une autre qui édite, deux tableaux. */
-async function workshop(t, { through } = {}) {
-  const database = await servedDatabase();
-  const link = through && await relay(t);
-  const app = await startServer(link ? database.path.replace(/socket=[^&]+/u, `socket=${link.directory}`) : database.path);
-  const lives = [];
-  t.after(async () => { for (const live of lives) live.socket.terminate(); await app.close(); await database.close(); });
-  const [owner, editor] = await Promise.all(['Nour', 'Luc'].map(name => account(app.url, name)));
-  const call = async (person, path, method = 'GET', body) => {
-    const { status, data } = await request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-Canevif-Account': person.id } });
-    assert.ok(status < 300, `${method} ${path} : ${status} ${data?.code}`);
-    return data;
-  };
-  const board = async () => {
-    const { board: { id } } = await call(owner, '/api/boards', 'POST', { name: 'Atelier' });
-    await call(owner, `/api/boards/${id}/share`, 'POST', { email: editor.email, role: 'editor' });
-    return id;
-  };
-  const base = nameOf(database.path);
-  return {
-    app, link, base, owner, editor, call, board,
-    async join(person, id, query) {
-      const live = connectBoard(app.url, id, person.cookie, query);
-      lives.push(live);
-      await live.open;
-      const { draftScope } = await live.next(({ type }) => type === 'snapshot');
-      return { ...live, scope: draftScope, write(op) { const full = { id: randomUUID(), ...op }; live.send({ type: 'op', draftScope, op: full }); return full.id; },
-        answered: id => live.next(message => message.op?.id === id || message.opId === id || message.operationId === id || message.id === id, 10_000) };
-    },
-    hold: (id, ms) => holdBoard(base, id, ms),
-    waits: () => waiting(base),
-    recorded: async (person, id) => (await query(base, 'SELECT operation_id AS id FROM board_operations WHERE board_id = $1 AND user_id = $2 ORDER BY revision', [id, person.id])).map(row => row.id),
-  };
-}
-
 test('un tableau retenu n’empêche ni d’écrire dans un autre, ni d’en lire la liste', { timeout: 60_000 }, async t => {
   const f = await workshop(t);
   const [first, second] = [await f.board(), await f.board()];

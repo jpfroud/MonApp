@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { audienceCodeInput, createAudienceRateLimits } from '../../server/activity-audience-http.mjs';
+import { RequestError } from '../../server/validation.mjs';
 import { memoryLedger, memoryLimits } from '../support/shared-state.mjs';
 
 const denied = { status: 429, code: 'rate_limited' };
@@ -17,9 +18,9 @@ test('the audience HTTP parser accepts only the canonical ASCII alphabet and opt
   assert.throws(() => audienceCodeInput({ code: 'ABCD1EFGH2', extra: true }), invalidCode);
 });
 
-const write = async work => work();
-const wrong = (limit, key, through = write) => limit.guess(key, through, () => audienceCodeInput({ code: 'faux' }));
-const right = (limit, key, through = write) => limit.guess(key, through, () => 'entrée');
+const enter = async () => { await new Promise(setImmediate); return 'entrée'; };
+const wrong = (limit, key) => limit.guess(key, () => audienceCodeInput({ code: 'faux' }), () => assert.fail('un code faux n’entre jamais'));
+const right = (limit, key) => limit.guess(key, () => {}, enter);
 const audience = (now, ledger) => createAudienceRateLimits(memoryLimits(now, ledger));
 
 test('two thousand distinct addresses share admission, status and answer windows without exhausting other actions', async () => {
@@ -59,8 +60,7 @@ test('a right code never debits, and thirty wrong ones sent together on two pods
   const [limit] = pods;
   assert.deepEqual(new Set(await Promise.all(Array.from({ length: 500 }, () => right(limit, 'salle')))), new Set(['entrée']));
   for (let i = 0; i < 100; i++) await right(limit, 'salle');
-  const slow = async work => { await new Promise(setImmediate); return work(); };
-  const codes = await Promise.all(Array.from({ length: 200 }, (_, index) => wrong(pods[index % 2], 'salle', slow).catch(error => error.status)));
+  const codes = await Promise.all(Array.from({ length: 200 }, (_, index) => wrong(pods[index % 2], 'salle').catch(error => error.status)));
   assert.equal(codes.filter(code => code === 404).length, 30);
   assert.equal(codes.filter(code => code === 429).length, 170);
   for (const pod of pods) await assert.rejects(right(pod, 'salle'), denied);
@@ -69,6 +69,14 @@ test('a right code never debits, and thirty wrong ones sent together on two pods
   await assert.rejects(right(limit, 'salle'), denied);
   time++;
   await right(limit, 'salle');
+});
+
+test('a known code refused at the door counts as well, and any other refusal does not', async () => {
+  const limit = audience(() => 0);
+  const refused = error => limit.guess('porte', () => {}, async () => { throw error; });
+  for (let attempt = 0; attempt < 40; attempt++) await assert.rejects(refused(new RequestError(429, 'activity_audience_full', 'Complet.')), { status: 429, code: 'activity_audience_full' });
+  for (let attempt = 0; attempt < 30; attempt++) await assert.rejects(refused(new RequestError(404, 'activity_audience_unavailable', 'Fermé.')), invalidCode);
+  await assert.rejects(right(limit, 'porte'), denied);
 });
 
 test('the admission budget retains both the address cap and the installation cap', async () => {

@@ -20,7 +20,7 @@
  */
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
-import { unasked } from './asker.mjs';
+import { servedRequests, unasked } from './asker.mjs';
 import { deskWork, hearNews, lostWith, receivedError, receivedValue } from './desk-work.mjs';
 
 /** Un poste rend toujours une réponse avant ce délai, plus long que celui de sa liaison ; au-delà, son fil est perdu. */
@@ -33,6 +33,8 @@ const longestPause = 30_000;
 const mostDesks = 8;
 /** Une lecture qui attend depuis ce temps, en millisecondes, prend son tour comme les autres. */
 const overtaken = 500;
+/** Un tour ne fait partir aucun travail. */
+const arrived = new Error('À son tour');
 const isReading = ({ kind }) => kind === 'short' || kind === 'long';
 
 /** CANEVIF_BOARD_DESKS : nombre de postes ; 0 joue tout dans le fil principal. */
@@ -75,13 +77,15 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   }
 
   function spread(events, from) {
-    const shared = events.filter(([kind]) => kind !== 'comments' && kind !== 'wake');
+    const shared = events.filter(([kind]) => kind !== 'comments' && kind !== 'wake' && kind !== 'withdrawn');
     if (pods && events.some(([kind]) => kind === 'wake')) pods.wake();
     if (from) {
       hearNews(store, events);
       for (const [kind, value, more] of events) {
         if (kind === 'comments') publishComments(value, more);
         else if (kind === 'objects') forgetScene(value);
+        // La réponse des demandes que ce travail sert attendra que chaque pod ait coupé ce qui vient de se retirer.
+        else if (kind === 'withdrawn') unasked(() => store.withdrawnByDesk(value), from.job?.requests);
       }
     }
     if (shared.length) for (const desk of desks) if (desk !== from) desk.port.postMessage({ hear: shared });
@@ -196,9 +200,12 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     const key = kind === 'write' || kind === 'read' ? boardId : `${boardId}/${name}`;
     let line = lines.get(key);
     if (!line) lines.set(key, line = { key, boardId, jobs: [], urgent: [], running: 0, held: 0, writing: false, home: undefined });
-    (front && line.held ? line.urgent : line.jobs).push({ line, boardId, name, args, done, kind, stale: false, asked: performance.now() });
+    (front && line.held ? line.urgent : line.jobs).push({ line, boardId, name, args, done, kind, requests: servedRequests(), stale: false, asked: performance.now() });
     pump();
   }
+
+  /** `done` à sa place dans la file d’un tableau : ce qui précède est enregistré, rien de ce qui suit n’est parti. Aucun poste n’est pris. */
+  function turn(boardId, done) { run(boardId, 'turn', () => { throw arrived; }, () => done(), 'write'); }
 
   function resume() { paused = false; pump(); }
 
@@ -237,6 +244,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   const ready = options === undefined ? Promise.resolve([]) : Promise.all(Array.from({ length: count }, (_, index) => open(index + 1)));
   return {
     run,
+    turn,
     /** Vrai quand un travail peut se jouer ailleurs : `done` viendra plus tard. */
     get parallel() { return parallel(); },
     ready,
