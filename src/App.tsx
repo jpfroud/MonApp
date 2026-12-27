@@ -4000,6 +4000,11 @@ function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, Board
   }
 }
 
+const arrangedByGrid = (state: SyncState) => ({ frameParentId }: BoardObject) => {
+  const area = frameParentId ? getProjectedObject(state, frameParentId) : undefined;
+  return area !== undefined && isGridArea(area);
+};
+
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
 function keepMissedLooks(state: SyncState, before: StoredLooks) {
@@ -12668,7 +12673,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.'));
       return;
     }
-    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id), arrangedByGrid(sync));
     if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -12805,7 +12810,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être rétablie.'));
       return;
     }
-    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id), arrangedByGrid(sync));
     if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
