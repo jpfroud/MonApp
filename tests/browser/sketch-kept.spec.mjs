@@ -184,7 +184,7 @@ test('un croquis enregistré dont la réponse se perd, puis des droits changés 
   } finally { await close(); }
 });
 
-for (const [name, key, type] of [['un rectangle', 'r', 'rect']]) {
+for (const [name, key, type] of [['un trait', 'd', 'pen'], ['un rectangle', 'r', 'rect']]) {
   test(`${name} commencé pendant la manche et lâché après sa fin reste à son auteur, qui choisit de le poser`, async ({ browser, baseURL }) => {
     test.setTimeout(90_000);
     const { member, received, objects, round, reveal, close } = await atelier(browser, baseURL);
@@ -192,7 +192,9 @@ for (const [name, key, type] of [['un rectangle', 'r', 'rect']]) {
       await round();
       await privateModeRead(member);
       const box = await member.getByTestId('board-canvas').boundingBox();
+      await member.getByTestId('board-canvas').focus();
       await member.keyboard.press(key);
+      if (type === 'pen') await expect(member.getByRole('toolbar', { name: 'Outils de dessin', exact: true })).toBeVisible();
       await member.mouse.move(box.x + 300, box.y + 500);
       await member.mouse.down();
       await member.mouse.move(box.x + 420, box.y + 560, { steps: 4 });
