@@ -2,7 +2,7 @@
 (() => {
   const key = 'canevif.reprise';
   const read = () => { try { return Number(sessionStorage.getItem(key)) || 0; } catch { return 6; } };
-  const write = count => { try { if (count) sessionStorage.setItem(key, String(count)); else sessionStorage.removeItem(key); } catch { /* Sans stockage, la page ne se rouvre pas seule. */ } };
+  const write = count => { try { if (count) sessionStorage.setItem(key, String(count)); else sessionStorage.removeItem(key); return true; } catch { return false; } };
   const tries = read();
   const opened = Date.now();
   // Beaucoup de pages peuvent attendre le même serveur : chacune a son rythme.
@@ -18,7 +18,8 @@
       const timer = setTimeout(() => stop.abort(), 5000);
       try {
         const answer = await fetch('/api/health', { cache: 'no-store', signal: stop.signal });
-        if (answer.ok && !started()) { write(tries + 1); location.reload(); return; }
+        // Sans stockage pour compter ses essais, la page ne se rouvre pas seule.
+        if (answer.ok && !started() && write(tries + 1)) { location.reload(); return; }
       } catch { /* Le serveur manque encore. */ } finally { clearTimeout(timer); }
     }
     setTimeout(check, 3000 * own);

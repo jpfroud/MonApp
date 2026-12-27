@@ -65,6 +65,8 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 | **G23** : fond perdu en copiant le texte | Joint au presse-papiers, posé juste après la copie, annulé et rétabli avec elle | `text-background-copy` |
 | **E4** : liste de vote d’un visiteur | Accordée à ce que montre son tableau | `visitor-covers` |
 
+**Relecture neuve de ces corrections.** Un bloquant : l’import depuis la page laissait encore tomber les fonds ; corrigé, avec un essai qui passe par la page. Un important : une suppression annulée ici mais déjà envoyée par un autre onglet du même compte perdait l’objet ; il est remis au retour, avec un essai. Deux mineurs corrigés sans essai propre : réouverture sans fin si le navigateur refuse d’écrire son compteur, rang d’un tableau remis devant ses objets. Ces quatre corrections n’ont pas été relues à leur tour. Reste : la copie d’un texte **groupé** perd son fond, car le serveur ne pose un fond que sur un texte seul.
+
 **E7, pas fait.** Garder les textes privés d’un membre passé en lecture contredirait la décision du propriétaire du 22 décembre 2026 ([lot 07](07-mode-prive.md)) : il doit la changer lui-même.
 
 **Pas regardé** : le fond des textes dans les versions enregistrées d’un tableau. `server/versions.mjs` n’en parle pas.

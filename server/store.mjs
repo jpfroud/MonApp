@@ -4951,7 +4951,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   /** Fonds des textes encore sur le tableau, prêts à le suivre ailleurs. */
-  const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color }));
+  const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
+    JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
   function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;

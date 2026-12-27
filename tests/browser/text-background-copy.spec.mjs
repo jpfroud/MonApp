@@ -1,7 +1,8 @@
 // Le fond d’un texte suit sa copie : dupliquée, collée, ou coupée puis collée.
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
+import { chooseLibraryImport, openAtStartView, openExport, redoReady, registerByApi, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
 
@@ -58,3 +59,24 @@ for (const [name, keys, count, bold] of [['Ctrl+D', ['Control+d'], 2], ['Ctrl+C 
     expect(seen()).toEqual(all);
   });
 }
+
+test('exporter puis importer un tableau depuis la page garde le fond de ses textes', async ({ page }) => {
+  await registerByApi(page, 'Anne Archive');
+  const text = { id: randomUUID(), type: 'text', x: -300, y: -60, w: 260, h: 60, text: 'Titre coloré' };
+  const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id },
+    data: { format: 'canevif-board', version: 2, name: 'À exporter', scene: { objects: [text], textFormats: [], textBackgrounds: [{ objectId: text.id, color: '#bde9e1' }] } } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  await openAtStartView(page, (await imported.json()).board.id);
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await openExport(page, 'Exporter le tableau (JSON)');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click()]);
+  const buffer = await readFile(await download.path());
+  expect(JSON.parse(buffer).scene.textBackgrounds).toEqual([{ objectId: text.id, color: '#bde9e1' }]);
+  await page.goto('/');
+  await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
+  await page.getByTestId('board-import-file').setInputFiles({ name: 'atelier.json', mimeType: 'application/json', buffer });
+  const [saved] = await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/boards/import'),
+    page.getByRole('dialog').getByRole('button', { name: 'Importer', exact: true }).click()]);
+  expect(saved.status()).toBe(201);
+  expect(saved.request().postDataJSON().scene.textBackgrounds).toEqual([{ objectId: text.id, color: '#bde9e1' }]);
+});

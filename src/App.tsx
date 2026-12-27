@@ -2505,7 +2505,10 @@ function readBoardImport(input: unknown) {
   const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects, { shapeLabels: true });
   const tableTextFormats = Object.hasOwn(richScene, 'tableTextFormats')
     ? normalizeNativeTableTextFormats(richScene.tableTextFormats, objects, tableFields) : [];
-  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }),
+  const { textBackgrounds } = richScene;
+  if (textBackgrounds !== undefined && !Array.isArray(textBackgrounds)) throw new Error(t('Les fonds de texte de ce contenu sont invalides.'));
+  // Le serveur les vérifie un à un.
+  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }), ...(textBackgrounds?.length && { textBackgrounds }),
     ...(richScene.revision !== undefined && { revision: richScene.revision }) };
   if (input.version === 3) {
     const gridAreas = normalizeNativeGridAreas(richScene.gridAreas, objects);
@@ -3104,6 +3107,8 @@ interface SyncState {
   sent: Set<string>;
   /** Parties au moins une fois, réponse perdue comprise : le serveur les a peut-être écrites. */
   departed: Set<string>;
+  /** Objets dont la suppression a été retirée de la file pendant une coupure, tels qu’ils étaient. */
+  withdrawn: Map<string, Extract<OperationBody, { kind: 'create' }>>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
   recovered: Set<string>;
@@ -5333,7 +5338,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
-    sent: new Set(), departed: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -12538,6 +12543,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const entry = undoHistory.find(({ order }) => order === step);
     const withheld = canEdit && withheldDeletions(sync, entry);
     if (entry && withheld) {
+      // Un autre onglet du même compte a pu l’envoyer : au retour, un objet qui manque est remis.
+      if (!canSendNow()) for (const body of entry.undo) if (body.kind === 'create') sync.withdrawn.set(body.object.id, body);
       if (withheld.batchId) rejectBatch(sync, withheld.batchId);
       else for (const id of withheld.removals) finishPending(sync, id);
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -12742,7 +12749,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Une suite se rétablit juste après son geste, qui vient de prendre un nouveau numéro.
     let redone = { ...entry, ...(entry.follows && { follows: sync.historyOrder }), order: ++sync.historyOrder };
     // Supprimé de nouveau, un objet revient ensuite tel qu’il est maintenant, avec ce que d’autres y ont écrit.
-    if (entry.redo.every(({ kind }) => kind === 'delete')) redone.undo = redone.undo.map(body => body.kind === 'create' ? { ...body, object: getProjectedObject(sync, body.object.id) ?? body.object } : body);
+    if (entry.redo.every(({ kind }) => kind === 'delete')) redone.undo = redone.undo.map(body => {
+      const current = body.kind === 'create' && getProjectedObject(sync, body.object.id);
+      // Un tableau garde le rang choisi à sa suppression, sous ce qu’il portait.
+      return body.kind === 'create' && current ? { ...body, object: { ...current, ...(current.type === 'table' && body.object.layer !== undefined && { layer: body.object.layer }) } } : body;
+    });
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
     const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayOperation(body, members), sync), sync), sync), sync));
@@ -12852,6 +12863,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const id = operationObjectId(operation);
     return others.length > 0 || !sync.pendingByObject.has(id) || !confirmsSingleOperation(operation, getProjectedObject(sync, id));
   }
+  useEffect(() => {
+    if (status !== 'live' || !sync.ready || !sync.withdrawn.size) return;
+    const missing = [...sync.withdrawn.values()].filter(({ object }) => !getProjectedObject(sync, object.id));
+    sync.withdrawn.clear();
+    if (missing.length) enqueueOperations(orderGridReturns(missing.map(body => replayOperation(body, members))), false);
+  }, [enqueueOperations, members, revision, status, sync]);
   const historySteps = useRef({ undoStep, redoStep, undoHistory, redoHistory, historyReady, shownRevision });
   useLayoutEffect(() => { historySteps.current = { undoStep, redoStep, undoHistory, redoHistory, historyReady, shownRevision }; });
   /**
@@ -13202,7 +13219,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Fond des textes copiés : posé dès que le serveur a les copies, et rangé derrière leur création, pour s’annuler et se rétablir avec elle. */
   const carryTextBackgrounds = useCallback(async (objects: readonly BoardObject[], colors: ReadonlyMap<string, string>, follows: number) => {
-    const painted = objects.filter(({ id, type, locked }) => type === 'text' && !locked && colors.has(id));
+    const painted = objects.filter(object => isTextBackgroundTarget(object) && !object.locked && colors.has(object.id));
     if (!painted.length || !sync.textBackgroundEdits || painted.length > 1 && !sync.colorBatches || (await Promise.all(painted.map(({ id }) => objectSettled(sync, id)))).includes(false)) return;
     const operations = painted.flatMap(({ id }) => sync.objects.has(id) && !sync.textBackgrounds.has(id)
       ? [newOperation({ kind: 'update', objectId: id, patch: {}, expectedTextBackground: { observedRevision: sync.revision, expectedColor: null, color: colors.get(id)! } })] : []);
