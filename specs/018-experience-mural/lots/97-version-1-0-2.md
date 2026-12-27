@@ -2,11 +2,11 @@
 
 **But.** Tâche T120. Réunir les lots 90 (suite), 92, 93, 94, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Relecture d’ensemble faite, gel en préparation.
+**État.** Gelée sur `91b35c9f`, contrôles en cours.
 
 ## Relecture de l’ensemble
 
-Trois agents neufs en lecture seule (produit, sécurité, concurrence) sur `2949aa14..a6f175b2`, un quatrième sur les corrections, un cinquième sur le lot 95. Aucun bloquant dans les quatre premières.
+Trois agents neufs en lecture seule (produit, sécurité, concurrence) sur `2949aa14..a6f175b2`, un quatrième sur les corrections, un cinquième sur le lot 95, un sixième sur le lot 94 réuni aux autres. Aucun bloquant.
 
 | Corrigé | Cause | Essai qui échoue sans le correctif |
 |---|---|---|
