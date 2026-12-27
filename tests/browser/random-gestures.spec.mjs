@@ -1,6 +1,6 @@
 /**
  * Gestes au hasard sur des objets aux places, tailles et angles quelconques. Graines fixes : chaque passage joue les mêmes.
- * Sur la 1.0.0, la graine 7 fige la page au dixième geste, et les graines 1 et 10 perdent des étapes de l’historique.
+ * Sur la 1.0.0, la graine 7 fige la page au dixième geste, et la graine 1 perd des étapes de l’historique.
  * Pour en jouer d’autres, plus longtemps ou sur de grands tableaux : scripts/agent/hasard.mjs.
  */
 import { expect, test } from '@playwright/test';

@@ -42,6 +42,13 @@ const { boardTextCsv } = await load('board-text-csv');
 const { renderBoardSvg } = await load('board-svg');
 const { boardSelectionVisio } = await load('board-visio-export');
 
+const { prepareMermaidScene } = await load('mermaid-scene');
+const { boardSelectionMermaid } = await load('board-mermaid-export');
+const { normalizeImportedObjects } = await import('../../server/board-batch-import-plan.mjs');
+const { orgChartFromCsv, boardSelectionOrgChartCsv } = await load('org-chart-csv');
+const { convertMural } = await import('../../server/mural/convert.mjs');
+const { oversizedPicture } = await import('../../server/picture-size.mjs');
+
 const numbers = (value, path = '') => {
   if (typeof value === 'number') { if (!Number.isFinite(value)) throw new assert.AssertionError({ message: `nombre impossible en ${path} : ${value}` }); }
   else if (value instanceof Map) for (const [key, item] of value) numbers(item, `${path}.${key}`);
@@ -212,11 +219,52 @@ export const properties = {
     assert.equal(mergeTextEdits(base, mine, base), mine);
     assert.equal(mergeTextEdits(base, base, theirs), theirs);
   },
+  'un diagramme abîmé se lit ou se refuse, sans jamais tourner sans fin': roll => {
+    const sources = ['flowchart TD\n A[Début] -->|oui| B{Choix}\n B -.-> C((Fin))\n subgraph Zone\n D --> E\n end', 'sequenceDiagram\n participant A as Anne\n A->>B: Bonjour\n Note over A,B: صباح\n loop jour\n B-->>A: 👋\n end',
+      'classDiagram\n class A{\n +nom String\n +dire()\n }\n A <|-- B : hérite', 'erDiagram\n CLIENT ||--o{ COMMANDE : passe\n CLIENT {\n string nom PK\n }', 'stateDiagram-v2\n [*] --> A\n A --> B : suite\n B --> [*]\n state C {\n D --> E\n }',
+      'mindmap\n  racine((Idée))\n    Un\n      Deux\n    Trois'];
+    let source = roll.pick(sources);
+    for (let left = roll.whole(0, 5); left > 0; left--) {
+      const at = roll.whole(0, source.length), size = roll.whole(0, 12);
+      source = roll.pick([() => source.slice(0, at) + source.slice(at + size), () => source.slice(0, at) + roll.pick(['"', '[', '(', '{', '-->', '|', '\n', ':', '%%', '👩‍👩‍👧‍👦', ' ', 'end', '#quot;', '<br/>']) + source.slice(at),
+        () => source.slice(0, at) + source.slice(at, at + size).repeat(9) + source.slice(at)])();
+    }
+    const made = spoken(() => prepareMermaidScene(source));
+    if (made) { numbers(made.objects); for (const object of made.objects) boardObjectInput(JSON.parse(JSON.stringify(object))); }
+  },
+  'un organigramme et un Mural abîmés se lisent ou se refusent': roll => {
+    const rows = Array.from({ length: roll.whole(1, 9) }, (_, at) => [String(at), someText(roll).replace(/[\n,"]/gu, ' ').slice(0, 40), roll.chance(0.8) ? String(roll.whole(-1, 9)) : ''].join(roll.pick([',', ';'])));
+    const made = spoken(() => orgChartFromCsv(['id,name,manager', ...rows].join('\n')));
+    if (made) numbers(JSON.parse(JSON.stringify(made)));
+    const widget = () => ({ id: roll.id(), type: roll.pick(['sticky note', 'shape', 'text', 'area', 'arrow', 'table', 'comment', 'image', 'icon', 'inconnu', undefined]),
+      x: roll.pick([roll.between(-9000, 9000), 'NaN', null, 1e300]), y: roll.between(-9000, 9000), width: roll.pick([roll.between(0, 900), -5, 1e12]), height: roll.between(0, 900), rotation: roll.between(-900, 900),
+      text: someText(roll), htmlText: roll.pick([undefined, `<b>${someText(roll)}</b>`, '<p><i>']), title: someText(roll), shape: roll.pick(['circle', 'cloud', 'rectangle', undefined, 3]), style: roll.pick([undefined, {}, { fontSize: roll.between(-9, 900), backgroundColor: roll.pick(['#FFFFFF00', 'rouge', 7]) }]),
+      points: roll.pick([undefined, [], [{ x: 1, y: roll.between(-9, 9) }, { x: 90.5, y: 3 }], [null, 3]]), parentId: roll.pick([undefined, 'x']) });
+    const { scene: mural } = convertMural({ mural: { title: someText(roll) }, widgets: Array.from({ length: roll.whole(0, 12) }, widget) });
+    if (mural.objects.length) normalizeImportedObjects(JSON.parse(JSON.stringify(mural.objects)));
+  },
+  'une image abîmée se mesure sans tourner sans fin': roll => {
+    const heads = [[0xff, 0xd8, 0xff, 0xe0], [...Buffer.from('GIF89a')], [137, 80, 78, 71, 13, 10, 26, 10], [...Buffer.from('RIFF\0\0\0\0WEBPVP8X')], [0, 0, 0, 32, ...Buffer.from('ftypavif')]];
+    const kinds = ['jpeg', 'gif', 'png', 'webp', 'avif'], at = roll.whole(0, 4);
+    const bytes = Buffer.from([...heads[at], ...Array.from({ length: roll.whole(0, 400) }, () => roll.pick([0, 0xff, 0x2c, 0x21, roll.whole(0, 255)]))]);
+    oversizedPicture(`data:image/${kinds[at]};base64,${bytes.toString('base64')}`);
+  },
   'les exports se font sans panne': roll => {
     const objects = scene(roll, 20);
     boardTextCsv(objects);
     renderBoardSvg(objects);
     spoken(() => boardSelectionVisio(objects));
+  },
+  'un diagramme exporté puis relu garde ses libellés': roll => {
+    const shapes = Array.from({ length: roll.whole(2, 6) }, (_, at) => ({ id: roll.id(), type: 'rect', shape: roll.pick(['rectangle', 'rounded-rectangle', 'diamond']), x: at * 400 + roll.between(0, 50), y: roll.between(0, 90) + (at % 3) * 300,
+      w: roll.between(120, 260), h: roll.between(60, 140), text: `${at} ${roll.pick(['Début', 'dit « oui »', '"cité"', 'a|b [c] {d}', 'مرحبا', '👩‍👩‍👧‍👦', '<b>&amp;</b>', 'fin; suite', 'end', '#35;', 'x --> y', "l'été"])}` }));
+    const links = shapes.slice(1).map((shape, at) => ({ id: roll.id(), type: 'connector', fromId: shapes[roll.whole(0, at)].id, toId: shape.id, x: 0, y: 0, w: 10, h: 10, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }], lineAnchors: 'outline', lineEndArrow: 'arrow', lineRoute: 'straight' }));
+    const said = objects => objects.filter(({ type }) => type !== 'connector').map(({ text }) => text).sort();
+    boardSelectionVisio([...shapes, ...links]);
+    assert.deepEqual(said(prepareMermaidScene(boardSelectionMermaid([...shapes, ...links])).objects), said(shapes));
+    const people = shapes.map(shape => ({ ...shape, shape: 'rounded-rectangle' }));
+    const team = spoken(() => boardSelectionOrgChartCsv([...people, ...links]));
+    if (team) assert.deepEqual(said(orgChartFromCsv(team).objects), said(people));
   },
 };
 
