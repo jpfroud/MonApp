@@ -543,6 +543,10 @@ export function createCanevifServer({
     onLost: error => databaseLost(error), pods,
   });
   if (pods) store.onPodNews(pods.wake);
+  // Un nombre, jamais une adresse. Les commandes sont dans docs/operations/sso-installation.md.
+  const unproven = oidcConfig?.autoLogin ? store.unprovenAddresses.count() : 0;
+  if (unproven) console.error(`Canevif sign-in: ${unproven} compte(s) à mot de passe réservent une adresse que rien ne prouve ; la personne qui la possède ne pourrait pas entrer par l’organisation. Les lister : node server/manage-accounts.mjs address`
+    + (passwordRegistration ? '. L’inscription par mot de passe est encore ouverte : la fermer avec CANEVIF_PASSWORD_REGISTRATION=0.' : ''));
   for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const sharedState = openShared(dbPath);

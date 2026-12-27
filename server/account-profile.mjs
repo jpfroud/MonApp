@@ -28,6 +28,21 @@ export function createIdentityLinks(db) {
   };
 }
 
+/**
+ * Comptes à mot de passe dont rien ne prouve l’adresse : ni l’annuaire, ni une identité d’organisation. Ils la réservent, et la première connexion
+ * par l’organisation de la personne qui la possède vraiment demanderait leur mot de passe.
+ */
+export function createUnprovenAddresses(db) {
+  const unproven = `FROM users u WHERE u.password_hash NOT LIKE '!%' AND u.email NOT LIKE '%.invalid'
+    AND NOT EXISTS (SELECT 1 FROM oidc_identities i WHERE i.user_id = u.id) AND NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = u.id)`;
+  return {
+    count: () => Number(db.prepare(`SELECT count(*) AS total ${unproven}`).get().total),
+    list: () => db.prepare(`SELECT u.id, u.name, u.email, (SELECT count(*) FROM board_members b WHERE b.user_id = u.id) AS boards,
+      (SELECT count(*) FROM organization_members o WHERE o.user_id = u.id) AS organizations ${unproven} ORDER BY u.email, u.id`).all(),
+    find: email => db.prepare(`SELECT u.id ${unproven} AND u.email = ?`).get(email),
+  };
+}
+
 /** Ce qu’une personne change à son propre compte : son nom, son mot de passe et l’identité d’organisation associée. */
 export function createAccountProfile(db, { transaction, requireCurrentSession, managed }) {
   const identities = createIdentityLinks(db);

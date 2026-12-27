@@ -76,7 +76,9 @@ $fichiers = @('compose.yaml', 'compose.https.yaml', 'kubernetes/base/postgres/ca
 # Ceux-ci viennent du script ou de Compose ; les autres réglages de la personne passent d'une version à l'autre.
 $reglagesDuScript = @('CANEVIF_HTTPS', 'CANEVIF_SECURE_COOKIES', 'CANEVIF_PUBLIC_ORIGIN', 'CANEVIF_TRUSTED_PROXY_IPS', 'CANEVIF_DB', 'CANEVIF_ROLLING', 'CANEVIF_BOARD_DESKS')
 
-function Dire([string]$texte) { Write-Host $texte }
+# Une adresse de proxy peut porter un mot de passe (http://nom:secret@proxy), que docker recopie dans ses erreurs : rien ne s'affiche avant @.
+function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@') }
+function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
 
 # Lance docker et rend sa réponse. Ses avertissements, écrits à part, ne s'y mêlent qu'en cas d'échec ou avec -Tout.
 # Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument : Windows PowerShell 5.1 et PowerShell 7 ne les

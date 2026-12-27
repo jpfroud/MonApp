@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createAuth } from '../../server/auth.mjs';
-import { issuePassword, manageIdentity } from '../../server/manage-accounts.mjs';
+import { issuePassword, manageAddresses, manageIdentity } from '../../server/manage-accounts.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { createStore } from '../../server/store.mjs';
 import { memoryLimits } from '../support/shared-state.mjs';
@@ -112,6 +112,26 @@ test('le mot de passe provisoire de l’exploitation retire l’identité associ
   const { store, email, subject, database } = await stored(t);
   assert.equal((await issuePassword(database.path, email)).removedIdentities, 1);
   assert.equal(store.oidcUser(issuer, subject), null);
+});
+
+test('une adresse non prouvée se libère : sa propriétaire entre par l’organisation, l’autre compte garde son contenu', async t => {
+  const { store, auth, own, user, email, password, database } = await stored(t);
+  assert.equal(store.unprovenAddresses.count(), 0, 'une identité associée garantit ce compte');
+  assert.throws(() => manageAddresses(database.path, { email, release: true }), /garantit/u);
+  await auth.removeIdentity(own.request, { password });
+  assert.deepEqual(manageAddresses(database.path).accounts.map(({ id }) => id), [user.id]);
+  const claims = { issuer, subject: randomUUID(), verifiedAt: Date.now(), email, emailVerified: true, name: 'Vraie personne' };
+  const client = browser();
+  assert.equal((await auth.completeOidcLogin(client.request, client.response, claims)).associationRequired, true);
+  const { replacement, endedSessions } = manageAddresses(database.path, { email, release: true });
+  assert.equal(endedSessions, 1);
+  assert.equal(auth.readSession(own.request), null);
+  const { user: real } = await auth.completeOidcLogin(client.request, client.response, claims);
+  assert.equal(real.email, email);
+  assert.notEqual(real.id, user.id);
+  const former = browser();
+  assert.equal((await auth.login(former.request, former.response, { email: replacement, password })).user.id, user.id);
+  assert.equal(store.unprovenAddresses.count(), 0);
 });
 
 test('un compte sans mot de passe garde son identité, sa seule entrée', async t => {

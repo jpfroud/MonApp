@@ -182,7 +182,7 @@ docker compose stop canevif
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
 ```
 
-**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, liens visiteurs et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. La restauration ferme les sessions, les liens et séances de visite, les intégrations, les jetons d’API et les invitations : aucun de ceux qui ont été retirés depuis ne se rouvre, chacun se reconnecte, et les liens utiles se recréent. Droits, comptes retirés, mots de passe, identités associées et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
 
 ```bash
 docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
@@ -229,6 +229,9 @@ SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles W
 SQL
 oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump
+# Fermer les sessions, visites, jetons et invitations de la sauvegarde, comme le fait la commande de Compose :
+sed -n '/^DO \$fermer/,/^END \$fermer/p' kubernetes/base/postgres/restaurer.sh | \
+  oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire canevif
 oc scale deployment/canevif --replicas=1   # l’init « schema » rend ses droits au service et refait les statistiques
 ```
 

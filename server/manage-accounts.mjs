@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createIdentityLinks } from './account-profile.mjs';
+import { createIdentityLinks, createUnprovenAddresses } from './account-profile.mjs';
 import { applicationAdministrationContract, inspectApplicationAdministrationObjects } from './application-administration-schema.mjs';
 import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
@@ -107,6 +107,26 @@ export function manageIdentity(path, address, { remove = false, ownerSpaceCloses
   } finally { db.close(); }
 }
 
+/**
+ * Comptes à mot de passe dont l’adresse n’est pas prouvée. Avec `release`, l’un d’eux perd la sienne : il garde son contenu, son mot de passe et ses
+ * accès sous une adresse de remplacement, et ses sessions se ferment.
+ */
+export function manageAddresses(path, { email, release = false } = {}) {
+  const db = openDatabase(path);
+  try {
+    return inTransaction(db)(() => {
+      const addresses = createUnprovenAddresses(db);
+      if (!release) return { accounts: addresses.list() };
+      const address = emailAddress(email);
+      const account = addresses.find(address);
+      if (!account) throw new Error('Aucun compte à l’adresse non prouvée n’utilise cette adresse : elle est libre, ou une identité d’organisation ou l’annuaire la garantit.');
+      const replacement = `${randomUUID()}@liberee.invalid`;
+      db.prepare('UPDATE users SET email = ? WHERE id = ?').run(replacement, account.id);
+      return { replacement, endedSessions: Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(account.id).changes) };
+    });
+  } finally { db.close(); }
+}
+
 /** Propriétaire et candidats d’un espace. Avec `from`, `to` et `ownerGone`, l’espace change de mains. */
 export function recoverOwnership(path, organizationId, { from, to, ownerGone = false } = {}) {
   const db = openDatabase(path);
@@ -157,6 +177,8 @@ const usage = `Usage, sur le serveur, avec la configuration de l’installation 
   node server/manage-accounts.mjs password --email <adresse> --create <nom>   nouveau compte local, par exemple de secours
   node server/manage-accounts.mjs identity --email <adresse>                  identités d’organisation associées à un compte
   node server/manage-accounts.mjs identity --email <adresse> --remove         les retirer et fermer ses sessions
+  node server/manage-accounts.mjs address                                     comptes à mot de passe dont l’adresse n’est pas prouvée
+  node server/manage-accounts.mjs address --email <adresse> --release         libérer cette adresse ; le compte garde son contenu sous une autre
   node server/manage-accounts.mjs directory                                   comptes nés avant l’import de l’annuaire
   node server/manage-accounts.mjs directory --attach-all                      rattacher ceux qui n’ont ni mot de passe local ni espace
   node server/manage-accounts.mjs directory --attach <identifiant> …          rattacher les comptes désignés
@@ -175,7 +197,7 @@ async function main() {
     attach: { type: 'string', multiple: true }, 'attach-all': { type: 'boolean' },
     organization: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, 'owner-gone': { type: 'boolean' },
     add: { type: 'boolean' }, remove: { type: 'boolean' }, 'reset-settings': { type: 'boolean' }, reactivate: { type: 'boolean' },
-    'keep-identity': { type: 'boolean' }, 'space-closes': { type: 'boolean' },
+    'keep-identity': { type: 'boolean' }, 'space-closes': { type: 'boolean' }, release: { type: 'boolean' },
   } });
   const path = values.db ?? process.env.CANEVIF_DB;
   const given = Object.keys(values).filter(name => name !== 'db');
@@ -198,7 +220,17 @@ async function main() {
     console.log(values.remove ? `Identités retirées : ${linked.length}. Sessions fermées : ${endedSessions}.` : `Identités associées : ${linked.length}.`);
     return;
   }
-  if (['add', 'remove', 'reset-settings', 'reactivate', 'space-closes'].some(name => given.includes(name))) {
+  if (command === 'address' && !rest.length && ['', 'email release'].includes(given.toSorted().join(' '))) {
+    const { accounts, replacement, endedSessions } = manageAddresses(path, { email: values.email, release: values.release });
+    if (replacement) {
+      console.log(`Adresse libérée. Sessions fermées : ${endedSessions}.\nLe compte garde son mot de passe et son contenu, sous l’adresse : ${replacement}`);
+      return;
+    }
+    for (const { id, name, email, boards, organizations } of accounts) console.log([id, printable(name), printable(email), `tableaux : ${boards}`, `espaces : ${organizations}`].join('\t'));
+    console.log(`Comptes dont l’adresse n’est pas prouvée : ${accounts.length}.`);
+    return;
+  }
+  if (['add', 'remove', 'reset-settings', 'reactivate', 'space-closes', 'release'].some(name => given.includes(name))) {
     console.error(usage);
     process.exitCode = 2;
     return;

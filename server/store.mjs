@@ -63,7 +63,7 @@ import { facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-c
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
-import { createAccountProfile } from './account-profile.mjs';
+import { createAccountProfile, createUnprovenAddresses } from './account-profile.mjs';
 import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
@@ -7247,6 +7247,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    unprovenAddresses: createUnprovenAddresses(db),
     accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
     boardInvitees: createBoardInvitees(db, {
       requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
