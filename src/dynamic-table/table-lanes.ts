@@ -1,7 +1,7 @@
 import { hiddenRanks } from '../table-view.ts';
 import type { TableRows } from '../table.ts';
 import type { TableStyle } from '../table-style.ts';
-import { checkedCell, columnChoices, leadColumn } from './dynamic-table.ts';
+import { checkedCell, choiceOf, columnChoices, leadColumn } from './dynamic-table.ts';
 import { t, tc } from '../i18n/text.ts';
 
 export interface LaneCard { row: number; title: string; details: string[] }
@@ -16,7 +16,7 @@ export function tableLanes(rows: TableRows, style: TableStyle, group: number): L
     details: rows[row].flatMap((cell, column) => column !== lead && column !== group && !maskedColumns.has(column) && cell.trim()
       ? [columns[column]?.kind === 'check' ? cell === checkedCell ? rows[0][column] || tc('case cochée', 'Fait') : '' : cell.trim()] : []).filter(Boolean) });
   return ['', ...choices].map(value => ({ value, label: value || t('Sans choix'),
-    cards: rows.flatMap((row, index) => index && !masked.has(index) && row.some(cell => cell.trim()) && row[group].trim() === value ? [card(index)] : []) }))
+    cards: rows.flatMap((row, index) => index && !masked.has(index) && row.some(cell => cell.trim()) && choiceOf(row[group]) === value ? [card(index)] : []) }))
     // Sans carte à ranger, « Sans choix » n’a rien à montrer.
     .filter(({ value, cards }) => value || cards.length || !choices.length);
 }

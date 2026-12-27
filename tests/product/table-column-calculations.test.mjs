@@ -31,9 +31,10 @@ test('aggregates the original visible indices after filter and sort', () => {
 
 test('takes exact sums and extrema outside the range of JavaScript Number', () => {
   const values = ['9007199254740993', '-9007199254740992', ',1', '.20', '1e3', '1 200,30', '5 €'];
-  assert.deepEqual(calculation('sum', values), result('1,3'));
+  assert.deepEqual(calculation('sum', values), result('1201,6'));
   assert.deepEqual(calculation('min', values), result('-9007199254740992'));
   assert.deepEqual(calculation('max', values), result('9007199254740993'));
+  assert.deepEqual(calculation('sum', ['1 200', '1\u00a0200,5', '1\u202f000\u202f000', '12 34', '1 2345']), result('1002400,5'));
   assert.deepEqual(calculation('sum', ['-0', '+0,000']), result('0'));
   assert.deepEqual(calculation('min', ['0,100000000000000000001', '.1']), result('0,1'));
   assert.deepEqual(calculation('max', ['0,100000000000000000001', '.1']), result('0,100000000000000000001'));

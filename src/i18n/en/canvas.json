@@ -1,4 +1,14 @@
 {
+  "Les images ajoutées se poseront à la fin de votre saisie.": "The added images will be placed when you finish typing.",
+  "Les images ajoutées se poseront dès que le tableau sera de nouveau modifiable.": "The added images will be placed as soon as the board can be edited again.",
+  "Les images n’ont pas été ajoutées : vous ne pouvez plus modifier ce tableau.": "The images weren’t added: you can no longer edit this board.",
+  "Ce fichier fait {size} Mo : Canevif n’importe que 15 Mo au plus. Gardez aussi une version de ce tableau, ou allégez ses images avant de l’exporter.": "This file is {size} MB, and Canevif imports 15 MB at most. Keep a version of this board too, or use lighter images before exporting it.",
+  "Le fichier joint du tableau n’est pas dans cet export : téléchargez-le à part. | Les {count} fichiers joints du tableau ne sont pas dans cet export : téléchargez-les à part.": {
+    "one": "The board’s attached file isn’t in this export: download it separately.",
+    "other": "The board’s {count} attached files aren’t in this export: download them separately."
+  },
+  "Recadrage fermé : une autre personne vient de changer cette image.": "Crop closed: someone else just changed this image.",
+  "Recadrage fermé : ce tableau n’est plus modifiable pour l’instant.": "Crop closed: this board can’t be edited right now.",
   "01  À explorer": "01  To explore",
   "02  À décider": "02  To decide",
   "03  À lancer": "03  To launch",
@@ -564,7 +574,6 @@
   "L’apparence de la zone a changé. Vérifiez le réglage avant de réessayer.": "The look of the area has changed. Check the setting before trying again.",
   "L’apparence du post-it a changé. Reprenez l’enchaînement depuis ce post-it.": "The look of the sticky note has changed. Continue again from this sticky note.",
   "L’archive conserve la disposition des zones en grille dans des zones libres.": "The archive keeps the layout of grid areas as free areas.",
-  "L’archive enrichie dépasse la limite de 15 Mo.": "The archive with formatting is over the 15 MB limit.",
   "L’arrière-plan du texte a changé depuis cette commande.": "The text background has changed since then.",
   "L’arrière-plan du texte a changé. Vérifiez la couleur actuelle.": "The text background has changed. Check the current color.",
   "L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.": "The look of the table has changed since. This change can no longer be undone.",

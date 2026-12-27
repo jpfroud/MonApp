@@ -1,16 +1,20 @@
 import type { BoardObject } from '../model';
-import { numericCell, parseTableText, serializeTableText, type TableRows } from '../table.ts';
+import { cellOrder } from '../cell-order.ts';
+import { parseTableText, serializeTableText, type TableRows } from '../table.ts';
 import { tableCapacity } from '../table-capacity.ts';
 import type { TableContentChange } from '../table-structure';
 import { hiddenRanks } from '../table-view.ts';
 import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
 import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } from './dynamic-table-style.ts';
-import { language, locale, plural, t, tc } from '../i18n/text.ts';
+import { language, plural, t, tc } from '../i18n/text.ts';
 
 export const kindLabels: Record<ColumnKind, string> = { text: t('Texte'), choice: t('Choix'), check: t('Case à cocher'), date: t('Date'), person: t('Personne') };
 export const checkedCell = '☑';
+/** Une case, cochée ou non ; tout autre texte n’en est pas une. */
+export const isCheckValue = (text: string) => !text.trim() || text === checkedCell;
 export const calculatedColumn = t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
-const words = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+/** Un même choix s’écrit avec un accent composé ou décomposé selon l’appareil : il se compare toujours composé. */
+export const choiceOf = (cell: string | undefined) => cell?.trim().normalize('NFC') ?? '';
 const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;
 
 /** Nom choisi pour ce tableau. Celui qu’il porte en naissant ne distingue rien : il ne compte pas. */
@@ -108,7 +112,7 @@ function proposedWords(list: number, written: readonly string[] = []) {
 
 /** Choix d’une colonne : la liste proposée d’office, puis ce qui est déjà écrit, dans l’ordre des lignes. */
 export function columnChoices(rows: TableRows, column: number, list = 0): string[] {
-  const written = rows.map(row => row[column]?.trim() ?? '');
+  const written = rows.map(row => choiceOf(row[column]));
   return [...new Set([...proposedWords(list, written).choices, ...written.slice(1).filter(Boolean)])];
 }
 
@@ -123,11 +127,10 @@ export function sortRows(table: BoardObject, column: number, direction: 1 | -1):
 }
 
 function sortedRows(rows: TableRows, column: number, direction: 1 | -1, kind?: DynamicColumn) {
-  const values = rows.map(row => row[column]?.trim() ?? '');
+  const values = rows.map(row => choiceOf(row[column]));
   const choices = kind?.kind === 'choice' ? columnChoices(rows, column, kind.list) : undefined;
-  const numbers = values.map(value => numericCell(value));
-  const compare = (first: number, second: number) => choices ? choices.indexOf(values[first]) - choices.indexOf(values[second])
-    : numbers[first] && numbers[second] ? Number(values[first].replace(',', '.')) - Number(values[second].replace(',', '.')) : words.compare(values[first], values[second]);
+  const compare = choices ? (first: number, second: number) => choices.indexOf(values[first]) - choices.indexOf(values[second])
+    : cellOrder(values.map((value, index) => index ? value : ''));
   const lines = values.map((_, index) => index).slice(1);
   return [0, ...lines.filter(index => values[index]).sort((first, second) => direction * compare(first, second) || first - second), ...lines.filter(index => !values[index])];
 }

@@ -3,6 +3,7 @@ import { serializeTableText, tableCellLimit, type TableRows } from '../server/ta
 import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
 import type { BoardObject, Point } from './model';
+import { cellOrder } from './cell-order.ts';
 import { locale, t } from './i18n/text.ts';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
@@ -43,12 +44,18 @@ const filtersByKind: Record<FieldKind, readonly TableFilterOperator[]> = {
 
 export function tableFilterOperators(kind: FieldKind) { return filtersByKind[kind]; }
 
-const tableCollator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
 const foldTableText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 
 type NumericCell = { sign: number; integer: string; fraction: string };
 
+/** Un nombre peut séparer ses milliers par des espaces, comme un tableur français les écrit : « 1 200,50 ». */
 export function numericCell(value: string): NumericCell | null {
+  const written = value.trim();
+  return literalNumber(/^[+-]?\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d+)?$/u.test(written) ? written.replace(/\s/gu, '') : written);
+}
+
+/** Nombre d’une colonne « Décimal », sans espace : la seule écriture qu’elle accepte, et que ses filtres comparent. */
+function literalNumber(value: string): NumericCell | null {
   const text = value.trim();
   if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/u.test(text)) return null;
   const [whole, decimal = ''] = text.replace(/^[+-]/u, '').split(/[.,]/u);
@@ -63,7 +70,7 @@ function compareDigits(left: string, right: string): number {
   return left < right ? -1 : 1;
 }
 
-function compareNumericCells(left: NumericCell, right: NumericCell): number {
+export function compareNumericCells(left: NumericCell, right: NumericCell): number {
   if (left.sign !== right.sign) return left.sign - right.sign;
   const magnitude = left.integer.length - right.integer.length
     || compareDigits(left.integer, right.integer)
@@ -76,7 +83,7 @@ export function validTableFilterValue(kind: FieldKind, operator: TableFilterOper
   if (operator === 'empty' || operator === 'not-empty') return true;
   const text = value.trim();
   if (kind === 'date') return isCalendarDate(text);
-  if (kind === 'decimal') return numericCell(text) !== null;
+  if (kind === 'decimal') return literalNumber(text) !== null;
   return Boolean(text);
 }
 
@@ -95,9 +102,9 @@ function tableFilterTest({ column, kind, operator, value }: TableFilterRule): (r
     const date = row[column]?.trim() ?? '';
     return isCalendarDate(date) && matchesOrder(compareDigits(date, expected));
   };
-  const threshold = numericCell(expected)!;
+  const threshold = literalNumber(expected)!;
   return row => {
-    const number = numericCell(row[column] ?? '');
+    const number = literalNumber(row[column] ?? '');
     return number !== null && matchesOrder(compareNumericCells(number, threshold));
   };
 }
@@ -203,26 +210,17 @@ export function tableViewRowIndices(rows: TableRows, view: TableRowView, referen
     if (matchesFilters) matching.push(index);
   }
   if (hasColumn(sortColumn)) {
-    const keys = new Map(matching.map(index => {
-      const text = reference[index][sortColumn] ?? '';
-      return [index, { text, number: numericCell(text) }];
-    }));
-    matching.sort((a, b) => {
-      const left = keys.get(a)!;
-      const right = keys.get(b)!;
-      const compared = left.number === null
-        ? right.number === null ? tableCollator.compare(left.text, right.text) : 1
-        : right.number === null ? -1 : compareNumericCells(left.number, right.number);
-      return (sortDirection === 'asc' ? compared : -compared) || a - b;
-    });
+    const compare = cellOrder(reference.map((row, index) => index ? row[sortColumn] ?? '' : ''));
+    matching.sort((a, b) => (sortDirection === 'asc' ? 1 : -1) * compare(a, b) || a - b);
   }
   return [0, ...matching, ...added];
 }
 
+/** Un même mot, accents composés ou non, ne fait qu’un groupe. */
 export function groupTableRows(rows: TableRows, indices: readonly number[], column: number, reference: TableRows = rows) {
   const groups = new Map<string, number[]>();
   for (const index of indices) {
-    const value = (reference[index] ?? rows[index])?.[column]?.trim() ?? '';
+    const value = (reference[index] ?? rows[index])?.[column]?.trim().normalize('NFC') ?? '';
     const group = groups.get(value);
     if (group) group.push(index);
     else groups.set(value, [index]);
@@ -230,10 +228,9 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
   return groups;
 }
 
-type CsvDelimiter = ',' | ';' | '\t';
-const csvDelimiters: CsvDelimiter[] = [',', ';', '\t'];
+const csvDelimiters = [',', ';', '\t'];
 
-export function readDelimitedRows(text: string, delimiter: CsvDelimiter): TableRows | null {
+export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];
   let row: string[] = [];
   let value = '';
@@ -297,12 +294,23 @@ function delimiterEvidence(rows: TableRows) {
   return { structured, consistent };
 }
 
+/** L’export de Canevif met une apostrophe devant ce qu’un tableur prendrait pour une formule. Un fichier relu tel quel la rend ; tout autre la garde. */
+function withoutOwnEscapes(rows: TableRows, contents: string): TableRows {
+  if (!rows.some(row => row.some(cell => cell[0] === "'"))) return rows;
+  const original = rows.map(row => row.map(cell => cell[0] === "'" && requiresCsvFormulaEscape(cell.slice(1)) ? cell.slice(1) : cell));
+  return tableToCsv(original).slice(1) === contents ? original : rows;
+}
+
 function readTableCsv(input: string) {
   const contents = input.replace(/^\uFEFF/, '');
   if (!contents) throw new Error(t('Le fichier CSV est vide.'));
+  // Excel annonce parfois son séparateur sur une première ligne, qui n’est pas une donnée.
+  const announced = /^"?sep=([^"\r\n])"?(?:\r\n|\r|\n)/iu.exec(contents);
+  const written = announced ? contents.slice(announced[0].length) : contents;
+  if (!written) throw new Error(t('Le fichier CSV est vide.'));
   let best: { rows: TableRows; structured: number; consistent: number } | undefined;
-  for (const delimiter of csvDelimiters) {
-    const rows = readDelimitedRows(contents, delimiter);
+  for (const delimiter of announced ? [announced[1]] : csvDelimiters) {
+    const rows = readDelimitedRows(written, delimiter);
     if (!rows) continue;
     const { structured, consistent } = delimiterEvidence(rows);
     if (!best || structured > best.structured || (structured === best.structured && consistent > best.consistent)) {
@@ -315,7 +323,7 @@ function readTableCsv(input: string) {
   if (best.rows.length > tableCapacity.rows || columns > tableCapacity.columns) {
     throw new Error(t('Une grille accepte au maximum {rows} lignes et {columns} colonnes.', { rows: tableCapacity.rows, columns: tableCapacity.columns }));
   }
-  const rows = best.rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
+  const rows = withoutOwnEscapes(best.rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]), contents);
   return { rows, text: serializeTableText(rows) };
 }
 

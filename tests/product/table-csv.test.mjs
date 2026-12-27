@@ -29,7 +29,11 @@ test('CSV stays literal on import and keeps formula defenses on export', () => {
   assert.deepEqual(parseTableCsv(input), original);
   const exported = tableToCsv(parseTableCsv(input));
   assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
-  assert.deepEqual(parseTableCsv(exported), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
+  // Relu tel quel, l’export de Canevif rend le texte d’origine ; retouché ailleurs, il garde ses apostrophes.
+  assert.deepEqual(parseTableCsv(exported), original);
+  assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
+  assert.deepEqual(parseTableCsv("Texte,Valeur\r\n'=1+2,5\r\n"), [columns, ["'=1+2", '5']]);
+  assert.deepEqual(parseTableCsv(tableToCsv([['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1']])), [['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1']]);
 });
 
 test('CSV rejects malformed quoting and the same limits as the grid', () => {
@@ -55,4 +59,12 @@ test('a UTF-8 CSV file becomes one editable, centered grid', async () => {
   assert.deepEqual(validated.object, boardObject);
   await assert.rejects(tableFromCsv(new File([new Uint8Array([0xc3, 0xa9, 0xc3, 0x28])], 'invalid.csv'), { x: 0, y: 0 }), /UTF-8/);
   await assert.rejects(tableFromCsv(new File([new Uint8Array(csvFileByteLimit + 1)], 'too-large.csv'), { x: 0, y: 0 }), /256 Kio/);
+});
+
+test('la ligne « sep=; » d’Excel annonce le séparateur sans devenir une donnée', () => {
+  assert.deepEqual(parseTableCsv('\uFEFFsep=;\r\nNom;Prix\r\nPain, beurre;1,20\r\n'), [['Nom', 'Prix'], ['Pain, beurre', '1,20']]);
+  assert.deepEqual(parseTableCsv('"sep=|"\nNom|Prix\nPain|2'), [['Nom', 'Prix'], ['Pain', '2']]);
+  assert.deepEqual(parseTableCsv('sep=;\nseul'), [['seul']]);
+  assert.throws(() => parseTableCsv('sep=;\r\n'), /vide/);
+  assert.deepEqual(parseTableCsv('sep=long;b\nc;d'), [['sep=long', 'b'], ['c', 'd']]);
 });

@@ -4,6 +4,7 @@ import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject, Point } from './model';
 import { readOfficeArchive } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
+import { numberDisplay, shownNumber, type NumberDisplay } from './excel-number-format.ts';
 import { t } from './i18n/text.ts';
 
 const excelNamespaces = [
@@ -21,9 +22,13 @@ type Archive = ReturnType<typeof readOfficeArchive>;
 type DateFormat = 'date' | 'time' | 'datetime' | 'elapsed';
 type SheetReference = { id: string; name: string; path: string };
 
-export interface ExcelWorksheet { name: string; rows: TableRows; text: string; uncachedFormulas: number }
+type CellFormat = DateFormat | NumberDisplay;
+
+/** `hiddenRows`, `hiddenColumns` : lignes et colonnes remplies mais masquées dans Excel, laissées de côté. */
+export interface ExcelWorksheet { name: string; rows: TableRows; text: string; uncachedFormulas: number; hiddenRows: number; hiddenColumns: number }
 export interface ExcelWorkbook {
   sheets: ReadonlyArray<Readonly<{ id: string; name: string }>>;
+  hiddenSheets: number;
   readSheet(id: string): ExcelWorksheet;
 }
 
@@ -115,10 +120,10 @@ function readStyles(archive: Archive, path: string | undefined, namespace: strin
     customFormats.set(id, code);
   }
   const formats = child(root, 'cellXfs');
-  const known = new Map<number, DateFormat | undefined>();
+  const known = new Map<number, CellFormat | undefined>();
   return formats ? children(formats, 'xf').map(format => {
     const id = integer(format.getAttribute('numFmtId') ?? '0', 0xffffffff);
-    if (!known.has(id)) known.set(id, dateFormat(id, customFormats.get(id)));
+    if (!known.has(id)) known.set(id, dateFormat(id, customFormats.get(id)) ?? numberDisplay(id, customFormats.get(id)));
     return known.get(id);
   }) : [];
 }
@@ -143,7 +148,7 @@ function dateSerial(value: string, format: DateFormat, date1904: boolean) {
   return format === 'datetime' ? date + 'T' + time : time;
 }
 
-function cellValue(cell: Element, shared: (index: number) => string, formats: Array<DateFormat | undefined>, date1904: boolean) {
+function cellValue(cell: Element, shared: (index: number) => string, formats: Array<CellFormat | undefined>, date1904: boolean) {
   const type = cell.getAttribute('t') ?? 'n';
   if (!cellTypes.has(type)) invalid(t('Un type de cellule Excel est inconnu.'));
   const style = integer(cell.getAttribute('s') ?? '0', 0xffffffff);
@@ -179,7 +184,7 @@ function cellValue(cell: Element, shared: (index: number) => string, formats: Ar
     invalid(t('Une valeur numérique Excel est invalide.'));
   }
   const format = formats[style];
-  return { text: format ? dateSerial(text, format, date1904) : text, uncached: false };
+  return { text: !format ? text : typeof format === 'string' ? dateSerial(text, format, date1904) : shownNumber(text, format), uncached: false };
 }
 
 function coordinates(ref: string) {
@@ -191,10 +196,35 @@ function coordinates(ref: string) {
   return { row: integer(match[2], excelRowLimit, 1), column };
 }
 
-function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof cellValue>, signal: AbortSignal) {
+const isHidden = (element: Element) => ['1', 'true'].includes(element.getAttribute('hidden') ?? '');
+
+/** Colonnes masquées de la feuille, par plages, dans l’ordre. */
+function hiddenColumnRanges(root: Element) {
+  const columns = child(root, 'cols');
+  return columns ? children(columns, 'col').filter(isHidden).map(column => {
+    const first = integer(column.getAttribute('min'), excelColumnLimit, 1);
+    return { first, last: integer(column.getAttribute('max'), excelColumnLimit, first) };
+  }).sort((left, right) => left.first - right.first) : [];
+}
+
+/** Rang d’une colonne parmi celles qu’on voit ; rien si elle est masquée. */
+function visibleColumn(column: number, hidden: ReturnType<typeof hiddenColumnRanges>) {
+  let skipped = 0, end = 0;
+  for (const { first, last } of hidden) {
+    if (first > column) break;
+    if (last >= column) return undefined;
+    skipped += Math.max(0, last - Math.max(first - 1, end));
+    end = Math.max(end, last);
+  }
+  return column - skipped;
+}
+
+function readCells(data: Element, hidden: ReturnType<typeof hiddenColumnRanges>, valueOf: (cell: Element) => ReturnType<typeof cellValue>, signal: AbortSignal) {
   const values: Array<{ row: number; column: number; text: string }> = [];
   let firstRow = Infinity, lastRow = 0, firstColumn = Infinity, lastColumn = 0;
-  let previousRow = 0, uncachedFormulas = 0;
+  let previousRow = 0, uncachedFormulas = 0, maskedRows = 0, hiddenRows = 0;
+  const hiddenColumns = new Set<number>();
+  const places = new Map<number, number | undefined>();
   for (const entry of children(data, 'row')) {
     signal.throwIfAborted();
     const cells = children(entry, 'c');
@@ -203,7 +233,11 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
     const row = rowRef !== null ? integer(rowRef, excelRowLimit, 1) : firstRef ? coordinates(firstRef).row : previousRow + 1;
     if (row > excelRowLimit || row <= previousRow) invalid(t('Les lignes de la feuille Excel sont répétées ou désordonnées.'));
     previousRow = row;
-    let previousColumn = 0;
+    const masked = isHidden(entry);
+    if (masked) maskedRows++;
+    // Les lignes masquées ne laissent pas de trou : celles d’après remontent.
+    const place = row - maskedRows;
+    let previousColumn = 0, filled = false;
     for (const cell of cells) {
       const ref = cell.getAttribute('r');
       const address = ref === null ? { row, column: previousColumn + 1 } : coordinates(ref);
@@ -214,19 +248,26 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
       previousColumn = column;
       const { text, uncached } = valueOf(cell);
       if (!text && !uncached) continue;
+      filled = true;
+      if (masked) continue;
+      if (!places.has(column)) places.set(column, visibleColumn(column, hidden));
+      const rank = places.get(column);
+      if (rank === undefined) { hiddenColumns.add(column); continue; }
       if (uncached) uncachedFormulas++;
-      firstRow = Math.min(row, firstRow); lastRow = row;
-      firstColumn = Math.min(column, firstColumn); lastColumn = Math.max(column, lastColumn);
+      firstRow = Math.min(place, firstRow); lastRow = place;
+      firstColumn = Math.min(rank, firstColumn); lastColumn = Math.max(rank, lastColumn);
       if (lastRow - firstRow >= tableCapacity.rows || lastColumn - firstColumn >= tableCapacity.columns) {
         invalid(t('Une grille accepte au maximum {rows} lignes et {columns} colonnes de la feuille.', { rows: tableCapacity.rows, columns: tableCapacity.columns }));
       }
-      values.push({ row, column, text });
+      values.push({ row: place, column: rank, text });
     }
+    if (masked && filled) hiddenRows++;
   }
+  if (!values.length && (hiddenRows || hiddenColumns.size)) invalid(t('Tout le contenu de cette feuille est masqué. Affichez ses lignes et ses colonnes dans Excel, puis recommencez.'));
   if (!values.length) invalid(t('La feuille Excel est vide.'));
   const rows = Array.from({ length: lastRow - firstRow + 1 }, () => Array<string>(lastColumn - firstColumn + 1).fill(''));
   for (const { row, column, text } of values) rows[row - firstRow][column - firstColumn] = text;
-  return { rows, text: serializeTableText(rows), uncachedFormulas };
+  return { rows, text: serializeTableText(rows), uncachedFormulas, hiddenRows, hiddenColumns: hiddenColumns.size };
 }
 
 export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal): Promise<ExcelWorkbook> {
@@ -255,6 +296,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
   const ids = new Set<string>();
   const paths = new Set<string>();
   const sheets: SheetReference[] = [];
+  let hiddenSheets = 0;
   const links = archive.relationsFor(workbookPath);
   for (const entry of entries) {
     const id = String(integer(entry.getAttribute('sheetId'), 0xffffffff, 1));
@@ -273,12 +315,12 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
     ids.add(id); names.add(folded); paths.add(path);
     if (state === 'visible' && relation.kind === 'worksheet') {
       sheets.push({ id, name, path: relation.target });
-    }
+    } else if (relation.kind === 'worksheet') hiddenSheets++;
   }
   if (!sheets.length) invalid(t('Ce classeur Excel ne contient aucune feuille de calcul visible.'));
 
   let sharedStrings: string[] | undefined;
-  let formats: Array<DateFormat | undefined> | undefined;
+  let formats: Array<CellFormat | undefined> | undefined;
   function shared(index: number) {
     if (!sharedStrings) {
       const path = relationship(archive, workbookPath, 'sharedStrings');
@@ -291,6 +333,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
   }
   return {
     sheets: sheets.map(({ id, name }) => ({ id, name })),
+    hiddenSheets,
     readSheet(id) {
       signal.throwIfAborted();
       const sheet = sheets.find(item => item.id === id);
@@ -300,7 +343,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
       if (!data) invalid();
       formats ??= readStyles(archive, relationship(archive, workbookPath, 'styles'), namespace.xml);
       const layout = formats;
-      return { name: sheet.name, ...readCells(data, cell => cellValue(cell, shared, layout, date1904), signal) };
+      return { name: sheet.name, ...readCells(data, hiddenColumnRanges(root), cell => cellValue(cell, shared, layout, date1904), signal) };
     },
   };
 }

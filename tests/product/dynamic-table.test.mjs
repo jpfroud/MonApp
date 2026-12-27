@@ -5,6 +5,9 @@ import { readTableStyle, writeTableStyle, layoutTable } from '../../src/table-st
 import { parseTableText, serializeTableText } from '../../src/table.ts';
 import { insertTableLine, removeTableLines } from '../../src/table-structure.ts';
 import { addLanes, addTextRows, chooseValue, columnChoices, newDynamicTable, readingOrder, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable } from '../../src/dynamic-table/dynamic-table.ts';
+import { tableLanes } from '../../src/dynamic-table/table-lanes.ts';
+import { numberDisplay, shownNumber } from '../../src/excel-number-format.ts';
+import { wholeDay } from '../../src/typed-day.ts';
 import { keepDynamicTable } from '../../server/table-view-keep.mjs';
 
 const blank = () => ({ id: 't', type: 'table', x: 0, y: 0, w: 720, h: 336, ...newDynamicTable() });
@@ -151,4 +154,51 @@ test('un export garde le nom lisible sur une zone sombre et réduit une vue Colo
   const zone = { id: '6f1c1f0e-0000-4000-8000-000000000003', type: 'frame', fill: '#1b1c2b', x: table.x - 60, y: table.y - 80, w: table.w + 120, h: table.h + 160 };
   const nameInk = async objects => /fill="(#[\da-f]+)">Suivi des tâches</u.exec(await renderBoardSvg(objects).text())[1];
   assert.notEqual(await nameInk([zone, table]), await nameInk([table]));
+});
+
+const sorted = (values, direction = 1) => {
+  const table = { ...start('skip'), text: serializeTableText([['Valeur'], ...values.map(value => [value])]) };
+  return rowsOf(apply(table, sortRows(table, 0, direction))).slice(1).map(([value]) => value);
+};
+
+test('les dates se rangent dans le temps, pas par jour du mois', () => {
+  assert.deepEqual(sorted(['15/01/2027', '02/03/2027', '28/12/2026']), ['28/12/2026', '15/01/2027', '02/03/2027']);
+  assert.deepEqual(sorted(['1er mars 2027', '15 janv. 2027', 'mardi 2 février 2027', '2026-12-31', '3/2/27']), ['2026-12-31', '15 janv. 2027', 'mardi 2 février 2027', '3/2/27', '1er mars 2027']);
+  assert.deepEqual(sorted(['Mars 2027', 'Avril 2027', 'Décembre 2026']), ['Décembre 2026', 'Mars 2027', 'Avril 2027']);
+  assert.deepEqual(sorted(['02/03/2027 14:30', '02/03/2027 9h', '02/03/2027 09:15']), ['02/03/2027 9h', '02/03/2027 09:15', '02/03/2027 14:30']);
+  // Une date qui ne se lit que mois en tête range toute la colonne ainsi.
+  assert.deepEqual(sorted(['2/10/2027', '1/25/2027', '12/3/2026']), ['12/3/2026', '1/25/2027', '2/10/2027']);
+  // Ni une version, ni un nom, ni une date impossible n’est une date.
+  assert.deepEqual(sorted(['1.10.2', '1.2.10', '31/02/2027', 'Marseille 2']), ['1.2.10', '1.10.2', '31/02/2027', 'Marseille 2']);
+});
+
+test('les nombres se rangent par grandeur, avec leur signe, leur unité et leurs milliers', () => {
+  assert.deepEqual(sorted(['-5 %', '3 %', '-12 %', '−20 %']), ['−20 %', '-12 %', '-5 %', '3 %']);
+  assert.deepEqual(sorted(['1 200', '950', '12\u202f000,50', '1 000 €']), ['950', '1 000 €', '1 200', '12\u202f000,50']);
+  assert.deepEqual(sorted(['b', '10', 'a', '9'], -1), ['b', 'a', '10', '9']);
+});
+
+test('un choix en accent décomposé rejoint sa colonne', () => {
+  const table = fill(start('tasks'), [['a', 'À faire'.normalize('NFD'), '', ''], ['b', 'À faire', '', ''], ['c', 'Bloqué'.normalize('NFD'), '', '']]);
+  assert.deepEqual(columnChoices(rowsOf(table), 1, 1).filter(value => /faire|Bloqu/u.test(value)), ['À faire', 'Bloqué']);
+  const lanes = tableLanes(rowsOf(table), readTableStyle(table.points), 1);
+  assert.deepEqual(lanes.filter(({ cards }) => cards.length).map(({ value, cards }) => [value, cards.map(({ title }) => title)]), [['À faire', ['a', 'b']], ['Bloqué', ['c']]]);
+});
+
+test('une année tapée sur deux chiffres est de ce siècle ; une année inachevée n’en est pas une', () => {
+  assert.deepEqual(['0027-05-12', '2027-05-12', '1999-01-01', '0202-05-12', '0002-05-12', '0000-01-01'].map(wholeDay), ['2027-05-12', '2027-05-12', '1999-01-01', undefined, undefined, undefined]);
+});
+
+test('Excel : les zéros d’un code et le pourcentage s’affichent comme dans le classeur, le reste garde sa valeur', () => {
+  const shown = (text, code, id = 164) => { const display = numberDisplay(id, code); return display ? shownNumber(text, display) : text; };
+  assert.equal(shown('1000', '00000'), '01000');
+  assert.equal(shown('612345678', '0#" "##" "##" "##" "##'), '06 12 34 56 78');
+  assert.equal(shown('612345678', '0#\\ ##\\ ##\\ ##\\ ##;@'), '06 12 34 56 78');
+  assert.equal(shown('123', '[Red]"N°"000000'), 'N°000123');
+  assert.equal(shown('1234567', '00000'), '1234567');
+  assert.equal(shown('0.075', '0.0%'), '7,5 %');
+  assert.equal(shown('0.28999999999999998', undefined, 9), '29 %');
+  assert.equal(shown('-0.125', undefined, 10), '-12,5 %');
+  for (const code of ['General', '0', '0.00', '#,##0', '#,##0.00\\ "€"', '0"%"', '# ?/?', '0.00E+00', '@', '#\\ ##0']) assert.equal(shown('1200', code), '1200', code);
+  for (const text of ['-12', '1.5']) assert.equal(shown(text, '00000'), text);
 });

@@ -135,7 +135,7 @@ import { previewTable, scaledTable, settleTable, squeezedTable } from './table-s
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -7374,7 +7374,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Une case se coche d’un clic ou par Espace ; faux si cette cellule n’en est pas une. */
   function toggleCheck(object: BoardObject, cell: TableCell) {
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
-    if (picked?.kind !== 'check') return false;
+    // Un texte écrit dans une colonne de cases se modifie comme un texte : le cocher l’effacerait.
+    if (picked?.kind !== 'check' || !isCheckValue(picked.text)) return false;
     openTableCell(object, cell, 'choose');
     // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
     const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
@@ -7393,6 +7394,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const table = selection ? objectsById.current.get(selection.id) : undefined, dynamic = dynamicStyleOf(table);
     const cell = selection && table && dynamic && pickedCell(table, dynamic, selection);
     if (!cell || event.ctrlKey || event.metaKey) return false;
+    if (cell.kind === 'check' && !isCheckValue(event.target instanceof HTMLTextAreaElement ? event.target.value : cell.text)) return false;
     if (cell.kind === 'check' ? event.key !== ' ' && event.key !== 'Enter' : !(event.altKey && event.key === 'ArrowDown')) return false;
     event.preventDefault();
     if (event.repeat) return true;
@@ -11213,7 +11215,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
   }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
-    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null, takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);

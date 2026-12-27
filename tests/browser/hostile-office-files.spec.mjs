@@ -109,3 +109,21 @@ test('an Excel date format shared by thousands of styles is read once', async ({
   expect(result.rows).toEqual([['1900-03-01']]);
   expect(result.time).toBeLessThan(5000);
 });
+
+test('hidden PowerPoint slides and items are left out and counted', async ({ page }) => {
+  let bytes = powerPointFixture({ count: 3 });
+  bytes = Uint8Array.from(edited(bytes, 'ppt/slides/slide1.xml', xml => xml.replace('<p:sld ', '<p:sld show="0" ')));
+  const read = source => page.evaluate(async source => {
+    const scene = window.Readers.parsePowerPointScene(await window.Readers.openOfficePackage(Uint8Array.from(source), 'PowerPoint'));
+    return { titles: scene.slides.map(({ title }) => title), items: scene.slides.map(({ items }) => items.length), hiddenSlides: scene.hiddenSlides, hiddenItems: scene.hiddenItems };
+  }, Array.from(source));
+  const before = await read(bytes);
+  expect(before).toMatchObject({ hiddenSlides: 1, hiddenItems: 0 });
+  expect(before.titles).toHaveLength(2);
+  const masked = await read(edited(bytes, 'ppt/slides/slide2.xml', xml => {
+    const at = xml.lastIndexOf('<p:cNvPr ');
+    return xml.slice(0, at) + '<p:cNvPr hidden="1" ' + xml.slice(at + 9);
+  }));
+  expect(masked).toMatchObject({ hiddenSlides: 1, hiddenItems: 1 });
+  expect(masked.items.reduce((sum, count) => sum + count)).toBe(before.items.reduce((sum, count) => sum + count) - 1);
+});

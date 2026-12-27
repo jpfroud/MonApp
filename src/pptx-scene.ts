@@ -15,7 +15,9 @@ export type PowerPointItem = Bounds & (
 export interface PowerPointSlide { title: string; items: PowerPointItem[] }
 
 // Coordinates, dimensions and font sizes are expressed in EMU.
-export interface PowerPointScene { width: number; height: number; slides: PowerPointSlide[]; omitted: number }
+export interface PowerPointScene { width: number; height: number; slides: PowerPointSlide[]; omitted: number;
+  /** Diapositives et objets masqués dans PowerPoint, laissés de côté. */
+  hiddenSlides: number; hiddenItems: number }
 
 const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const strictOffice = 'http://purl.oclc.org/ooxml/officeDocument/relationships';
@@ -137,17 +139,26 @@ function embeddedImage(shape: Element, part: string, archive: Archive, { present
   return { path: image.target, cropped: !!crop && Array.from(crop.attributes).some(attribute => Number(attribute.value) !== 0) };
 }
 
+/** Objet masqué par le volet Sélection de PowerPoint. */
+function isHidden(element: Element, p: string) {
+  const heading = Array.from(element.children).find(node => node.namespaceURI === p && /^nv\w+Pr$/u.test(node.localName));
+  return ['1', 'true'].includes(child(heading ?? null, p, 'cNvPr')?.getAttribute('hidden') ?? '');
+}
+
+/** Rien pour une diapositive masquée. */
 function parseSlide(part: string, archive: Archive, edition: Edition, width: number, height: number, index: number) {
   const { presentation: p } = edition;
   if (archive.contentType(part) !== slideType) invalid();
   const slide = archive.read(part);
   if (slide.namespaceURI !== p || slide.localName !== 'sld') invalid();
+  if (['0', 'false'].includes(slide.getAttribute('show') ?? '')) return;
   const scene = child(slide, p, 'cSld');
   const tree = child(scene, p, 'spTree');
   if (!tree) invalid();
   const items: PowerPointItem[] = [];
   let title = scene?.getAttribute('name')?.trim() || '';
   let omitted = 0;
+  let hidden = 0;
   let fallbackCount = 0;
   let layoutShapes: Map<string, Element> | undefined;
   const layoutPlaces = new Map<Element, ReturnType<typeof transform>>();
@@ -181,6 +192,7 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
     && bounds.x < width && bounds.y < height && bounds.x + bounds.w > 0 && bounds.y + bounds.h > 0);
   for (const shape of tree.children) {
     if (shape.namespaceURI === p && ['nvGrpSpPr', 'grpSpPr', 'extLst'].includes(shape.localName)) continue;
+    if (isHidden(shape, p)) { hidden++; continue; }
     if (shape.namespaceURI === p && shape.localName === 'sp') {
       const ph = placeholder(shape, p);
       const native = !ph ? nativeShape(shape, edition) : undefined;
@@ -201,7 +213,7 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
     } else omitted++;
   }
   const normalized = Array.from(title.replace(/\s+/gu, ' ').trim()).slice(0, 160).join('');
-  return { slide: { title: normalized || t('Diapositive {number}', { number: index + 1 }), items }, omitted };
+  return { slide: { title: normalized || t('Diapositive {number}', { number: index + 1 }), items }, omitted, hidden };
 }
 
 export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene {
@@ -231,16 +243,21 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
   const order = archive.relationsFor(part);
   let omitted = 0;
   let objects = 0;
-  const imported = slides.map((id, index) => {
+  let hiddenSlides = 0;
+  let hiddenItems = 0;
+  const imported = slides.flatMap((id, index) => {
     if (id.namespaceURI !== p || id.localName !== 'sldId') invalid();
     const item = order.get(id.getAttributeNS(r, 'id') ?? '');
     if (!item || item.kind !== 'slide' || resolved.has(archive.partKey(item.target))) invalid();
     resolved.add(archive.partKey(item.target));
     const result = parseSlide(item.target, archive, edition, width, height, index);
+    if (!result) { hiddenSlides++; return []; }
+    hiddenItems += result.hidden;
     objects += result.slide.items.length + result.omitted;
     if (objects > itemLimit) invalid(t('Réduisez la présentation à {itemLimit} éléments au maximum.', { itemLimit }));
     omitted += result.omitted;
-    return result.slide;
+    return [result.slide];
   });
-  return { width, height, slides: imported, omitted };
+  if (!imported.length) invalid(t('Toutes les diapositives de cette présentation sont masquées. Affichez-les dans PowerPoint, puis recommencez.'));
+  return { width, height, slides: imported, omitted, hiddenSlides, hiddenItems };
 }

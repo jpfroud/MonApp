@@ -74,9 +74,12 @@ export default function ExcelGridImport({ center, close, insert }: Props) {
     {loaded && <label>{t('Feuille de calcul')}<select value={selected} onChange={event => selectSheet(loaded.workbook, event.currentTarget.value)}>
       {loaded.workbook.sheets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>}
+    {loaded && loaded.workbook.hiddenSheets > 0 && <p className="field-hint">{plural(loaded.workbook.hiddenSheets, 'Une feuille masquée dans Excel n’est pas proposée.', '{count} feuilles masquées dans Excel ne sont pas proposées.', { count: loaded.workbook.hiddenSheets })}</p>}
     {sheet && sample && <>
       <p className="field-hint" role="status">{plural(sheet.rows.length, '1 ligne', '{count} lignes', { count: sheet.rows.length })}, {plural(sheet.rows[0].length, '1 colonne', '{count} colonnes', { count: sheet.rows[0].length })}.
-        {sheet.uncachedFormulas > 0 && <> {plural(sheet.uncachedFormulas, 'Une formule sans valeur enregistrée restera vide.', '{uncachedFormulas} formules sans valeur enregistrée resteront vides.', { uncachedFormulas: sheet.uncachedFormulas })}</>}</p>
+        {sheet.uncachedFormulas > 0 && <> {plural(sheet.uncachedFormulas, 'Une formule sans valeur enregistrée restera vide.', '{uncachedFormulas} formules sans valeur enregistrée resteront vides.', { uncachedFormulas: sheet.uncachedFormulas })}</>}
+        {sheet.hiddenRows > 0 && <> {plural(sheet.hiddenRows, 'Une ligne masquée dans Excel n’est pas importée.', '{count} lignes masquées dans Excel ne sont pas importées.', { count: sheet.hiddenRows })}</>}
+        {sheet.hiddenColumns > 0 && <> {plural(sheet.hiddenColumns, 'Une colonne masquée dans Excel n’est pas importée.', '{count} colonnes masquées dans Excel ne sont pas importées.', { count: sheet.hiddenColumns })}</>}</p>
       <div className="excel-import-preview" role="region" aria-label={t('Aperçu de la feuille')} tabIndex={0}>
         <table aria-label={t('Premières lignes de la feuille Excel')}>
           <thead><tr>{sample[0].map((cell, index) => <th scope="col" key={index}>{cell}</th>)}</tr></thead>

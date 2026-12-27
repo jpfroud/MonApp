@@ -5,9 +5,10 @@ import type { TableContentChange } from '../table-structure';
 import { layoutTable, type TableCell } from '../table-style';
 import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
 import { ChoiceMenu, walkChoices } from './Choices';
-import { addLanes, addTextRows, chooseValue, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, shownTableName, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
+import { addLanes, addTextRows, choiceOf, chooseValue, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, shownTableName, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
 import { columnKinds, tableNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
 import TableLanes from './TableLanes';
+import { wholeDay } from '../typed-day.ts';
 import './dynamic-table.css';
 import { plural, t, tc } from '../i18n/text.ts';
 
@@ -197,15 +198,20 @@ function CellPicker({ table, dynamic, selection, control, people, leave }: { tab
     if (value !== text) save(value);
     control.change({ id: table.id, anchor: { row, column }, focus: { row, column }, chosen: true });
   };
+  /** Seule une date effacée exprès vide la cellule : un champ laissé vide, ou à moitié tapé, garde ce qu’elle contient. */
+  const enterDay = ({ value, defaultValue, validity }: HTMLInputElement) => {
+    const day = value ? wholeDay(value) : defaultValue && !validity.badInput ? '' : text;
+    if (day !== undefined) write(day);
+  };
   const label = rows[0][column].trim() || kindLabels[kind];
   const values = kind === 'choice' ? columnChoices(rows, column, dynamic.columns[column]?.list) : [...new Set([...people, ...columnChoices(rows, column)])];
   return <div className="dynamic-table__picker" data-testid="table-picker" role="group" aria-label={t('Valeurs de {label}', { label })} style={{ left: box.x, top: box.y + box.height }}
     onPointerDown={event => { event.stopPropagation(); if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
     onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
     {kind === 'date' ? <input type="date" aria-label={label} defaultValue={/^\d{4}-\d{2}-\d{2}$/u.test(text) ? text : ''} max="9999-12-31"
-      onKeyDown={event => { abandoned.current = event.key === 'Escape'; if (event.key === 'Enter') { event.preventDefault(); write(event.currentTarget.value); } }}
-      onBlur={event => { if (abandoned.current) return; const { value, validity } = event.currentTarget; if (value && validity.valid && value !== text) save(value); }}/>
-      : <>{values.map(value => <button type="button" key={value} aria-pressed={value === text.trim()} onClick={() => write(value)}>{value}</button>)}
+      onKeyDown={event => { abandoned.current = event.key === 'Escape'; if (event.key === 'Enter') { event.preventDefault(); enterDay(event.currentTarget); } }}
+      onBlur={event => { if (abandoned.current) return; const { value, validity } = event.currentTarget, day = value && validity.valid ? wholeDay(value) : undefined; if (day && day !== text) save(day); }}/>
+      : <>{values.map(value => <button type="button" key={value} aria-pressed={value === choiceOf(text)} onClick={() => write(value)}>{value}</button>)}
         <small>{values.length ? t('Ou écrivez une autre valeur.') : t('Écrivez une première valeur.')}</small></>}
     {text && <button type="button" onClick={() => write('')}>{t('Effacer')}</button>}
   </div>;

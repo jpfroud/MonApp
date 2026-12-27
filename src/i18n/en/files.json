@@ -1,4 +1,26 @@
 {
+  "Une feuille masquée dans Excel n’est pas proposée. | {count} feuilles masquées dans Excel ne sont pas proposées.": {
+    "one": "One sheet hidden in Excel isn’t offered.",
+    "other": "{count} sheets hidden in Excel aren’t offered."
+  },
+  "Une ligne masquée dans Excel n’est pas importée. | {count} lignes masquées dans Excel ne sont pas importées.": {
+    "one": "One row hidden in Excel isn’t imported.",
+    "other": "{count} rows hidden in Excel aren’t imported."
+  },
+  "Une colonne masquée dans Excel n’est pas importée. | {count} colonnes masquées dans Excel ne sont pas importées.": {
+    "one": "One column hidden in Excel isn’t imported.",
+    "other": "{count} columns hidden in Excel aren’t imported."
+  },
+  "{count} diapositive masquée dans PowerPoint n’est pas importée. | {count} diapositives masquées dans PowerPoint ne sont pas importées.": {
+    "one": "{count} slide hidden in PowerPoint isn’t imported.",
+    "other": "{count} slides hidden in PowerPoint aren’t imported."
+  },
+  "{count} objet masqué dans PowerPoint n’est pas importé. | {count} objets masqués dans PowerPoint ne sont pas importés.": {
+    "one": "{count} item hidden in PowerPoint isn’t imported.",
+    "other": "{count} items hidden in PowerPoint aren’t imported."
+  },
+  "Tout le contenu de cette feuille est masqué. Affichez ses lignes et ses colonnes dans Excel, puis recommencez.": "Everything in this sheet is hidden. Unhide its rows and columns in Excel, then try again.",
+  "Toutes les diapositives de cette présentation sont masquées. Affichez-les dans PowerPoint, puis recommencez.": "All the slides in this presentation are hidden. Unhide them in PowerPoint, then try again.",
   "1 branche | {count} branches": {
     "one": "1 branch",
     "other": "{count} branches"
