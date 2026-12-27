@@ -235,10 +235,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const writing = useUnsavedWriting(useMemo(() => draft?.rows.flatMap((row, index) =>
     row.filter((cell, column) => cell.trim() && cell !== draft.reference[index]?.[column])).join('\n') ?? '', [draft]));
   useLayoutEffect(() => {
-    if (canEdit || !draft) return;
+    if (canEdit || !draft || pending) return;
     writing.giveBack();
     setDraft(null);
-  }, [canEdit, draft, writing]);
+  }, [canEdit, draft, pending, writing]);
   const rows = activeDraft?.rows ?? original;
   const columns = rows[0].length;
   const originalWidth = original[0].length;

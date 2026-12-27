@@ -41,11 +41,11 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
       void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { ...(next !== room.name && { name: next }), ...(text !== undefined && text !== room.description && { description: text }) }),
         ({ space }) => { writing.done(); renamed(space); close(); });
     }}>
-      <label>{t('Nom du salon')}<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      {described && <label>{t('Description (facultative)')}<textarea ref={description} rows={3} maxLength={300} defaultValue={room.description}
+      <label>{t('Nom du salon')}<input ref={name} readOnly={action.busy} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
+      {described && <label>{t('Description (facultative)')}<textarea ref={description} readOnly={action.busy} rows={3} maxLength={300} defaultValue={room.description}
         placeholder={t('À quoi sert ce salon ?')}/></label>}
       <Feedback error={action.error}/>
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={action.busy}>{action.busy ? t('Enregistrement…') : described ? t('Enregistrer') : t('Renommer')}</button></div>
     </form>
   </Dialog>;

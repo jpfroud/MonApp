@@ -31,10 +31,10 @@ export default function ImageAltEditor({ value, canEdit, save }: {
   const writing = useUnsavedWriting(draft && current.mode === 'description' && next !== value ? current.text : '');
   // Verrouillé ou passé en lecture : la description commencée revient à son auteur.
   useLayoutEffect(() => {
-    if (canEdit || !draft) return;
+    if (canEdit || !draft || pending) return;
     writing.giveBack();
     setDraft(null);
-  }, [canEdit, draft, writing]);
+  }, [canEdit, draft, pending, writing]);
   const stale = draft !== null && draft.before !== value && !pending;
 
   function change(fields: Partial<Pick<Draft, 'mode' | 'text'>>) {

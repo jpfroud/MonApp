@@ -822,6 +822,8 @@ export default function App() {
   const signedOut = useRef(false);
   useEffect(() => {
     if (!user) return;
+    // Rien de la personne d’avant ne passe à celle qui se connecte.
+    lostWriting.forget();
     signedOut.current = false;
     setSessionLost(false);
   }, [user]);
@@ -4377,7 +4379,9 @@ function unsavedTexts(state: SyncState) {
     if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
   }
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
-  const others = [...state.pending.values()].filter(operation => !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
+  // La fenêtre d’un document garde son brouillon, ou le rend elle-même si elle s’est fermée.
+  const keptByWindow = (operation: BoardOperation) => state.pendingCompletions.get(operation.id)?.notifyScopeLoss && state.objects.get(operationObjectId(operation))?.type === 'document';
+  const others = [...state.pending.values()].filter(operation => !keptByWindow(operation) && !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
     && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
       : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
   const { texts: written, silent } = strandedTexts(state.objects, [{ operations: others }]);
@@ -5575,6 +5579,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const returnBranch = useRef<(operationId: string) => void>(() => {});
   const [refusedText, showRefusedText] = useState<{ texts: string[]; reason: string }>();
   const refusedTextShown = useRef(false);
+  const returnedTexts = useRef<readonly string[]>([]);
+  returnedTexts.current = refusedText?.texts ?? [];
   refusedTextShown.current = Boolean(refusedText);
   /** Plusieurs refus peuvent arriver avant le prochain rendu : la fenêtre compte dès maintenant comme ouverte. */
   const setRefusedText = useCallback((next: Parameters<typeof showRefusedText>[0]) => {
@@ -5619,6 +5625,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [returnTypedText]);
   useLayoutEffect(() => receiveWriting(text => returnClosedText(text, t('Votre saisie s’est fermée avant d’être enregistrée.'))), [returnClosedText]);
+  /** Zone supprimée : ses notes commencées n’ont plus où s’enregistrer. */
+  const returnFrameNotes = useCallback((frameId: string) => {
+    const text = presenterDrafts.current.get(frameId)?.text;
+    presenterDrafts.current.delete(frameId);
+    if (text?.trim()) returnClosedText(text, t('La zone a été supprimée. Vos notes de présentation ne sont pas enregistrées.'));
+  }, [returnClosedText]);
   // Accès retiré pendant une manche : la barre du mode privé n’est plus là pour rendre le texte commencé.
   const { unsaved: privateUnsaved, dismissUnsaved: dismissPrivateUnsaved } = privateMode;
   useLayoutEffect(() => {
@@ -6665,7 +6677,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (revoked) giveBackPending();
       if (revoked && recovering) void giveBackStranded(null, new Map(state.objects));
       state.objects.clear();
-      if (revoked) for (const { text } of presenterDrafts.current.values()) if (text.trim()) returnTypedText(text, t('Vous n’avez plus accès à ce tableau.'));
+      for (const { text } of presenterDrafts.current.values()) {
+        if (!revoked) lostWriting.add([text]);
+        else if (text.trim()) returnTypedText(text, t('Vous n’avez plus accès à ce tableau.'));
+      }
       presenterDrafts.current.clear();
       clearPending(state);
       if (revoked) {
@@ -6690,6 +6705,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setUndoHistory([]);
       setRedoHistory([]);
       setAccessLost(true);
+    }
+
+    /** Le tableau se démonte avec la session : ce qu’il tenait encore attend sur l’écran de connexion. */
+    function endSession() {
+      lostWriting.add([...returnedTexts.current, ...commentDrafts.take()]);
+      onSessionEnded();
     }
 
     function requireOrganizationVerification() {
@@ -6961,7 +6982,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             connect(true);
           } else if (accountId || finalCheck) {
             loseAccess(false);
-            if (accountId !== user.id) onSessionEnded();
+            if (accountId !== user.id) endSession();
           } else resumeRenewedSession();
         }, wait ?? renewalDelays[attempt]);
       }
@@ -7128,7 +7149,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // hors traduction : motifs de fermeture écrits par le serveur
         if (event.code === 1008 && ['Access revoked', 'Session ended', 'Session expired'].includes(event.reason)) {
           loseAccess(event.reason === 'Access revoked');
-          if (event.reason !== 'Access revoked') onSessionEnded();
+          if (event.reason !== 'Access revoked') endSession();
           return;
         }
         if (!proofCurrent()) return;
@@ -7155,7 +7176,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (typeof details === 'object' && details !== null && 'code' in details && details.code === 'board_account_changed') {
               loseAccess(false);
-              onSessionEnded();
+              endSession();
               return;
             }
             if (!renewingBeforeSnapshot) {
@@ -7336,7 +7357,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (state.tableLayouts) state.tableLayouts = tableLayoutsAfter(state.tableLayouts, operation, fields);
           if (operation.kind === 'create' && operation.object.type === 'frame') setSequenceRefresh(value => value + 1);
           if (operation.kind === 'delete' && state.objects.get(operation.objectId)?.type === 'frame') {
-            presenterDrafts.current.delete(operation.objectId);
+            returnFrameNotes(operation.objectId);
             setPresentationSequence(current => current && ({ ...current, frames: current.frames.filter(frame => frame.id !== operation.objectId) }));
             setSequenceRefresh(value => value + 1);
           }
@@ -7737,7 +7758,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               state.others.reset(data.revision);
               state.elsewhere.reset(data.revision);
               connectionSelectionEpoch.current++;
-              for (const frameId of presenterDrafts.current.keys()) if (!state.objects.has(frameId)) presenterDrafts.current.delete(frameId);
+              for (const frameId of [...presenterDrafts.current.keys()]) if (!state.objects.has(frameId)) returnFrameNotes(frameId);
             } else {
               const assignments = new Map<string, string>();
               for (const object of data.objects) if (object.cardAssigneeId) assignments.set(object.id, object.cardAssigneeId);
@@ -8423,7 +8444,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, motions, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
-    publishComments, acceptComment, keepImages, keepRefusedStickies, returnRefusedText, returnTypedText]);
+    publishComments, acceptComment, keepImages, keepRefusedStickies, returnFrameNotes, returnRefusedText, returnTypedText]);
 
   useEffect(() => {
     if (!notice) return;
@@ -15676,15 +15697,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (dialog === 'presenter-notes' && !noteFrame) setDialog(null);
   }, [dialog, noteFrame]);
-  // Zone supprimée : ses notes commencées n’ont plus où s’enregistrer.
-  useEffect(() => {
-    if (!contentReady) return;
-    for (const [frameId, { text }] of [...presenterDrafts.current]) {
-      if (sync.objects.get(frameId)?.type === 'frame') continue;
-      presenterDrafts.current.delete(frameId);
-      if (text.trim()) returnClosedText(text, t('La zone a été supprimée. Vos notes de présentation ne sont pas enregistrées.'));
-    }
-  }, [contentReady, objects, returnClosedText, sync]);
 
   function renderPresenterNotes(frame: BoardObject) {
     return <PresenterNotes key={frame.id} boardId={board.id} frameId={frame.id} frameName={frame.text?.trim()} userId={user.id}
@@ -17419,6 +17431,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(patch.frameParentId !== undefined ? { expectedFrameLayout: frameLayoutGuard(selected) } : {}),
       ...(patch.prototypeTargetId !== undefined ? { expectedPrototypeTargetId: selected.prototypeTargetId ?? null } : {}),
       ...(isCard(selected) && hasCardDates(patch) ? { expectedCardDates: cardDates(selected) } : {}) }));
+  }
+
+  /** Texte écrit dans le volet : comme sur le canevas, il ne remplace jamais celui qu’une autre personne vient d’écrire, et un refus le rend. */
+  function updateObjectText(text: string, base: string) {
+    const target = selected && isCardMirror(selected) ? selectedSource : selected;
+    if (!selected || !target) return false;
+    return enqueueCanvasOperation(newOperation({ kind: 'update', objectId: selected.id, patch: { text }, expectedText: base || (target.text ?? null) })) !== false;
   }
 
   // Le mode privé garde les noms pour soi : une étiquette s’y pose comme avant, sans entrer dans la liste du tableau.
@@ -22020,12 +22039,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {facilitation?.tool === 'voting' && facilitating && !loggingOut && !accessLost && <VotingSetupWindow title={facilitationTitles.voting} close={() => closeFacilitation(true)}>
           <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
               blocked={voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
-              start={round => void voting.perform(round).then(started => {
-                if (!started) return;
+              start={round => voting.perform(round).then(started => {
+                if (!started) return false;
                 handlePresence(null);
                 onSelection([]);
                 closeFacilitation(false);
                 focusBoardSurface();
+                return true;
               })}/>
         </VotingSetupWindow>}
         {facilitation && facilitation.tool !== 'voting' && (facilitating || facilitation.live) && !loggingOut && !accessLost && <FacilitationWindow key={facilitation.tool} anchor={facilitation.anchor} title={facilitationTitles[facilitation.tool]}
@@ -22438,7 +22458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              <ObjectRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} updateText={updateObjectText} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -23590,7 +23610,7 @@ function FrameParentControl({ object, objects, frames, limit, editable, update }
   </fieldset>;
 }
 
-function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { drawingChoices: boolean; textSizeLimit: number; object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable, updateText }: { /** `base` : le texte lu avant la frappe. */ updateText: (text: string, base: string) => boolean; drawingChoices: boolean; textSizeLimit: number; object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
@@ -23700,7 +23720,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
     {object && <form key={`fields:${object.id}`} className="property-form" onSubmit={event => event.preventDefault()}>
       {labelIsEditable && <>
         {hasRichTextFormat ? <label>{t('Texte')}<textarea value={object.text ?? ''} readOnly/></label>
-          : <PropertyText key={object.id} text={object.text ?? ''} editable={canChangeContent} save={text => update({ text })}/>}
+          : <PropertyText key={object.id} text={object.text ?? ''} editable={canChangeContent} save={(text, base) => updateText(text, base)}/>}
         {canChangeContent && onRichTextEdit && <button type="button" className="button button-secondary"
           onClick={onRichTextEdit}>{t('Modifier le texte')}</button>}
       </>}
@@ -23777,7 +23797,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
 }
 
 /** Le texte d’un objet, enregistré en quittant le champ. Un changement venu d’ailleurs n’efface pas la frappe et ne se laisse pas écraser. */
-function PropertyText({ text, editable, save }: { text: string; editable: boolean; save: (text: string) => void }) {
+function PropertyText({ text, editable, save }: { text: string; editable: boolean; /** `base` : le texte que la personne avait sous les yeux. */ save: (text: string, base: string) => boolean }) {
   /** `sent` : partie, elle reste affichée jusqu’à ce que le tableau la montre. */
   const [draft, setDraft] = useState<{ value: string; base: string; sent?: boolean }>();
   const changed = draft !== undefined && !draft.sent && draft.value !== text;
@@ -23790,8 +23810,8 @@ function PropertyText({ text, editable, save }: { text: string; editable: boolea
   }, [draft, editable, text, writing]);
   function send(value: string) {
     writing.done();
-    setDraft({ value, base: text, sent: true });
-    save(value);
+    if (save(value, text)) setDraft({ value, base: text, sent: true });
+    else writing.again();
   }
   return <>
     <label>{t('Texte')}<textarea value={draft?.value ?? text} maxLength={5000} readOnly={!editable}
@@ -24075,7 +24095,7 @@ function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, clo
       </>}
     </dl>
     {canEdit ? <form className="stack-form" onSubmit={submit}>
-      <label>{t('Description')}<textarea rows={4} value={draftDescription ?? board.description ?? ''} maxLength={2000} onChange={event => {
+      <label>{t('Description')}<textarea rows={4} readOnly={busy} value={draftDescription ?? board.description ?? ''} maxLength={2000} onChange={event => {
         if (!descriptionChanged) setDescribedFrom(board.description ?? null);
         setDraftDescription(event.currentTarget.value);
       }}/></label>
@@ -24085,7 +24105,7 @@ function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, clo
         setDraftStatus(isBoardStatus(value) ? value : null);
       }}><option value="">{t('Sans statut')}</option>{boardStatuses.map(value => <option key={value} value={value}>{boardStatusLabels[value]}</option>)}</select></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={busy || describedElsewhere || (!descriptionChanged && !statusChanged)}>{t('Enregistrer')}</button></div>
     </form> : <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Terminé')}</button></div>}
   </Dialog>;

@@ -37,6 +37,7 @@ export function VotingSetupWindow({ title, close, children }: { title: string; c
   const dialog = useRef<HTMLDialogElement>(null);
   const [writing] = useState(() => new WindowWriting());
   const [asking, setAsking] = useState(false);
+  const [raised, setRaised] = useState(0);
   const leave = () => { if (writing.holds()) setAsking(true); else close(); };
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -45,10 +46,17 @@ export function VotingSetupWindow({ title, close, children }: { title: string; c
     element.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
     return () => element.close();
   }, []);
-  return <dialog ref={dialog} className="facilitation-window voting-window" aria-label={title} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); leave(); }} onKeyDown={event => event.stopPropagation()}>
+  return <dialog ref={dialog} className="facilitation-window voting-window" aria-label={title} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); leave(); }} onKeyDown={event => event.stopPropagation()}
+    onClose={event => {
+      if (event.target !== event.currentTarget || !event.currentTarget.isConnected || event.currentTarget.open) return;
+      // Le navigateur ferme parfois la fenêtre sans rien demander à la page.
+      event.currentTarget.showModal();
+      setRaised(count => count + 1);
+      leave();
+    }}>
     <header><h2>{title}</h2><button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={leave}><X size={18} aria-hidden="true"/></button></header>
     <WritingWindow value={writing}>{children}</WritingWindow>
-    {asking && <DiscardQuestion keep={() => setAsking(false)} discard={() => { writing.drop(); setAsking(false); close(); }}/>}
+    {asking && <DiscardQuestion key={raised} keep={() => setAsking(false)} discard={() => { writing.drop(); setAsking(false); close(); }}/>}
   </dialog>;
 }
 
@@ -56,7 +64,7 @@ export function VotingSetupWindow({ title, close, children }: { title: string; c
 export default function VotingSetup({ objects, selectedIds, busy, error, blocked, start, draft, trace }: {
   /** Réglage repris après le tracé, et commande qui le lance. */
   draft?: VotingDraft; trace: (draft: VotingDraft) => void;
-  objects: readonly BoardObject[]; selectedIds: readonly string[]; busy: boolean; error: string; blocked?: string; start: (round: VotingStart) => void;
+  objects: readonly BoardObject[]; selectedIds: readonly string[]; busy: boolean; error: string; blocked?: string; /** Faux : le vote n’est pas parti. */ start: (round: VotingStart) => Promise<boolean>;
 }) {
   const [name, setName] = useState(draft?.name ?? '');
   const [votes, setVotes] = useState(draft?.votes ?? 1);
@@ -84,8 +92,9 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !targets || tooMany) return;
-    start({ action: 'start', id, name: name.trim() || t('Vote'), votes, closers, kinds: listed ? [] : votableKinds.filter(kind => kinds.has(kind)),
-      objectIds: listed });
+    writing.done();
+    void start({ action: 'start', id, name: name.trim() || t('Vote'), votes, closers, kinds: listed ? [] : votableKinds.filter(kind => kinds.has(kind)),
+      objectIds: listed }).then(started => { if (!started) writing.again(); });
   }
 
   if (blocked) return <p className="field-hint">{blocked}</p>;

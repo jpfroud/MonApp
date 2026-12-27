@@ -15,6 +15,7 @@
   "Enregistrez ou fermez votre saisie avant de quitter le tableau.": "Save or close what you are writing before leaving the board.",
   "Fermer sans enregistrer ?": "Close without saving?",
   "La zone a été supprimée. Vos notes de présentation ne sont pas enregistrées.": "The area was deleted. Your presenter notes are not saved.",
+  "L’activité s’est terminée avant l’envoi.": "The activity ended before this was sent.",
   "Reprendre le texte enregistré": "Use the saved text",
   "Un mode privé est en cours : {count} objet privé pas encore révélé sera effacé, sans retour possible. Restaurer le tableau ne le rendra pas. | Un mode privé est en cours : {count} objets privés pas encore révélés seront effacés, sans retour possible. Restaurer le tableau ne les rendra pas.": {
     "one": "Private mode is running: {count} private object not revealed yet will be erased for good. Restoring the board will not bring it back.",

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import CommentMentionField from '../CommentMentionField';
 import type { Member } from '../model';
-import { ReturnedToAuthor, unconfirmed, type CommentDraft } from './comment-drafts';
+import { newComment, ReturnedToAuthor, unconfirmed, type CommentDraft } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
 import { t } from '../i18n/text.ts';
 
@@ -22,11 +22,12 @@ export default function CommentForm({ name, comments, label, placeholder, member
 }) {
   const { drafts, notify, canEdit: allowBoard } = comments;
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(name)) ?? nothing;
-  /** Texte parti. Le champ reste ouvert : la suite s’y écrit pendant la réponse. */
+  /** Texte parti. Une réponse laisse le champ ouvert à la suite ; la bulle d’un nouveau commentaire, qui va se fermer, le montre jusqu’à la réponse. */
   const [sent, setSent] = useState<CommentDraft>();
   /** Entrée pendant cet envoi : le commentaire suivant part à son tour. */
   const next = useRef(false);
-  const { text, mentions } = draft;
+  const shown = name === newComment ? sent : undefined;
+  const { text, mentions } = shown ?? draft;
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const field = () => form.current?.querySelector('textarea');
@@ -89,7 +90,7 @@ export default function CommentForm({ name, comments, label, placeholder, member
   }
 
   return <form className="comment-form" ref={form} onSubmit={submit} onKeyDown={sendWithEnter}>
-    <CommentMentionField label={label} placeholder={placeholder} value={text} mentions={mentions} members={members} allowBoard={allowBoard} readOnly={false}
+    <CommentMentionField label={label} placeholder={placeholder} value={text} mentions={mentions} members={members} allowBoard={allowBoard} readOnly={Boolean(shown)}
       onChange={(written, marks) => change({ text: written, mentions: marks })}/>
     <div className="comment-form__actions">
       {hint && <span>{hint}</span>}

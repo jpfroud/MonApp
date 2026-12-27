@@ -57,10 +57,10 @@ function EditTemplate({ accountId, template, saved, close }: { accountId: string
   }
   return <Dialog title={t('Modifier le modèle')} initialFocus={field} dismissible={!busy} onClose={close}>
     <form className="stack-form" onInput={writing.watch} onSubmit={save}>
-      <TemplateFields field={field} values={template}/>
+      <TemplateFields field={field} values={template} busy={busy}/>
       <p className="field-hint">{t('Le contenu du modèle ne change pas. Pour le renouveler, publiez de nouveau le tableau.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>
     </form>
   </Dialog>;

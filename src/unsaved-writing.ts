@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 /** Une saisie en cours, telle que la page la voit : son texte, vide quand il n’y a rien à perdre. */
-type Entry = { text: string; taken: boolean; brief?: boolean };
+type Entry = { text: string; taken: boolean; brief?: boolean;
+  /** Texte parti avec le dernier envoi : le tableau le montre déjà, un refus doit pourtant le rendre. */
+  sent?: string };
 
 /**
  * Le garde commun des saisies. Une fenêtre demande avant de fermer, le tableau avant de partir, et une saisie fermée
@@ -30,12 +32,16 @@ function keepWaiting(next: readonly string[]) { waiting = next; watchers.forEach
 /** L’écran de connexion rend ces textes ; une déconnexion voulue les oublie. */
 export const lostWriting = {
   read: () => waiting,
+  add: (texts: readonly string[]) => { const written = texts.filter(text => text.trim()); if (written.length) keepWaiting([...waiting, ...written]); },
   watch: (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; },
   forget: () => { if (waiting.length) keepWaiting([]); },
 };
 /** Le tableau ouvert reçoit les saisies fermées par autre chose que leur auteur. */
 export function receiveWriting(next: (text: string) => void) {
   receive = next;
+  const texts = waiting;
+  lostWriting.forget();
+  texts.forEach(next);
   return () => { if (receive === next) receive = undefined; };
 }
 function give(entry: Entry) {
@@ -91,10 +97,15 @@ export function useUnsavedWriting(text: string, { brief = false } = {}) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [held]);
-  const done = useCallback(() => { entry.current.taken = true; }, []);
+  const done = useCallback(() => {
+    const own = entry.current;
+    if (holds(own)) own.sent = own.text;
+    own.taken = true;
+  }, []);
   /** L’envoi a échoué après `done` : la saisie compte de nouveau, ou revient à son auteur si sa fenêtre a disparu entre-temps. */
   const again = useCallback(() => {
     const own = entry.current;
+    if (!own.text.trim()) own.text = own.sent ?? '';
     own.taken = false;
     if (!open.has(own) && holds(own)) give(own);
   }, []);

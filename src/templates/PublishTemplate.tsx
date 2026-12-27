@@ -69,7 +69,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
 
   return <Dialog title={t('Publier comme modèle')} initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
     <form className="stack-form" onInput={writing.watch} onSubmit={publish}>
-      <TemplateFields field={field} values={{ name: board.name.slice(0, 80), description: board.description?.replace(/\s+/gu, ' ').slice(0, 240) }}/>
+      <TemplateFields field={field} busy={busy} values={{ name: board.name.slice(0, 80), description: board.description?.replace(/\s+/gu, ' ').slice(0, 240) }}/>
       <label>{t('Visible par')}<select name="audience" defaultValue="">
         <option value="">{t('Moi')}</option>
         {offered.map(({ id, name }) => <option key={id} value={id}>{t('Les membres de {name}', { name })}</option>)}
