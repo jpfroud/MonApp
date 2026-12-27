@@ -16,7 +16,7 @@ export const changedObject = (before: BoardObject, now: BoardObject) => [...new 
  * laissé. Seuls comptent les objets que quelqu’un d’autre a touchés : seul sur un tableau, tout s’annule comme avant.
  * « locked » : un verrou posé par quelqu’un d’autre arrête un changement ; l’étape reste, pour après. Le serveur refuse lui-même de retirer un objet verrouillé.
  */
-export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean): 'changed' | 'locked' | undefined {
+export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean, dressed: (id: string) => boolean = () => false): 'changed' | 'locked' | undefined {
   const left = new Map(last.map(body => [body.kind === 'create' ? body.object.id : body.objectId, body]));
   let locked = false;
   const changed = next.some(body => {
@@ -27,7 +27,7 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
     if (body.kind === 'delete') {
       // L’objet que cette page a créé, ou remis, tel qu’elle l’a laissé.
       if (before?.kind !== 'create') return false;
-      return changedObject(before.object, object);
+      return dressed(id) || changedObject(before.object, object);
     }
     const patch = body.patch as Partial<BoardObject>;
     if (object.locked && !Object.hasOwn(patch, 'locked')) locked = true;

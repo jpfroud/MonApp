@@ -114,3 +114,29 @@ test('une suppression annulée, puis complétée par quelqu’un d’autre, ne s
     expect(await texts()).toEqual(['Repris par Bruno']);
   } finally { await f.close(); }
 });
+
+test('annuler une création garde l’objet si une autre personne n’en a changé que la mise en forme', async ({ page, browser, baseURL }) => {
+  const f = await pair({ page, browser, baseURL }, []);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1300, height: 840 } });
+  try {
+    await page.mouse.dblclick(...f.at(0));
+    await expect.poll(async () => (await f.read()).length).toBe(1);
+    await page.keyboard.type('Titre');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await f.read())[0].text).toBe('Titre');
+    const { board } = await (await page.request.get(`/api/boards/${new URL(page.url()).searchParams.get('board')}`)).json();
+    const third = await context.newPage();
+    await grantByApi(page, board.id, await registerByApi(third, 'Chloé Gras'), 'editor');
+    await openAtStartView(third, board.id, undefined, page);
+    await third.mouse.dblclick(...f.at(0));
+    await third.keyboard.press('Control+a');
+    await third.keyboard.press('Control+b');
+    await third.keyboard.press('Escape');
+    await page.waitForTimeout(1500);
+    await f.undo();
+    await page.waitForTimeout(600);
+    await f.undo().catch(() => {});
+    await page.waitForTimeout(600);
+    expect((await f.read()).map(({ text }) => text)).toEqual(['Titre']);
+  } finally { await context.close(); await f.close(); }
+});

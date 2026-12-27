@@ -183,3 +183,29 @@ test('un croquis enregistré dont la réponse se perd, puis des droits changés 
     await expect(held(member)).toHaveCount(0);
   } finally { await close(); }
 });
+
+for (const [name, key, type] of [['un rectangle', 'r', 'rect']]) {
+  test(`${name} commencé pendant la manche et lâché après sa fin reste à son auteur, qui choisit de le poser`, async ({ browser, baseURL }) => {
+    test.setTimeout(90_000);
+    const { member, received, objects, round, reveal, close } = await atelier(browser, baseURL);
+    try {
+      await round();
+      await privateModeRead(member);
+      const box = await member.getByTestId('board-canvas').boundingBox();
+      await member.keyboard.press(key);
+      await member.mouse.move(box.x + 300, box.y + 500);
+      await member.mouse.down();
+      await member.mouse.move(box.x + 420, box.y + 560, { steps: 4 });
+      await reveal();
+      await expect(bar(member)).toHaveCount(0);
+      await member.mouse.move(box.x + 500, box.y + 620, { steps: 4 });
+      await member.mouse.up();
+      await expect(held(member)).toBeVisible();
+      await member.waitForTimeout(400);
+      expect((await objects()).filter(object => object.type === type)).toEqual([]);
+      expect(received.filter(text => text.includes(`"type":"${type}"`))).toEqual([]);
+      await member.getByRole('button', { name: /^Poser m/u }).click();
+      await expect.poll(async () => (await objects()).filter(object => object.type === type).length).toBe(1);
+    } finally { await close(); }
+  });
+}

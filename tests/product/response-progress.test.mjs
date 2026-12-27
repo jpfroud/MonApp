@@ -1,16 +1,26 @@
 // Une réponse que personne ne lit ne reste pas ; une lecture lente, elle, va jusqu’au bout.
 import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream';
 import { test } from 'node:test';
 import { createResponseProgress } from '../../server/response-progress.mjs';
 
 const body = 'x'.repeat(8 * 1024 * 1024);
 async function serve(t, options) {
-  const progress = createResponseProgress({ owners: request => ({ address: 'une adresse', person: request.headers.cookie }), ...options });
-  const server = createServer((request, response) => {
+  const folder = await mkdtemp(join(tmpdir(), 'canevif-reponses-')), file = join(folder, 'gros');
+  await writeFile(file, body);
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const progress = createResponseProgress({ owner: request => request.headers.cookie, ...options });
+  const server = createServer(async (request, response) => {
     if (!progress.admits(request)) { response.writeHead(503, { 'Retry-After': '1' }); response.end(); return; }
     progress.follow(request, response);
+    if (request.url === '/tard') await new Promise(resolve => setTimeout(resolve, 150));
+    if (request.url === '/fichier') return pipeline(createReadStream(file), response, () => {});
     response.writeHead(200, { 'Content-Type': 'text/plain' });
     response.end(request.url === '/petite' ? 'ok' : body);
   });
@@ -26,12 +36,12 @@ async function serve(t, options) {
     }).on('error', reject);
   });
   /** Demande, puis ne lit rien. */
-  const ignore = cookie => {
+  const ignore = (cookie, path = '/', times = 1) => {
     const socket = connect(port, '127.0.0.1');
     sockets.push(socket);
     socket.pause();
     socket.on('error', () => {});
-    socket.write(`GET / HTTP/1.1\r\nHost: a\r\nCookie: ${cookie}\r\n\r\n`);
+    socket.write(`GET ${path} HTTP/1.1\r\nHost: a\r\nCookie: ${cookie}\r\n\r\n`.repeat(times));
     return socket;
   };
   return { progress, port, ask, ignore, sockets };
@@ -75,4 +85,32 @@ test('cent vingt pages d’une même adresse s’ouvrent ensemble', async t => {
   const open = async index => { for (;;) { const [status, length] = await ask('/', `page ${index}`).catch(() => [0, 0]); if (status === 200 && length === small) return; await new Promise(resolve => setTimeout(resolve, 50)); } };
   await Promise.all(Array.from({ length: 120 }, (_, index) => open(index)));
   await until(() => progress.waiting() === 0);
+});
+
+test('une page partie avant sa réponse ne garde aucune place', async t => {
+  const { progress, ignore } = await serve(t, { idle: 400, room: 64 * 1024 * 1024 });
+  for (let index = 0; index < 30; index++) { const socket = ignore('pressé', '/tard'); setTimeout(() => socket.destroy(), 40); }
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(progress.waiting(), 0);
+  await until(() => progress.open() === 0);
+});
+
+test('fichiers jamais lus et demandes enchaînées : la connexion se ferme', async t => {
+  const { progress, ask, ignore } = await serve(t, { idle: 400, room: 64 * 1024 * 1024 });
+  const [one, many] = [ignore('fichier', '/fichier'), ignore('enchaîne', '/fichier', 500)];
+  await until(() => progress.open() > 0);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(progress.open() <= 33, `${progress.open()} réponses`);
+  await until(() => progress.open() === 0);
+  for (const socket of [one, many]) { socket.resume(); await until(() => socket.closed); }
+  assert.deepEqual(await ask('/fichier'), [200, body.length]);
+});
+
+test('une session qui change de témoin ne ferme pas le service : la réponse la plus lente laisse sa place', async t => {
+  const { progress, ask, ignore } = await serve(t, { idle: 60_000, settled: 200, room: 64 * 1024 * 1024 });
+  for (let index = 0; index < 20; index++) ignore(`témoin ${index}`);
+  await until(() => progress.waiting() > 56 * 1024 * 1024);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  for (let index = 0; index < 5; index++) assert.deepEqual(await ask('/', `personne ${index}`), [200, body.length]);
+  assert.ok(progress.waiting() <= 64 * 1024 * 1024 + body.length);
 });

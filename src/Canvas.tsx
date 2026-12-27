@@ -1984,7 +1984,7 @@ type Interaction =
     /** Diamètre à l’écran, et ce qui reste de chaque trait quand la gomme efface par touches. */
     size: number; cuts?: Map<string, Point[][]>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
-  | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
+  | { kind: 'create'; begunPrivate?: true; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean; pressed?: Point;
@@ -5206,6 +5206,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   // Avant tout autre effet : une touche de plus dans ce champ serait promise à tous.
   const privateRoundOpen = Boolean(props.placePrivateNote);
+  const wasPrivate = useRef(privateRoundOpen);
+  useLayoutEffect(() => {
+    if (wasPrivate.current && !privateRoundOpen && interaction.current?.kind === 'create') interaction.current.begunPrivate = true;
+    wasPrivate.current = privateRoundOpen;
+  }, [privateRoundOpen]);
   useLayoutEffect(() => {
     const active = editing.current;
     if (!privateRoundOpen || !active || !props.canEdit || !props.carryPrivateWriting?.(active.object, fieldText(active.object), active.value)) return;
@@ -10615,6 +10620,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
       }
+      if (action.begunPrivate && current.current.keepDrawn) { current.current.keepDrawn(object); return; }
       if (action.type === 'connector' && !click) {
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
         // L’objet de départ a disparu pendant le tracé : il n’y a plus rien à relier.

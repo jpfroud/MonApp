@@ -921,6 +921,8 @@ export interface CanvasProps {
   arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
+  /** Commencé en privé, lâché après la fin de la manche : l’objet reste à son auteur, qui choisit de le poser. */
+  keepDrawn?: (object: BoardObject) => void;
   /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */
   carryPrivateWriting?: (object: BoardObject, before: string, value: string) => boolean;
   selectionToolbar?: ReactNode;

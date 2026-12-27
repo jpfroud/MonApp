@@ -3097,6 +3097,7 @@ interface SyncState {
   others: ForeignChanges;
   /** Objets qu’une autre personne a changés depuis l’ouverture, coupures comprises. */
   foreign: Set<string>;
+  foreignLook: Set<string>;
   /** Mes changements venus d’ailleurs : un autre onglet, ou une demande HTTP de celui-ci. */
   elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
@@ -5340,7 +5341,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -7181,10 +7182,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
-          if (operation.kind === 'delete') state.removed.add(objectId);
+          if (operation.kind === 'delete') { state.removed.add(objectId); state.foreignLook.delete(objectId); }
           if (authorId !== undefined && authorId !== user.id) {
             state.others.touch(objectId, revision);
             state.foreign.add(objectId);
+            // Style, colonnes et fond vivent à côté de l’objet : le comparer ne les verrait pas.
+            if (textFormat !== undefined || tableTextFormat !== undefined || textBackground !== undefined || fields) state.foreignLook.add(objectId);
             keepLaterChange(state, operation, false);
           } else if (!state.pending.has(operation.id)) {
             state.elsewhere.touch(objectId, revision);
@@ -12454,6 +12457,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { plan, noteChange } = entry.gridArea ?? {};
     if (!plan || 'areaId' in plan || noteChange?.kind !== 'create' || !sync.gridNoteEdits) return false;
     const object = getProjectedObject(sync, noteChange.id);
+    if (object && sync.foreign.has(object.id)) {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
+      return true;
+    }
     if (object) {
       const gridPlace = gridPlaces([object.id], id => getProjectedObject(sync, id)).get(object.id);
       if (!enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false)) return true;
@@ -12594,13 +12602,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.tableIndependentCopy) { void changeTableIndependentCopy('undo', entry.tableIndependentCopy.objectIds, entry); return; }
     if (entry.scenePlacement) { undoScenePlacement(entry); return; }
     if (entry.imageCrop) { void changeImageCropHistory(entry, 'undo'); return; }
-    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id));
-    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
-    if (overtaken) {
-      setUndoHistory(history => history.filter(candidate => candidate !== entry));
-      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
-      return;
-    }
     if (undoGridNoteCreation(entry)) return;
     if (entry.gridArea) { void changeGridAreaHistory(entry, 'undo'); return; }
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'undo'); return; }
@@ -12633,6 +12634,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (reshapedSince(entry.redo, id => getProjectedObject(sync, id))) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.'));
+      return;
+    }
+    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken) {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
       return;
     }
     const unavailable = unavailableGridStep(sync, entry.undo);
@@ -12748,13 +12756,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, { redo: entry });
       return;
     }
-    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id));
-    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
-    if (overtaken) {
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
-      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.'));
-      return;
-    }
     if (cutUnavailable(entry, 'redo')) return;
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
@@ -12770,6 +12771,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (reshapedSince(entry.undo, id => getProjectedObject(sync, id))) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être rétablie.'));
+      return;
+    }
+    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken) {
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.'));
       return;
     }
     const unavailable = unavailableGridStep(sync, entry.redo);
@@ -22038,7 +22046,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
               paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} limit={() => declaredCanvasBoundsRef.current} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
           </>}
-          worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
+          worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} keepDrawn={object => setHeldImages(held => holdImages(held, [object]))} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
           onOpenCommentPin={boardComments.open} onCommentPinMenu={boardComments.openPinMenu} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
           onPlaceComment={boardComments.canPlace ? addComment : undefined}

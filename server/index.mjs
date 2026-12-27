@@ -402,9 +402,11 @@ export function createCanevifServer({
   let maintenance = true;
   const canvasWriteBatching = groupCanvasWrites ?? (env.CANEVIF_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
-  const answers = createResponseProgress({ ...answerLimits, owners: request => ({
-    address: ingress.clientAddress(request), person: request.headers.cookie, link: request.headers['x-canevif-visit'],
-  }) });
+  const answers = createResponseProgress({ ...answerLimits, owner(request) {
+    // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
+    const name = `${request.url.startsWith('/api/visitors') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
+  } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
   const allowsBoardReadGrants = hasPublicOrigin
     ? request => secureCookies && ingress.allowsHost(request)
