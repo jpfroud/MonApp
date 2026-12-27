@@ -1189,9 +1189,9 @@
     "one": "Your drawing wasn’t confirmed. It’s waiting for private mode to end.",
     "other": "Your {count} drawings weren’t confirmed. They’re waiting for private mode to end."
   },
-  "Votre dessin n’a pas été confirmé. Regardez le tableau avant de le reposer. | Vos {count} dessins n’ont pas été confirmés. Regardez le tableau avant de les reposer.": {
-    "one": "Your drawing wasn’t confirmed. Check the board before you place it again.",
-    "other": "Your {count} drawings weren’t confirmed. Check the board before you place them again."
+  "Votre dessin n’a pas été confirmé. Regardez le tableau avant de le reposer. Reposé, il portera votre nom. | Vos {count} dessins n’ont pas été confirmés. Regardez le tableau avant de les reposer. Reposés, ils porteront votre nom.": {
+    "one": "Your drawing wasn’t confirmed. Check the board before you place it again. It will then show your name.",
+    "other": "Your {count} drawings weren’t confirmed. Check the board before you place them again. They will then show your name."
   },
   "Votre image attend la fin du mode privé. | Vos {count} images attendent la fin du mode privé.": {
     "one": "Your image is waiting for private mode to end.",

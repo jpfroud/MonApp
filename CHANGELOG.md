@@ -2,6 +2,36 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.3 · 28 décembre 2026
+
+Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
+
+### Corrigé
+
+**Dessins et textes perdus**
+
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
+- **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
+- **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
+
+**Mode privé sans auteurs**
+
+- Un texte ou un croquis repris au début de la manche prend un papier, une encre et une épaisseur ordinaires, pour ne pas désigner son auteur.
+
+**Gestes**
+
+- **Rétablir** : une copie dont on a changé le type revient dans ce type.
+- **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
+- **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
+- **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
+
+### Amélioré
+
+- **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
+- **Lecteur d’écran** : « Objet relié créé » est aussi dit à un visiteur.
+- **En anglais**, « Étape masquée » est traduit sur la petite image d’un tableau.
+
 ## 1.0.2 · 27 décembre 2026
 
 Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plusieurs pertes de texte et resserre la sécurité. PostgreSQL ne change pas.

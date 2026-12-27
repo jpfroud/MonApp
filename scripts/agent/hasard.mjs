@@ -3,6 +3,7 @@
  *   tests/postgres/with.sh node scripts/agent/hasard.mjs --graines 1-40 --objets 0,30,1000 --gestes 200 --moteurs chromium,firefox,webkit --ensemble 3
  * Rejouer un défaut : la même graine, les mêmes objets et le même moteur. `--seulement 12,31` ne garde que ces gestes, `--journal` les écrit tous.
  * `--reduire "rétablir"` cherche le plus petit nombre de gestes qui donne encore un défaut dont le texte contient ces mots.
+ * `--outils` ajoute les outils glissés depuis la barre, avec une touche ou la molette au milieu du geste.
  * Le compte rendu, un défaut par ligne, va dans .local/hasard.jsonl.
  */
 import { spawn, execFileSync } from 'node:child_process';
@@ -15,7 +16,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 process.chdir(root);
 if (!process.env.CANEVIF_TEST_POSTGRES) throw new Error('Lancer par tests/postgres/with.sh node scripts/agent/hasard.mjs');
 const { values } = parseArgs({ options: { graines: { type: 'string', default: '1-6' }, objets: { type: 'string', default: '0,30' }, gestes: { type: 'string', default: '100' }, moteurs: { type: 'string', default: 'chromium' },
-  ensemble: { type: 'string', default: '3' }, port: { type: 'string', default: '7600' }, seulement: { type: 'string' }, tour: { type: 'string', default: '20' }, lent: { type: 'string', default: '1000' }, 'sans-extremes': { type: 'boolean' }, journal: { type: 'boolean' }, reduire: { type: 'string' }, fois: { type: 'string', default: '1' } } });
+  ensemble: { type: 'string', default: '3' }, port: { type: 'string', default: '7600' }, seulement: { type: 'string' }, tour: { type: 'string', default: '20' }, lent: { type: 'string', default: '1000' }, 'sans-extremes': { type: 'boolean' }, outils: { type: 'boolean' }, journal: { type: 'boolean' }, reduire: { type: 'string' }, fois: { type: 'string', default: '1' } } });
 const engines = values.moteurs.split(',');
 if (engines.some(name => name !== 'chromium')) process.env.PLAYWRIGHT_BROWSERS_PATH = /PLAYWRIGHT_BROWSERS_PATH=(\S+)/u.exec(execFileSync('scripts/agent/engines.sh', { encoding: 'utf8' }))[1];
 process.env.FONTCONFIG_FILE ??= `${root}scripts/agent/fonts.conf`;
@@ -42,7 +43,7 @@ async function play(base, run, only) {
     const { board } = await answer.json();
     await page.goto(`/?board=${board.id}`);
     await page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor();
-    result = await playRandomly(page, { seed: run.seed, steps: Number(values.gestes), round: Number(values.tour), slow: Number(values.lent), boardId: board.id, only, pictures: `.local/hasard-images/${run.engine}-${run.count}-${run.seed}`,
+    result = await playRandomly(page, { seed: run.seed, steps: Number(values.gestes), round: Number(values.tour), slow: Number(values.lent), boardId: board.id, only, tools: values.outils, pictures: `.local/hasard-images/${run.engine}-${run.count}-${run.seed}`,
       log: line => { lines.push(line); if (values.journal) console.log(line); } });
   } catch (error) { result = { problems: [{ kind: 'ouverture', detail: error.message.slice(0, 500) }], slowest: {}, done: 0 }; }
   await Promise.race([browser.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);

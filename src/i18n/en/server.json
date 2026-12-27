@@ -1861,7 +1861,7 @@
   "Une modification ne vise un objet qu’une fois.": "A change can include an object only once.",
   "Un post-it accepte au maximum {max} étiquettes.": "A sticky note can have up to {max} tags.",
   "Un post-it ne peut appartenir à deux zones.": "A sticky note can’t belong to two areas.",
-  "Un contenu privé est un post-it ou un objet.": "A private sticky note must be a sticky note or an object.",
+  "Un contenu privé est un post-it ou un objet.": "Private content must be a sticky note or an object.",
   "Une nouvelle forme doit mesurer au moins huit unités sur chaque axe.": "A new shape must be at least eight units in each direction.",
   "Une plage doit définir au moins un style.": "A range must set at least one style.",
   "Une plage mise en forme est invalide.": "A formatted range isn’t valid.",

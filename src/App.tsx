@@ -467,6 +467,7 @@ import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNat
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
+import { defaultBrushPresets } from './brush-settings';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import { strokesAsDrawings } from './sticky-sketch';
@@ -3857,6 +3858,8 @@ function removeDraft(state: SyncState, id: string) {
 function clearPending(state: SyncState) {
   const interrupted = [...state.pendingCompletions].flatMap(([id, completion]) => completion.notifyScopeLoss
     ? [{ completion, prototype: isPrototypeBranchOperation(state.pending.get(id)) }] : []);
+  // Le croquis qui remplace un texte attend cette réponse pour rendre ses traits.
+  const interruptedSwaps = [...state.pendingBatches.values()].filter(batch => batch.stickyClear);
   state.pending.clear();
   state.pendingByObject.clear();
   state.awaitingCommit.clear();
@@ -3878,6 +3881,7 @@ function clearPending(state: SyncState) {
   noticeSettled(state);
   for (const { completion, prototype } of interrupted) completion.reject?.(prototype
     ? prototypeWriteInterrupted : t('Les droits d’édition du document ont changé. Votre brouillon est conservé.'));
+  for (const batch of interruptedSwaps) batch.reject?.();
 }
 
 function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
@@ -5527,9 +5531,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const keepRefusedWriting = useRef<(operation: BoardOperation & { kind: 'update' }, reason: string, finish: () => void) => void>(() => {});
   const branchReturns = useRef(new Map<string, BranchPlaces>());
   const returnBranch = useRef<(operationId: string) => void>(() => {});
-  const [refusedText, setRefusedText] = useState<{ texts: string[]; reason: string }>();
+  const [refusedText, showRefusedText] = useState<{ texts: string[]; reason: string }>();
   const refusedTextShown = useRef(false);
   refusedTextShown.current = Boolean(refusedText);
+  /** Plusieurs refus peuvent arriver avant le prochain rendu : la fenêtre compte dès maintenant comme ouverte. */
+  const setRefusedText = useCallback((next: Parameters<typeof showRefusedText>[0]) => {
+    refusedTextShown.current = next !== undefined;
+    showRefusedText(next);
+  }, []);
   /** Outil retiré entre-temps, hors ligne par exemple : l’objet ne reste pas, le texte saisi revient à son auteur. */
   const returnRefusedText = useCallback((operations: readonly BoardOperation[], reason: string, finish: () => void, code?: string) => {
     const created = new Map(operations.flatMap(op => op.kind === 'create' ? [[op.object.id, op] as const] : []));
@@ -9491,6 +9500,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice(said);
     return place;
   };
+  /** Le papier choisi dirait lui aussi de quel post-it vient ce texte. */
+  const leaveWriting = (note: ReturnType<typeof privateFrom>) => ({ ...leaveWritingPlace(note), ...(!note.object && { w: 160, h: 160, color: defaultStickyColor, round: false }) });
   const sketchSaves = useRef(new WeakMap<object, Promise<unknown>>());
   /** Le croquis s’est refermé seul : ses traits deviennent des dessins privés pendant une manche, sinon la page les garde pour leur auteur. */
   const leftSketch = useRef<(source: { note: BoardObject }, strokes: StickySketch) => void>(() => {});
@@ -9500,7 +9511,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     await sketchSaves.current.get(source);
     if (endedSketches.current.has(source)) return;
     endedSketches.current.add(source);
-    const drawings = strokesAsDrawings(source.note, source.note.stickySketch ?? [], strokes);
+    // Enregistrés, mais leur réponse s’est perdue : déjà sur le tableau, ils ne reviennent pas en double.
+    const drawings = strokesAsDrawings(source.note, [...source.note.stickySketch ?? [], ...sync.objects.get(source.note.id)?.stickySketch ?? []], strokes);
     if (!drawings.length) return;
     // Accès retiré : la page se ferme, elle dit au moins ce qui manque.
     if (sync.terminal) { setLostChanges(lostChangesNotice); return; }
@@ -9509,9 +9521,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const left = Math.min(...drawings.map(({ x }) => x)), top = Math.min(...drawings.map(({ y }) => y));
     const size = { w: Math.max(...drawings.map(({ x, w }) => x + w)) - left, h: Math.max(...drawings.map(({ y, h }) => y + h)) - top };
     let place: Point | undefined;
-    reclaimPrivateNotes(drawings.map(privateFrom), false, ({ x, y }) => {
+    reclaimPrivateNotes(drawings.map(privateFrom), false, ({ x, y, object }) => {
       place ??= leaveWritingPlace(size, t('Le mode privé a commencé : votre croquis est devenu des dessins privés, posés ailleurs. Leur place aurait dit que vous en êtes l’auteur.'));
-      return { x: Math.round(x - left + place.x), y: Math.round(y - top + place.y) };
+      // L’encre dirait la même chose, et l’épaisseur la taille du post-it : ils prennent celles d’un stylo neuf.
+      return { x: Math.round(x - left + place.x), y: Math.round(y - top + place.y), object: { ...object!, ...defaultBrushPresets.pen } };
     });
   };
   /** La saisie passe dans une note privée. Un post-it neuf, encore vide pour les autres, quitte le tableau ; un texte déjà lu y reste. */
@@ -9527,7 +9540,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false);
       setUndoHistory(historyWithout(ids));
       setRedoHistory(historyWithout(ids));
-      reclaimPrivateNotes([{ ...note, text }], typing, leaveWritingPlace);
+      reclaimPrivateNotes([{ ...note, text }], typing, leaveWriting);
       return;
     }
     const size = object.type === 'sticky' ? {} : { w: 160, h: 160, color: defaultStickyColor, round: false };
@@ -9535,7 +9548,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const box = canvasPlacement.current?.bounds(object.id) ?? object;
     // Sans auteurs, la reprise dit ensuite que le texte est posé ailleurs.
     setNotice(t('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.'));
-    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing, leaveWritingPlace);
+    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing, leaveWriting);
   };
   const carryPrivateWriting = (object: BoardObject, before: string, value: string) => {
     // Création encore en route : le serveur la refusera, et la saisie passera alors avec elle dans une note privée.
@@ -17837,8 +17850,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canvasSketchScope || !currentCanvasStickySketch(canvasSketchScope) || !checkOrganizationProof.current()) return;
     if (strokes === undefined) { closeCanvasStickySketch(); return; }
     const result = await saveStickySketch(canvasSketchScope, strokes);
-    if (result) setNotice(result);
-    else {
+    if (result) {
+      // Refermé entre-temps, ses traits déjà rendus : ce refus cacherait ce qu’ils sont devenus.
+      if (!endedSketches.current.has(canvasSketchScope)) setNotice(result);
+    } else {
       leaveCanvasStickySketch();
       setCanvasStickySketch(current => current === canvasSketchScope ? undefined : current);
     }

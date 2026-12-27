@@ -44,7 +44,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
   const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
   const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
-    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point>(), typing: false, offline: false, abort: new AbortController() });
+    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point & Partial<PrivateNote>>(), typing: false, offline: false, abort: new AbortController() });
 
   /** Contenus déjà lus ou envoyés, par empreinte : l’état périodique ne donne qu’elle. */
   const contents = useRef(new Map<string, PrivateObject>());
@@ -458,7 +458,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     }
   }, [add, giveBack, giveBackObjects, leavePlaces]);
   /** `move` rend une autre place à un texte repris d’un objet que les autres ont vu : elle sert si la manche est sans auteurs. */
-  const reclaim = useCallback((created: readonly PrivateNote[], typing = false, move?: (note: PrivateNote) => Point) => {
+  const reclaim = useCallback((created: readonly PrivateNote[], typing = false, move?: (note: PrivateNote) => Point & Partial<PrivateNote>) => {
     const { current } = work;
     if (move) for (const { id } of created) current.moves.set(id, move);
     current.waiting.push(...created);

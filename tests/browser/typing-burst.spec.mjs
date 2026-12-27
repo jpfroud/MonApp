@@ -130,3 +130,31 @@ test('un double-clic puis un clic ailleurs, pendant l’enregistrement : la frap
   await expect.poll(texts).toEqual(['Première', 'Seconde', expect.stringContaining('abc')]);
   expect((await texts())[2]).toContain('Tierce');
 });
+
+test('un double-clic puis un clic dans le vide, pendant l’enregistrement : la touche redevient un raccourci', async ({ page }) => {
+  const network = await slowReceipts(page);
+  await registerByApi(page, 'Anne Rafale');
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Clic dans le vide', objects: [note, { ...note, id: 'deux', x: 40, text: 'Seconde' }] } });
+  const { board } = await response.json();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, board.id);
+  const area = await page.getByTestId('board-canvas').boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  await page.mouse.dblclick(...at(-160, 0));
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  network.hold();
+  await page.mouse.dblclick(...at(140, 0));
+  await expect.poll(network.waiting).toBeGreaterThan(0);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...at(0, 260));
+  await page.keyboard.press('r');
+  network.resume();
+  await expect(page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u })).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u })).toHaveCount(0);
+  const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+  expect(objects.map(({ text }) => text)).toEqual(['Première', 'Seconde']);
+});

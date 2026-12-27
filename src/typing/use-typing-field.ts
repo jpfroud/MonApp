@@ -128,8 +128,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       ahead = undefined;
       if (kept?.text || kept?.open && !kept.to && !kept.wanted) latest.current.refuse(kept.text && plainAhead(kept.text));
     };
-    /** Frappe déjà gardée pour cette même suite. Une note demandée entre-temps passe avant l’objet sélectionné. */
-    const startedAhead = (from: string, to?: string | null) => ahead?.from === from && (ahead.to === to || ahead.open && !ahead.to && (!ahead.wanted || !to || ahead.wanted === to)) ? ahead : undefined;
+    /** Frappe déjà gardée pour cette même suite. Une note demandée entre-temps passe avant l’objet sélectionné ; plus rien de choisi, la touche redevient un raccourci. */
+    const startedAhead = (from: string, to?: string | null) => ahead?.from === from && (ahead.to === to || ahead.open && !ahead.to && (!ahead.wanted || to === undefined || ahead.wanted === to)) ? ahead : undefined;
     const hold = (from: string, to: string | null | undefined, text: string) => {
       const started = startedAhead(from, to);
       if (!started) lose();

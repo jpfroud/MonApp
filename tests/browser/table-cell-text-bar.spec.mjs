@@ -206,7 +206,7 @@ test('après un refus, le lien demandé ne s’ajoute pas au texte de l’autre 
   } finally { await other.close(); }
 });
 
-test('deux cellules refusées à la suite : les deux textes reviennent dans une fenêtre, à copier', async ({ page, browser }) => {
+for (const count of [2, 3]) test(`${count} cellules refusées à la suite : tous les textes reviennent dans une fenêtre, à copier`, async ({ page, browser }) => {
   const network = await slowReceipts(page);
   const table = await start(page);
   const other = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: 'block' });
@@ -217,16 +217,21 @@ test('deux cellules refusées à la suite : les deux textes reviennent dans une 
     network.hold();
     const { text: known, id } = await table.read();
     const theirs = [lines[0], ['Salle', 'Le sien'], ['Badges', 'Le sien aussi']];
+    if (count === 3) theirs[0] = [lines[0][0], 'Encore le sien'];
     await writeAs(guest, table.id, { kind: 'update', objectId: id, expectedText: known, patch: { text: `canevif/table\n${JSON.stringify(theirs)}` } });
     await table.write(1, 1);
     await page.keyboard.type('Premier texte');
     await table.write(2, 1);
     await page.keyboard.type('Second texte');
+    if (count === 3) {
+      await table.write(0, 1);
+      await page.keyboard.type('Troisième texte');
+    }
     await page.keyboard.press('Tab');
     network.resume();
     const returned = page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u });
     const text = returned.getByRole('textbox', { name: 'Votre texte' });
-    for (const mine of ['Premier texte', 'Second texte']) await expect(text).toHaveValue(new RegExp(mine, 'u'));
+    for (const mine of ['Premier texte', 'Second texte', 'Troisième texte'].slice(0, count)) await expect(text).toHaveValue(new RegExp(mine, 'u'));
     // Ils attendent d’être lus : un message, lui, s’effaçait.
     await page.waitForTimeout(6000);
     await expect(text).toHaveValue(/Premier texte/u);

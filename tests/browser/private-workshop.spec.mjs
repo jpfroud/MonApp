@@ -629,6 +629,9 @@ test('without authors, writing carried into a round never keeps the place that n
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['mais secret']);
     expect(far((await notes())[0], { x: known.x + known.w + 16, y: known.y })).toBe(true);
+    // Ni le papier du post-it d’où il vient.
+    // Sans style, c’est le post-it ordinaire.
+    expect((await notes())[0].style?.color ?? '#fff1a5').toBe('#fff1a5');
   });
 });
 
