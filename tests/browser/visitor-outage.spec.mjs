@@ -146,6 +146,28 @@ test('a cell left during a cut gives its text back once, and the page asks befor
   });
 });
 
+test('a slow network while reconnecting never says the link has expired', async ({ browser }) => {
+  const board = await visitorBoard(browser, { objects: [note('Toujours là', -80, -80)] });
+  try {
+    const { address } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    let slow = false;
+    await guest.routeWebSocket(url => url.pathname === '/api/visitors/live', socket => {
+      const server = socket.connectToServer(), late = slow ? 6_000 : 0;
+      slow = false;
+      socket.onMessage(message => { setTimeout(() => { try { server.send(message); } catch { /* liaison fermée */ } }, late); });
+    });
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    slow = true;
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await expect(live(guest)).toBeAttached({ timeout: 30_000 });
+    await expect(guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true })).toHaveCount(0);
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+  } finally { await board.close(); }
+});
+
 test('a link withdrawn during a cut gives the text back and saves nothing', async ({ browser }) => {
   const first = note('Avant', -80, -80);
   const board = await visitorBoard(browser, { objects: [first] });

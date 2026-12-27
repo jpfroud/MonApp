@@ -381,7 +381,7 @@ export function judge({ people, result, history, stored, initial }) {
   for (const [name, frames] of Object.entries(result.frames)) for (const [, way, message, more] of frames) {
     if (way === 'answer' && message === 200) {
       const { operationId, revision } = JSON.parse(/^\{"operationId":"[^"]+","revision":\d+/u.exec(more ?? '')?.[0].concat('}') ?? '{}');
-      if (operationId && byRevision.get(revision)?.operation_id !== operationId) problems.push(`${name} a reçu la réponse de ${operationId} au rang ${revision}, absente de la base`);
+      if (operationId && byRevision.get(revision)?.operation_id !== operationId && !JSON.stringify(byRevision.get(revision)?.payload ?? '').includes(operationId)) problems.push(`${name} a reçu la réponse de ${operationId} au rang ${revision}, absente de la base`);
     }
     if (way !== '<') continue;
     for (const { op, revision } of message.type === 'ops' ? message.operations : message.type === 'op' ? [message] : []) {

@@ -149,6 +149,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     leave(client, 1008, 'Visitor access ended', backlog);
   }
 
+  /** Rien ne dit que le droit soit fini : lien muet, lecture en échec, débit dépassé. La page se relie, et l’admission en juge de nouveau. */
+  function drop(client) {
+    forget(client);
+    leave(client, 1013, 'Try again later');
+  }
+
   /** Le droit du lien a changé : la page se relie aussitôt, avec la continuité et la présence qui vont avec le nouveau. */
   function renew(client) {
     forget(client);
@@ -221,7 +227,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       if (offer.deadline <= time) return resetProjection(client, true);
       let state;
       try { state = currentProjectionAccess(client); }
-      catch { return end(client); }
+      catch { return drop(client); }
       if (!state) return end(client);
       if (state.scope !== projection.scope) return renew(client);
       if (state.writable !== offer.basis.writable || state.revision < offer.basis.revision) return resetProjection(client, true);
@@ -250,9 +256,9 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill)) return end(client);
+    if (++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill)) return drop(client);
     if (presence && isVisitorPresence(message)) {
-      try { presence.receive(client, message, bytes); } catch { end(client); }
+      try { presence.receive(client, message, bytes); } catch { drop(client); }
       return;
     }
     if (!visitorComments || !isVisitorCommentWatch(message)) return receiveProjection(client, message);
@@ -266,7 +272,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     try {
       visitorComments.receive(client, message, bytes, resolveTopic,
         (type, watchId) => send(client, JSON.stringify({ type, watchId })));
-    } catch { end(client); }
+    } catch { drop(client); }
   }
 
   const held = new Map();
@@ -339,7 +345,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     let states;
     try { states = readStates(joined); }
     catch {
-      for (const client of joined) end(client);
+      for (const client of joined) drop(client);
       return;
     }
 
@@ -436,7 +442,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time, standstill: standstill.account(), leaveBoard: place?.hold() };
         clients.add(client);
         connectionCounts.set(sessionHash, (connectionCounts.get(sessionHash) ?? 0) + 1);
-        client.joinTimer = setTimeout(() => end(client), joinDeadlineMs).unref();
+        client.joinTimer = setTimeout(() => drop(client), joinDeadlineMs).unref();
         websocket.once('close', () => forget(client));
         websocket.on('error', () => { websocket.terminate(); forget(client); });
         websocket.on('pong', () => { client.lastPong = Date.now(); });
