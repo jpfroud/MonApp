@@ -129,6 +129,22 @@ Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne
 | `database_link_lost` | PostgreSQL ne répond plus. `/api/ready` répond 503, les pages affichent « Hors ligne » | Relancer PostgreSQL. Canevif se reconnecte seul et reprend ce que les pages gardaient |
 | `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | Agrandir le volume ou libérer de la place. Ne supprimer aucun fichier du dossier de PostgreSQL |
 
+### Connexion d’organisation refusée
+
+L’écran dit seulement que la connexion n’a pas pu être confirmée. Le journal donne la cause, sans nom, adresse ni jeton : `Canevif sign-in, <étape>: <code>`. L’étape est `provider discovery` (lecture de la configuration du fournisseur), `login`, `link`, `verify` ou `assure`.
+
+| Code | Cause probable |
+|---|---|
+| `invalid_client`, `unauthorized_client`, `OAUTH_WWW_AUTHENTICATE_CHALLENGE` | Identifiant ou secret du client faux ou expiré |
+| `access_denied` | La personne a annulé, ou le fournisseur ne l’autorise pas pour cette application |
+| `invalid_grant` | Adresse de retour différente de celle enregistrée, ou code déjà utilisé |
+| `ENOTFOUND`, `ECONNREFUSED`, `UND_ERR_CONNECT_TIMEOUT` | Canevif ne joint pas le fournisseur : nom, réseau ou proxy |
+| `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | L’autorité de certification du fournisseur manque |
+| `oidc_issuer_or_pkce`, `OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED` | L’émetteur annoncé diffère de `CANEVIF_OIDC_ISSUER`, barre finale comprise, ou PKCE `S256` manque |
+| `oidc_endpoint_elsewhere` | Un point d’accès du fournisseur n’est pas sur l’origine de l’émetteur |
+| `OAUTH_JWT_TIMESTAMP_CHECK_FAILED` | L’horloge du serveur ou du fournisseur est fausse |
+| `oidc_account_not_linked` | En mode manuel, aucun compte Canevif n’est associé à cette identité |
+
 ## Revenir à la version précédente
 
 1. Sauvegarder la base et noter l’empreinte de l’image en service.

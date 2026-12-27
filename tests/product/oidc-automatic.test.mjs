@@ -233,3 +233,30 @@ test('OIDC accounts retain private palette through a new session with the organi
   assert.equal((await call(palettePath, other.session, undefined, origin, pin)).status, 403);
   assert.deepEqual((await call(palettePath, other.session, undefined, origin, { 'X-Canevif-Account': other.data.user.id })).data, { colors: [], revision: 0 });
 });
+
+test('a refused sign-in tells the operator why, without repeating what the provider or the person wrote', async t => {
+  const lines = [];
+  t.mock.method(console, 'error', (...parts) => { lines.push(parts.join(' ')); });
+  const said = () => lines.splice(0);
+  const { begin, call } = await fixture(t);
+  assert.equal((await begin()).location, '/?oidc=complete');
+  assert.deepEqual(said(), []);
+
+  const past = Math.floor(Date.now() / 1000) - 3600;
+  assert.equal((await begin('Late', { ...claims, iat: past, exp: past + 60 })).location, '/?oidc=error');
+  assert.deepEqual(said(), ['Canevif sign-in, login: OAUTH_JWT_TIMESTAMP_CHECK_FAILED']);
+
+  for (const [answer, reason] of [['access_denied', 'access_denied'], [`${email} <refusé>`, 'provider_error']]) {
+    const { data, flow } = await call(login + 'start', undefined, {});
+    const state = new URL(data.authorizationUrl).searchParams.get('state');
+    assert.equal((await call(`${login}callback?${new URLSearchParams({ error: answer, error_description: email, state })}`, flow)).location, '/?oidc=error');
+    assert.deepEqual(said(), [`Canevif sign-in, login: ${reason}`]);
+  }
+  // Une adresse forgée, sans demande en cours, n’écrit rien.
+  assert.equal((await call(`${login}callback?${new URLSearchParams({ error: 'access_denied', state: 'x' })}`)).location, '/?oidc=error');
+  assert.deepEqual(said(), []);
+
+  const moved = await fixture(t, { metadata: { token_endpoint: 'https://127.0.0.1:4899/token' } });
+  assert.equal((await moved.call(login + 'start', undefined, {})).status, 503);
+  assert.deepEqual(said(), ['Canevif sign-in, provider discovery: oidc_endpoint_elsewhere']);
+});
