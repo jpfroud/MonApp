@@ -2,7 +2,7 @@
 
 **But.** Tâche T120. Réunir les lots 90 (suite), 92, 93, 94, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Second gel, contrôles en cours.
+**État.** Gelée sur `0567ef75`, second gel, contrôles en cours.
 
 ## Relecture de l’ensemble
 
