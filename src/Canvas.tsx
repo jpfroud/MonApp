@@ -230,14 +230,18 @@ const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 /** Une neige qui n’a pas pu se charger se redemande : à la fin d’une coupure, sinon après une demi-minute, cinq fois au plus. */
 const loadSnow = async (): Promise<typeof import('./snow/Snow')> => {
   for (let attempt = 1; ; attempt += 1) {
+    // Le réseau peut revenir pendant que cet essai échoue : le suivant part alors aussitôt.
+    let back = false;
+    const returned = () => { back = true; };
+    window.addEventListener('online', returned);
     try { return await import('./snow/Snow'); } catch {
       if (attempt > 5) return { default: () => null } as unknown as typeof import('./snow/Snow');
-      await new Promise<void>(resolve => {
+      if (!back) await new Promise<void>(resolve => {
         const again = () => { window.clearTimeout(timer); window.removeEventListener('online', again); resolve(); };
         const timer = window.setTimeout(again, 30_000);
         window.addEventListener('online', again);
       });
-    }
+    } finally { window.removeEventListener('online', returned); }
   }
 };
 const Snow = lazy(loadSnow);
@@ -10580,9 +10584,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const onOwnText = action.pressed && hitTest(action.pressed, true)?.id !== action.sourceId && hitTest(action.pressed)?.id === action.sourceId;
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
       // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
+      if (action.begunPrivate && click && action.fromPoint) return;
       if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
+        // Tiré pendant la manche, lâché après elle : la personne croit encore écrire pour elle seule, et cette note est vide.
+        if (action.begunPrivate) return;
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
           || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.

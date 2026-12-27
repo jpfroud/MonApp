@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { answer, button, card, pin, viewport, workshop } from './comment-support.mjs';
+import { answer, button, card, pin, screenPoint, viewport, workshop } from './comment-support.mjs';
 import { acknowledgePrivateMode, openFacilitation, grantByApi, presentTogether, registerByApi } from './support.mjs';
 import { canvasStage, enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 // « t » ouvrait le panneau Texte, l’espace posait un texte commun, et une lettre s’écrivait dans l’objet choisi.
-const phrase = ' tout le monde note trois points puis range ensemble';
+const phrase = ' chacun note trois points puis range ensemble';
 const scene = async (page, path) => (await (await page.request.get(path)).json()).objects.map(({ id, type, text }) => ({ id, type, text }));
 
 for (const [name, close] of [
@@ -47,6 +47,11 @@ test('la suite d’un commentaire fermé par une présentation revient avec son 
     const board = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
     const thread = await board.post(page, { text: 'Une idée par personne', position: { x: -60, y: 170 } });
     await board.open(page, other);
+    // Un post-it commun reste choisi : la suite ne doit pas s’y écrire, ni un « h » prendre le laser.
+    const place = await screenPoint(other, { x: -250, y: -125 });
+    await other.mouse.click(place.x, place.y);
+    await expect(other.locator('.canevif-canvas__selection-toolbar[data-positioned]')).toBeVisible();
+    const before = await scene(page, board.path);
     await pin(other, thread).click();
     await expect(answer(card(other))).toBeFocused();
     await other.keyboard.type('Début');
@@ -58,6 +63,8 @@ test('la suite d’un commentaire fermé par une présentation revient avec son 
     await expect(pin(other, thread)).toBeVisible();
     await pin(other, thread).click();
     await expect(answer(card(other))).toHaveValue('Début' + words);
+    expect(await scene(page, board.path)).toEqual(before);
+    await expect(button(other, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
   } finally { await context.close(); }
 });
 
@@ -112,4 +119,18 @@ test('« Texte non ajouté » ne se ferme que par un bouton : ni Échap, ni un c
     await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
     await expect(returned).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test('une lettre tenue sur un objet choisi reste un geste', async ({ page }) => {
+  const board = await workshop(page);
+  await board.open(page);
+  const place = await screenPoint(page, { x: -250, y: -125 });
+  await page.mouse.click(place.x, place.y);
+  await expect(page.locator('.canevif-canvas__selection-toolbar[data-positioned]')).toBeVisible();
+  // Le clavier répète la lettre avant que le geste soit reconnu.
+  await page.keyboard.down('x');
+  for (let count = 0; count < 6; count++) { await page.waitForTimeout(count ? 60 : 300); await page.keyboard.down('x'); }
+  await expect(page.getByTestId('canvas-object-preview')).toBeVisible();
+  await page.keyboard.up('x');
+  expect((await scene(page, board.path)).find(({ id }) => id === board.note.id).text).toBe(board.note.text);
 });
