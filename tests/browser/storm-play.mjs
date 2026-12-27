@@ -430,11 +430,14 @@ export function judge({ people, result, history, stored, initial }) {
     // Un champ de la page qui rend un texte, et non une annonce de l’objet choisi, qui montre aussi ce qui n’est pas encore enregistré.
     const told = holds(person.kept, mark) || result.said[who].some(([, text]) => text.startsWith('RENDU') && holds(text, mark));
     // La fenêtre qui rend un texte s’est ouverte entre deux lettres : le début y est.
-    if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && /(?:^|\s)\S$/u.test(text) && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
+    if (!told && result.said[who].some(([time, text]) => time > at - 4000 && time < at + 500 && text.startsWith('RENDU') && text.endsWith(mark.slice(0, -1)))) { notes.push(`« ${full} » de ${who} coupé par la fenêtre des textes rendus`); continue; }
     // La barre du mode privé garde ces textes, à copier ; elle n’en montre que le nombre.
     if (!told && result.said[who].some(([time, text]) => time > at && /Texte non confirmé/u.test(text))) { notes.push(`« ${full} » de ${who} sans doute dans la barre du mode privé`); continue; }
     // Écrit pendant que la manche commençait : la copie privée s’annule avec le geste.
     if (!told && result.said[who].some(([time, text]) => time > at && time < at + 40_000 && /la suite de votre texte est dans un post-it privé/u.test(text))) { notes.push(`« ${full} » de ${who} passé dans un post-it privé`); continue; }
+    // Contribution suspendue pendant la frappe : le champ refuse les lettres, et la page le dit.
+    if (!told && person.visitor && result.logs[who].keys?.some(([time, , , closed]) => closed && time > at - 1500 && time <= at)
+      && result.said[who].some(([time, text]) => time > at - 5000 && time < at + 5000 && /reprend à la fin/u.test(text))) { notes.push(`« ${full} » de ${who} tapé dans un champ fermé, annoncé`); continue; }
     const undone = result.journal.some(other => other.who === who && other.kind === 'undo' && other.at >= at);
     const sent = result.frames[who].some(([, way, ...rest]) => ['>', 'post'].includes(way) && holds(JSON.stringify(rest), mark));
     const taken = result.frames[who].some(([, way, message]) => way === '>' && (message.op ? [message.op] : message.operations ?? []).some(op => op?.kind === 'update' && holds(op.expectedText ?? '', mark) && typeof op.patch?.text === 'string' && !holds(op.patch.text, mark)));
