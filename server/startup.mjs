@@ -27,9 +27,9 @@ const listening = {
 export function startupFailure(error, port) {
   if (error?.syscall === 'listen' || error?.syscall === 'getaddrinfo') {
     // À plusieurs pods, un second port s’ouvre avant celui des pages.
-    const reason = error.syscall === 'listen' && port !== undefined && error.port !== port
+    const cause = error.syscall === 'listen' && port !== undefined && error.port !== port
       ? 'le port réservé aux autres pods ne s’ouvre pas. Vérifier CANEVIF_POD_PORT et CANEVIF_POD_IP.' : listening[error.code];
-    if (reason) return `Canevif ne démarre pas : ${reason} (${error.code}, ${error.address ?? error.hostname ?? 'adresse par défaut'}${error.port === undefined ? '' : `:${error.port}`})`;
+    if (cause) return `Canevif ne démarre pas : ${cause} (${error.code}, ${error.address ?? error.hostname ?? 'adresse par défaut'}${error.port === undefined ? '' : `:${error.port}`})`;
   }
   // Le message d’une panne de la base cite sa requête : sa trace suffit.
   if (error?.code === 'ERR_SQLITE_ERROR') return `Canevif ne démarre pas : ${errorName(error)}\n${error.stack.split('\n').filter(line => /^\s+at /u.test(line)).join('\n')}`;
