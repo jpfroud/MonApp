@@ -73,10 +73,10 @@ test('couper puis coller un passage garde son gras', async ({ page, browserName 
   // Le presse-papiers du Firefox d’essai ne garde que le texte, copie comprise : les deux gestes y partagent leurs données.
   const kept = browserName === 'firefox';
   const send = type => field(page).evaluate((area, name) => {
-    const clipboardData = new DataTransfer();
-    for (const [format, data] of window.keptClipboard ?? []) clipboardData.setData(format, data);
-    document.addEventListener(name, event => { window.keptClipboard = [...event.clipboardData.types].map(format => [format, event.clipboardData.getData(format)]); }, { once: true });
-    area.dispatchEvent(new ClipboardEvent(name, { clipboardData, bubbles: true, cancelable: true }));
+    window.keptClipboard ??= new DataTransfer();
+    const event = new Event(name, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: window.keptClipboard });
+    area.dispatchEvent(event);
   }, type);
   await (kept ? send('cut') : page.keyboard.press('ControlOrMeta+x'));
   await expect(field(page)).toHaveValue('Une claire');
