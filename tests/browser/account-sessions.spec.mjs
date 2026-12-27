@@ -113,13 +113,22 @@ test('a session renewed in another tab keeps the home, and a closed one forgets 
 test('a refused home whose session cannot be read again shows nothing of the account', async ({ page }) => {
   await registerByApi(page, 'Sylvie Partage');
   expect((await page.request.post('/api/boards', { data: { name: 'Titre confidentiel' } })).ok()).toBe(true);
+  const { organization } = await (await page.request.post('/api/organizations', { data: { name: 'Espace confidentiel' } })).json();
+  expect((await page.request.post(`/api/organizations/${organization.id}/spaces`, { data: { name: 'Salon confidentiel' } })).ok()).toBe(true);
   await page.goto('/');
+  const room = page.getByText('Salon confidentiel', { exact: true }).first();
+  await expect(room).toBeVisible();
   const title = page.getByText('Titre confidentiel', { exact: true }).first();
   await expect(title).toBeVisible();
-  await page.route('**/api/boards', route => route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Connectez-vous pour continuer.' } }));
+  const closed = { status: 401, json: { code: 'unauthorized', message: 'Connectez-vous pour continuer.' } };
+  let hidden = false;
+  await page.route('**/api/boards', route => { hidden = true; return route.fulfill(closed); });
+  await page.route('**/api/organizations', route => hidden ? route.fulfill(closed) : route.continue());
   await page.route('**/api/auth/me', route => route.fulfill({ status: 503, body: 'Service Unavailable' }));
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // Appris par une autre lecture que celle des espaces, sans revenir sur la fenêtre.
+  await page.evaluate(name => window.dispatchEvent(new Event(name)), 'canevif:account-unavailable');
   await expect(title).toHaveCount(0);
+  await expect(room).toHaveCount(0);
   await expect(page.getByRole('alert').first()).toBeVisible();
 });
 

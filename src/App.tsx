@@ -996,6 +996,7 @@ export default function App() {
     let retry = 0;
     let delay = 1000;
     let reading = false;
+    /** Interrompu dès que la session est connue ou que la personne demande l’écran de connexion : une seule issue. */
     const reads = new AbortController();
     function readSession() {
       if (reading || reads.signal.aborted || controller.signal.aborted) return;
@@ -1003,11 +1004,15 @@ export default function App() {
       window.clearTimeout(retry);
       void request<{ user: User | null }>('/auth/me', 'GET', undefined,
         AbortSignal.any([controller.signal, reads.signal, AbortSignal.timeout(8_000)]))
-        .then(result => { if (!reads.signal.aborted) void accept(result?.user ?? null, result?.user !== undefined); }, error => {
+        .then(result => {
+          if (reads.signal.aborted) return;
+          reads.abort();
+          void accept(result?.user ?? null, result?.user !== undefined);
+        }, error => {
           reading = false;
           if (reads.signal.aborted || controller.signal.aborted) return;
           // Sans réponse, rien ne dit que la session soit finie : la page de connexion le ferait croire.
-          if (once || error instanceof ApiRequestError && error.status < 500 && ![408, 429].includes(error.status)) { void accept(null, false); return; }
+          if (once || error instanceof ApiRequestError && error.status < 500 && ![408, 429].includes(error.status)) { reads.abort(); void accept(null, false); return; }
           setSessionUnread(count => count + 1);
           // Une salle entière perd le serveur ensemble : ses reprises se répartissent.
           retry = window.setTimeout(readSession, delay * (0.75 + Math.random() / 2));
@@ -1726,9 +1731,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       setSessionsTrigger(null);
       setArchiveTrigger(null);
       setInboxOpen(false);
+      setRoomMenu(null);
+      setCreation(null);
+      setDeparture(null);
+      // Refusée elle aussi, la liste des espaces et de leurs salons se vide.
+      refreshOrganizations();
     }
     setCardAction(null);
-  }, []);
+  }, [refreshOrganizations]);
   const sessionDoubts = useRef(0);
   /** Une session renouvelée dans un autre onglet fait échouer une lecture partie avant : elle se relit. Finie, la connexion se propose. */
   const doubtSession = useCallback(() => {
@@ -5612,6 +5622,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         .map(editor => [editor.objectId, noteEditorName(editor)]));
     }
   }, [noteEditorBadges, noteEditorSnapshot]);
+  /** Objets dont l’étiquette s’affichait à la dernière lecture : seul un changement de ceux-là vaut une relecture. */
+  const labelledObjects = useRef<ReadonlyMap<string, string>>(new Map());
+  useLayoutEffect(() => {
+    if (noteEditorLabels) labelledObjects.current = noteEditorLabels;
+  }, [noteEditorLabels]);
   async function changeNoteEditorBadges(ids: string[], show: boolean) {
     const connection = socket.current;
     const scope = sync.draftScope;
@@ -7147,7 +7162,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setStickyInformation(current => current?.id === objectId && current.type === editorObjectType
                 && (operation.patch.type === undefined || operation.patch.type === current.type) ? { ...current } : current);
             }
-          } else if (changesEditorContent) noteEditorBadgeChange.current?.(revision); // Une flèche ou une carte porte aussi son étiquette.
+          } else if (changesEditorContent && labelledObjects.current.has(objectId)) noteEditorBadgeChange.current?.(revision); // Une flèche ou une carte porte aussi son étiquette.
           if ((operation.kind !== 'update' || 'type' in operation.patch) && selectionContext.current.selectedIds.includes(objectId)) {
             connectionSelectionEpoch.current++;
           }

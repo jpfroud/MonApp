@@ -114,9 +114,9 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const covers = (object, [x, y]) => x > object.x - 10 && x < object.x + object.w + 10 && y > object.y - 10 && y < object.y + object.h + 10;
     const reachable = all.filter((object, index) => object.type === 'sticky' && inside(at(...middle(object))) && !all.slice(index + 1).some(above => covers(above, middle(object))));
     const target = reachable.length ? dice.pick(process.env.STORM_FOCUS === 'undo' ? reachable.slice(0, 2) : reachable) : undefined;
-    const hidden = await page.evaluate(() => window.storm.privately());
     /** Le journal date un geste de sa fin ; sa manche est celle qui durait à son début. */
     const began = Date.now() - start;
+    const hidden = await page.evaluate(() => window.storm.privately());
     // STORM_FOCUS=undo : annuler et rétablir sans cesse, chacun sur les objets de l’autre.
     const kind = dice.weigh(process.env.STORM_FOCUS === 'undo' ? { write: 24, move: 20, colour: 10, erase: 5, several: 5, undo: 24, redo: 16 } : { write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5, double: 5, several: 4, arrow: 4 });
     const mark = () => `${name[0].toLowerCase()}${++marks}`;
@@ -458,6 +458,8 @@ export function judge({ people, result, history, stored, initial }) {
     const stop = result.journal.find(other => other.kind === 'private-stop' && other.at > began)?.at;
     if (stop === undefined) continue;
     secrets++;
+    // La fin est tombée pendant la frappe : ce banc ne sait pas quelles lettres l’ont précédée. late-private-writing.test.mjs juge ce cas.
+    if (stop < at) notes.push(`« ${mark} » de ${who} écrit à cheval sur la fin de la manche (${began}, ${stop}, ${at} ms)`);
     for (const other of people) if (other.name !== who) {
       const leak = other.heard.find(([time, text]) => time < stop && holds(text, mark));
       if (leak) problems.push(`PRIVÉ : « ${mark} » de ${who} (${kind}, ${at} ms) reçu par ${other.name} à ${leak[0]} ms, avant la fin (${stop} ms)`);

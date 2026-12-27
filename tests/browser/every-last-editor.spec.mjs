@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button } from './comment-support.mjs';
-import { chooseContextCommand, openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { chooseContextCommand, openAtStartView, registerByApi, undoReady, writeAs } from './support.mjs';
 
 const line = (w, h) => ({ w, h, points: [{ x: 0, y: 0 }, { x: w, y: h }] });
 for (const [label, width, height] of [['ordinateur', 1440, 900], ['téléphone', 390, 844]]) {
@@ -87,10 +87,16 @@ test('une flèche supprimée puis remise ne garde pas l’étiquette que le tabl
   await choose();
   await button(bar, 'Afficher le dernier éditeur').click();
   await expect(button(bar, 'Masquer le dernier éditeur')).toBeVisible();
+  // Un objet sans étiquette ne fait pas relire celles des autres, qui s’effaceraient le temps de la réponse.
+  let reads = 0;
+  page.on('request', request => { if (request.url().includes('/note-last-editors')) reads += 1; });
+  await writeAs(page, board.id, { kind: 'create', object: { ...arrow, id: randomUUID(), y: 200 } });
+  await page.waitForTimeout(600);
+  expect(reads).toBe(0);
   await canvas.press('Delete');
   await undoReady(page);
   await canvas.press('ControlOrMeta+z');
-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(1);
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(2);
   await page.waitForTimeout(500);
   await choose();
   await expect(button(bar, 'Afficher le dernier éditeur')).toBeVisible();
