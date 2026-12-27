@@ -51,6 +51,13 @@ Le pilotage et le lot 91 l’avaient accepté pour la 1.0.1 : un seul commit sur
 - **Clavier et lecteur d’écran** : créer, écrire, déplacer, doubler et supprimer sans souris ; axe sur une vingtaine d’écrans.
 - **Pas joué** : le processus avec connecteurs dessinés à la souris, l’archivage, l’export pendant un atelier.
 
+## Contrôles
+
+- Parcours corrigés, sur le code final : 32 sur 32 sous Chromium, Firefox et WebKit. Dix parcours voisins, avant les retouches de la relecture : 75 sur 75, Chromium seul.
+- Suite produit sur PostgreSQL : 3 897 réussis sur 3 961, 58 ignorés, 6 échecs. Cinq sont les écarts attendus. Le sixième, `pod-trials`, a dépassé son délai (19,5 s) pendant la suite ; rejoué seul, il passe avec et sans ce lot.
+- Relecture indépendante : aucun bloquant ; le point important, une encre illisible sur une zone foncée en PowerPoint, est corrigé.
+- Pas de passe complète des parcours : à faire au dégel.
+
 ## Décisions prises en autonomie
 
 | Décision | Autre option | Raison | Pour revenir |
