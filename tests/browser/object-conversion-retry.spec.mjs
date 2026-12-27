@@ -26,7 +26,7 @@ async function convertTo(page, name, input) {
 const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
 
 async function expectTypes(page, names) {
-  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'la note');
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'le post-it');
   await openTypes(page, 'keyboard');
   for (const name of ['Post-it carré', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);

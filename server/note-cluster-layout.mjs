@@ -9,7 +9,7 @@ const parentAreaTypes = new Set(['sticky', 'text', 'frame', ...outlineObjectKind
 
 export function planNoteCluster(notes, options) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   const { frameId, title, parentArea } = requireRecord(options);
   const id = identifier(frameId);
@@ -29,14 +29,14 @@ export function planNoteCluster(notes, options) {
         throw invalid('Sélectionnez des objets visibles et autonomes ou des zones libres.');
       }
     } else if (note.type !== 'sticky' || note.groupId != null) {
-      throw invalid('Sélectionnez des notes hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it hors des groupes existants.');
     }
     const { id: noteId, x, y, w, h, locked } = boardObjectInput({
       id: note.id, type: note.type, x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }),
     });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(noteId)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
+    if (ids.has(noteId)) throw invalid('La zone et les post-it doivent avoir des identifiants distincts.');
     ids.add(noteId);
     positions.push({ id: noteId, x, y, parentId: note.frameParentId ?? null });
 

@@ -116,7 +116,7 @@ test('tourné d’un quart de tour, la flèche du clavier suit ce que l’on voi
   await board.undo();
   await expect.poll(added).toEqual([]);
   await board.select(middleOf(held));
-  await expect(page.getByRole('button', { name: 'Déverrouiller la note', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Déverrouiller le post-it', exact: true })).toBeVisible();
   await page.keyboard.press('Alt+Shift+ArrowDown');
   await page.waitForTimeout(300);
   expect(await added()).toEqual([]);

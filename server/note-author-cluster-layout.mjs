@@ -13,9 +13,9 @@ function nameKey(name) {
 
 function collectAuthors(notes, attributions) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
-  if (!(attributions instanceof Map)) throw invalid('Les attributions des notes sont invalides.');
+  if (!(attributions instanceof Map)) throw invalid('Les attributions des post-it sont invalides.');
   const ids = new Set();
   const active = new Map();
   const anonymous = { kind: 'anonymous', title: boardWord('anonymousAuthors'), members: [] };
@@ -23,12 +23,12 @@ function collectAuthors(notes, attributions) {
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky' || note.groupId != null) {
-      throw invalid('Sélectionnez des notes hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
+    if (ids.has(id)) throw invalid('Les identifiants des post-it doivent être distincts.');
     ids.add(id);
     const member = { id, x, y, w, h, parentId: note.frameParentId ?? null };
     const attribution = attributions.get(id);
@@ -48,7 +48,7 @@ function collectAuthors(notes, attributions) {
       }
       case 'anonymous': anonymous.members.push(member); break;
       case 'unknown': unknown.members.push(member); break;
-      default: throw invalid('L’attribution d’une note est invalide.');
+      default: throw invalid('L’attribution d’un post-it est invalide.');
     }
   }
   const groups = [...active.values()].sort((a, b) => compareClusterKeys(a.sortedName, b.sortedName) || compareClusterKeys(a.key, b.key));
@@ -95,7 +95,7 @@ export function planNoteAuthorClusters(notes, attributions, options) {
   const layouts = placeClusterFrames(nameGroups(classified.groups, publishNames), ({ ordinal }) => {
     const identity = createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex');
     const id = `author-cluster-${identity}`;
-    if (classified.ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
+    if (classified.ids.has(id)) throw invalid('La zone et les post-it doivent avoir des identifiants distincts.');
     return id;
   }, ({ title }) => title);
   for (const { frame, group, placements } of layouts) {

@@ -80,3 +80,10 @@ test('un import Mural en masse retrouve le salon à part, nommé dans l’autre 
     assert.equal(defaultDestinations(groups, [{ id: 'apart', name, people: 0 }]).get(''), 'apart');
   }
 });
+
+test('la remarque d’un diagramme de séquence n’est pas comptée comme une appréciation', () => {
+  speak('en');
+  const { summary } = prepareMermaidScene('sequenceDiagram\nparticipant A\nparticipant B\nA->>B: Hello\nNote over A: Idea');
+  assert.match(summary, /1 note\b/u);
+  assert.doesNotMatch(summary, /rating/u);
+});

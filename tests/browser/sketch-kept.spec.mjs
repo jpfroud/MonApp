@@ -162,10 +162,15 @@ test('annuler un croquis, ou l’enregistrer, ne laisse rien derrière lui', asy
   const { member, objects, open, draw, round, mine, close } = await atelier(browser, baseURL);
   try {
     await open();
+    // Rien n’est dessiné : rien ne retient la page. Un trait la retient.
+    const retained = () => member.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    expect(await retained()).toBe(false);
     await draw([200, 300], [700, 300]);
+    expect(await retained()).toBe(true);
     await button(tools(member), 'Annuler le croquis').click();
     await expect(tools(member)).toHaveCount(0);
     await expect(held(member)).toHaveCount(0);
+    expect(await retained()).toBe(false);
     await member.waitForTimeout(500);
     await open();
     await draw([200, 800], [700, 800]);

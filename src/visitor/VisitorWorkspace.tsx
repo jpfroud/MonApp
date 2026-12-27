@@ -173,6 +173,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const commentRetryUntil = useRef(0);
 
   const { tools, hiddenTools, setNotice, drafting } = editing;
+  /** Ce qu’un lecteur d’écran entend d’une commande au clavier ; `turn` fait redire le même texte. */
+  const [spoken, setSpoken] = useState<{ text: string; turn: number }>();
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
   /** Ce qui s’ajoute sans viser se pose autour du milieu de la vue, à côté de ce qui s’y trouve déjà. */
@@ -379,7 +381,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       ...(isReadable(selected) ? [{ group: t('Contenu'), label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
         run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
       ...(canViewImage(selected) ? [{ group: t('Contenu'), label: t('Voir en grand'), icon: <Expand size={16}/>, run: () => setViewedImageId(selected.id) }] : []),
-      ...(commentable ? [{ group: t('Contenu'), label: t('Commenter la note'), icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
+      ...(commentable ? [{ group: t('Contenu'), label: t('Commenter le post-it'), icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
       ...(linkable ? [{ group: t('Contenu'), label: t('Relier à un autre objet'), icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
       ...(connectorLine ? [{ group: t('Contenu'), label: t('Modifier le libellé'), icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
       ...(writable ? [
@@ -741,9 +743,10 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
-          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
+          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={text => setSpoken(current => ({ text, turn: (current?.turn ?? 0) + 1 }))} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{stage.shown.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
+        <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">{spoken && <span key={spoken.turn}>{spoken.text}</span>}</span>
         {!presenting && liveTimer()}
         {commenting && <div className="board-lens" role="status">{t('Commentaire')}
           <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}

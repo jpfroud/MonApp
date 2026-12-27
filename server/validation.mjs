@@ -607,7 +607,7 @@ export function boardObjectInput(input) {
   const { id, type, ...fields } = requireRecord(input);
   if (!objectTypes.has(type)) throw invalid('Type d’objet inconnu.');
   if (type !== 'card' && hasCardFields(fields)) throw invalid('Ces propriétés sont réservées aux cartes.');
-  if (type !== 'sticky' && Object.hasOwn(fields, 'tags')) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+  if (type !== 'sticky' && Object.hasOwn(fields, 'tags')) throw invalid('Les étiquettes sont réservées aux post-it.');
   if (type !== 'sticky' && Object.hasOwn(fields, 'stickySketch')) throw invalid('Les croquis sont réservés aux post-it.');
   if (type !== 'image' && Object.hasOwn(fields, 'imageAlt')) throw invalid('Le texte alternatif est réservé aux images.');
   if (type !== 'video' && Object.hasOwn(fields, 'attachmentId')) throw invalid('Cette référence est réservée aux objets vidéo.');
@@ -966,7 +966,7 @@ export function atomicUpdateOperations(input) {
     if (requireRecord(item).kind !== 'update') throw invalid('Seules les modifications d’objets sont autorisées dans une action groupée.');
     const operation = operationInput(item, true);
     if (operation.expectedImageAlt !== undefined) throw invalid('Une modification de texte alternatif porte sur une seule image à la fois.');
-    if (operation.expectedTags !== undefined && !operation.expectedFrameLayout?.stickyTags) throw invalid('Une modification d’étiquettes porte sur une seule note à la fois.');
+    if (operation.expectedTags !== undefined && !operation.expectedFrameLayout?.stickyTags) throw invalid('Une modification d’étiquettes porte sur un seul post-it à la fois.');
     if (operation.expectedCardDates !== undefined) throw invalid('Une modification de dates porte sur une seule carte à la fois.');
     if (operation.expectedCardDetails !== undefined) throw invalid('Une modification de description ou d’estimation porte sur une seule carte à la fois.');
     return operation;
@@ -1230,7 +1230,7 @@ function imageUrl(value) {
 }
 
 function tagsInput(value, { comparison = false, existing = [] } = {}) {
-  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Une note accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Un post-it accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
   const tags = new Map();
   for (const input of value) {
     const label = stickyTagLabel(input, comparison || existing.includes(input));

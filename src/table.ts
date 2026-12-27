@@ -341,7 +341,7 @@ export async function tableFromCsv(file: File, center: Point): Promise<BoardObje
 
 export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'>[], center: Point): BoardObject {
   if (!notes.length || notes.length >= tableCapacity.rows) {
-    throw new Error(t('Sélectionnez entre 1 et {count} notes par grille.', { count: tableCapacity.rows - 1 }));
+    throw new Error(t('Sélectionnez entre 1 et {count} post-it par grille.', { count: tableCapacity.rows - 1 }));
   }
   const includeTags = notes.some(note => note.tags?.length);
   const rows = [includeTags ? [t('Post-it'), t('Étiquettes')] : [t('Post-it')]];

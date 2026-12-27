@@ -5,7 +5,7 @@ import { t } from '../i18n/text.ts';
 
 export const hiddenStepLabel = t('Étape masquée');
 /** Le serveur pose ce nom sur le rideau qu’il envoie à la place d’une étape masquée. Une zone que quelqu’un nomme ainsi garde son titre. */
-export const readHiddenSteps = (objects: BoardObject[]) => hiddenStepLabel === writtenLabel ? objects
+export const readHiddenSteps = <T extends Pick<BoardObject, 'id' | 'text'>>(objects: T[]) => hiddenStepLabel === writtenLabel ? objects
   : objects.map(object => object.text === writtenLabel && /^_step-\d+$/u.test(object.id) ? { ...object, text: hiddenStepLabel } : object);
 
 const untitled: Partial<Record<BoardObject['type'], string>> = { frame: t('Zone sans titre'), text: t('Paragraphe sans texte'), sticky: t('Post-it sans texte'),

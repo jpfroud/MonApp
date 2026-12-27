@@ -46,8 +46,8 @@ export function SuspendDialog({ members, organization, accountId, restoreFocus, 
         : t('Cette personne perd tout de suite l’accès à «\u00a0{name}\u00a0», même avec un lien d’invitation. Ses autres espaces et tableaux personnels ne changent pas.', { name: organization.name })}</li>
       {owned > 0 && <li>{several ? t('Leurs tableaux ne sont ni effacés ni transmis. Les autres membres y gardent leur accès.') : t('Ses tableaux ne sont ni effacés ni transmis. Les autres membres y gardent leur accès.')}</li>}
       <li>{several ? t('En réactivant, vous rendrez leurs salons et tableaux encore présents.') : t('En réactivant, vous rendrez ses salons et tableaux encore présents.')}</li>
-      <li>{owned > 0 ? t('Ne reviendront pas\u00a0: le rôle d’administrateur, les notes privées non révélées, les demandes d’accès, les favoris, et les liens et jetons ouverts sur les tableaux possédés.')
-        : t('Ne reviendront pas\u00a0: le rôle d’administrateur, les notes privées non révélées, les demandes d’accès, les favoris.')}</li>
+      <li>{owned > 0 ? t('Ne reviendront pas\u00a0: le rôle d’administrateur, les post-it privés non révélés, les demandes d’accès, les favoris, et les liens et jetons ouverts sur les tableaux possédés.')
+        : t('Ne reviendront pas\u00a0: le rôle d’administrateur, les post-it privés non révélés, les demandes d’accès, les favoris.')}</li>
     </ul>
     <Feedback error={action.error}/>
     <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{t('Annuler')}</button>

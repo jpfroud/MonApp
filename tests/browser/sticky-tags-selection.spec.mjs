@@ -135,8 +135,8 @@ test('a note with twenty tags prevents partial additions, and one locked note pr
   await page.keyboard.press('Escape');
   const secondCanvas = await open(page, board);
   await select(page, secondCanvas, second);
-  await button(page, 'Verrouiller la note').click();
-  await expect(button(page, 'Déverrouiller la note')).toBeVisible();
+  await button(page, 'Verrouiller le post-it').click();
+  await expect(button(page, 'Déverrouiller le post-it')).toBeVisible();
   const lockedCanvas = await open(page, board);
   await select(page, lockedCanvas, first, second);
   await expect(button(page, label)).toHaveCount(0);

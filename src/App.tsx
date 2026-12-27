@@ -5476,7 +5476,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Rouvrez le tableau en direct pour rétablir le texte.'));
     }
     if (sync.pendingByObject.has(input.objectId)) {
-      throw new Error(t('La note a changé depuis cette comparaison. Recalculez la comparaison.'));
+      throw new Error(t('Le post-it a changé depuis cette comparaison. Recalculez la comparaison.'));
     }
     await request<{ revision: number }>(`/boards/${encodeURIComponent(board.id)}/versions/${encodeURIComponent(versionId)}`, 'PATCH',
       { ...input, draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
@@ -5528,6 +5528,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const branchReturns = useRef(new Map<string, BranchPlaces>());
   const returnBranch = useRef<(operationId: string) => void>(() => {});
   const [refusedText, setRefusedText] = useState<{ texts: string[]; reason: string }>();
+  const refusedTextShown = useRef(false);
+  refusedTextShown.current = Boolean(refusedText);
   /** Outil retiré entre-temps, hors ligne par exemple : l’objet ne reste pas, le texte saisi revient à son auteur. */
   const returnRefusedText = useCallback((operations: readonly BoardOperation[], reason: string, finish: () => void, code?: string) => {
     const created = new Map(operations.flatMap(op => op.kind === 'create' ? [[op.object.id, op] as const] : []));
@@ -5832,11 +5834,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 || filesOnTheirWay.current ||
     noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
+  /** Croquis refermés par leur auteur, enregistrés ou déjà repris : leurs traits n’ont plus à être gardés. */
+  const endedSketches = useRef(new WeakSet<object>());
+  /** Dernier croquis où l’on a dessiné. */
+  const drawnSketch = useRef<object>(undefined);
+  const hasSketch = useCallback(() => Boolean(drawnSketch.current && !endedSketches.current.has(drawnSketch.current)), []);
   /** File des commandes, pour ce qui la précède dans ce composant. */
   const commandQueue = useRef<CommandQueue>(undefined);
   /** Travail que la page perdrait en s’en allant, dit à la personne ; rien si tout est enregistré. */
   const [leaveSent, setLeaveSent] = useState(false);
   const leaveObstacle = useCallback(() => {
+    if (!sync.terminal && hasSketch()) return t('Terminez ou annulez votre croquis avant de quitter le tableau.');
     if (!hasLocalWork() && !commandQueue.current?.size) return undefined;
     if (hasConnectorStepWork()) return t('Confirmez la commande de connecteur avant de quitter le tableau.');
     if (hasRichTextWork()) return cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? t('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.')
@@ -5845,7 +5853,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (heldImagesRef.current) return t('Des objets attendent d’être posés. Posez-les ou abandonnez-les avant de quitter le tableau.');
     return hasPresenterDraft() ? t('Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.')
       : t('Attendez la synchronisation des modifications avant de quitter le tableau.');
-  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, privateLeaveNotice]);
+  }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, privateLeaveNotice, sync]);
   const canLeave = useCallback(() => {
     const obstacle = leaveObstacle();
     if (obstacle) setNotice(obstacle);
@@ -5861,14 +5869,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!heldImagesRef.current && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current
+      if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current
         && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, registerLeaveGuard, sync]);
+  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
@@ -9483,8 +9491,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice(said);
     return place;
   };
-  /** Croquis refermés par leur auteur, ou enregistrés : leurs traits n’ont pas à être gardés. */
-  const endedSketches = useRef(new WeakSet<object>());
   const sketchSaves = useRef(new WeakMap<object, Promise<unknown>>());
   /** Le croquis s’est refermé seul : ses traits deviennent des dessins privés pendant une manche, sinon la page les garde pour leur auteur. */
   const leftSketch = useRef<(source: { note: BoardObject }, strokes: StickySketch) => void>(() => {});
@@ -9492,10 +9498,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (endedSketches.current.has(source)) return;
     // Enregistrement en route : seule sa réponse dit si les traits sont sur le tableau.
     await sketchSaves.current.get(source);
-    if (endedSketches.current.has(source) || sync.terminal) return;
+    if (endedSketches.current.has(source)) return;
     endedSketches.current.add(source);
     const drawings = strokesAsDrawings(source.note, source.note.stickySketch ?? [], strokes);
     if (!drawings.length) return;
+    // Accès retiré : la page se ferme, elle dit au moins ce qui manque.
+    if (sync.terminal) { setLostChanges(lostChangesNotice); return; }
     if (!sync.privateRound) { setHeldImages(held => holdImages(held, drawings)); return; }
     setNotice(t('Le mode privé a commencé : les traits de votre croquis sont devenus des dessins privés.'));
     const left = Math.min(...drawings.map(({ x }) => x)), top = Math.min(...drawings.map(({ y }) => y));
@@ -12990,7 +12998,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!canEdit || !scope || !sync.writeAllowed || status !== 'live' || presenting || navigationFrame ||
       noteClusterIds.some(id => sync.pendingByObject.has(id))) {
-      throw new Error(t('Attendez la synchronisation des notes sélectionnées.'));
+      throw new Error(t('Attendez la synchronisation des post-it sélectionnés.'));
     }
     return scope;
   }
@@ -13239,7 +13247,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function createStickyBatch(submission: StickyBatchSubmission) {
     const count = submission.mode === 'lines' ? submission.notes.length : submission.layout.cells.length;
     if (!stickyBatchModule || !canEdit || presenting || !count) {
-      throw new Error(t('Le tableau doit être ouvert en édition pour ajouter des notes.'));
+      throw new Error(t('Le tableau doit être ouvert en édition pour ajouter des post-it.'));
     }
     const center = getViewCenter();
     const { made: { bounds, objects: newNotes } } = landing.land(center, at => submission.mode === 'lines'
@@ -13249,8 +13257,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     await new Promise<void>((resolve, reject) => {
       if (!enqueueOperations(operations, true, {
         accept: () => resolve(),
-        reject: message => reject(new Error(message || t('Les notes n’ont pas pu être ajoutées.'))),
-      })) reject(new Error(t('Le tableau n’est pas prêt à recevoir les notes. Réessayez après la synchronisation.')));
+        reject: message => reject(new Error(message || t('Les post-it n’ont pas pu être ajoutés.'))),
+      })) reject(new Error(t('Le tableau n’est pas prêt à recevoir les post-it. Réessayez après la synchronisation.')));
       else {
         resumeNavigation();
         onSelection(newNotes.map(note => note.id));
@@ -13258,7 +13266,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
       }
     });
-    setNotice(plural(count, 'Note créée.', '{count} notes créées.', { count }));
+    setNotice(plural(count, 'Post-it créé.', '{count} post-it créés.', { count }));
   }
 
   /** « Ajouter 10 post-it » de la fenêtre Actions : un seul enregistrement, donc une seule annulation. */
@@ -13550,7 +13558,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       follower = previous;
     } else {
       if (previous?.scope === scope && !previous.receipt) {
-        return unavailable(t('Retrouvez la note suivante de la tentative précédente avant d’en ajouter une autre.'));
+        return unavailable(t('Retrouvez le post-it suivant de la tentative précédente avant d’en ajouter un autre.'));
       }
       const index = area.gridArea.noteIds.indexOf(sourceId);
       if (index < 0 || area.locked || source.locked || linkedCopyIds.has(sourceId)) return unavailable(t('La zone ou le post-it est indisponible.'));
@@ -13583,7 +13591,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const planned = follower.plan.notes.find(item => item.id === follower.noteId)?.create;
         if (follower.order === undefined && planned
           && JSON.stringify(gridNoteAppearance(planned)) !== JSON.stringify(gridNoteAppearance(nextNoteAppearance(saved)))) {
-          throw new Error(t('L’apparence du post-it a changé. Reprenez l’enchaînement depuis cette note.'));
+          throw new Error(t('L’apparence du post-it a changé. Reprenez l’enchaînement depuis ce post-it.'));
         }
         if (gridAreaWriting.current) throw new Error(t('Attendez la confirmation de la zone, puis réessayez.'));
         const order = follower.order ??= ++sync.historyOrder;
@@ -13596,13 +13604,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (gridAreaScope() === scope && (code === 'grid_area_changed' || code === 'object_locked')) release();
           if (error instanceof Error && error.message === gridNoteAppearanceUnavailable) throw error;
           if (!(error instanceof ApiRequestError) || error.status >= 500) {
-            throw new Error(t('La création de la note suivante reste à confirmer. Réessayez depuis cette note pour la retrouver.'));
+            throw new Error(t('La création du post-it suivant reste à confirmer. Réessayez depuis ce post-it pour le retrouver.'));
           }
           throw error;
         }
         if (pending.get(sourceId) !== follower || sync.draftScope !== scope || !sync.writeAllowed || sync.terminal) return undefined;
         if (receipt.id !== follower.requestId || receipt.noteChange?.id !== follower.noteId || receipt.noteChange.kind !== 'create') {
-          throw new Error(t('La création de la note suivante n’a pas pu être confirmée.'));
+          throw new Error(t('La création du post-it suivant n’a pas pu être confirmée.'));
         }
         follower.receipt = receipt;
         recordGridAreaHistory(receipt, scope, order);
@@ -13637,7 +13645,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const note = confirmedNote();
       if (!note) {
         release();
-        throw new Error(t('La note suivante est confirmée. Ouvrez-la dans la grille si elle est encore disponible.'));
+        throw new Error(t('Le post-it suivant est confirmé. Ouvrez-le dans la grille s’il est encore disponible.'));
       }
       return { note, revision: lastRevision, consume: () => {
         const valid = confirmedNote() !== undefined;
@@ -13876,6 +13884,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (sync.tableFieldEdits && status === 'live' && awaitsCreation(sync, id)) await objectSettled(sync, id);
         return sync.tableFieldEdits && status === 'live' ? currentTableFields(id) : undefined;
       };
+      // Refusée puis reprise : l’écriture suivante, encore en route, montrerait ce texte comme s’il était déjà enregistré.
+      for (let turn = 0; attempts < 3 && turn < 4 && sync.pendingByObject.has(id); turn += 1) await objectSettled(sync, id);
+      if (attempts < 3 && sync.pendingByObject.has(id)) return refuse(t('Attendez la synchronisation du tableau, puis réessayez.'));
       let state = await readFields();
       // Un tableau garni part d’un bloc avec ses objets : leurs envois en cours passent d’abord, une annulation toute fraîche comprise.
       const underWay = () => { const units = tableUnits(id); const links = linkedToCells(id);
@@ -13999,10 +14010,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const place = base === undefined || table?.type !== 'table' ? origin : followCell(parseTableText(base), parseTableText(table.text ?? ''), origin);
       const ids = selectionContext.current.selectedIds;
       // Le texte refusé revient dans sa cellule ; si elle n’est plus là, le message le rend.
-      // Un autre texte refusé, encore à corriger, garde sa cellule.
+      // Deux textes à rendre ne tiennent pas dans une cellule : ouvrir la fenêtre viderait celle qui attend. Ils y vont ensemble.
       const waiting = latestOpenedCells.current;
       const free = waiting?.refused === undefined || waiting.anchor.row === place?.row && waiting.anchor.column === place?.column;
-      if (edits.length === 1 && text && free && place && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
+      if (edits.length === 1 && text && free && !refusedTextShown.current && place && table?.type === 'table' && !table.locked && ids.length === 1 && ids[0] === id
         && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.some(cell => cell.row === place.row && cell.column === place.column)) {
         const { row, column } = place;
         // La cellule se rouvre sur le contenu enregistré : sinon la correction se comparerait au texte refusé et passerait pour un conflit.
@@ -14011,8 +14022,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         latestOpenedCells.current = { id, anchor: { row, column }, focus: { row, column }, refused: text };
         setOpenedCells(latestOpenedCells.current);
         setNotice(t('{message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.', { message }));
-      } else if (held && edits.some(edit => edit.text.trim())) returnTypedText(edits.map(edit => edit.text).filter(value => value.trim()).join('\n'), message);
-      else setNotice(edits.length === 1 && text ? t('{message} Texte non enregistré : « {text} »', { message, text }) : message);
+      } else if ((held || edits.length === 1) && edits.some(edit => edit.text.trim())) {
+        if (waiting?.refused?.trim()) {
+          returnTypedText(waiting.refused, message);
+          const { refused: _given, ...cells } = waiting;
+          latestOpenedCells.current = cells;
+          setOpenedCells(cells);
+        }
+        returnTypedText(edits.map(edit => edit.text).filter(value => value.trim()).join('\n'), message);
+      } else setNotice(message);
     });
     return kept;
   }
@@ -19276,7 +19294,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (noteLockRequest.current) return;
     const transport = facilitating ? selectedLockTransport : editorUnlockTransport;
-    if (!transport) { setNotice(target.type === 'sticky' ? t('Reconnectez-vous pour vérifier le verrou de la note.')
+    if (!transport) { setNotice(target.type === 'sticky' ? t('Reconnectez-vous pour vérifier le verrou du post-it.')
       : target.type === 'text' ? t('Reconnectez-vous pour vérifier le verrou du texte.') : t('Reconnectez-vous pour vérifier le verrou de la forme.')); return; }
     const controller = new AbortController();
     noteLockRequest.current = controller;
@@ -20301,7 +20319,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const placeableTarget = toolbarNote && canPlaceNote && !toolbarNote.locked && !toolbarNote.groupId ? toolbarNote : nativeMoveTarget;
   const toolbarMoveTarget = placeableTarget ?? (lockTarget && !lockTarget.locked && !isConnectionLine(lockTarget) ? lockTarget
     : formatGroup?.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? formatGroup?.[0]);
-  const selectionMenuLabel = toolbarNote ? t('Plus d’actions pour la note') : t('Plus d’actions pour la sélection');
+  const selectionMenuLabel = toolbarNote ? t('Plus d’actions pour le post-it') : t('Plus d’actions pour la sélection');
   const focusToolbarNote = selectedIds.length === 1 && selected?.type === 'sticky' ? selected : undefined;
   const selectedReactionCounts = focusToolbarNote && stickyReactionCounts.get(focusToolbarNote.id);
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
@@ -20447,9 +20465,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const types = [...(appearance ? stickyFormatChoices([note], gridManaged, ([patch]) => changeStickyAppearance(note, patch)) : []), ...conversionChoices(note)];
     return <>
       <TextControls objectId={note.id} whole={wholeLabel(note)}
-        size={<><FontSizeControl label={t('Taille du texte de la note')} value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>
+        size={<><FontSizeControl label={t('Taille du texte du post-it')} value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>
           {note.fontSize !== undefined && canvasModule.stickyLabelOverflows(note, scene.richTextFormats?.get(note.id))
-            && <BarAction label={t('Taille automatique')} text={t('Taille automatique')} icon={<Shrink size={17} aria-hidden="true"/>} hint={t('Le texte dépasse de la note')} run={() => updateObject({ fontSize: null })}/>}</>}
+            && <BarAction label={t('Taille automatique')} text={t('Taille automatique')} icon={<Shrink size={17} aria-hidden="true"/>} hint={t('Le texte dépasse du post-it')} run={() => updateObject({ fontSize: null })}/>}</>}
         align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>
       <BarGroup>
         {appearance && <BarAction label={t('Bordure du post-it')} icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} toggles busy={pending}
@@ -20933,7 +20951,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
       {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id}
-        label={selectedIds.length > 1 ? t('Déplacer la sélection') : toolbarMoveTarget.type === 'sticky' ? t('Déplacer la note') : t('Déplacer l’objet')}
+        label={selectedIds.length > 1 ? t('Déplacer la sélection') : toolbarMoveTarget.type === 'sticky' ? t('Déplacer le post-it') : t('Déplacer l’objet')}
         run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
       {lock}
     </BarGroup>;
@@ -21450,7 +21468,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           && { label: t('Intégrer le tableau en direct'), opensDialog: true, run: () => setDialog('live-embed') },
         boardOwner && status === 'live' && { label: t('Jetons de lecture API'), opensDialog: true, run: () => setDialog('read-grants') },
         allowBoardNoteGrants && boardOwner && status === 'live'
-          && { label: t('Jetons de création de notes'), opensDialog: true, run: () => setDialog('note-grants') },
+          && { label: t('Jetons de création de post-it'), opensDialog: true, run: () => setDialog('note-grants') },
         Boolean(board.organizationId) && { label: t('Classification du tableau'), opensDialog: true, run: () => setDialog('classification') },
         boardOwner && { label: board.spaceId ? t('Déplacer vers un autre salon') : t('Déplacer vers un salon'), opensDialog: true, run: () => setDialog('space-move') },
       ]] },
@@ -21956,7 +21974,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, replacesText: canvasSketchScope.replacesText, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
-            finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch, left: strokes => leftSketch.current(canvasSketchScope, strokes),
+            finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch, left: strokes => leftSketch.current(canvasSketchScope, strokes), touched: () => { drawnSketch.current = canvasSketchScope; },
           } : undefined}
           getStickySizeForDoubleClick={getStickySizeForDoubleClick}
           canReuseStickyPaper={() => !cursorChatPrivate.current && !!selectionReplicationAccess()}
@@ -22371,7 +22389,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/>{' '}{t('Synthétiser la sélection')}</button>}
             {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
-              <Icon name="boards" size={15}/>{' '}{t('Créer une grille à partir des notes')}</button>}
+              <Icon name="boards" size={15}/>{' '}{t('Créer une grille à partir des post-it')}</button>}
             {canCreateGridFromSelection && <button type="button" className="button button-secondary" onClick={() => addGridArea(gridSourceIds)}>
               <Icon name="boards" size={15}/>{' '}{t('Créer une zone en grille avec la sélection')}</button>}
           </> : null} stickyTags={selected?.type === 'sticky' ? <StickyTags key={`tags:${selected.id}`} tags={selected.tags ?? []} colors={tagColors} limit={noteTagLimit} canEdit={canEdit && !selected.locked} available={boardTagLabels}
@@ -22771,7 +22789,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         else openStickySketch(id);
       }}/>}
     {sketchSession && <Dialog title={t('Croquis du post-it')} icon="edit" onClose={() => { endedSketches.current.add(sketchSession); closeStickySketch(); }} dismissible={!stickySketchSaving}>
-      <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} left={strokes => leftSketch.current(sketchSession, strokes)}
+      <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} left={strokes => leftSketch.current(sketchSession, strokes)} touched={() => { drawnSketch.current = sketchSession; }}
         close={() => { endedSketches.current.add(sketchSession); closeStickySketch(); }}/>
     </Dialog>}
     {dialog === 'sticky-batch' && editorRole && !accessLost && !loggingOut && !presenting &&
@@ -22792,7 +22810,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               : dialog === 'board-drawio' ? t('Chargement de l’insertion Draw.io…') : t('Chargement de l’import Mermaid…')}</p>}
       </Dialog>}
     {dialog === 'note-cluster' && editorRole && !accessLost && !loggingOut && !presenting &&
-      <Dialog title={parentArea?.outline ? t('Ajouter au plan de présentation') : parentArea ? t('Créer une zone autour de la sélection') : t('Regrouper des notes')}
+      <Dialog title={parentArea?.outline ? t('Ajouter au plan de présentation') : parentArea ? t('Créer une zone autour de la sélection') : t('Regrouper des post-it')}
         icon={parentArea?.outline ? 'layers' : 'frame'} restoreFocus={noteClusterOrigin.current} dismissible={!noteClusterBusy} onClose={() => setDialog(null)}>
         {NoteClusterDialog ? <NoteClusterDialog noteCount={noteClusterIds.length} initialMode={noteClusterMode}
           parentArea={!!parentArea} addToOutline={!!parentArea?.outline} includesFrames={parentArea?.roots.some(root => root.type === 'frame')}
@@ -22975,7 +22993,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <BoardReadGrants boardId={board.id} accountId={user.id} request={request}/>
       </Dialog>}
     {dialog === 'note-grants' && allowBoardNoteGrants && board.role === 'owner' && status === 'live' && !loggingOut &&
-      <Dialog title={t('Jetons de création de notes')} icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <Dialog title={t('Jetons de création de post-it')} icon="link" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
         <BoardReadGrants boardId={board.id} accountId={user.id} request={request} scope="notes"/>
       </Dialog>}
     {dialog === 'card-table' && <Dialog title={t('Table des cartes')} icon="boards" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
@@ -23030,7 +23048,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {StageView ? <StageView key={stageFrame.id} boardId={board.id} frameId={stageFrame.id} frameTitle={stageFrame.text} userId={user.id}
         draftScope={canEdit && status === 'live' ? sync.draftScope : undefined} drafts={stageDrafts.current} request={request} onReveal={count => {
           setDialog(null);
-          setNotice(plural(count, 'Une note révélée.', '{count} notes révélées.', { count }));
+          setNotice(plural(count, 'Un post-it révélé.', '{count} post-it révélés.', { count }));
         }}/> : stageLoadError ? <p className="form-error" role="alert">{t('La préparation n’a pas pu être chargée. Rechargez le tableau pour réessayer.')}</p>
           : <p role="status">{t('Chargement de la préparation…')}</p>}
     </Dialog>}
@@ -23089,7 +23107,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: t('Zone en grille'), action: () => { closeToBoard(() => setDialog(null)); poseTable('grid', undefined, true); } }] : []),
       ...(canClusterNotes ? [{ icon: 'frame' as const, label: t('Regrouper dans une zone'), action: () => openSettledCluster('notes') }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: t('Synthétiser la sélection'), action: () => openNoteSummary() }] : []),
-      ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: t('Créer une grille à partir des notes'), action: createTableFromNotes }] : []),
+      ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: t('Créer une grille à partir des post-it'), action: createTableFromNotes }] : []),
       ]),
       ...actionGroup('Créer', [
       ...(canEdit && offered('mindMaps') ? [{ icon: 'connector' as const, label: t('Créer une carte mentale'), action: () => addMindMap(getViewCenter()) }] : []),
@@ -23100,7 +23118,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { icon: 'boards', label: t('Table des cartes'), action: () => openCardTable() },
       { icon: 'settings', label: t('Apparence du tableau'), action: () => setDialog('appearance') },
       ...(board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: t('Jetons de lecture API'), action: () => setDialog('read-grants') }] : []),
-      ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: t('Jetons de création de notes'), action: () => setDialog('note-grants') }] : []),
+      ...(allowBoardNoteGrants && board.role === 'owner' && status === 'live' ? [{ icon: 'link' as const, label: t('Jetons de création de post-it'), action: () => setDialog('note-grants') }] : []),
       { icon: 'bell', label: t('Notifications du tableau'), action: () => setDialog('comment-preferences') },
       ]),
       ...actionGroup('Ranger', [

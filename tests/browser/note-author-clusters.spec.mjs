@@ -77,8 +77,8 @@ test('separates two active homonyms and publishes neutral author titles unless t
 
     await owner.getByTestId('board-canvas').press('Control+a');
     await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
-    const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-    await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par auteur' });
+    const dialog = owner.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
+    await dialog.getByRole('combobox', { name: 'Répartition des post-it', exact: true }).selectOption({ label: 'Par auteur' });
     const publish = dialog.getByRole('checkbox', { name: 'Inscrire les noms dans les titres', exact: true });
     const confirm = button(dialog, 'Créer les zones');
     const preview = dialog.getByRole('region', { name: 'Aperçu des zones par auteur', exact: true });

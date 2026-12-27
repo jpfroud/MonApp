@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
-const title = 'Jetons de création de notes';
+const title = 'Jetons de création de post-it';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 
@@ -34,7 +34,7 @@ test('a script publishes one live note after the owner delegates creation and st
     const label = 'Collecteur de recette';
     await dialog.getByRole('textbox', { name: 'Nom du jeton', exact: true }).fill(label);
     await button(dialog, 'Créer le jeton').click();
-    const output = dialog.getByRole('textbox', { name: 'Jeton de création de notes', exact: true });
+    const output = dialog.getByRole('textbox', { name: 'Jeton de création de post-it', exact: true });
     await expect(output).toBeFocused();
     const token = await output.inputValue();
     expect(/^canevif_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
@@ -93,7 +93,7 @@ test('explicit note management edits and removes the script note live while pres
     await permission.selectOption('manage-created');
     await dialog.getByRole('textbox', { name: 'Nom du jeton', exact: true }).fill('Gestion temporaire');
     await button(dialog, 'Créer le jeton').click();
-    const output = dialog.getByRole('textbox', { name: 'Jeton de création de notes', exact: true });
+    const output = dialog.getByRole('textbox', { name: 'Jeton de création de post-it', exact: true });
     await expect(output).toBeFocused();
     const token = await output.inputValue();
     const endpoint = new URL('/api/v1/boards/' + board.id + '/sticky-notes', baseURL);

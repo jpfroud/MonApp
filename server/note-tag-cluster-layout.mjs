@@ -11,7 +11,7 @@ const maximumOperations = 200;
 
 function canonicalTags(value) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Une note accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Un post-it accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
   const tags = new Map();
   for (const rawLabel of value) {
     // Some older notes have a valid icon-only label. Keep those labels when organizing existing notes.
@@ -25,7 +25,7 @@ function canonicalTags(value) {
 
 function groupByTag(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   const groups = new Map();
   const ids = new Set();
@@ -33,12 +33,12 @@ function groupByTag(notes) {
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky' || note.groupId != null) {
-      throw invalid('Sélectionnez des notes hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
+    if (ids.has(id)) throw invalid('Les identifiants des post-it doivent être distincts.');
     ids.add(id);
     const tags = canonicalTags(note.tags);
     const entries = tags.length ? tags : [[null, boardWord('noTag')]];
@@ -52,7 +52,7 @@ function groupByTag(notes) {
     }
   }
   if (groups.size - Number(groups.has(null)) > maximumTags) {
-    throw invalid(phrase('Sélectionnez des notes portant au maximum {max} étiquettes distinctes.', { max: maximumTags }));
+    throw invalid(phrase('Sélectionnez des post-it portant au maximum {max} étiquettes distinctes.', { max: maximumTags }));
   }
   if (memberships + groups.size > maximumOperations) {
     throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
@@ -71,7 +71,7 @@ export function planNoteTagClusters(notes, options) {
   const grouped = groupByTag(notes);
   function reserve(prefix, key) {
     const id = `${prefix}-${createHash('sha256').update(JSON.stringify(key)).digest('hex')}`;
-    if (grouped.ids.has(id)) throw invalid('Les zones, les notes et les copies doivent avoir des identifiants distincts.');
+    if (grouped.ids.has(id)) throw invalid('Les zones, les post-it et les copies doivent avoir des identifiants distincts.');
     grouped.ids.add(id);
     return id;
   }

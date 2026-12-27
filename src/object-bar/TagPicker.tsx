@@ -215,7 +215,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 
-  return <section className="tag-picker" aria-label={several ? t('Étiquettes de la sélection') : t('Étiquettes de la note')} aria-busy={pending || undefined}>
+  return <section className="tag-picker" aria-label={several ? t('Étiquettes de la sélection') : t('Étiquettes du post-it')} aria-busy={pending || undefined}>
     <TagForm focus={returning.current} draft={draft} colors={colors} label={t('Nouvelle étiquette')} adds
       disabled={!typed || created !== undefined && refusesCreation} change={setDraft} submit={submit}/>
     {(shown.length > 0 || created) && <div className="tag-picker__list" role="group" aria-label={t('Étiquettes')} onKeyDown={navigateChoiceGrid}>

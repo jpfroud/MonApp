@@ -382,12 +382,10 @@ Il n’est pas utile de les signaler.
 
 **Un contenu se perd**
 
-- **Croquis en cours sur un post-it quand le mode privé commence** : les traits pas encore enregistrés sont perdus. *En attendant* : enregistrer le croquis avant de lancer le mode privé.
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 
 - **Réseau très lent, tableau de cellules neuf** : si sa création met plus de huit secondes à arriver, la première case peut se rouvrir avec un message. Le texte est gardé.
-- **Cellule modifiée par deux personnes à la fois** : si la vôtre est refusée après que vous l’avez quittée, votre texte n’est plus que dans un message, qui s’efface. *En attendant* : le recopier avant de fermer ce message.
 
 **Une commande surprend**
 
@@ -398,15 +396,12 @@ Il n’est pas utile de les signaler.
 - **Cellule d’une copie liée, modifiée juste avant la fin du mode privé, liaison lente** : si elle arrive au serveur après la fin, elle s’enregistre et tout le monde la voit. Un texte écrit ailleurs, lui, vous revient. *En attendant* : ne pas écrire dans une copie liée, pendant le mode privé, ce qui doit rester privé.
 - **Stockage du navigateur bloqué dès l’ouverture d’un tableau** : le tableau reste en lecture, sans message. *En attendant* : fermer les autres onglets de Canevif, ou redémarrer le navigateur, puis rouvrir le tableau.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend 20 secondes après une modification sans réponse. Si vous n’écrivez rien, elle l’apprend plus tard.
-- **Outil glissé depuis la barre juste après avoir créé un objet, avec le moteur de Safari** : il est arrivé une fois, dans un essai automatique, que rien ne se pose. Cause non établie, rien ne se perd. *En attendant* : refaire le geste.
 - **Plusieurs objets déplacés ensemble** : chez les autres, une partie peut repasser un instant par son ancienne place, puis se poser au bon endroit. Rien ne se perd.
 - **Personne dont la liaison tombe pendant qu’elle déplace un objet** : chez les autres, il revient à sa dernière place enregistrée, puis va à la nouvelle au retour. Rien ne se perd.
 - **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
-- **Note double-cliquée pendant que la précédente s’enregistre encore** : si l’on commence par une espace, elle n’est pas prise : deux mots se collent, ou le mot tapé aussitôt n’est pas écrit. *En attendant* : attendre que le curseur paraisse dans la note.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
-- **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
 - **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
@@ -429,7 +424,6 @@ Il n’est pas utile de les signaler.
 - **Consigne d’une étape** : pas de liste dans une liste. Une consigne déjà écrite dont les lignes commencent par « 1. » s’affiche en liste. Sous Firefox, un style coupé juste avant Entrée peut revenir à la ligne suivante.
 - **Long texte d’un visiteur** : au-delà d’environ 1 000 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
 - **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
-- **Molette sur un tableau de cellules** : elle ne fait rien quand le pointeur est juste sur la ligne qui sépare deux rangées. *En attendant* : déplacer un peu le pointeur.
 - **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
 - **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
 - **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
@@ -442,7 +436,7 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-- **Anglais, restes de français** : la petite image d’un tableau à l’accueil garde « Étape masquée ». Un tableau affiché dans un autre site suit la langue du navigateur, pas votre choix.
+- **Anglais** : un tableau affiché dans un autre site suit la langue du navigateur, pas votre choix.
 - **Visiteur et planificateur** : un visiteur ne déplace pas une zone qui entoure un planificateur.
 - **Visiteur et carte rangée dans une grille** : il ne peut pas y ajouter d’idée.
 - **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.

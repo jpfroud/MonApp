@@ -27,7 +27,7 @@ const lockLabels = {
   shape: [t('Verrouiller la forme'), t('Déverrouiller la forme')],
   object: [t('Verrouiller l’objet'), t('Déverrouiller l’objet')],
   frame: [t('Verrouiller la zone'), t('Déverrouiller la zone')],
-  sticky: [t('Verrouiller la note'), t('Déverrouiller la note')],
+  sticky: [t('Verrouiller le post-it'), t('Déverrouiller le post-it')],
   notes: [t('Verrouiller les post-it'), t('Déverrouiller les post-it')],
   selection: [t('Verrouiller la sélection'), t('Déverrouiller la sélection')],
 } as const;

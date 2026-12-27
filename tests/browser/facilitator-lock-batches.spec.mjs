@@ -148,7 +148,7 @@ test('le verrou d’animation prend aussi un rectangle, et le filtrage de la fam
   await canvas.press('Escape');
   await clickFirst(canvas, board);
   await canvas.press('Control+Shift+s');
-  await expect(button(page, 'Déverrouiller la note')).toBeVisible();
+  await expect(button(page, 'Déverrouiller le post-it')).toBeVisible();
 
   const group = await families(page);
   await expect(button(group, 'Verrouiller 2 objets')).toBeVisible();

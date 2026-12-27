@@ -203,8 +203,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Properties', exact: true }).click();
     await button(page, 'Group into an area').click();
-    const dialog = page.getByRole('dialog', { name: 'Cluster notes', exact: true });
-    const mode = dialog.getByRole('combobox', { name: 'How to cluster the notes', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Cluster sticky notes', exact: true });
+    const mode = dialog.getByRole('combobox', { name: 'How to cluster the sticky notes', exact: true });
     // La barre de la sélection, derrière, appartient à une autre tranche.
     for (const label of ['In a single area', 'By color', 'By tag', 'By author', 'By keyword']) {
       await mode.selectOption({ label });

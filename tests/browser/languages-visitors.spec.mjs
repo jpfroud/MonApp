@@ -148,7 +148,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       await seen('relier', guest.getByRole('dialog'));
       await guest.keyboard.press('Escape');
       await canvas.click({ button: 'right', position: { x: across / 2 - 75, y: down / 2 + 110 } });
-      await guest.getByRole('menuitem', { name: 'Comment on the note', exact: true }).click();
+      await guest.getByRole('menuitem', { name: 'Comment on the sticky note', exact: true }).click();
       const thread = guest.getByRole('dialog').or(guest.getByRole('complementary')).last();
       await expect(guest.getByRole('textbox', { name: 'Your comment', exact: true })).toBeVisible();
       await guest.getByRole('textbox', { name: 'Your comment', exact: true }).fill('Alpha');

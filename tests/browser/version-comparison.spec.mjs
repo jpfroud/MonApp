@@ -203,7 +203,7 @@ test('the owner confirms restoring just the saved text of an existing note', asy
 
   await restore.click();
   await button(choice, 'Confirmer le rétablissement').click();
-  await expect(comparison.getByText('Texte de la note rétabli.', { exact: true })).toBeVisible();
+  await expect(comparison.getByText('Texte du post-it rétabli.', { exact: true })).toBeVisible();
   await expect(button(comparison, compareLabel)).toBeFocused();
   const { revision, objects } = await scene();
   expect(revision).toBe(2);

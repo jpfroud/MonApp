@@ -202,7 +202,7 @@ test('« Tout déverrouiller » libère tous les types ; un membre laisse les ve
 
   // Le cadenas reprend le dernier niveau : un membre ne peut pas lever ce verrou.
   await page.mouse.click(...at(60, 0));
-  await page.getByRole('button', { name: 'Verrouiller la note', exact: true }).click();
+  await page.getByRole('button', { name: 'Verrouiller le post-it', exact: true }).click();
   await expect.poll(async () => (await locks(page, id)).Note).toBe(true);
   await page.getByRole('button', { name: 'Options de verrouillage', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' })).toHaveAttribute('aria-checked', 'true');

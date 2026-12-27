@@ -25,7 +25,7 @@ const maximumPhrases = 20;
 const maximumTotalPhrases = 500;
 const textLimit = 80;
 const objectLabels = {
-  sticky: t('Notes'), text: t('Textes'), rect: t('Formes'), ellipse: t('Ellipses'), code: t('Blocs de code'),
+  sticky: tc('plusieurs', 'Post-it'), text: t('Textes'), rect: t('Formes'), ellipse: t('Ellipses'), code: t('Blocs de code'),
   document: t('Documents'), chart: t('Graphiques'), frame: t('Zones'), card: t('Cartes'),
   table: t('Grilles'), line: tc('trait', 'Lignes'), arrow: t('Flèches'), connector: t('Connecteurs'),
 } satisfies Partial<Record<ObjectType, string>>;

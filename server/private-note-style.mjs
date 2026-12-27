@@ -25,13 +25,13 @@ const number = points => points.reduce((value, point) => value * base + point.co
 
 function side(value) {
   const size = Math.round(coordinate(value));
-  if (size < minSide || size > maxSide) throw invalid('Taille de note privée invalide.');
+  if (size < minSide || size > maxSide) throw invalid('Taille de post-it privé invalide.');
   return size;
 }
 
 export function privateNoteStyleInput(input) {
   const { w, h, color, round } = requireRecord(input);
-  if (typeof color !== 'string' || !/^#[\da-f]{6}$/iu.test(color) || typeof round !== 'boolean') throw invalid('Style de note privée invalide.');
+  if (typeof color !== 'string' || !/^#[\da-f]{6}$/iu.test(color) || typeof round !== 'boolean') throw invalid('Style de post-it privé invalide.');
   return { w: side(w), h: side(h), color: color.toLowerCase(), round };
 }
 

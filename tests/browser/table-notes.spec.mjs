@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
 import { grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
-const label = 'Créer une grille à partir des notes';
+const label = 'Créer une grille à partir des post-it';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 
 async function json(response, status = 200) {

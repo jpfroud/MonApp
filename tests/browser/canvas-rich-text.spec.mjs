@@ -597,7 +597,7 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
     await expect(editor(page)).toHaveValue(original);
     await expect(page).toHaveURL(new RegExp(`board=${boardId}`));
     // Saisir la poignée n’abandonne pas le brouillon en conflit.
-    await button(objectBar(page), 'Déplacer la note').click({ force: true });
+    await button(objectBar(page), 'Déplacer le post-it').click({ force: true });
     await expect(editor(page)).toHaveValue(original);
     // La version a changé : son auteur abandonne le brouillon.
     await editor(page).press('Escape');
@@ -912,7 +912,7 @@ test('automatic note controls use the painted size of a nested list for manual m
     if (markers.length === 2) size = Math.round(Number(markers[0].font.match(/([\d.]+)px/u)[1]));
     return markers.length;
   }).toBe(2);
-  const control = selection.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
+  const control = selection.getByRole('spinbutton', { name: 'Taille du texte du post-it', exact: true });
   await expect(control).toHaveAttribute('placeholder', 'Auto');
   await showObjectProperties(page, 'Apparence et format du texte');
   const mode = page.getByRole('combobox', { name: 'Mode de taille du texte' });

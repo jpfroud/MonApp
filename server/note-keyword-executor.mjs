@@ -12,12 +12,12 @@ const abortReason = signal => signal.reason instanceof Error ? signal.reason : n
 
 function projectNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   return Array.from(notes, candidate => {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky') {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it à la racine du tableau et hors des groupes existants.');
     }
     const { id, x, y, w, h, text, locked, frameParentId, groupId } = note;
     return boardObjectInput({ id, type: 'sticky', x, y, w, h, ...(text !== undefined && { text }), ...(locked !== undefined && { locked }),

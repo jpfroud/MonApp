@@ -168,13 +168,13 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
         }}>{t('Garder ma préparation')}</button>
       </div>}
       {notes.map((note, index) => <div className="frame-stage-note" key={index}>
-        <label>{t('Note {number}', { number: index + 1 })}<textarea rows={2} value={note} maxLength={noteLength} readOnly={!draftScope || saving !== null}
+        <label>{t('Post-it {number}', { number: index + 1 })}<textarea rows={2} value={note} maxLength={noteLength} readOnly={!draftScope || saving !== null}
           onChange={event => updateNotes(notes.map((value, position) => position === index ? event.currentTarget.value : value))}/></label>
-        <button type="button" className="text-button" aria-label={t('Retirer la note {number}', { number: index + 1 })} disabled={!draftScope || saving !== null}
+        <button type="button" className="text-button" aria-label={t('Retirer le post-it {number}', { number: index + 1 })} disabled={!draftScope || saving !== null}
           onClick={() => updateNotes(notes.filter((_, position) => position !== index))}>{t('Retirer')}</button>
       </div>)}
       <button type="button" className="button button-secondary frame-stage-add" disabled={!draftScope || saving !== null || notes.length >= noteLimit}
-        onClick={() => updateNotes([...notes, ''])}>{t('Ajouter une note privée')}</button>
+        onClick={() => updateNotes([...notes, ''])}>{t('Ajouter un post-it privé')}</button>
       <div className="dialog-actions">
         {dirty && <button type="button" className="button button-secondary" disabled={saving !== null} onClick={discard}>{t('Abandonner le brouillon')}</button>}
         <button type="submit" className="button button-secondary" disabled={!draftScope || saving !== null || !dirty || conflict}>{saving === 'save' ? t('Enregistrement…') : t('Enregistrer la préparation')}</button>

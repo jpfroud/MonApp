@@ -35,8 +35,8 @@ function sentence(step: StepPlace, { owner, shapes, images, icons, touch, compac
     case 'name': return touch ? t('Touchez le nom, écrivez, puis validez : c’est lui que vous chercherez dans vos tableaux.')
       : t('Cliquez sur le nom, écrivez, puis Entrée : c’est lui que vous chercherez dans vos tableaux.');
     case 'note':
-      if (panel === 'sticky') return touch ? t('Faites glisser une couleur sur le tableau, ou touchez-la : la note se pose au milieu, prête à écrire.')
-        : t('Faites glisser une couleur sur le tableau, ou cliquez dessus : la note se pose au milieu, prête à écrire.');
+      if (panel === 'sticky') return touch ? t('Faites glisser une couleur sur le tableau, ou touchez-la : le post-it se pose au milieu, prêt à écrire.')
+        : t('Faites glisser une couleur sur le tableau, ou cliquez dessus : le post-it se pose au milieu, prêt à écrire.');
       if (compact) return touch ? t('Touchez ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.')
         : t('Cliquez sur ce bouton et écrivez. Une idée par post-it : ils se rangent mieux ensuite.');
       return touch ? t('Faites glisser ce bouton sur le tableau, ou touchez-le pour choisir une couleur. Une idée par post-it : ils se rangent mieux ensuite.')

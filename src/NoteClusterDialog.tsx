@@ -59,11 +59,11 @@ const dimensions = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const hexColor = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/u;
 const importedColor = /^imported-[0-9a-f]{64}$/u;
 const explanations: Record<ClusterMode, (noteCount: number) => string> = {
-  manual: count => t('La zone entourera les {count} notes sélectionnées à leurs positions actuelles.', { count }),
-  color: count => t('Les {count} notes sélectionnées seront déplacées dans une zone par couleur.', { count }),
-  tag: () => t('Une note ayant plusieurs étiquettes est déplacée dans une zone et copiée dans les autres.'),
-  author: count => t('Les {count} notes sélectionnées seront réparties d’après leur auteur sur ce tableau.', { count }),
-  keyword: () => t('L’aperçu propose des zones d’après les termes partagés dans les notes sélectionnées.'),
+  manual: count => t('La zone entourera les {count} post-it sélectionnés à leurs positions actuelles.', { count }),
+  color: count => t('Les {count} post-it sélectionnés seront déplacés dans une zone par couleur.', { count }),
+  tag: () => t('Un post-it ayant plusieurs étiquettes est déplacé dans une zone et copié dans les autres.'),
+  author: count => t('Les {count} post-it sélectionnés seront répartis d’après leur auteur sur ce tableau.', { count }),
+  keyword: () => t('L’aperçu propose des zones d’après les termes partagés dans les post-it sélectionnés.'),
 };
 
 function errorDetails(error: unknown) {
@@ -217,7 +217,7 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
     if (status === 409) return t('Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.');
     if (status === 400 && error instanceof Error) return error.message;
   }
-  if (code === 'object_locked') return t('Une note est verrouillée. Déverrouillez-la ou choisissez d’autres notes, puis créez un nouvel aperçu.');
+  if (code === 'object_locked') return t('Un post-it est verrouillé. Déverrouillez-le ou choisissez d’autres post-it, puis créez un nouvel aperçu.');
   if (status === 409) return t('La sélection ou l’aperçu a changé. Prévisualisez de nouveau le regroupement.');
   if (mode === 'tag' && code === 'board_replication_restricted') return t('La création de copies est réservée au propriétaire de ce tableau.');
   if (status === 401 || status === 403 || status === 404) return t('Le regroupement n’est plus accessible. Rouvrez le tableau avec les droits d’édition.');
@@ -231,7 +231,7 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
 export default function NoteClusterDialog({ noteCount, initialMode = 'manual', parentArea, addToOutline, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
   onTagPreview, onTagApply, onAuthorPreview, onAuthorApply, onKeywordPreview, onKeywordApply, onClose }: Props) {
   const [mode, setMode] = useState<ClusterMode>(parentArea ? 'manual' : initialMode);
-  const [title, setTitle] = useState(parentArea ? t('Nouvelle zone') : t('Notes regroupées'));
+  const [title, setTitle] = useState(parentArea ? t('Nouvelle zone') : t('Post-it regroupés'));
   const [colorTitles, setColorTitles] = useState<ColorTitle[] | null>(null);
   const [colorGroups, setColorGroups] = useState<ColorClusterGroup[]>([]);
   const [publishNames, setPublishNames] = useState(false);
@@ -379,7 +379,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
   const confirmLabel = addToOutline ? t('Créer la zone et ajouter au plan') : parentArea ? t('Créer la zone') : groupCount === 1 ? t('Créer la zone')
     : tagPreview?.copies.length ? t('Créer les zones et les copies') : t('Créer les zones');
   return <form className="stack-form note-cluster-dialog" onSubmit={event => { event.preventDefault(); void makePreview(); }}>
-    {!parentArea && <label>{t('Répartition des notes')}
+    {!parentArea && <label>{t('Répartition des post-it')}
       <select ref={modeInput} value={mode} disabled={pending !== null || uncertain} onChange={event => {
         const selected = event.currentTarget.value;
         if (selected !== 'manual' && selected !== 'color' && selected !== 'tag' && selected !== 'author' && selected !== 'keyword') return;
@@ -423,7 +423,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu de la zone')}</h3>
       <strong>{review.preview.frame.text || review.input.title}</strong>
       <dl>
-        <div><dt>{parentArea ? t('Objets à rattacher') : t('Notes à rattacher')}</dt><dd>{review.preview.noteCount}</dd></div>
+        <div><dt>{parentArea ? t('Objets à rattacher') : t('Post-it à rattacher')}</dt><dd>{review.preview.noteCount}</dd></div>
         <div><dt>{t('Largeur')}</dt><dd>{t('{w} unités', { w: dimensions.format(review.preview.frame.w) })}</dd></div>
         <div><dt>{t('Hauteur')}</dt><dd>{t('{h} unités', { h: dimensions.format(review.preview.frame.h) })}</dd></div>
       </dl>
@@ -442,7 +442,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
             <span className="note-color-label">
               <span className="note-color-swatch" aria-hidden="true" style={{ backgroundColor: hexColor.test(color) ? color : undefined }}/>
               <span>{hexColor.test(color) ? t('Titre pour la couleur {color}', { color }) : t('Titre pour la couleur importée {number}', { number: index + 1 })}</span>
-              <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
+              <small>{plural(count, '{count} post-it', '{count} post-it', { count })}</small>
             </span>
             <input required maxLength={titleLimit} value={colorTitles?.find(current => current.color === color)?.title ?? frame.text}
               readOnly={pending !== null || uncertain} onChange={event => updateColorTitle(color, event.currentTarget.value)}/>
@@ -457,13 +457,13 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu des zones par étiquette')}</h3>
       <ClusterLayout frames={tagPreview.groups.map(group => group.frame)} notes={[...tagPreview.notes, ...tagPreview.copies]}/>
       <dl>
-        <div><dt><span aria-hidden="true" className="note-cluster-legend"/>{t('Notes d’origine déplacées')}</dt><dd>{tagPreview.notes.length}</dd></div>
+        <div><dt><span aria-hidden="true" className="note-cluster-legend"/>{t('Post-it d’origine déplacés')}</dt><dd>{tagPreview.notes.length}</dd></div>
         <div><dt><span aria-hidden="true" className="note-cluster-legend is-copy"/>{t('Copies à créer')}</dt><dd>{tagPreview.copies.length}</dd></div>
       </dl>
       <ul className="note-tag-groups" role="list">
         {tagPreview.groups.map(({ tag, frame, originalCount, copyCount }) => <li className="note-tag-group" key={frame.id}>
           <strong>{tag === null ? t('Sans étiquette') : frame.text}</strong>
-          <small>{plural(originalCount, '1 note d’origine', '{count} notes d’origine', { count: originalCount })}</small>
+          <small>{plural(originalCount, '1 post-it d’origine', '{count} post-it d’origine', { count: originalCount })}</small>
           <small>{plural(copyCount, '1 copie', '{count} copies', { count: copyCount })}</small>
         </li>)}
       </ul>
@@ -478,7 +478,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
             <strong>{frame.text}</strong>
             {homonym && <small>{t('Auteur {number}', { number: index + 1 })}</small>}
             {kind === 'active' && displayName && displayName !== frame.text && <small>{displayName}</small>}
-            <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
+            <small>{plural(count, '{count} post-it', '{count} post-it', { count })}</small>
           </li>;
         })}
       </ul>
@@ -489,7 +489,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       <ul className="note-keyword-groups" role="list">
         {keywordPreview.groups.map(({ keyword, frame, noteCount: count }) => <li className="note-keyword-group" key={frame.id}>
           <strong>{keyword === null ? t('Aucun mot-clé commun') : frame.text}</strong>
-          <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
+          <small>{plural(count, '{count} post-it', '{count} post-it', { count })}</small>
         </li>)}
       </ul>
     </section>}
