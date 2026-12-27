@@ -7,8 +7,12 @@ const same = (left: unknown, right: unknown) => plain(left) === plain(right) || 
 /** Le rang se redonne au retour d’un objet ; il ne dit pas que quelqu’un l’a changé. Un verrou se juge à part. */
 const ranked = new Set(['id', 'layer', 'locked']);
 
-/** Vrai si un champ diffère. Un champ vide et un champ absent disent la même chose. */
-export const changedObject = (before: BoardObject, now: BoardObject) => [...new Set([...Object.keys(before), ...Object.keys(now)])].some(key => !ranked.has(key)
+/** Une zone en grille donne leur place à ses post-it : un voisin retiré ou ajouté les déplace sans que personne les ait touchés. */
+const placedByGrid = new Set(['x', 'y', 'w', 'h']);
+export const onlyPlaces = (patch: object) => Object.keys(patch).length > 0 && Object.keys(patch).every(key => placedByGrid.has(key));
+
+/** Vrai si un champ diffère. Un champ vide et un champ absent disent la même chose. `inGrid` : l’objet est resté dans la même grille. */
+export const changedObject = (before: BoardObject, now: BoardObject, inGrid = false) => [...new Set([...Object.keys(before), ...Object.keys(now)])].some(key => !ranked.has(key) && !(inGrid && placedByGrid.has(key))
   && !same(before[key as keyof BoardObject], now[key as keyof BoardObject]));
 
 /**

@@ -471,7 +471,7 @@ import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
-import { changedObject, overtakenStep } from './overtaken-step';
+import { changedObject, onlyPlaces, overtakenStep } from './overtaken-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -4013,9 +4013,15 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
   }
 }
 
+/** Ce post-it a la place que sa zone en grille lui donne. */
+const heldByGrid = (objects: ReadonlyMap<string, BoardObject>, object: BoardObject | undefined) => object?.type === 'sticky' && isGridArea(object.frameParentId ? objects.get(object.frameParentId) : undefined);
+
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
-  for (const [id, before] of state.objects) if (received.has(id) && changedObject(before, received.get(id)!)) state.foreign.add(id);
+  for (const [id, before] of state.objects) {
+    const now = received.get(id);
+    if (now && changedObject(before, now, before.frameParentId === now.frameParentId && heldByGrid(received, now))) state.foreign.add(id);
+  }
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
     if (!before || !now) continue;
@@ -7338,7 +7344,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (operation.kind === 'delete') { state.removed.add(objectId); state.foreignLook.delete(objectId); }
           if (authorId !== undefined && authorId !== user.id) {
             state.others.touch(objectId, revision);
-            state.foreign.add(objectId);
+            // Rangé par sa grille : personne ne l’a changé.
+            if (operation.kind !== 'update' || !onlyPlaces(operation.patch) || !heldByGrid(state.objects, state.objects.get(objectId))) state.foreign.add(objectId);
             // Style, colonnes et fond vivent à côté de l’objet : le comparer ne les verrait pas.
             if (textFormat !== undefined || tableTextFormat !== undefined || textBackground !== undefined || fields) state.foreignLook.add(objectId);
             keepLaterChange(state, operation, false);
