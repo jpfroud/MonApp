@@ -97,6 +97,12 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Grand passage à plusieurs, 388 fichiers, Chromium, code `db2253aa`** : 1 949 verts, 2 rouges. `board-document-merge:185`, ci-dessus. `snow:289` : le réseau revenait pendant que le chargement échouait, et la page manquait le signal ; corrigé dans la page, essai rouge avant.
 
+**Relecture finale, agent neuf, sur `ef6c282a`** : aucun bloquant ni important. Corrigé : relâchement de touche retenu après Cmd+lettre. Laissé : si une présentation s’ouvre pendant une manche privée, quelques lettres tapées à cet instant ne sont pas rendues. À mesurer : une lecture régulière sous 11 Ko/s environ pourrait être coupée après deux minutes, c’est un calcul.
+
+**Effet de bord de la règle des 700 ms**, signalé par le lot 102 : `comment-preview:95`. Aller à un bouton sans fermer le champ, comme un lecteur d’écran, puis Entrée : la touche était avalée. La règle ne joue plus que si le champ est vraiment fermé.
+
+**Un essai par cas de D22** : dupliquer, copier, tirer avec Alt, texte et liste collés, couper-coller, cent post-it, CSV, carte mentale, connecteur nommé, image remplacée deux fois. Sur `f9c0c06d`, 16 des 18 essais d’`undo-keeps-others` sont rouges ; ici, tous verts, trois moteurs. **Champ fermé** : aussi étape masquée, activité close, objet verrouillé ou supprimé, trois moteurs.
+
 **Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
 
 **Reste.** Autre onglet du même compte : annuler ici une création efface ce qu’on y a ajouté là-bas. Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.

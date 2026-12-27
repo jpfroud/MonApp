@@ -9,6 +9,8 @@ let last = Number.NEGATIVE_INFINITY;
 /** Recueille la suite d’un texte, pour la rendre à son auteur. */
 type Tail = { text: string; pause: number; timer: number; give: (tail: string) => void };
 let tail: Tail | undefined;
+/** Le champ où la dernière lettre s’est écrite. */
+let field: Element | null = null;
 const pressed = new Set<string>();
 
 /** Vrai si la personne écrivait encore dans un champ il y a moins de `delay`. */
@@ -38,11 +40,13 @@ export function catchTypedTail(written: string, give: (text: string) => void, pa
 const list = /^(?:checkbox|radio|range|button|submit|reset|color|file|image)$/u;
 function takesText(element: Element | null) {
   return writesInField(element) && !(element instanceof HTMLSelectElement) && !element!.hasAttribute(restingField)
-    && !(element instanceof HTMLInputElement && list.test(element.type))
+    && !element!.matches(':disabled') && !(element instanceof HTMLInputElement && list.test(element.type))
     && !((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && element.readOnly);
 }
 
-function forget() { last = Number.NEGATIVE_INFINITY; }
+function forget() { last = Number.NEGATIVE_INFINITY; field = null; }
+/** Encore là et ouvert, il n’a pas été fermé : la personne, ou son lecteur d’écran, est simplement allée ailleurs. */
+const closed = () => !field?.isConnected || !takesText(field) || !field.checkVisibility();
 
 export function watchUnaskedClose() {
   function swallow(event: KeyboardEvent) {
@@ -53,6 +57,8 @@ export function watchUnaskedClose() {
   window.addEventListener('keydown', event => {
     // Une touche rejouée par la page a déjà été jugée.
     if (!event.isTrusted || event.isComposing) return;
+    // Sous macOS, une lettre pressée avec Cmd n’annonce pas son relâchement : elle ne doit pas retenir le suivant.
+    if (!event.repeat) pressed.delete(event.code);
     const { key } = event;
     if (/^(?:Shift|Control|Alt|Meta|CapsLock|AltGraph|Dead)$/u.test(key)) return;
     const command = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState('AltGraph');
@@ -63,7 +69,7 @@ export function watchUnaskedClose() {
       endTail();
       // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande. Une lettre tenue peut être un geste, pas du texte.
       if (!written) forget();
-      else if (!event.repeat) last = performance.now();
+      else if (!event.repeat) { last = performance.now(); field = document.activeElement; }
       return;
     }
     if (tail) {
@@ -77,6 +83,8 @@ export function watchUnaskedClose() {
       return;
     }
     if (!typedWithin(pause)) return;
+    // Le champ est resté ouvert : la personne en est sortie d’elle-même, et ce qui le fermera ensuite viendra d’elle.
+    if (!closed()) { forget(); return; }
     // Coller, annuler ou avancer d’une lettre visaient aussi le champ : sur le tableau, ils colleraient, déferaient ou déplaceraient.
     if (leaves) { forget(); return; }
     // Seule la frappe prolonge l’attente : qui passe aux flèches ou aux commandes retrouve le tableau après 700 ms.

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { answer, button, card, pin, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { acknowledgePrivateMode, openFacilitation, grantByApi, presentTogether, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, openFacilitation, grantByApi, openWorkshopEntry, presentTogether, registerByApi, writeAs } from './support.mjs';
+import { planBoard } from './planned-board.mjs';
 import { canvasStage, enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 // « t » ouvrait le panneau Texte, l’espace posait un texte commun, et une lettre s’écrivait dans l’objet choisi.
@@ -133,4 +134,95 @@ test('une lettre tenue sur un objet choisi reste un geste', async ({ page }) => 
   await expect(page.getByTestId('canvas-object-preview')).toBeVisible();
   await page.keyboard.up('x');
   expect((await scene(page, board.path)).find(({ id }) => id === board.note.id).text).toBe(board.note.text);
+});
+
+/** Frappe sans fin pendant que `close` ferme le champ, puis une pause : rien de neuf sur le tableau. */
+async function typeThrough(view, close, closed) {
+  let ended = false;
+  const typed = (async () => { let count = 0; while (!ended && count < 400) { await view.keyboard.type(phrase[count++ % phrase.length]); await view.waitForTimeout(45); } })();
+  await view.waitForTimeout(400);
+  await close();
+  await closed();
+  await view.waitForTimeout(1500);
+  ended = true;
+  await typed;
+  await view.waitForTimeout(1800);
+}
+
+for (const [name, close] of [
+  ['verrouillé', (page, board) => writeAs(page, board.id, { kind: 'update', objectId: board.note.id, patch: { locked: true } })],
+  ['supprimé', (page, board) => writeAs(page, board.id, { kind: 'delete', objectId: board.note.id })],
+]) test(`un post-it ${name} pendant que j’y écris : la suite n’agit pas sur le tableau`, async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const board = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
+    await board.open(page, other);
+    const others = async () => (await scene(page, board.path)).filter(({ id }) => id !== board.note.id);
+    const before = await others();
+    const place = await screenPoint(other, { x: -250, y: -125 });
+    await other.mouse.dblclick(place.x, place.y);
+    const editor = other.locator('.canevif-canvas__editor');
+    await expect(editor).toBeFocused();
+    // La saisie reste ouverte, ou se ferme : dans les deux cas, rien d’autre ne bouge.
+    await typeThrough(other, () => close(page, board), async () => {});
+    expect(await others()).toEqual(before);
+    await expect(other.getByRole('textbox', { name: 'Titre', exact: true })).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('une étape masquée pendant que j’y réponds à un commentaire : la suite n’agit pas sur le tableau', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const board = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
+    const plan = await planBoard(page, board.id, [board.zone]);
+    const thread = await board.post(page, { text: 'On garde ?', position: { x: 300, y: -80 } });
+    await board.open(page, other);
+    await pin(other, thread).click();
+    await expect(answer(card(other))).toBeFocused();
+    const before = await scene(page, board.path);
+    await typeThrough(other, () => plan.cover('hide', board.zone), () => expect(card(other)).toHaveCount(0));
+    expect(await scene(page, board.path)).toEqual(before);
+  } finally { await context.close(); }
+});
+
+test('une activité close pendant que j’y réponds : la suite n’agit pas sur le tableau', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const board = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
+    await board.open(page, other);
+    const region = view => view.getByRole('region', { name: 'Activités', exact: true });
+    await openFacilitation(page, 'Activités');
+    await button(region(page), 'Créer une activité').click();
+    await region(page).getByRole('combobox', { name: 'Type d’activité', exact: true }).selectOption('words');
+    await region(page).getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill('Un mot ?');
+    await button(region(page), 'Démarrer l’activité').click();
+    await openWorkshopEntry(other, 'Activités');
+    const place = await screenPoint(other, { x: -250, y: -125 });
+    await other.mouse.click(place.x, place.y);
+    const word = region(other).getByRole('textbox', { name: 'Mot 1', exact: true });
+    await word.click();
+    const before = await scene(page, board.path);
+    await typeThrough(other, () => button(region(page), 'Clore l’activité').click(), () => expect(word).toHaveCount(0));
+    expect(await scene(page, board.path)).toEqual(before);
+  } finally { await context.close(); }
+});
+
+test('aller à un bouton juste après une lettre, sans fermer le champ : Entrée agit', async ({ page }) => {
+  const board = await workshop(page);
+  const first = await board.post(page, { text: 'Premier fil', position: { x: -60, y: 170 } });
+  await board.post(page, { text: 'Second fil', position: { x: 60, y: 170 } });
+  await board.open(page);
+  await pin(page, first).click();
+  await expect(answer(card(page))).toBeFocused();
+  await page.keyboard.type('Brouillon');
+  // Un lecteur d’écran déplace le clavier sans Tab ni clic.
+  await button(card(page), 'Fil suivant').focus();
+  await page.keyboard.press('Enter');
+  await expect(card(page)).toContainText('Second fil');
+  // Le champ du premier fil a disparu, mais la personne l’avait déjà quitté.
+  await page.keyboard.press('Enter');
+  await expect(card(page)).toContainText('Premier fil');
 });
