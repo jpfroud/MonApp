@@ -14,7 +14,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Suppression annulée pendant une coupure** : ce qu’une autre personne a écrit entre-temps dans l’objet reste.
-- **Fond d’un texte** : gardé en copiant le texte, en dupliquant le tableau et dans son archive.
+- **Fond d’un texte** : gardé en copiant le texte et en dupliquant le tableau. L’archive JSON ne le contient pas encore.
 - **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
 
 **Mode privé sans auteurs**

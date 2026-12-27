@@ -2505,10 +2505,7 @@ function readBoardImport(input: unknown) {
   const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects, { shapeLabels: true });
   const tableTextFormats = Object.hasOwn(richScene, 'tableTextFormats')
     ? normalizeNativeTableTextFormats(richScene.tableTextFormats, objects, tableFields) : [];
-  const { textBackgrounds } = richScene;
-  if (textBackgrounds !== undefined && !Array.isArray(textBackgrounds)) throw new Error(t('Les fonds de texte de ce contenu sont invalides.'));
-  // Le serveur les vérifie un à un.
-  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }), ...(textBackgrounds?.length && { textBackgrounds }),
+  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }),
     ...(richScene.revision !== undefined && { revision: richScene.revision }) };
   if (input.version === 3) {
     const gridAreas = normalizeNativeGridAreas(richScene.gridAreas, objects);
@@ -15784,7 +15781,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         online ? readMilestones(signal) : knownMilestones.current,
         online && (version || sync.nativeTableFieldArchive)
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown;
-            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown; textBackgrounds?: { objectId: string; color: string }[] } & PortableTableFieldArchive>(
+            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
             { 'X-Canevif-Account': user.id, ...(version && { 'X-Canevif-Native-Archive-Version': String(version) }),
               ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-Canevif-Native-Archive-Links': '1' }),
@@ -15820,7 +15817,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const stickyTags = !archiveScene ? scene.boardTags ?? [] : archiveScene.stickyTags === undefined ? [] : boardTagList(archiveScene.stickyTags);
       if (!stickyTags) throw new Error(t('Le serveur n’a pas confirmé les étiquettes du tableau. Relancez l’export après reconnexion.'));
-      const textBackgrounds = archiveScene ? archiveScene.textBackgrounds ?? [] : objects.flatMap(({ id }) => scene.textBackgrounds?.has(id) ? [{ objectId: id, color: scene.textBackgrounds.get(id)! }] : []);
       const frames = archiveScene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
       const order = projectPresentationFrames(frames, current).map(({ frame, omitted }) => ({ id: frame.id, omitted }));
       const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
@@ -15833,10 +15829,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         revision: archiveScene?.revision ?? revision, objects: archiveObjects,
         ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
         ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
-        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }), ...(textBackgrounds.length && { textBackgrounds }) };
+        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }) };
       const richContents = { ...archiveContents, textFormats, ...(tableTextFormats.length && { tableTextFormats }) };
       // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes.
-      const rich = Boolean(gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length || textBackgrounds.length);
+      const rich = Boolean(gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length);
       const archive = gridAreas.length
         ? { format: nativeBoardFormat, version: 3, name: board.name, scene: { ...richContents, gridAreas } }
         : rich ? { format: nativeBoardFormat, version: 2, name: board.name, scene: richContents }

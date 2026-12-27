@@ -1,4 +1,4 @@
-// Le fond d’un texte suit son tableau : copie, archive, puis archive relue. Une archive d’avant, sans fond, s’importe toujours.
+// Le fond d’un texte suit son tableau dupliqué.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const color = '#bde9e1';
 
-test('dupliquer un tableau, ou l’exporter puis l’importer, garde le fond de ses textes', async t => {
+test('dupliquer un tableau garde le fond de ses textes', async t => {
   const database = await temporaryDatabase();
   const app = await startServer(database.path, { staticDir: null, secureCookies: false, authRateLimit: false });
   const sockets = [];
@@ -38,18 +38,4 @@ test('dupliquer un tableau, ou l’exporter puis l’importer, garde le fond de 
   await expected(board.id);
 
   await expected((await call(`/api/boards/${board.id}/duplicate`, 'POST', { name: 'Copie' })).board.id);
-
-  const { archiveVersion, ...scene } = await call(`/api/boards/${board.id}/native-archive`, 'GET', undefined, { 'X-Canevif-Native-Archive-Version': '2' });
-  assert.equal(archiveVersion, 2);
-  assert.deepEqual(scene.textBackgrounds, [{ objectId: text.id, color }]);
-  const archive = { format: 'canevif-board', version: 2, name: 'Relu', scene };
-  await expected((await call('/api/boards/import', 'POST', archive)).board.id);
-
-  const { textBackgrounds: _none, ...before } = scene;
-  const older = (await call('/api/boards/import', 'POST', { ...archive, scene: before })).board;
-  assert.deepEqual((await read(older.id)).snapshot.textBackgrounds, []);
-  for (const wrong of [[{ objectId: randomUUID(), color }], [{ objectId: text.id, color: 'rouge' }], [{ objectId: text.id, color }, { objectId: text.id, color }], {}]) {
-    const refused = await request(app.url, '/api/boards/import', { cookie: owner.cookie, headers: { 'X-Canevif-Account': owner.id }, method: 'POST', body: { ...archive, scene: { ...scene, textBackgrounds: wrong } } });
-    assert.equal(refused.status, 400, JSON.stringify(wrong));
-  }
 });

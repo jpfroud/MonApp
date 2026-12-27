@@ -4977,13 +4977,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
     const { tags } = boardTags.read(boardId);
-    const backgrounds = version >= 2 ? currentTextBackgrounds(board) : [];
     return { revision: board.revision, objects,
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
       ...(tags.length && { stickyTags: tags }),
-      ...(backgrounds.length && { textBackgrounds: backgrounds }),
       ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
   }
 
@@ -4991,7 +4989,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_text WHERE board_id = :id)
       + ${highlightBytes.replaceAll(':boardId', ':id')}
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_table_cells WHERE board_id = :id)
-      + (SELECT count(*) * 160 FROM board_text_backgrounds WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(fields AS BLOB))), 0) FROM board_table_fields WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(definitions AS BLOB))), 0) FROM board_table_formula_layouts WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(layout AS BLOB))), 0) FROM board_table_row_layouts WHERE board_id = :id)
@@ -5015,7 +5012,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, textBackgrounds, gridAreas } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
       readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
@@ -5023,7 +5020,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       revision, objects, textFormats, gridAreas,
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
-      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }), ...(textBackgrounds && { textBackgrounds }),
+      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
