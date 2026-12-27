@@ -158,7 +158,7 @@ test('grid copy rejects obsolete observations and history never removes edited o
   assert.deepEqual(f.snapshot(), bounded);
 });
 
-test('a copy whose own edits are all undone can still be withdrawn, never a copy that differs or that someone else touched', async t => {
+test('a copy whose own edits are all undone can still be withdrawn, never a copy that differs or changed since the page last looked', async t => {
   const f = await fixture(t);
   const copied = () => { const command = f.command(); f.change(command); return command; };
   const seen = copy => ({ ...f.history('undo', copy.id), observedRevision: f.snapshot().revision });

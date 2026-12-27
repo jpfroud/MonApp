@@ -10,7 +10,7 @@ async function boardWith(page, objects) {
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Retours', objects } })).json();
   await openAtStartView(page, board.id);
   const box = await page.getByTestId('board-canvas').boundingBox();
-  return { center: [box.x + box.width / 2, box.y + box.height / 2], objects: async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects };
+  return { board: board.id, center: [box.x + box.width / 2, box.y + box.height / 2], objects: async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects };
 }
 
 const press = async (page, keys, ready = undoReady) => { await ready(page); await page.keyboard.press(keys); };
@@ -157,4 +157,41 @@ test('plusieurs verrous posés, un seul levé : tout s’annule, puis se refait'
   await expect.poll(locks).toEqual([true, true]);
   await press(page, 'Control+Shift+z', redoReady);
   await expect.poll(locks).toEqual([false, true]);
+});
+
+test('deux post-it en gras, puis leur zone, supprimés à la suite : tout revient avec sa mise en forme', async ({ page }) => {
+  const area = randomUUID();
+  const { center, objects, board } = await boardWith(page, [{ id: area, type: 'frame', x: -300.4, y: -200.2, w: 600, h: 400, text: 'Zone' },
+    ...[-160.3, 40.6].map((x, at) => ({ id: randomUUID(), type: 'sticky', x, y: -60.1, w: 120, h: 120, text: `Note ${at}`, frameParentId: area }))]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Cell-Formats': '1', 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1' };
+  const formats = async () => { const archive = await (await page.request.get(`/api/boards/${board}/native-archive`, { headers })).json(); return ((archive.scene ?? archive).textFormats ?? []).length; };
+  const state = async () => (await objects()).map(({ id, type, text, frameParentId = null }) => [id, type, text, frameParentId]).sort();
+  const [x, y] = center;
+  for (const dx of [-100, 100]) {
+    await page.mouse.dblclick(x + dx, y);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.press('Escape');
+    await undoReady(page);
+    await page.waitForTimeout(400);
+  }
+  await page.keyboard.press('Escape');
+  const start = await state();
+  expect(await formats()).toBe(2);
+  await page.mouse.click(x - 100, y);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(x + 100, y);
+  await page.keyboard.up('Shift');
+  await press(page, 'Delete');
+  await expect.poll(async () => (await state()).length).toBe(1);
+  await undoReady(page);
+  await page.mouse.click(x - 290, y + 190);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await state()).length).toBe(0);
+  await press(page, 'Control+z');
+  await expect.poll(async () => (await state()).length).toBe(1);
+  await press(page, 'Control+z');
+  await expect.poll(state).toEqual(start);
+  expect(await formats()).toBe(2);
 });

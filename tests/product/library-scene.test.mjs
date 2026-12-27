@@ -270,3 +270,13 @@ test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendra
   await assert.rejects(read(), /change encore/u);
   assert.equal(changes, 3);
 });
+
+test('une suppression à annuler garde la révision qui la prouve, même si sa zone vient de revenir', () => {
+  const step = kind => ({ afterRevision: 11, redo: [], richSelection: { kind, scene: { objects: [{ id: 'note', frameParentId: 'zone' }] } } });
+  const back = { created: new Map([['zone', 13]]), series: new Map() };
+  const followed = (kind, pile) => followPlacement([step(kind)], [{ id: 'zone' }], back, 13, undefined, pile)[0].afterRevision;
+  assert.equal(followed('delete', 'undo'), 11);
+  assert.equal(followed('delete', 'redo'), 13);
+  assert.equal(followed('create', 'undo'), 13);
+  assert.equal(followed('create', 'redo'), 11);
+});

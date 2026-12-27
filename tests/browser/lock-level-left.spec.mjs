@@ -10,10 +10,11 @@ for (const [from, to] of [['member', 'facilitator'], ['facilitator', 'member']])
   await registerByApi(page, 'Anne Verrou');
   const id = randomUUID();
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Verrous', objects: [
-    { id, type: 'sticky', x: -80.4, y: -80.2, w: 160, h: 160, text: 'Ici', locked: true }] } })).json();
+    { id, type: 'sticky', x: -80.4, y: -80.2, w: 160, h: 160, text: 'Ici', locked: true },
+    { id: randomUUID(), type: 'sticky', x: 250.3, y: 120.1, w: 160, h: 160, text: 'Ailleurs' }] } })).json();
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const mode = async () => {
-    const [{ locked = false }] = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+    const { locked = false } = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === id);
     return locked ? (await (await page.request.get(`/api/boards/${board.id}/object-lock/${id}`, { headers: { 'X-Canevif-Account': user.id } })).json()).mode : 'open';
   };
   await openAtStartView(page, board.id);
@@ -31,6 +32,7 @@ for (const [from, to] of [['member', 'facilitator'], ['facilitator', 'member']])
   await page.waitForTimeout(350);
   await page.mouse.click(box.x + box.width / 2 + 330, box.y + box.height / 2 + 200);
   await page.waitForTimeout(2500);
+  expect((await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id !== id).locked ?? false).toBe(false);
   const last = await mode();
   expect(last).toBe(to === 'member' ? 'ordinary' : 'facilitator');
   await undoReady(page);

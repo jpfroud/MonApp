@@ -162,10 +162,20 @@ const readPage = page => page.evaluate(() => {
 /** Ce qui compte d’un objet. Un champ vide, absent ou à sa valeur d’origine dit la même chose. */
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
-const resting = { fontSize: [14, 15, 17, 23], stroke: ['#33404b', '#8065e9', '#cfd2e4', '#d7d9e9'], textColor: ['#29263d'], strokeWidth: [1, 1.8, 2.5, 3], fontWeight: ['normal'], fontStyle: ['normal'], linePattern: ['solid'],
-  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], shape: ['rounded-rectangle'], opacity: [1], rotation: [0], fill: ['#ffffff', '#fff', '#fff1a5'], lineEndArrow: ['arrow'] };
-const usual = (key, value, type) => resting[key]?.includes(value) || key === 'rotationActive' || key === 'turned' || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length;
-const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
+const lines = new Set(['line', 'arrow', 'connector']);
+const atRest = {
+  fontSize: ({ type }) => [{ text: 23, frame: 14, table: 15 }[type] ?? (lines.has(type) ? 15 : 17)],
+  stroke: ({ type, color }) => [{ card: '#d7d9e9', table: '#d7d9e9', frame: '#cfd2e4', sticky: '#25244614' }[type] ?? color ?? '#8065e9'],
+  strokeWidth: ({ type }) => [type === 'sticky' || type === 'frame' ? 1 : type === 'pen' || lines.has(type) ? 2.5 : 1.8],
+  fill: ({ type }) => type === 'sticky' ? ['#fff1a5'] : ['#ffffff', '#fff'],
+  // Une forme aligne son texte au centre, à gauche ou selon sa figure : l’annulation écrit cet alignement en clair.
+  textAlign: ({ type }) => type === 'text' || type === 'table' ? ['left'] : ['left', 'center'],
+  textColor: () => ['#29263d'], fontWeight: () => ['normal'], fontStyle: () => ['normal'], linePattern: () => ['solid'], lineRoute: () => ['straight'], lineAnchors: () => ['center'],
+  lineStartArrow: () => ['none'], lineEndArrow: ({ type }) => type === 'arrow' || type === 'connector' ? ['arrow'] : ['none'], shape: ({ type }) => [type === 'ellipse' ? 'ellipse' : 'rounded-rectangle'], opacity: () => [1],
+};
+const usual = (key, value, object) => value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length || Boolean(atRest[key]?.(object).includes(value));
+/** Un angle s’écrit de deux façons ; sans aucune des deux, l’objet est droit. */
+const fieldsOf = ({ rotationActive, turned, rotation, ...object }) => Object.entries({ ...object, rotation: (rotationActive || turned) && rotation || null }).filter(([key, value]) => !untold.has(key) && !usual(key, value, object)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
 /** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. La hauteur d’un texte suit son contenu. */
 const content = object => JSON.stringify(fieldsOf(object).filter(([key]) => object.type !== 'text' || key !== 'h').map(([key, value]) => [key, ['id', 'fromId', 'toId', 'groupId', 'frameParentId', 'mindMapParentId'].includes(key) ? '·' : value]));

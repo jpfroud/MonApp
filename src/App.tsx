@@ -7034,7 +7034,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (revision === undefined) return;
         for (const { revision: created } of returned) state.lockHistory.confirmReturn(created, created);
         const content = { created: new Map(returned.map(({ id, revision: created }) => [id, created])), series: state.pictogramSeries };
-        setUndoHistory(history => followPlacement(history, returned, content, revision));
+        setUndoHistory(history => followPlacement(history, returned, content, revision, undefined, 'undo'));
         setRedoHistory(history => followPlacement(history, returned, content, revision));
       }
 
@@ -11278,12 +11278,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // La page n’a vu que ses propres changements sur la copie : elle le dit, et le serveur vérifie qu’ils sont tous annulés.
         if (result.code === 'table_copy_changed' && history?.afterRevision !== undefined && command.action === 'undo' && command.observedRevision === undefined
           && ![sync.others, sync.elsewhere].some(changes => changes.since(attempt.objectIds, history.afterRevision!))) {
-          const again = { ...attempt, command: { ...command, id: crypto.randomUUID(), observedRevision: sync.revision } };
+          const again: TableIndependentCopyAttempt = { command: { ...command, id: crypto.randomUUID(), observedRevision: sync.revision },
+            objectIds: attempt.objectIds, order: attempt.order, origin: attempt.origin, history };
           tableCopyAttempt.current = again;
           sendTableCopy(again);
+          if (again.timer !== undefined) return;
+          // Rien n’est parti : l’étape reste, et ne retient pas les autres commandes.
+          clearTableCopyAttempt();
+          setNotice(result.message);
           return;
         }
-        if ((result.code === 'table_copy_changed' || result.code === 'table_copy_expired') && attempt.history) {
+        // Un serveur plus ancien ne connaît pas cette seconde demande : l’étape s’en va, comme avec lui.
+        const unknown = result.code === 'invalid_request' && command.action === 'undo' && command.observedRevision !== undefined;
+        if ((result.code === 'table_copy_changed' || result.code === 'table_copy_expired' || unknown) && attempt.history) {
           setUndoHistory(entries => entries.filter(item => item !== attempt.history));
           setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         }
@@ -12376,7 +12383,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const returned = entry.follows ? entry.undo.flatMap(body => body.kind === 'create' ? [body.object] : []) : [];
       setUndoHistory(history => {
         const rest = history.filter(candidate => candidate !== entry);
-        return returned.length ? followPlacement(rest, returned, { created: sync.createdRevisions, series: new Map() }, revision ?? sync.revision) : rest;
+        return returned.length ? followPlacement(rest, returned, { created: sync.createdRevisions, series: new Map() }, revision ?? sync.revision, undefined, 'undo') : rest;
       });
       const restored = revision !== undefined && entry.undo.some(isConnectionStyle) ? connectionStyleHistory(entry, revision)
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
@@ -12626,6 +12633,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
     if (requestInFlight() || sync.pendingBatches.size || sync.pendingCompletions.size) return false;
     if (!entry || !canSendNow()) return true;
+    // Le retour d’un objet met à jour les étapes suivantes : l’une d’elles ne part pas avant.
+    if ([...sync.pending.values()].some(operation => operation.kind === 'create' && sync.removed.has(operation.object.id))) return false;
     // Le retrait d’un contenu attend lui-même les derniers changements de ses objets, le dit et se relance ; les autres passent d’abord.
     if (entry.scenePlacement) {
       const own = new Set(entry.scenePlacement.scene.objects.map(({ id }) => id));
@@ -19145,7 +19154,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || (typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'ordinary');
       if (ordinary) action.write(() => updateObject({ locked: false }));
       else if (facilitating && typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'facilitator') {
-        action.write(() => lockLevel.change('open'));
+        action.write(() => lockLevel.change('open', target.id));
       } else {
         setNotice(!facilitating && observed === false && isV3ReleaseTarget(target, sync.facilitatorLockV3Release) ? t('Seules les personnes qui animent le tableau peuvent lever ce verrou.')
           : t('Le verrou d’animation se gère dans les propriétés.'));
@@ -20057,7 +20066,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     settled: (id, order, before, after, written = 0) => recordLockProtection({ ids: [id], order, before: [before] }, [after], Math.max(written, sync.revision)) });
   useEffect(() => { if (lockingId !== undefined && !lockLevel.pending) setLockingId(undefined); }, [lockingId, lockLevel.pending]);
   const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
-  const chooseLockLevelNow = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? lockLevel.change
+  const chooseLockLevelNow = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? (level: 'member' | 'facilitator') => lockLevel.change(level, lockTarget.id)
     : groupLockLevels ? (level: 'member' | 'facilitator') => {
       if (lockSelection.some(object => sync.objects.get(object.id) !== object)) setNotice(t('La sélection a changé. Rouvrez le verrou d’animation.'));
       else setSelectionLevel({ ids: selectedIds, level,

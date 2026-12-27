@@ -108,6 +108,6 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
 
   return {
     pending: Boolean(wanted && wanted.id === id),
-    change: (level: LockLevel) => { if (id) setWanted({ id, level, until: performance.now() + patience, order: order(), action: begin(id) }); },
+    change: (level: LockLevel, target: string) => { setWanted({ id: target, level, until: performance.now() + patience, order: order(), action: begin(target) }); },
   };
 }
