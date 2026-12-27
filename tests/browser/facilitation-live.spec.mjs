@@ -180,6 +180,8 @@ test('private mode explains itself to who writes, once, and never over a text be
     await guest.keyboard.press('Delete');
     await expect(introduction(guest)).toBeVisible();
     await expect(introduction(host)).toHaveCount(0);
+    // La fenêtre arrive en fondu : mesuré avant la fin, son contraste serait celui d’un texte à demi transparent.
+    await guest.locator('.voting-invitation').evaluate(node => Promise.all(node.getAnimations().map(({ finished }) => finished)));
     const { violations } = await new AxeBuilder({ page: guest }).include('.voting-invitation').analyze();
     expect(violations.map(({ id }) => id)).toEqual([]);
     await button(guest, 'J’ai compris').click();

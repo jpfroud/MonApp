@@ -29,7 +29,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await sharingView(share, 'people');
     await expect(share.getByText(email)).toBeVisible();
     await share.getByRole('button', { name: 'Fermer', exact: true }).click();
-    await selectFromSearch(page, 'Décision à relire Note');
+    await selectFromSearch(page, 'Décision à relire Post-it');
     await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
 
     const editor = page.getByRole('textbox', { name: 'Commentaire', exact: true });

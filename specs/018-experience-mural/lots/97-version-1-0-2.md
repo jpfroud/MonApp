@@ -2,7 +2,7 @@
 
 **But.** Tâche T120. Réunir les lots 90 (suite), 92, 93, 94, 95 et 96, les relire ensemble, puis geler la 1.0.2 avec la rigueur de la [1.0.1](91-version-1-0-1-gel.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Gelée sur `91b35c9f`, contrôles en cours.
+**État.** Second gel, contrôles en cours.
 
 ## Relecture de l’ensemble
 
@@ -33,7 +33,15 @@ Trois défauts des bancs eux-mêmes, corrigés sans rien relâcher : un geste co
 Deux échecs, un par moteur, sur 8 868 parcours réussis.
 
 - `stalled-server:126`, WebKit : **cause établie, l’essai**. Sur la machine lente de la CI, il garde le serveur calé 22 s ; au-delà de 20 s sans réponse, la page coupe d’elle-même la liaison, comme prévu. La pause court maintenant pendant le geste ; mêmes 200 gestes, mêmes exigences.
-- `reaction-pills:39`, Firefox : la bulle des noms ne s’ouvre pas, et la page ne les demande pas. 20 répétitions réussies. **Cause non établie** ; rien ne se perd, bouger de nouveau le pointeur l’ouvre.
+- `reaction-pills:39`, Firefox : **cause établie, l’essai**, voir plus bas.
+
+## Premier gel, `91b35c9f`, défait
+
+Passe `52094298307`, rouge sur quatre essais, tous en cause eux-mêmes. L’application n’a pas changé entre les deux gels.
+
+- `inbox:14` et `languages-objects:109`, trois moteurs : ils cherchaient « Note » et « Add notes in bulk », devenus « Post-it » et « Add sticky notes in bulk » avec le lot 94.
+- `reaction-pills:39`, Firefox, deux passes de suite : il suivait l’essai au hasard dans le même navigateur. `Ctrl` et la molette, hors du canevas, y changent le zoom de Firefox lui-même, qui le garde pour tout le site : l’essai suivant visait à côté. Reproduit à chaque fois ; 60 répétitions seul, toutes réussies. L’essai au hasard remet maintenant le zoom et le vérifie.
+- `facilitation-live:162`, WebKit : le contraste était mesuré pendant le fondu de 0,16 s de la fenêtre. Prouvé en ralentissant ce fondu. L’essai attend maintenant sa fin.
 
 ## Reste
 

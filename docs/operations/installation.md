@@ -403,7 +403,7 @@ Il n’est pas utile de les signaler.
 - **Personne dont la liaison tombe pendant qu’elle déplace un objet** : chez les autres, il revient à sa dernière place enregistrée, puis va à la nouvelle au retour. Rien ne se perd.
 - **Zone étirée pendant une coupure** : sa nouvelle taille est gardée, mais elle ne prend ni ne rend les objets. *En attendant* : l’étirer de nouveau après le retour de « En direct ».
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
-- **Note double-cliquée pendant que la précédente s’enregistre encore** : si l’on commence par une espace, elle n’est pas prise, et deux mots se collent.
+- **Note double-cliquée pendant que la précédente s’enregistre encore** : si l’on commence par une espace, elle n’est pas prise : deux mots se collent, ou le mot tapé aussitôt n’est pas écrit. *En attendant* : attendre que le curseur paraisse dans la note.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Suite reliée au clavier, chez un visiteur** : un lecteur d’écran n’entend pas « Objet relié créé ».

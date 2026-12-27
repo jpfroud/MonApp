@@ -109,7 +109,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test('board appearance, the accessibility check, notes in bulk and Excel import read in English', async ({ page }) => {
     const note = (text, index) => ({ ...box, w: 160, type: 'sticky', text, x: index * 200, tags: ['Launch'] });
     await open(page, [note('Client call', 0), note('Client visit', 1), { ...box, type: 'image', url: picture, y: 300 }, { ...box, type: 'frame', text: '', x: 300, y: 300 }]);
-    for (const view of ['Board appearance', 'Add notes in bulk', 'Import an Excel workbook']) {
+    for (const view of ['Board appearance', 'Add sticky notes in bulk', 'Import an Excel workbook']) {
       await command(page, view);
       await expect(page.getByRole('dialog').first()).toBeVisible();
       await reads(page, view);
