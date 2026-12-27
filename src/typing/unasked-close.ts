@@ -8,6 +8,11 @@ const pause = 700;
 let last = Number.NEGATIVE_INFINITY;
 let catching = false;
 const pressed = new Set<string>();
+/** Dernier champ où la personne était. Disparu sans qu’elle l’ait quitté, il laisse Suppr et Retour arrière sans effet jusqu’à son prochain geste. */
+let writing: Element | null = null;
+/** Champ que la personne vient de quitter : une commande qui lui rend un instant le clavier avant de le fermer n’y change rien. */
+let quitted: Element | null = null;
+function quit() { quitted = writing ?? quitted; writing = null; }
 
 /** Vrai si la personne écrivait encore dans un champ il y a moins de `delay`. */
 export const typedWithin = (delay: number) => performance.now() - last < delay;
@@ -32,12 +37,24 @@ export function watchUnaskedClose() {
     const written = !command && ([...key].length === 1 || key === 'Backspace' || key === 'Delete');
     if (/^(?:Shift|CapsLock|AltGraph|Dead)$/u.test(key)) return;
     if (takesText(document.activeElement)) {
+      const moves = /^(?:Arrow.*|Home|End|Page.*)$/u.test(key);
+      if (written || moves) writing = document.activeElement;
+      else if (!/^(?:Control|Meta|Alt)$/u.test(key)) quit();
       // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande.
       if (written) last = performance.now();
       else forget();
       return;
     }
-    if (!typedWithin(pause)) return;
+    if (!typedWithin(pause)) {
+      if (!writing) return;
+      if (key === 'Delete' || key === 'Backspace') {
+        if (writing.isConnected && takesText(writing)) return;
+        pressed.add(event.code);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      } else if (!/^(?:Control|Meta|Alt)$/u.test(key)) quit();
+      return;
+    }
     if (!written && key !== 'Enter') { forget(); return; }
     last = performance.now();
     pressed.add(event.code);
@@ -50,6 +67,11 @@ export function watchUnaskedClose() {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  window.addEventListener('pointerdown', forget, true);
+  window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) writing = event.target; }, true);
+  window.addEventListener('pointerdown', ({ target }) => {
+    forget();
+    quit();
+    if (quitted === target) quitted = null;
+  }, true);
   window.addEventListener('blur', () => pressed.clear());
 }

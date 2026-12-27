@@ -146,14 +146,20 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
     if (editor.current) editor.current.focus();
     else focusCanvas();
   }, [focusCanvas]);
+  const mouse = useRef(false);
+  mouse.current = open !== undefined && !open.keyboard;
   const close = useCallback((restoreFocus = false) => {
     if (restoreFocus) {
       const trigger = row.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
       const active = document.activeElement;
-      if (!active || active === document.body || bar.current?.contains(active)) trigger?.focus({ preventScroll: true });
+      if (!active || active === document.body || bar.current?.contains(active)) {
+        // Ouvert à la souris, le panneau rend le clavier au tableau : Suppr agit aussitôt sur l’objet. Au clavier, il le rend à son bouton.
+        if (mouse.current) leave();
+        else trigger?.focus({ preventScroll: true });
+      }
     }
     setPanel(undefined);
-  }, []);
+  }, [leave]);
   const show = useCallback<Bar['show']>((id, keyboard, lost) => setPanel({ owner, kind, locked, id, keyboard, lost }), [owner, kind, locked]);
   const own = useCommandQueue(alone);
   const commands = queue ?? own;
@@ -184,7 +190,8 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
         frame = requestAnimationFrame(answer);
         return;
       }
-      setPanel({ owner, kind, locked, id: request.id, keyboard: true });
+      // Toujours cachée, elle ouvrirait un champ sans le clavier : la frappe et Suppr tomberaient sur l’objet.
+      if (!bar.current || getComputedStyle(bar.current).visibility !== 'hidden') setPanel({ owner, kind, locked, id: request.id, keyboard: true });
       request.done();
     };
     answer();

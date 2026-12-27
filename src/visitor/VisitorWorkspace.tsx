@@ -50,6 +50,7 @@ import { useUnaimedLanding } from '../use-unaimed-landing';
 import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
+import { aimsAtBoard, cutsOnBoard, focusChosenCell } from '../keyboard/board-keys';
 import { holdsBoardFocus, searchesFromBoardText } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
@@ -425,7 +426,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }
   const closeContext = useCallback((restoreFocus: boolean) => {
     setContext(undefined);
-    if (restoreFocus) focusCanvas();
+    if (restoreFocus && !focusChosenCell(canvasArea.current)) focusCanvas();
   }, [focusCanvas]);
 
   const shortcut = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -458,7 +459,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         if (letter === 'z') return act(() => (shiftKey ? editing.redo : editing.undo)(event.repeat), false);
         if (letter === 'y') return act(() => editing.redo(event.repeat), false);
         if (!onCanvas || !canEdit || !selection.length) return;
-        if (letter === 'd') return act(gestures.duplicate);
+        if (letter === 'd') return act(() => { if (aimsAtBoard(target)) gestures.duplicate(); });
         if (!writable) return;
         if (key === (shiftKey ? 'ArrowUp' : ']')) act(() => gestures.arrangeSelection('front'));
         else if (key === (shiftKey ? 'ArrowDown' : '[')) act(() => gestures.arrangeSelection('back'));
@@ -472,7 +473,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       }
       if (modified || altKey) return;
       if (key === 'Delete' || key === 'Backspace') {
-        act(() => { if (canEdit && !(target instanceof Element && target.closest('.tool-panel'))) gestures.remove(); });
+        act(() => { if (canEdit && aimsAtBoard(target)) gestures.remove(); });
       } else if (key === 'Escape') {
         tapSelection.stop();
         if (following?.held && !selection.length) leaveHeld();
@@ -507,6 +508,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
       if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
+      if (event.type === 'cut' && (!cutsOnBoard(event) || focusChosenCell(canvasArea.current))) return;
       const handled = event.type === 'paste' ? gestures.paste(data, pasteCenter())
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
       if (handled) event.preventDefault();

@@ -315,6 +315,8 @@ test.describe('session answers held by the test', () => {
     await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
     // La sélection est restée.
     if (type !== 'table') {
+      // Un script a retiré le curseur : Suppr attend un geste de la personne, ici le raccourci du retour au tableau.
+      if (leave === 'blur') await page.keyboard.press('Alt+Equal');
       await page.keyboard.press('Delete');
       await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(0);
     }

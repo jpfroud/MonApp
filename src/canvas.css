@@ -134,6 +134,10 @@
   pointer-events: auto;
 }
 
+/* La barre se cache pendant un geste ou hors de la vue : le champ où l’on écrit garde le clavier. */
+.canevif-canvas__selection-toolbar:not([data-positioned]):has(:is(input, textarea):focus) { visibility: visible; opacity: 0; }
+.canevif-canvas__selection-toolbar:not([data-positioned]):has(:is(input, textarea):focus) * { pointer-events: none !important; }
+
 .canevif-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
 
 .canevif-canvas__selection-corner {
