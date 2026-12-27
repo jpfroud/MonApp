@@ -12,8 +12,8 @@ export interface DraftEntry {
   requiresRowRelations?: boolean;
   /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
   privateRound?: boolean;
-  /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écriture précédente sur le même objet. Une page plus ancienne l’ignore. */
-  seen?: (readonly [id: string, revision: number, was: string | null, after: string | null])[];
+  /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écritures précédentes sur le même objet. Une page plus ancienne l’ignore. */
+  seen?: (readonly [id: string, revision: number, was: string | null, after: readonly string[] | null])[];
 }
 
 interface DraftRecord {
@@ -144,7 +144,7 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
 }
 
 const isSeen = (value: unknown): value is NonNullable<DraftEntry['seen']>[number] => Array.isArray(value) && typeof value[0] === 'string' && Number.isSafeInteger(value[1]) && value[1] >= 0
-  && [value[2], value[3]].every(item => item === null || typeof item === 'string');
+  && (value[2] === null || typeof value[2] === 'string') && (value[3] === null || Array.isArray(value[3]) && value[3].length > 0 && value[3].length <= 20 && value[3].every(id => typeof id === 'string'));
 
 function decodeEntry(raw: string, id: string): DraftEntry {
   const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; seen?: unknown } = JSON.parse(raw);

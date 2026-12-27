@@ -3934,8 +3934,8 @@ const lookOf = (state: SyncState, id: string) => [state.richTextFormats.get(id),
 /** À appeler avant que l’écriture ne rejoigne la file. */
 function holdSeen(state: SyncState, operation: BoardOperation, previous: BoardObject | undefined) {
   if (operation.kind === 'create') return;
-  const after = [...state.pendingByObject.get(operation.objectId)?.keys() ?? []].at(-1);
-  state.held.set(operation.id, { revision: state.revision, at: performance.now(), ...(after && { after }), was: replacedState(previous, operation, lookOf(state, operation.objectId)) });
+  const after = [...state.pendingByObject.get(operation.objectId)?.keys() ?? []].slice(-20);
+  state.held.set(operation.id, { revision: state.revision, at: performance.now(), ...(after.length && { after }), was: replacedState(previous, operation, lookOf(state, operation.objectId)) });
 }
 /** Ce qui accompagne ces écritures sur l’appareil : la page rouverte saura ce que leur auteur voyait. */
 function heldSeen(state: SyncState, operations: readonly BoardOperation[]) {
@@ -4401,13 +4401,13 @@ function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: reado
 }
 
 /** La réponse s’est perdue, mais le tableau montre déjà cette écriture. */
-function alreadyWritten(objects: ReadonlyMap<string, BoardObject>, operation: BoardOperation) {
+function alreadyWritten(objects: ReadonlyMap<string, BoardObject>, operation: BoardOperation, replaced: ReadonlySet<string>) {
   const object = objects.get(operationObjectId(operation));
   if (operation.kind !== 'update') return Boolean(object) === (operation.kind === 'create');
   const values = object as unknown as Record<string, unknown> | undefined;
   // Retiré par quelqu’un d’autre : une place ne se rend plus, un texte si.
   if (!values) return typeof operation.patch.text !== 'string';
-  return Object.entries(operation.patch).every(([key, value]) => JSON.stringify(values[key] ?? null) === JSON.stringify(value ?? null));
+  return Object.entries(operation.patch).every(([key, value]) => replaced.has(key) || JSON.stringify(values[key] ?? null) === JSON.stringify(value ?? null));
 }
 
 /** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
@@ -4417,7 +4417,15 @@ function unsavedTexts(state: SyncState) {
     if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
   }
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
-  const waiting = [...state.pending.values()].filter(operation => !alreadyWritten(state.objects, operation));
+  // Un champ que la même page a réécrit ensuite se juge sur sa dernière valeur.
+  const rewritten = new Map<string, Set<string>>();
+  const waiting = [...state.pending.values()].reverse().filter(operation => {
+    const id = operationObjectId(operation);
+    const later = rewritten.get(id) ?? new Set<string>();
+    const lost = !alreadyWritten(state.objects, operation, later);
+    if (operation.kind === 'update') rewritten.set(id, new Set([...later, ...Object.keys(operation.patch)]));
+    return lost;
+  }).reverse();
   const others = waiting.filter(operation => !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
     && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
       : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
@@ -7247,7 +7255,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
       const keptObjects = { at: -Infinity, ids: new Set<string>(), locked: true };
       /** Une écriture qui a attendu aurait effacé le travail d’une autre personne : ses objets restent, et leurs étapes quittent l’historique. */
-      function tellKept(ids: readonly string[], code: string) {
+      function tellKept(ids: readonly string[], code: string, whole = false) {
         const time = performance.now();
         if (time - keptObjects.at > 6000) { keptObjects.ids.clear(); keptObjects.locked = true; }
         keptObjects.at = time;
@@ -7257,26 +7265,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setUndoHistory(without);
         setRedoHistory(without);
         const count = keptObjects.ids.size;
-        setNotice(keptObjects.locked
+        if (whole) setNotice(t('Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.'));
+        else setNotice(keptObjects.locked
           ? plural(count, 'Une autre personne a verrouillé cet objet depuis votre geste : il reste tel quel.', 'D’autres personnes ont verrouillé {count} objets depuis votre geste : ils restent tels quels.', { count })
           : plural(count, 'Cet objet a changé depuis votre geste : il reste tel quel.', '{count} objets ont changé depuis votre geste : ils restent tels quels.', { count }));
       }
 
-      /** Le lot refusé nomme les objets à garder ; ce qui n’a pas changé repart sans eux. */
+      /** Le lot refusé nomme les objets à garder ; ce qui n’a pas changé repart sans eux. Faux si tout le lot est abandonné. */
       function resendWithout(id: string, kept: ReadonlySet<string>, message: string, code: string) {
         const batch = state.pendingBatches.get(id);
-        if (!batch) return;
+        if (!batch) return true;
         const { operations, richSelection } = batch;
         const rest = operations.filter(operation => !kept.has(operationObjectId(operation)));
         const removes = operations.every(({ kind }) => kind === 'delete');
         const special = batch.area || batch.connectedShape || batch.layerStep || batch.stickyClear || batch.selectionRichFont || batch.pasteChange || batch.strokeCut || batch.held
           || !removes && operations.some(operation => !isPlainChange(operation));
-        if (rest.length && richSelection && removes && !richSelection.scene.gridAreas?.length) {
+        // Une suppression simple perdrait la mise en forme à l’annulation : ces objets-là restent tous.
+        const dressed = rest.some(operation => lookOf(state, operationObjectId(operation)).some(Boolean));
+        if (rest.length && richSelection && removes && !dressed && !richSelection.scene.gridAreas?.length) {
           rejectBatch(state, id, message, code);
           removeRest.current(rest.map(operationObjectId));
-          return;
+          return true;
         }
-        if (!rest.length || special || richSelection) { rejectBatch(state, id, message, code); return; }
+        if (!rest.length || special || richSelection) { rejectBatch(state, id, message, code); return !rest.length; }
         const { accept, reject } = batch;
         state.pendingBatches.delete(id);
         for (const operation of operations) { state.batchByOperation.delete(operation.id); if (kept.has(operationObjectId(operation))) finishPending(state, operation.id); }
@@ -7295,6 +7306,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const old = state.outbox;
         if (old) void old.append([{ id: next, atomic: !alone, operations: rest, privateRound: state.privateWrites.has(rest[0].id), ...heldSeen(state, rest) }]).then(() => old.remove(id)).catch(() => {});
         dispatchPending();
+        return true;
       }
 
       /** Un verrou que cette page a changé seul compte dans l’historique : un lot de verrous plus ancien ne le croit pas venu d’ailleurs. */
@@ -7852,6 +7864,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               // Ce que personne n’a changé pendant la coupure est encore ce que l’auteur voyait.
               for (const [opId, held] of state.held) {
                 const id = operationObjectId(state.pending.get(opId)!);
+                // Déjà reçu avant la coupure, mais fait après le geste : l’auteur ne l’avait pas vu.
+                if (state.others.since([id], held.revision) || held.at === undefined && state.elsewhere.since([id], held.revision)) continue;
                 if (stillSeen(state.objects.get(id), received.get(id), JSON.stringify(former.get(id)) === JSON.stringify(lookOf(state, id)))) held.revision = data.revision;
               }
               state.objects = received;
@@ -8459,8 +8473,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             const refused = state.pendingBatches.get(data.id);
             if (refused && data.objectIds?.length) {
-              resendWithout(data.id, new Set(data.objectIds), data.message, data.code);
-              tellKept(data.objectIds, data.code);
+              const resent = resendWithout(data.id, new Set(data.objectIds), data.message, data.code);
+              tellKept(data.objectIds, data.code, !resent);
               break;
             }
             if (refused && bornInRound(data.code, refused.operations)) {

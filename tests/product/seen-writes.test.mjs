@@ -82,18 +82,23 @@ test('un verrou posé depuis arrête l’absent ; un verrou qu’il voyait ne l�
 });
 
 test('la file d’une autre page du même compte ne passe pas sur un travail plus récent, mais suit ses propres écritures', { timeout: 30_000 }, async t => {
-  const { scene, send } = await board(t, [note('repris'), note('suivi')]);
+  const { scene, send } = await board(t, [note('repris'), note('suivi'), note('chaine')]);
   const { revision } = await scene();
   await send(update('repris', { x: 300 }));
   const stale = update('repris', { x: 10 });
   assert.equal((await send(stale, { ...at(revision, stale), own: true })).code, 'object_changed');
   const [first, second] = [update('suivi', { x: 10 }), update('suivi', { x: 20 })];
   assert.equal((await send(first, { ...at(revision, first), own: true })).type, 'op');
-  assert.equal((await send(second, { own: true, writes: [[second.id, revision, first.id]] })).type, 'op');
+  assert.equal((await send(second, { own: true, writes: [[second.id, revision, [first.id]]] })).type, 'op');
+  // Une écriture refusée au milieu de la file ne retourne pas la page contre elle-même ; celle d’un autre, au milieu, compte toujours.
+  const [a, refusee, c] = [update('chaine', { x: 10 }), update('chaine', { text: 'perdu' }, { expectedText: 'faux' }), update('chaine', { x: 30 })];
+  assert.equal((await send(a, { ...at(revision, a), own: true })).type, 'op');
+  assert.equal((await send(refusee, { own: true, writes: [[refusee.id, revision, [a.id]]] })).code, 'text_changed');
+  assert.equal((await send(c, { own: true, writes: [[c.id, revision, [a.id, refusee.id]]] })).type, 'op');
   // La page qui écrit elle-même : ses autres écritures ne la gênent pas.
   const live = update('repris', { x: 40 });
   assert.equal((await send(live, at(revision, live))).type, 'op');
-  assert.deepEqual([...(await scene()).objects.values()].map(({ x }) => x), [40, 20]);
+  assert.deepEqual([...(await scene()).objects.values()].map(({ x }) => x), [40, 20, 30]);
 });
 
 test('un lot nomme les objets à garder et n’écrit rien ; le reste repart sous un autre envoi', { timeout: 30_000 }, async t => {
@@ -124,8 +129,32 @@ test('une liste écrit chaque geste avec son reçu, son refus, et laisse passer 
 test('une révision vue mal formée se refuse sans écrire', { timeout: 30_000 }, async t => {
   const { scene, send } = await board(t, [note('a')]);
   const before = await scene();
-  for (const seen of [{}, { writes: [] }, { writes: [['x']] }, { writes: [['x', -1]] }, { writes: [['x', 1]], own: 1 }, { writes: Array.from({ length: 201 }, () => ['x', 1]) }, 3]) {
+  for (const seen of [{}, { writes: [] }, { writes: [['x']] }, { writes: [['x', -1]] }, { writes: [['x', 1]], own: 1 }, { writes: Array.from({ length: 601 }, () => ['x', 1]) }, 3]) {
     assert.equal((await send(remove('a'), seen)).code, 'invalid_request');
   }
   assert.deepEqual(await scene(), before);
+});
+
+for (const own of [false, true]) test(`ce qu’un autre a écrit entre deux gestes de la même file ${own ? 'reprise ' : ''}n’est pas effacé`, { timeout: 30_000 }, async t => {
+  const { scene, send, bob } = await board(t, [note('a')]);
+  const { revision } = await scene();
+  await bob(update('a', { text: 'Bob' }, { expectedText: 'a' }));
+  const [move, erase] = [update('a', { x: 40 }), remove('a')];
+  assert.equal((await send(move, { ...at(revision, move), ...(own && { own }) })).type, 'op');
+  assert.equal((await send(erase, { writes: [[erase.id, revision, [move.id]]], ...(own && { own }) })).code, 'object_changed');
+  assert.deepEqual([...(await scene()).objects.values()].map(({ x, text }) => [x, text]), [[40, 'Bob']]);
+});
+
+test('une zone et 300 objets se suppriment ensemble en disant ce que la page voyait', { timeout: 30_000 }, async t => {
+  const area = { id: 'zone', type: 'frame', x: 0, y: 0, w: 4000, h: 4000, text: 'Zone' };
+  const { scene, batch, bob } = await board(t, [area, ...Array.from({ length: 300 }, (_, index) => note(`n${index}`, { x: index % 20 * 180 + 20, y: Math.floor(index / 20) * 180 + 60, frameParentId: 'zone' }))]);
+  const { revision, objects } = await scene();
+  await bob(update('n7', { text: 'Bob' }, { expectedText: 'n7' }));
+  const operations = [...objects.keys()].map(remove);
+  const refused = await batch('op-batch-area', operations, at(revision, ...operations));
+  assert.deepEqual([refused.code, refused.objectIds], ['object_changed', ['n7']]);
+  const again = [...objects.keys()].filter(id => id !== 'zone').concat('zone').map(remove);
+  const done = await batch('op-batch-area', again, at((await scene()).revision, ...again));
+  assert.notEqual(done.type, 'batch-error', done.message);
+  assert.equal((await scene()).objects.size, 0);
 });

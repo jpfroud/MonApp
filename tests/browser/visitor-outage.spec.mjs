@@ -483,3 +483,24 @@ test('refused live connections do not make the page read the board at every atte
     await expect(live(guest)).toBeAttached({ timeout: 20_000 });
   });
 });
+
+test('a deletion or a move that had to wait leaves what a member changed meanwhile, and says so', async ({ browser }) => {
+  const [rewritten, moved] = [note('Un', -300, -80), note('Deux', 100, -80)];
+  await visiting(browser, { objects: [rewritten, moved] }, async ({ board, guest, object, stage, refuse, member }) => {
+    const refusals = refuse(503);
+    await stage.click(-220, 0);
+    await guest.keyboard.press('Delete');
+    await stage.drag([180, 0], [180, 120]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(rewritten.id, { text: 'Récrit' }, { expectedText: 'Un' });
+    await member.write(moved.id, { x: 140 });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Cet objet a changé depuis votre geste', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect(retry).toHaveCount(0, { timeout: 15_000 });
+    await guest.waitForTimeout(500);
+    expect([(await object(rewritten.id))?.text, (await object(moved.id)).x, (await object(moved.id)).y]).toEqual(['Récrit', 140, -80]);
+  });
+});

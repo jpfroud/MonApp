@@ -7261,8 +7261,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     /** Une écriture qui a attendu, avec ce que voyait son auteur. */
     withSeen(seen, run) {
+      const outer = seenWrites;
       seenWrites = seen;
-      try { return run(); } finally { seenWrites = undefined; }
+      try { return run(); } finally { seenWrites = outer; }
     },
     writingVisibility,
     versionEmbeds,
@@ -8665,9 +8666,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             stopped = true;
             return { alone: true };
           }
+          const outer = seenWrites; // Cet envoi peut partir au milieu d’une autre écriture, qui garde la sienne.
           seenWrites = seen;
           let result;
-          try { result = applyOperationWithinTransaction(board, userId, operation, scope, touched); } finally { seenWrites = undefined; }
+          try { result = applyOperationWithinTransaction(board, userId, operation, scope, touched); } finally { seenWrites = outer; }
           if (!result.duplicate && !result.rejection) revisions.set(boardId, result.settled?.at(-1)?.revision ?? result.revision);
           return result;
         }));

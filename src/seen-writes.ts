@@ -5,8 +5,8 @@ import { changedObject } from './overtaken-step';
 export interface SeenWrite {
   /** Dernière révision où l’objet était tel que l’auteur l’a vu. */
   revision: number;
-  /** Écriture précédente de la même file sur cet objet. */
-  after?: string;
+  /** Écritures précédentes de la même file sur cet objet. */
+  after?: readonly string[];
   /** Empreinte de ce que l’écriture remplace : une page rouverte la compare à l’objet du moment. */
   was?: string;
 }
@@ -57,7 +57,7 @@ export function seenMessage(operations: readonly BoardOperation[], held: Readonl
     if (!seen) return [];
     if (operation.kind === 'update' && seen.at !== undefined && seen.at >= connectedAt && now - seen.at < promptly) return [];
     if (seen.at === undefined) own = true;
-    return [seen.after ? [operation.id, seen.revision, seen.after] : [operation.id, seen.revision]];
+    return [seen.after && seen.at === undefined ? [operation.id, seen.revision, seen.after] : [operation.id, seen.revision]];
   });
   return writes.length ? { writes, own: own || undefined } : undefined;
 }
