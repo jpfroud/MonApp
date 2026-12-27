@@ -4445,13 +4445,16 @@ function unsavedTexts(state: SyncState) {
   // Un champ que la même page a réécrit ensuite se juge sur sa dernière valeur.
   const rewritten = new Map<string, Set<string>>();
   const removed = new Set<string>();
+  const restored = new Set<string>();
   const waiting = [...state.pending.values()].reverse().filter(operation => {
     // Un document qui attend sa réponse est encore ouvert dans son éditeur, qui garde le brouillon et le dit.
     if (state.objects.get(operationObjectId(operation))?.type === 'document' && state.pendingCompletions.has(operation.id)) return false;
     const id = operationObjectId(operation);
     // Posé ou changé, puis supprimé avant de partir : seule la suppression compte.
     if (removed.has(id)) return false;
-    if (operation.kind === 'delete') removed.add(id);
+    // Remis ensuite par « Annuler » : ce qui précède compte de nouveau.
+    if (operation.kind === 'create') restored.add(id);
+    if (operation.kind === 'delete' && !restored.has(id)) removed.add(id);
     const later = rewritten.get(id) ?? new Set<string>();
     const lost = !alreadyWritten(state.objects, operation, later);
     if (operation.kind === 'update') rewritten.set(id, new Set([...later, ...Object.keys(operation.patch)]));

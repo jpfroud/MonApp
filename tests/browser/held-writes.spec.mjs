@@ -168,3 +168,28 @@ test('hors ligne, Tab garde le post-it et ouvre le suivant : les mots d’après
     await expect.poll(async () => (await f.read()).sort((a, b) => a.x - b.x).map(({ text }) => text)).toEqual(['Premier', 'Second', 'Troisième']);
   } finally { await f.close(); }
 });
+
+test('récrit puis supprimé hors ligne, page fermée : le texte écrit entre-temps par une autre personne reste à la réouverture', async ({ page, context, browser, baseURL }) => {
+  const target = note(-80);
+  const f = await pair({ page, browser, baseURL }, [target]);
+  try {
+    await f.link.down();
+    await page.mouse.dblclick(...f.at(0));
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Camille', { delay: 20 });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...f.at(0));
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(600);
+    await page.close();
+    await f.write({ kind: 'update', objectId: target.id, patch: { text: 'Récrit par Bob' }, expectedText: 'Note' });
+    const again = await context.newPage();
+    await again.goto(`/?board=${f.board.id}`);
+    await live(again);
+    // La fenêtre rend à Camille son texte et dit qu’une autre personne a changé l’objet.
+    await expect(again.getByRole('dialog', { name: 'Texte non ajouté' }).getByLabel('Votre texte')).toHaveValue('Camille');
+    await again.waitForTimeout(500);
+    expect((await f.read()).map(({ text }) => text)).toEqual(['Récrit par Bob']);
+  } finally { await f.close(); }
+});

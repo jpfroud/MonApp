@@ -31,6 +31,8 @@ interface Entry {
   request?: object;
   /** Ce que l’invité avait sous les yeux, pour un geste qui a dû attendre. */
   seen?: ReadonlyMap<string, { object: BoardObject; format?: BoardLabelTextFormat }>;
+  /** Le geste se fait en entier ou pas du tout. */
+  whole?: boolean;
   /** Le tableau a été relu depuis l’attente. */
   reread?: true;
   receipt?: VisitorEditReceipt;
@@ -240,8 +242,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
           const now = new Map(base.objects.map(object => [object.id, object]));
           const kept = rebased.filter(edit => edit.kind !== 'create' && overtaken(edit, seen.get(edit.objectId), now.get(edit.objectId), board.textFormats?.find(({ objectId }) => objectId === edit.objectId)?.format,
             id => isGridArea(now.get(id))));
-          // Un geste qui se recalcule est entier : en retirer un objet laisserait partir ce qu’il entraînait.
-          if (kept.length && entry.rebase && kept.length < rebased.length) {
+          // Un geste entier, ou qui se recalcule : en retirer un objet laisserait partir ce qu’il entraînait.
+          if (kept.length && (entry.rebase || entry.whole) && kept.length < rebased.length) {
             setNotice({ text: t('Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.') });
             discard(entry, 'conflict');
             return drainRef.current();
@@ -415,7 +417,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const sceneRef = useRef(scene);
   const editableRef = useRef(editable);
   useLayoutEffect(() => { sceneRef.current = scene; editableRef.current = editable; });
-  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept'> = {}) => {
+  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept' | 'whole'> = {}) => {
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
     const { objects, formats } = sceneRef.current;
@@ -454,7 +456,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       return false;
     }
     for (let index = 0; index < list.length; index += visitorEditLimit) {
-      if (!enqueue('edit', list.slice(index, index + visitorEditLimit), extra)) return false;
+      if (!enqueue('edit', list.slice(index, index + visitorEditLimit), { ...extra, whole })) return false;
     }
     return true;
   }, [enqueue]);

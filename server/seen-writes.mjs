@@ -101,7 +101,7 @@ export function createSeenWrites(db) {
       if (!seen) return [];
       // Les écritures précédentes de cette file n’excusent qu’elles : une autre personne, ou une autre page du compte, a pu écrire entre-temps.
       const mine = new Set(own && seen.after ? written.all(boardId, userId, JSON.stringify(seen.after)).map(row => row.revision) : []);
-      // Chaîne pleine : les écritures plus anciennes que la plus vieille nommée n’ont plus de nom, elles lui sont rattachées.
+      // Chaîne pleine : une place ou un style donnés avant la plus vieille écriture nommée viennent sans doute de cette file ; un contenu, on ne sait pas.
       const unnamed = mine.size && seen.after.length === longestChain ? Math.min(...mine) : 0;
       return [{ operation, base: seen.revision, mine, unnamed }];
     }).filter(({ base }) => base < settled);
@@ -112,7 +112,7 @@ export function createSeenWrites(db) {
     const locked = [];
     for (const { operation, base, mine, unnamed } of guarded) {
       const known = settled - base <= seenReach;
-      const later = known ? (changes.get(operation.objectId) ?? []).filter(entry => entry.revision > base && (entry.userId !== userId || own && !mine.has(entry.revision) && entry.revision > unnamed)) : [];
+      const later = known ? (changes.get(operation.objectId) ?? []).filter(entry => entry.revision > base && (entry.userId !== userId || own && !mine.has(entry.revision) && !(entry.revision < unnamed && entry.fields?.length && entry.fields.every(field => arrangedFields.has(field))))) : [];
       if (known && !later.length) continue;
       const current = lockedNow.get(boardId, operation.objectId);
       if (!current) continue; // Déjà retiré : le refus ordinaire le dit.

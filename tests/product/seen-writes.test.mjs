@@ -103,19 +103,30 @@ test('la file d’une autre page du même compte ne passe pas sur un travail plu
   assert.deepEqual([...(await scene()).objects.values()].map(({ x }) => x), [40, 20, 30]);
 });
 
-test('une autre page du compte écrit entre deux gestes d’une file reprise : son travail reste ; une très longue file passe entière', { timeout: 30_000 }, async t => {
-  const { scene, send } = await board(t, [note('a'), note('longue')]);
+test('une autre page du compte écrit entre deux gestes d’une file reprise : son travail reste ; une très longue file passe entière, sauf sur un texte récrit avant elle', { timeout: 30_000 }, async t => {
+  const { scene, send } = await board(t, [note('a'), note('longue'), note('relue')]);
   const { revision } = await scene();
   await send(update('a', { text: 'Autre page' }, { expectedText: 'a' }));
   const [move, erase] = [update('a', { x: 40 }), remove('a')];
   assert.equal((await send(move, { ...at(revision, move), own: true })).type, 'op');
   assert.equal((await send(erase, { own: true, writes: [[erase.id, revision, [move.id]]] })).code, 'object_changed');
+  await send(update('relue', { text: 'Téléphone' }, { expectedText: 'relue' }));
+  const moves = [];
+  for (let x = 1; x <= 22; x++) {
+    const step = update('relue', { x });
+    await send(step, { own: true, writes: [[step.id, revision, ...(moves.length ? [moves.slice(-20)] : [])]] });
+    moves.push(step.id);
+  }
+  const late = remove('relue');
+  assert.equal((await send(late, { own: true, writes: [[late.id, revision, moves.slice(-20)]] })).code, 'object_changed');
   const sent = [];
   for (let x = 1; x <= 26; x++) {
     const step = update('longue', { x });
     assert.equal((await send(step, { own: true, writes: [[step.id, revision, ...(sent.length ? [sent.slice(-20)] : [])]] })).type, 'op', String(x));
     sent.push(step.id);
   }
+  const last = remove('longue');
+  assert.equal((await send(last, { own: true, writes: [[last.id, revision, sent.slice(-20)]] })).type, 'op');
 });
 
 test('un lot nomme les objets à garder et n’écrit rien ; le reste repart sous un autre envoi', { timeout: 30_000 }, async t => {

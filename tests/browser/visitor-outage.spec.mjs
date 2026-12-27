@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { canvasStage, enterVisit, leaveVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath } from './visitor-board.mjs';
+import { canvasStage, enterVisit, leaveVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const note = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
@@ -524,5 +524,24 @@ test('two objects deleted together after a wait both stay when a member rewrote 
     await expect(guest.getByText('Rien n’a été modifié', { exact: false })).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => (await object(third.id)).y).toBe(40);
     expect([(await object(first.id))?.text, (await object(second.id))?.text]).toEqual(['Récrit', 'Deux']);
+  });
+});
+
+test('an eraser stroke that had to wait never leaves the pieces beside a drawing a member recoloured', async ({ browser }) => {
+  const stroke = { id: newId(), type: 'pen', x: -300, y: 0, w: 200, h: 0, color: '#33404b', strokeWidth: 6, points: [0, 50, 100, 150, 200].map(x => ({ x, y: 0 })) };
+  await visiting(browser, { objects: [stroke] }, async ({ board, guest, stage, refuse, member }) => {
+    await visitorTool(guest, 'draw').click();
+    await guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: /^Gomme/u }).click();
+    const refusals = refuse(503);
+    await stage.drag([-200, -60], [-200, 60]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(stroke.id, { color: '#c0392b' });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Rien n’a été modifié', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await guest.waitForTimeout(500);
+    expect((await board.scene()).objects.filter(({ type }) => type === 'pen').map(({ id, color }) => [id, color])).toEqual([[stroke.id, '#c0392b']]);
   });
 });

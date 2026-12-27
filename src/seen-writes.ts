@@ -38,9 +38,9 @@ const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(
 export function replacedState(object: BoardObject | undefined, operation: BoardOperation, look: readonly unknown[]) {
   if (!object || operation.kind === 'create') return undefined;
   const values = object as unknown as Record<string, unknown>;
-  // Le rang se redonne ; un verrou posé depuis doit se voir.
+  // Le rang se redonne ; un verrou posé depuis doit se voir. Un texte aussi, même si le serveur le compare : l’écriture suivante s’y fie.
   const fields = operation.kind === 'delete' ? Object.keys(values).filter(key => key !== 'layer')
-    : [...new Set([...Object.keys(operation.patch).filter(key => key !== 'text' || operation.expectedText === undefined), 'locked'])];
+    : [...new Set([...Object.keys(operation.patch), 'locked'])];
   const kept = fields.sort().flatMap(key => plain(values[key]) === null ? [] : [[key, canonical(values[key])]]);
   return digest(JSON.stringify([kept, operation.kind === 'delete' ? look.map(item => canonical(plain(item))) : []]));
 }

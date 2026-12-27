@@ -51,7 +51,9 @@
 
 Sécurité et produit, deux agents neufs, avant les corrections suivantes : une écriture de sa propre file désarmait la garde ; une zone de plus de 200 objets ne se supprimait plus ; journal relu trop souvent ; garde perdue si un autre envoi partait au milieu ; reconnexion qui faisait oublier un changement déjà reçu ; message partiel pour un lot abandonné en entier ; fausse annonce de perte. Tout est corrigé.
 
-Troisième agent neuf, sur ces corrections et sur la décision du pilotage. Deux bloquants : la file d’un visiteur tournait en boucle après une suppression multiple gardée en partie ; dans une file reprise, un second geste sur le même objet passait la garde. Deux importants : une autre page du compte excusée à tort ; gestes de la page ouverte mêlés à une liste reprise. Deux mineurs. Tout est corrigé ; **ces six corrections n’ont pas été relues**.
+Troisième agent neuf, sur ces corrections et sur la décision du pilotage. Deux bloquants : la file d’un visiteur tournait en boucle après une suppression multiple gardée en partie ; dans une file reprise, un second geste sur le même objet passait la garde. Deux importants : une autre page du compte excusée à tort ; gestes de la page ouverte mêlés à une liste reprise. Deux mineurs. Tout est corrigé.
+
+Quatrième agent neuf, sur ces six corrections. Un bloquant : un texte récrit puis supprimé hors ligne, page fermée, effaçait le texte d’une autre personne à la réouverture. Un important : le passage de gomme d’un visiteur pouvait laisser le trait et ses morceaux en double. Deux mineurs. Tout est corrigé, avec un essai rouge avant pour les deux premiers et pour les deux bloquants précédents ; **ces quatre dernières corrections n’ont pas été relues**.
 
 Sans essai propre : reconnexion après un changement déjà reçu, envoi au milieu d’un autre, message du lot entier chez un membre, fausse annonce de perte, liste mêlée, post-it de grille chez un visiteur.
 
