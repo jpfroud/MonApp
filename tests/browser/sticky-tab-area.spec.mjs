@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 // Une colonne de bilan : trois post-it de front, la place d’une rangée dessous, une autre colonne à droite.
 const area = { id: randomUUID(), type: 'frame', text: 'Ce qui nous a portés', x: -400, y: -240, w: 600, h: 476 };
@@ -75,6 +75,46 @@ for (const [name, template, first] of [['en grille', 'remue-meninges', 'Même la
     expect((await objects()).length).toBe(before.length);
   });
 }
+
+test('Tab laisse le post-it vide où une autre personne écrit', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Anne Modèle');
+  const headers = { 'X-Canevif-Account': (await (await page.request.get('/api/auth/me')).json()).user.id };
+  const { board: { id } } = await (await page.request.post('/api/templates/canevif.bilan-equipe/boards', { headers, data: { name: 'À deux' } })).json();
+  const objects = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  const source = (await objects()).find(({ text }) => text === 'Une aide, une décision, un bon moment');
+  const blank = (await objects()).filter(({ type, frameParentId, y }) => type === 'sticky' && frameParentId === source.frameParentId && y === source.y).sort((a, b) => a.x - b.x);
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { headers, data: { x: blank[1].x + blank[1].w / 2, y: source.y + source.h / 2, zoom: 1 } })).ok()).toBe(true);
+  const context = await browser.newContext({ baseURL, locale: 'fr-FR' });
+  try {
+    const peer = await context.newPage();
+    await grantByApi(page, id, await registerByApi(peer, 'Bruno Modèle'), 'editor');
+    // La page d’Anne a reçu ce que Bruno est en train d’écrire.
+    const previewed = new Promise(resolve => page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { if (String(payload).includes('Bruno écrit ici')) resolve(); })));
+    for (const view of [page, peer]) {
+      await view.goto(`/?board=${id}`);
+      await expect(view.locator('#connection-status')).toContainText('En direct');
+    }
+    const open = async (view, note) => {
+      const box = await view.getByTestId('board-canvas').boundingBox();
+      await view.mouse.dblclick(box.x + box.width / 2 + note.x - blank[1].x, box.y + box.height / 2);
+      const field = view.getByTestId('canvas-text-editor');
+      await expect(field).toHaveValue(note.text ?? '');
+      return field;
+    };
+    await open(peer, blank[1]);
+    await peer.keyboard.type('Bruno écrit ici');
+    const field = await open(page, source);
+    await field.fill('Anne avant');
+    await previewed;
+    await field.press('Tab');
+    await expect(field).toHaveValue('');
+    await page.keyboard.insertText('Anne après');
+    await page.keyboard.press('Escape');
+    await peer.keyboard.press('Escape');
+    const texts = async () => { const now = new Map((await objects()).map(object => [object.id, object.text])); return blank.map(note => now.get(note.id)); };
+    await expect.poll(texts).toEqual(['Anne avant', 'Bruno écrit ici', 'Anne après']);
+  } finally { await context.close(); }
+});
 
 test.describe('au téléphone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });

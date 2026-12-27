@@ -323,7 +323,9 @@ export function useVoting(access: VotingAccess | null) {
     available: Boolean(path && state), pending: Boolean(path && !state), state, round, mine, ended, closed, error, busy,
     joined: Boolean(round && joinedId === round.id), launched: Boolean(round && startedId === round.id),
     join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
-    dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''), press, refuse, perform, othersVoting,
+    dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''),
+    /** Des votes pas encore partis restent annoncés. */
+    clearRefusal: () => { if (!draft.current?.unanswered) setError(''); }, press, refuse, perform, othersVoting,
   };
 }
 export type Voting = ReturnType<typeof useVoting>;

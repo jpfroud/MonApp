@@ -89,7 +89,7 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
   /** Un clic suffit à partir de trois votants, quand tout le monde a fini. Sinon, ou sans réponse, une question protège les votes à placer et prévient qu’un petit total peut trahir un choix. */
   async function ask(id: string, anchor: HTMLElement) {
     // Un clic refusé plus tôt sur un objet n’a rien à dire de la fin du vote.
-    voting.clearError();
+    voting.clearRefusal();
     setChecking(true);
     const present = await voting.othersVoting(live);
     setChecking(false);

@@ -7884,13 +7884,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return target === null && Boolean(toolbar?.firstElementChild?.matches('[data-link-open], [data-color-palette-open]'));
   }
 
-  /** Le post-it vide qui suit dans la même zone. Un visiteur, qui n’ajoute rien à une grille, y passe les post-it déjà écrits. */
+  /** Le post-it vide qui suit dans la même zone, sans ceux où quelqu’un d’autre écrit en ce moment. Un visiteur, qui n’ajoute rien à une grille, y passe les post-it déjà écrits. */
   function blankNoteAfter(id: string) {
-    const { linkedCopyIds, readOnlyTexts, richTextFormats, freeNotesOverGrids } = current.current;
+    const { linkedCopyIds, readOnlyTexts, richTextFormats, freeNotesOverGrids, typing: others } = current.current;
     const source = objectsById.current.get(id);
     const area = source?.frameParentId ? objectsById.current.get(source.frameParentId) : undefined;
     if (!source || area?.type !== 'frame') return undefined;
-    const notes = followingNotes(source, orderedObjects.current, area);
+    const notes = followingNotes(source, orderedObjects.current, area).filter(note => !others?.overlay.byObject.has(note.id));
     return (isGridArea(area) && freeNotesOverGrids ? notes : notes.slice(0, 1)).find(note => !note.text && !note.locked && !note.stickySketch?.length
       && !linkedCopyIds?.has(note.id) && !readOnlyTexts?.has(note.id) && !richTextFormats?.has(note.id));
   }
@@ -7908,7 +7908,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       ? { generation: active.noteObservation.generation, epoch: notePermissions.stickyEpoch } : undefined;
     const gridId = active.stickyGridId ?? gridAreaParent(objectsById.current.get(object.id) ?? object)?.id;
     const awaited = Boolean(gridId && current.current.awaitsGridFollower?.(object.id));
-    const gridFollower = gridId && gridAreaControls?.createNote && (awaited || !blankNoteAfter(object.id))
+    const gridFollower = gridId && gridAreaControls?.createNote
       ? prepareGridStickyFollower?.(object.id, gridId, value, gridAreaControls.observedRevision) : undefined;
     const task = new AbortController();
     stickyContinuation.current = task;
@@ -7932,7 +7932,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!task.signal.aborted) {
       try {
         next = awaited ? undefined : blankNoteAfter(object.id);
-        if (next) { /* Un modèle se remplit : la place attend déjà. */ } else if (gridId && !current.current.freeNotesOverGrids) {
+        // Un modèle se remplit : la place attend déjà.
+        if (next) current.current.onBlankFollower?.(object.id);
+        else if (gridId && !current.current.freeNotesOverGrids) {
           if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {

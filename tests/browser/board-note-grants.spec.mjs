@@ -39,7 +39,7 @@ test('a script publishes one live note after the owner delegates creation and st
     const token = await output.inputValue();
     expect(/^canevif_note_[A-Za-z0-9_-]{43}$/u.test(token)).toBe(true);
     const text = 'Retour de terrain synthétique';
-    const noteName = text + ' Note';
+    const noteName = text + ' Post-it';
     const endpoint = new URL('/api/v1/boards/' + board.id + '/sticky-notes', baseURL);
     const submit = key => fetch(endpoint, { method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(8_000),
       headers: { Authorization: 'Bearer ' + token, 'Idempotency-Key': key, 'Content-Type': 'application/json' },
