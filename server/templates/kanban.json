@@ -20,8 +20,7 @@
     "h": 80,
     "text": "Tableau Kanban",
     "fontSize": 56,
-    "fontWeight": "bold",
-    "textColor": "#1f3547"
+    "fontWeight": "bold"
    },
    {
     "id": "13426c34-1178-5b0e-ac23-aa6d286612ab",
@@ -31,8 +30,7 @@
     "w": 1688,
     "h": 69,
     "text": "Glissez une tâche dans la colonne suivante dès qu’elle avance : elle s’y range et prend son étiquette. Finissez avant de commencer.",
-    "fontSize": 24,
-    "textColor": "#40566a"
+    "fontSize": 24
    },
    {
     "id": "40294b7b-4cb0-5173-a623-a5049276e503",
@@ -74,96 +72,6 @@
     "h": 660
    },
    {
-    "id": "43743242-9673-5712-a028-46f5589188a4",
-    "type": "sticky",
-    "x": 40,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "Une tâche par post-it, avec un verbe",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
-    "id": "6d67ad39-7e53-5b5e-a5e3-e4fcef376b12",
-    "type": "sticky",
-    "x": 232,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "La plus urgente en haut",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
-    "id": "69d348a6-62bf-5704-a142-3deee29765ec",
-    "type": "sticky",
-    "x": 40,
-    "y": 327,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
-    "id": "08d3000e-2d6f-5321-a555-46ffc4391765",
-    "type": "sticky",
-    "x": 232,
-    "y": 327,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
-    "id": "c4206996-00d3-5dfb-a592-0052434c641e",
-    "type": "sticky",
-    "x": 40,
-    "y": 519,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
-    "id": "26af9645-b9b6-5366-a123-3b6251edd908",
-    "type": "sticky",
-    "x": 232,
-    "y": 519,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#fff2a8",
-    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
-    "layer": 1,
-    "tags": [
-     "À faire"
-    ]
-   },
-   {
     "id": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
     "type": "frame",
     "text": "En cours",
@@ -182,51 +90,6 @@
     "y": 115,
     "w": 400,
     "h": 660
-   },
-   {
-    "id": "1a9cdaeb-9846-5e31-ae89-ab5ee584b465",
-    "type": "sticky",
-    "x": 456,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "Ajoutez le prénom de qui s’en charge",
-    "fill": "#cfe4fb",
-    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
-    "layer": 1,
-    "tags": [
-     "En cours"
-    ]
-   },
-   {
-    "id": "47cd3ed7-5795-5065-ab55-626bc9ad366b",
-    "type": "sticky",
-    "x": 648,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "Trois tâches au plus à la fois",
-    "fill": "#cfe4fb",
-    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
-    "layer": 1,
-    "tags": [
-     "En cours"
-    ]
-   },
-   {
-    "id": "9db0392b-9d44-5e1f-aacc-06a9225f99a7",
-    "type": "sticky",
-    "x": 456,
-    "y": 327,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#cfe4fb",
-    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
-    "layer": 1,
-    "tags": [
-     "En cours"
-    ]
    },
    {
     "id": "d6b1af6c-085a-5fbf-aedf-e6844bf7c56b",
@@ -249,36 +112,6 @@
     "h": 660
    },
    {
-    "id": "af145124-7d19-5d8f-a5ba-c3ccb3d97f5a",
-    "type": "sticky",
-    "x": 872,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "Relu par une autre personne",
-    "fill": "#ffdcb8",
-    "frameParentId": "d6b1af6c-085a-5fbf-aedf-e6844bf7c56b",
-    "layer": 1,
-    "tags": [
-     "À vérifier"
-    ]
-   },
-   {
-    "id": "5bf3f031-bff0-5288-ae32-3b327f978010",
-    "type": "sticky",
-    "x": 1064,
-    "y": 135,
-    "w": 168,
-    "h": 168,
-    "text": "",
-    "fill": "#ffdcb8",
-    "frameParentId": "d6b1af6c-085a-5fbf-aedf-e6844bf7c56b",
-    "layer": 1,
-    "tags": [
-     "À vérifier"
-    ]
-   },
-   {
     "id": "0d11e068-9a17-5cbe-a665-14020ec8dcf1",
     "type": "frame",
     "text": "Fait",
@@ -299,6 +132,160 @@
     "h": 660
    },
    {
+    "id": "43743242-9673-5712-a028-46f5589188a4",
+    "type": "sticky",
+    "x": 40,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "Une tâche par post-it, avec un verbe",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "6d67ad39-7e53-5b5e-a5e3-e4fcef376b12",
+    "type": "sticky",
+    "x": 232,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "La plus urgente en haut",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "69d348a6-62bf-5704-a142-3deee29765ec",
+    "type": "sticky",
+    "x": 40,
+    "y": 327,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "08d3000e-2d6f-5321-a555-46ffc4391765",
+    "type": "sticky",
+    "x": 232,
+    "y": 327,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "c4206996-00d3-5dfb-a592-0052434c641e",
+    "type": "sticky",
+    "x": 40,
+    "y": 519,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "26af9645-b9b6-5366-a123-3b6251edd908",
+    "type": "sticky",
+    "x": 232,
+    "y": 519,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#fff2a8",
+    "frameParentId": "9fea0503-0fd6-5f57-a0c4-a5d603a0424a",
+    "tags": [
+     "À faire"
+    ]
+   },
+   {
+    "id": "1a9cdaeb-9846-5e31-ae89-ab5ee584b465",
+    "type": "sticky",
+    "x": 456,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "Ajoutez le prénom de qui s’en charge",
+    "fill": "#cfe4fb",
+    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
+    "tags": [
+     "En cours"
+    ]
+   },
+   {
+    "id": "47cd3ed7-5795-5065-ab55-626bc9ad366b",
+    "type": "sticky",
+    "x": 648,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "Trois tâches au plus à la fois",
+    "fill": "#cfe4fb",
+    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
+    "tags": [
+     "En cours"
+    ]
+   },
+   {
+    "id": "9db0392b-9d44-5e1f-aacc-06a9225f99a7",
+    "type": "sticky",
+    "x": 456,
+    "y": 327,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "e6baf7e9-eb69-5d35-a37e-b7350c782dd0",
+    "tags": [
+     "En cours"
+    ]
+   },
+   {
+    "id": "af145124-7d19-5d8f-a5ba-c3ccb3d97f5a",
+    "type": "sticky",
+    "x": 872,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "Relu par une autre personne",
+    "fill": "#ffdcb8",
+    "frameParentId": "d6b1af6c-085a-5fbf-aedf-e6844bf7c56b",
+    "tags": [
+     "À vérifier"
+    ]
+   },
+   {
+    "id": "5bf3f031-bff0-5288-ae32-3b327f978010",
+    "type": "sticky",
+    "x": 1064,
+    "y": 135,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#ffdcb8",
+    "frameParentId": "d6b1af6c-085a-5fbf-aedf-e6844bf7c56b",
+    "tags": [
+     "À vérifier"
+    ]
+   },
+   {
     "id": "6718c6fe-fda2-52bc-a7f6-b1811c599cdd",
     "type": "sticky",
     "x": 1288,
@@ -308,7 +295,6 @@
     "text": "Terminé : plus rien à faire dessus",
     "fill": "#c9edcf",
     "frameParentId": "0d11e068-9a17-5cbe-a665-14020ec8dcf1",
-    "layer": 1,
     "tags": [
      "Fait"
     ]

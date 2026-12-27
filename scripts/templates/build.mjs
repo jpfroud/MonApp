@@ -18,7 +18,7 @@ export async function builtTemplates() {
     catch (error) { throw new Error(`${slug} : ${error.message}`, { cause: error }); }
     if (drawing.problems.length) { problems.push(slug, ...drawing.problems); return []; }
     const french = JSON.stringify({ format: 'canevif-board', version: 3, name: name[0], description: description[0], category, ...(also.length && { also }), keywords: keywords[0],
-      scene: { objects: drawing.objects, ...(drawing.gridAreas.length && { gridAreas: drawing.gridAreas }) } }, null, 1);
+      scene: { objects: drawing.painted(), ...(drawing.gridAreas.length && { gridAreas: drawing.gridAreas }) } }, null, 1);
     const english = { name: name[1], description: description[1], keywords: keywords[1], texts: drawing.texts };
     readTemplateFile(slug, french);
     readTemplateFile(slug, translateTemplate(french, english));

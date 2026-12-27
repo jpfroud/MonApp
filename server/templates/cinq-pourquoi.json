@@ -19,8 +19,7 @@
     "h": 80,
     "text": "Cinq pourquoi",
     "fontSize": 56,
-    "fontWeight": "bold",
-    "textColor": "#1f3547"
+    "fontWeight": "bold"
    },
    {
     "id": "e0a6b791-95af-5de8-a322-9f22427ed512",
@@ -30,8 +29,7 @@
     "w": 1900,
     "h": 37,
     "text": "Répondez par des faits, pas par des noms. Arrêtez-vous dès que la réponse est une chose que vous pouvez changer.",
-    "fontSize": 24,
-    "textColor": "#40566a"
+    "fontSize": 24
    },
    {
     "id": "69b3126c-0910-5220-ad4b-e5d1fa0ccc28",
@@ -47,18 +45,6 @@
     "shape": "rectangle",
     "fontSize": 28,
     "fontWeight": "bold"
-   },
-   {
-    "id": "0dcefab8-a916-5be5-a0e7-59180218ab77",
-    "type": "sticky",
-    "x": 32,
-    "y": 84,
-    "w": 356,
-    "h": 214,
-    "text": "Ce que l’on a constaté, où et quand",
-    "fill": "#f9d3e0",
-    "frameParentId": "69b3126c-0910-5220-ad4b-e5d1fa0ccc28",
-    "layer": 1
    },
    {
     "id": "bc72e094-abcc-514a-a968-589865b4533d",
@@ -86,8 +72,7 @@
     "h": 31,
     "text": "Pourquoi est-ce arrivé ?",
     "fontSize": 20,
-    "fontWeight": "bold",
-    "textColor": "#143f78"
+    "fontWeight": "bold"
    },
    {
     "id": "b521f775-9e8e-5697-aa40-14e204cae265",
@@ -151,8 +136,7 @@
     "h": 31,
     "text": "Et pourquoi cela ?",
     "fontSize": 20,
-    "fontWeight": "bold",
-    "textColor": "#143f78"
+    "fontWeight": "bold"
    },
    {
     "id": "87832f3d-46bb-5803-a3b5-3b14f897772e",
@@ -216,8 +200,7 @@
     "h": 31,
     "text": "Pourquoi encore ?",
     "fontSize": 20,
-    "fontWeight": "bold",
-    "textColor": "#143f78"
+    "fontWeight": "bold"
    },
    {
     "id": "70b28c96-6a50-5f01-ae54-8647cb56a446",
@@ -281,8 +264,7 @@
     "h": 31,
     "text": "Qu’y a-t-il derrière ?",
     "fontSize": 20,
-    "fontWeight": "bold",
-    "textColor": "#143f78"
+    "fontWeight": "bold"
    },
    {
     "id": "1c64199f-c9e3-513a-a161-7ef9307a9427",
@@ -346,8 +328,7 @@
     "h": 31,
     "text": "Quelle est l’origine ?",
     "fontSize": 20,
-    "fontWeight": "bold",
-    "textColor": "#143f78"
+    "fontWeight": "bold"
    },
    {
     "id": "cbf78292-2b07-54f0-a8c7-c9b852467f61",
@@ -401,6 +382,17 @@
     "fontWeight": "bold"
    },
    {
+    "id": "0dcefab8-a916-5be5-a0e7-59180218ab77",
+    "type": "sticky",
+    "x": 32,
+    "y": 84,
+    "w": 356,
+    "h": 214,
+    "text": "Ce que l’on a constaté, où et quand",
+    "fill": "#f9d3e0",
+    "frameParentId": "69b3126c-0910-5220-ad4b-e5d1fa0ccc28"
+   },
+   {
     "id": "c208a4d9-0e29-53f5-a3f8-3df3e42914dd",
     "type": "sticky",
     "x": 32,
@@ -409,8 +401,7 @@
     "h": 184,
     "text": "La cause que nous pouvons corriger",
     "fill": "#c9edcf",
-    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
-    "layer": 1
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1"
    },
    {
     "id": "e7b95441-7d39-57ff-a79f-79abe96cc443",
@@ -421,8 +412,7 @@
     "h": 184,
     "text": "L’action, et qui la mène",
     "fill": "#c9edcf",
-    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
-    "layer": 1
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1"
    },
    {
     "id": "0ff2bc98-8561-513e-ae28-248f7aab2f62",
@@ -433,8 +423,7 @@
     "h": 184,
     "text": "Comment nous saurons que cela marche",
     "fill": "#c9edcf",
-    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1",
-    "layer": 1
+    "frameParentId": "531eb0da-ca62-5fc8-a11b-91a03ed796b1"
    }
   ]
  }
