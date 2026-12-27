@@ -515,6 +515,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
         const installed = administrators.installed();
         if (role === 'guest' && !installed) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
+        // Le lien serait refusé à la personne invitée, qui n’y peut rien.
+        if (statement.memberCount.get(organizationId).count >= organizationMemberLimit) {
+          throw limited('Cet espace est complet. Retirez une personne avant d’en inviter une autre.');
+        }
         statement.deleteExpiredInvites.run(Date.now());
         if (installed) guestSql('DELETE FROM organization_guest_invites WHERE expires_at <= ?').run(Date.now());
         if (statement.inviteCount.get(organizationId).count + guestInvites(organizationId).length >= organizationInviteLimit) {
