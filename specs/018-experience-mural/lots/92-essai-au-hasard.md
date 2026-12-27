@@ -72,6 +72,6 @@ Traits en coude : un tracé déjà plus coûteux que le meilleur n’est plus co
 
 - `pnpm check` et construction : passés.
 - Suite navigateur Chromium entière, 574 fichiers, sur la base `c21d4359` : 2 954 réussis, 3 ignorés, **1 échec**, `auto-grid-area:250`. Il échoue autant sans ce lot (6 fois sur 6) et passe sur la 1.0.0 ; la 1.0.1 gelée l’a corrigé (`65ec8853`).
-- Suite produit entière, avant les trois derniers commits de produit : 3 892 réussis, 5 échecs classés « écarts attendus » par la suite.
+- Sur la base de la 1.0.1 gelée, code final : suite produit entière, 3 895 réussis, 5 échecs que la suite classe « écarts attendus » ; parcours touchés sous les trois moteurs, 130 réussis, 2 ignorés.
 - Firefox et WebKit : parcours touchés seulement. CI : non jouée.
 - Deux relectures par `enterprise-reviewer`. Première : un bloquant et deux importants, corrigés. Seconde, par un agent neuf : aucun bloquant ni important ; un mineur corrigé, un noté ci-dessus. **Une relecture humaine reste à faire** : verrous et contrôles de concurrence.
