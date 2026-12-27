@@ -287,3 +287,16 @@ test('deux déplacements rapprochés du même objet : le premier, qui se retire,
   assert.equal(overlay.overlay.active, false);
   overlay.clear();
 });
+
+test('un geste qui prend un objet lâché et un autre ne décale pas le second', () => {
+  const overlay = createMotionOverlay(() => false);
+  const scene = byId([note('a', 0), note('b', 500)]);
+  const at = (ids, from, to) => ({ ids, from: [from, 0, 100, 100, 0], kind: 'at', values: [to, 0] });
+  overlay.receive({ started: [wire({ id: 1, key: 1, ...at(['a'], 0, 100) })], moved: [], ended: [] });
+  overlay.receive({ started: [], moved: [], ended: [1], kept: [1] });
+  overlay.receive({ started: [wire({ id: 2, key: 2, ...at(['a', 'b'], 100, 110) })], moved: [], ended: [] });
+  overlay.overlay.step(performance.now(), true);
+  overlay.overlay.apply(scene, none);
+  assert.equal(scene.get('b').x, 510);
+  overlay.clear();
+});

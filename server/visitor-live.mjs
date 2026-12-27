@@ -155,13 +155,18 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     leave(client, 1013, 'Try again later');
   }
 
+  /** Le retour de cette page ne comptera pas dans la limite de son adresse : c’est le serveur qui l’a fermée. */
+  function awaitReturn({ sessionHash }) {
+    const time = Date.now();
+    for (const [other, { until }] of renewals) if (until <= time) renewals.delete(other);
+    renewals.set(sessionHash, { count: (renewals.get(sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
+  }
+
   /** Le droit du lien a changé : la page se relie aussitôt, avec la continuité et la présence qui vont avec le nouveau. */
   function renew(client) {
     forget(client);
     if (client.socket.readyState !== WebSocket.OPEN) return leave(client);
-    const time = Date.now();
-    for (const [sessionHash, { until }] of renewals) if (until <= time) renewals.delete(sessionHash);
-    renewals.set(client.sessionHash, { count: (renewals.get(client.sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
+    awaitReturn(client);
     leave(client, 1012, 'Visitor access changed');
   }
 
@@ -345,7 +350,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     let states;
     try { states = readStates(joined); }
     catch {
-      for (const client of joined) drop(client);
+      for (const client of joined) {
+        awaitReturn(client);
+        drop(client);
+      }
       return;
     }
 

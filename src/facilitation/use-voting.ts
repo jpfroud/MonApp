@@ -213,7 +213,7 @@ export function useVoting(access: VotingAccess | null) {
         if (!result) return;
         if (draft.current !== ballot) {
           // La fin s’est vue pendant l’envoi, qui a pourtant abouti.
-          setEnded(shown => shown?.id === ballot.roundId ? { ...shown, unconfirmed: false } : shown);
+          if (sent === ballot.votes) setEnded(shown => shown?.id === ballot.roundId ? { ...shown, unconfirmed: false } : shown);
           return;
         }
         if (result.active) ballot.version = result.active.mine.version;

@@ -1,6 +1,7 @@
 // La liaison tombe pendant un déplacement, un étirement ou un tracé : lâché, le geste reste à l’écran et s’enregistre au retour, comme s’il avait commencé hors ligne.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { grantByApi, openAtStartView, registerByApi, slowReceipts, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
@@ -53,6 +54,14 @@ test('une zone avec son contenu', async ({ page }) => {
   await through([-400, 60], [-200, 120]);
   await quiet();
   await expect.poll(places).toEqual([[-220, -160], [-120, -60]]);
+});
+
+test('un tableau avec la note posée dessus', async ({ page }) => {
+  const table = { id: randomUUID(), type: 'table', x: -420, y: -220, w: 400, h: 300, text: serializeTableText([['', ''], ['', '']]) };
+  const { places, through, quiet } = await board(page, [table, sticky('Dessus', -400, -200, { w: 100, h: 100 })]);
+  await through([-60, 40], [140, 100]);
+  await quiet();
+  await expect.poll(places).toEqual([[-220, -160], [-200, -140]]);
 });
 
 test('une flèche entre deux notes', async ({ page }) => {

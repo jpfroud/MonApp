@@ -27,6 +27,7 @@ async function fixture(t) {
   let budget = 100;
   let wide = false;
   let failing = false;
+  let counted = 0;
   let revokeAtProjection;
   const makeBasis = actor => ({ boardId, scope: actor.scope, revision, version: revision.toString(16).padStart(64, '0'),
     metadataVersion, budget, writable: true });
@@ -35,7 +36,7 @@ async function fixture(t) {
   const authorized = (sessionHash, pin) => (!pin || pin === linkId) && expiresAt > Date.now() && sessions.get(sessionHash);
   const deltaReads = [];
   const sockets = new Set();
-  const live = createVisitorLive({ origin, allowsHost: request => request.headers.host === new URL(origin).host, limit() {},
+  const live = createVisitorLive({ origin, allowsHost: request => request.headers.host === new URL(origin).host, limit() { counted++; },
     readStates(clients) {
       if (failing) throw new Error('La base ne répond pas');
       return clients.map(({ sessionHash, linkId: pin }) => {
@@ -131,6 +132,7 @@ async function fixture(t) {
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     widen() { wide = true; },
+    counted: () => counted,
     fail(now) { failing = now; live.invalidate(); },
     hold: () => live.hold(boardId),
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
@@ -447,8 +449,10 @@ test('une lecture en échec ou une page lente ferme la liaison, sans jamais dire
   f.fail(true);
   assert.equal((await stopped)[0], 1013);
   f.fail(false);
-  // La page se relie d’elle-même, et retrouve le tableau.
+  // La page se relie d’elle-même, et retrouve le tableau. Fermée par le serveur, elle ne compte pas dans la limite de son adresse.
+  const counted = f.counted();
   assert.equal((await f.connect()).ready.type, 'ready');
+  assert.equal(f.counted(), counted);
   // Liaison ouverte dont la demande n’arrive pas : réseau lent, ou serveur qui vient de se figer.
   assert.equal((await waits)[0], 1013);
   for (const { frames } of [reader, slow]) assert.equal(frames.some(isType('ended')), false);

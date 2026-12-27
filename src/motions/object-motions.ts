@@ -264,15 +264,15 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
   }
 
   /**
-   * Un geste reprend des objets qu’un autre vient de lâcher : le précédent se retire aussitôt, sinon il les tirerait encore vers sa place.
+   * Un geste reprend les objets qu’un autre vient de lâcher : le précédent se retire aussitôt, sinon il les tirerait encore vers sa place.
    * Tourner et étirer se calculent depuis un départ déjà peint : le précédent reste jusque-là.
    */
   function takeOver({ id, ids, kind }: StartedMotion) {
     const passed: Stream['passed'] = [];
     if (kind !== 'at' && kind !== 'places') return passed;
     for (const [other, stream] of streams) {
-      if (other === id || !stream.over && !stream.dropped || !stream.ids.every(one => ids.includes(one))) continue;
-      if (stream.ids[0] === ids[0]) passed.push(...stream.passed, stream.route ?? stream.from);
+      if (other === id || !stream.over && !stream.dropped || stream.ids.length !== ids.length || stream.ids.some((one, index) => one !== ids[index])) continue;
+      passed.push(...stream.passed, stream.route ?? stream.from);
       streams.delete(other);
     }
     return passed;

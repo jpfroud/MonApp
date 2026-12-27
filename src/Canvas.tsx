@@ -6715,9 +6715,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const [before, after] = [drag.scene.objects.get(id), scene.objects.get(id)];
       return !before || !after || !stillPlaced(before, after, since);
     })) return onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
-    // La liaison est tombée pendant le geste : la zone part avec son contenu, comme déplacée hors ligne.
+    // La liaison est tombée pendant le geste, ou les zones se sont fermées : tout part avec son contenu, comme déplacé hors ligne.
     if (!current.current.areaBatches) {
-      moveSelection(ids, dx, dy);
+      moveSelection(withTableContents(ids), dx, dy);
       return;
     }
     const drop = resolveAreaDrag(latest.drag, dx, dy, keepParent);
