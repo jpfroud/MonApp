@@ -5248,7 +5248,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     reset: resetCursorChat, movePointer: moveCursorChatPointer, receive: receiveCursorChat } = useCursorChat(socket, viewCenter);
   /** Ce que d’autres montrent encore s’efface une fois peint tout ce qui est arrivé avant : une page chargée peint plus tard. */
   const paintedScene = useRef(scene);
-  useLayoutEffect(() => { paintedScene.current = scene; });
+  // Après le canevas, qui prend les nouveaux objets dans le même temps : plus tôt, une image sortirait sans l’aperçu ni son texte.
+  useEffect(() => { paintedScene.current = scene; });
   /** Un geste ou un aperçu ne finit chez les autres qu’une fois sa place ou son texte parti : la fin arriverait avant lui. */
   const unsent = (ids: readonly string[]) => ids.some(id => [...sync.pendingByObject.get(id)?.keys() ?? []].some(operation => !sync.sent.has(operation)));
   const painting = () => {

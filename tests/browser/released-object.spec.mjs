@@ -179,3 +179,53 @@ test('chez un visiteur au réseau lent, l’objet lâché et le texte écrit ne 
     expect((await guest.evaluate(() => window.inks)).filter(dark => dark < 50).length, 'images sans le texte').toBe(0);
   } finally { await shared.close(); }
 });
+
+/** Encre du post-it rose, relevée à chaque image : zéro quand son texte manque. */
+const watchInk = page => page.evaluate(() => {
+  const canvas = document.querySelector('[data-testid="board-canvas"]');
+  const read = window.fluidity.read;
+  window.inks = [];
+  window.fluidity.read = () => {
+    const place = read(), ratio = canvas.width / canvas.clientWidth;
+    const { data } = canvas.getContext('2d').getImageData(Math.round((place[0] + 10) * ratio), Math.round((canvas.clientHeight / 2 - 60) * ratio), Math.round(140 * ratio), Math.round(120 * ratio));
+    let dark = 0;
+    for (let index = 0; index < data.length; index += 4) if (data[index] < 120 && data[index + 1] < 120) dark++;
+    window.inks.push(dark);
+    return place;
+  };
+});
+/** Une page chargée finit son affichage en deux temps, bien séparés : le second arrive ici après `late` ms. */
+const lateEffects = (page, late) => page.addInitScript(wait => {
+  const { postMessage } = MessagePort.prototype;
+  MessagePort.prototype.postMessage = function (...args) { setTimeout(() => Reflect.apply(postMessage, this, args), window.lateEffects ? wait : 0); };
+}, late);
+
+for (const visitor of [false, true]) test(`le texte écrit ne disparaît pas un instant chez ${visitor ? 'un visiteur' : 'un membre'} dont la page est chargée`, async ({ page, browser, baseURL }) => {
+  test.skip(visitor && !visitorCertificates, 'Demande les certificats jetables des parcours visiteurs.');
+  const item = pink();
+  const [f, shared] = visitor ? [undefined, await visitorBoard(browser, { objects: [item], viewport })] : [await pair({ page, browser, baseURL }, [item])];
+  try {
+    const writer = shared?.owner ?? page, reader = shared ? await shared.open() : f.view;
+    await lateEffects(reader, 250);
+    if (shared) {
+      const { address } = await shared.link();
+      await writer.goto(`/?board=${shared.boardId}`);
+      await expect(writer.locator('#connection-status')).toContainText('En direct');
+      await watchFrames(reader, { hz: 60 });
+      await enterVisit(reader, address, { name: 'Ana' });
+      await watchPink(reader);
+    } else await f.open();
+    const box = await writer.getByTestId('board-canvas').boundingBox();
+    await writer.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await writer.keyboard.type('Bonjour');
+    await watchInk(reader);
+    await expect.poll(() => reader.evaluate(() => { window.fluidity.read(); return window.inks.at(-1); })).toBeGreaterThan(50);
+    await reader.evaluate(() => { window.lateEffects = true; window.inks = []; });
+    await record(reader);
+    await writer.keyboard.press('Escape');
+    await reader.waitForTimeout(2500);
+    const inks = await reader.evaluate(() => window.inks);
+    expect(inks.length).toBeGreaterThan(50);
+    expect(inks.filter(dark => dark < 50).length, 'images sans le texte').toBe(0);
+  } finally { await (shared ?? f).close(); }
+});

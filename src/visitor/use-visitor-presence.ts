@@ -78,7 +78,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   const latestSaving = useRef(saving);
   latestSaving.current = saving;
   const paintedRevision = useRef(revision);
-  useLayoutEffect(() => { paintedRevision.current = revision; });
+  // Après le canevas, qui prend les nouveaux objets dans le même temps : plus tôt, une image sortirait sans l’aperçu ni son texte.
+  useEffect(() => { paintedRevision.current = revision; });
   /** L’état qui remplace ce que le dernier message efface. */
   const replacement = useRef<number>(undefined);
   const latestObject = useRef(object);

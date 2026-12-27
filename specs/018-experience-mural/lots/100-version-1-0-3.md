@@ -48,6 +48,14 @@ Les trois étaient déjà dans la 1.0.2. Rejouées après correction : 3107 quat
 
 **« Canevif tarde à s’ouvrir » se répare seul** (`public/reprise.js`) : la page attend, demande au serveur s’il répond, puis se rouvre à la même adresse. L’attente double à chaque essai, pour ne pas tourner en rond. Si ce petit fichier manque lui aussi, il faut encore recharger à la main.
 
+## Passe `52162137571`, code `7ae1d12c`
+
+Un échec, WebKit : `released-object:109`. **Cause établie, l’application**, d’après les 191 images gardées par la trace : une seule sort sans le texte, à l’instant où le texte enregistré arrive. La page se disait « peinte » avant que le canevas ait pris les nouveaux objets ; si l’aperçu de la frappe se retirait entre les deux, une image sortait sans lui ni le texte. Déjà dans la 1.0.2, chez un membre comme chez un visiteur ; rien ne se perdait. L’essai nouveau sépare ces deux temps : 11 images sans texte avant la correction, aucune après, sous les trois moteurs.
+
+## Relecture des causes et de la réouverture
+
+Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recharger après avoir retiré le lien d’un visiteur de son adresse. Deux importants corrigés : une taille de nœud retenue à tort après un agrandissement à la main, et un script qui retardait la page. Trois mineurs corrigés : charge au retour du serveur, réouvertures sans fin, suite d’un post-it rendu par un tableau.
+
 ## Faille CVE-2026-155333, `vim` de l’image PostgreSQL
 
 Hors d’EXC-07. **Acceptée par le propriétaire, par écrit, le 27 décembre 2026** : [EXC-08](../../../docs/security/controls.md#exceptions), pour elle seule.

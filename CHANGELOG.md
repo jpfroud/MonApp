@@ -25,6 +25,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 - **Tout annuler, puis tout rétablir** : après une copie mise en forme, le texte d’un post-it ne manque plus. Un nœud de carte mentale et un tableau rangé dans une cellule retrouvent leur taille.
 - **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
 - **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
+- **Texte écrit par quelqu’un d’autre** : il ne disparaît plus un instant quand il s’enregistre.
 - **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
 
 ### Amélioré
