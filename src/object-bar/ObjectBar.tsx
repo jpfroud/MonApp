@@ -147,7 +147,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
     else focusCanvas();
   }, [focusCanvas]);
   const mouse = useRef(false);
-  /** Le dernier geste dans la barre est une validation au clavier. */
+  /** Le dernier geste dans la barre est une validation au clavier, ou un doigt : Suppr n’y est pas à portée. */
   const entered = useRef(false);
   mouse.current = open !== undefined && !open.keyboard;
   const close = useCallback((restoreFocus = false) => {
@@ -268,7 +268,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
       }}
       onKeyDownCapture={event => { entered.current = event.key === 'Enter' || event.key === ' '; }}
       onPointerDownCapture={event => {
-        entered.current = false;
+        entered.current = event.pointerType !== 'mouse';
         // La poignée part au premier geste : la saisie se termine avant que le canevas ne la reçoive.
         if (event.target instanceof Element && event.target.closest('[data-selection-toolbar-move]')) editor.current?.commit();
       }}

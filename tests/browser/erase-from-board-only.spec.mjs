@@ -55,6 +55,14 @@ test('après le menu d’une cellule, Suppr vide la cellule choisie et jamais le
   await page.getByTestId('board-canvas').focus();
   await page.keyboard.press('Delete');
   await expect.poll(board.rows).toEqual([['Nom', 'Statut'], ['', ''], ['Paiement', '']]);
+  // Une flèche avec Maj étend le choix depuis une cellule où l’on écrivait : Suppr vide les deux.
+  await board.stage.click(-100, -80);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(cellField(page)).toHaveAttribute('readonly');
+  await page.waitForTimeout(750);
+  await page.keyboard.press('Delete');
+  await expect.poll(board.rows).toEqual([['', ''], ['', ''], ['Paiement', '']]);
 });
 
 test('après le nom du tableau ou la durée du minuteur, l’objet choisi reste', async ({ page }) => {

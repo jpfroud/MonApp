@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : relecture neuve de l’historique, du mode privé et de `response-progress.mjs`, passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -79,7 +79,33 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Relecture de sécurité, agent neuf, sur `99b14973`.** Un bloquant et deux importants dans la première garde des réponses : réécrite, avec un essai pour chacun. Deux importants corrigés : document hors ligne revenu pendant une manche (sans essai propre), mise en forme d’une autre personne perdue en annulant une création (essai). **Rien de ce qui suit ce commit n’a été relu.**
 
-**Reste.** Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
+**Relectures neuves de `db2253aa`, deux agents.** Aucun bloquant dans l’historique et le mode privé, un dans le suivi des réponses. Corrigés, avec un essai rouge avant pour ceux marqués *.
+
+| Constat | Correction |
+|---|---|
+| Suivi des réponses : place rendue sans la mémoire, demandes enchaînées servies quand même, lecteur lent coupé avant un muet, adresse écrite autrement | La connexion entière se ferme, et sa fin rend tout ; huit demandes enchaînées au plus ; seules les lectures arrêtées ou sous 8 Kio/s laissent leur place. Dix essais |
+| Annuler écrasait la taille donnée par une autre personne à une zone | La taille se compare ici, la place par le serveur (`overtaken-step.test`) |
+| Supprimé, remis, supprimé de nouveau hors ligne : l’objet revenait * | La dernière demande compte (`removal-undone-offline`) |
+| Verrou posé pendant ma coupure ignoré *, mise en forme ajoutée pendant ma coupure effacée | Lus dans la différence au retour (`undo-keeps-others`) ; la mise en forme n’a pas d’essai propre |
+| Post-it d’une grille décalé par un autre : annulation refusée à tort | La place donnée par la grille ne compte plus. Sans essai propre |
+| Droit retiré pendant une coupure : traits perdus sans un mot * | La page le dit |
+| Fin de manche : collage, note tirée, cellule | Le collage rejoint le texte rendu, la note vide n’est pas posée, la cellule revient. Sans essai propre |
+
+**Demandes reçues tard.** **E52, E36, E45** * : `unasked-close.ts`, une seule règle. Après une lettre tapée dans un champ, si le champ se ferme sans Échap, Tab, Entrée ni clic, les touches ne vont nulle part jusqu’à une pause de 700 ms. Le brouillon d’un commentaire reçoit la suite. **« Texte non ajouté »** * : bouton seulement. **G94** * : date tapée. **Banc lent** : deux paquets pouvaient se croiser et casser TLS ; les graines d’avant prouvent la tenue aux coupures et aux serveurs figés, pas à la lenteur. **D26** : pas fait, la suppression en retard demande que le serveur sache quel état elle visait.
+
+**Relecture du second passage, agent neuf, sur `a01c70f6`.** Aucun bloquant, cinq importants. Corrigés : la suite d’une phrase était recueillie après les écouteurs du tableau, donc une lettre pouvait encore s’écrire dans l’objet choisi, elle l’est maintenant dans le premier écouteur ; lettre tenue avalée ; date choisie au calendrier après une frappe ; « Texte copié » affiché pour un texte pas encore copié. **Laissé** : hors ligne, je supprime puis j’annule, et quelqu’un retire l’objet entre-temps : il revient. Rien ne se perd. `board-document-merge:185`, rouge dû à D37 : corrigé. **Ces dernières corrections n’ont pas été relues.**
+
+**Grand passage à plusieurs, 388 fichiers, Chromium, code `db2253aa`** : 1 949 verts, 2 rouges. `board-document-merge:185`, ci-dessus. `snow:289` : le réseau revenait pendant que le chargement échouait, et la page manquait le signal ; corrigé dans la page, essai rouge avant.
+
+**Relecture finale, agent neuf, sur `ef6c282a`** : aucun bloquant ni important. Corrigé : relâchement de touche retenu après Cmd+lettre. Laissé : si une présentation s’ouvre pendant une manche privée, quelques lettres tapées à cet instant ne sont pas rendues. À mesurer : une lecture régulière sous 11 Ko/s environ pourrait être coupée après deux minutes, c’est un calcul.
+
+**Effet de bord de la règle des 700 ms**, signalé par le lot 102 : `comment-preview:95`. Aller à un bouton sans fermer le champ, comme un lecteur d’écran, puis Entrée : la touche était avalée. La règle ne joue plus que si le champ est vraiment fermé.
+
+**Un essai par cas de D22** : dupliquer, copier, tirer avec Alt, texte et liste collés, couper-coller, cent post-it, CSV, carte mentale, connecteur nommé, image remplacée deux fois. Sur `f9c0c06d`, 16 des 18 essais d’`undo-keeps-others` sont rouges ; ici, tous verts, trois moteurs. **Champ fermé** : aussi étape masquée, activité close, objet verrouillé ou supprimé, trois moteurs.
+
+**Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
+
+**Reste.** Autre onglet du même compte : annuler ici une création efface ce qu’on y a ajouté là-bas. Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
 
 **E7, pas fait.** Garder les textes privés d’un membre passé en lecture contredirait la décision du propriétaire du 22 décembre 2026 ([lot 07](07-mode-prive.md)) : il doit la changer lui-même.
 
