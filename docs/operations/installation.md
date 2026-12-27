@@ -382,6 +382,7 @@ Il n’est pas utile de les signaler.
 
 **Un contenu se perd**
 
+- **Croquis en cours sur un post-it quand le mode privé commence** : les traits pas encore enregistrés sont perdus. *En attendant* : enregistrer le croquis avant de lancer le mode privé.
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 

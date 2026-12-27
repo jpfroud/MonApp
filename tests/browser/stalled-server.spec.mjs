@@ -127,7 +127,13 @@ test('une longue file d’écritures en attente s’enregistre sans fermer la li
   await stage({ page, browser, baseURL }, async ({ writer, moved, place, find, frozen, caughtUp }) => {
     await writer.mouse.click(place(moved).x, place(moved).y);
     await frozen(async () => {
-      for (let turn = 0; turn < 200; turn += 1) { await writer.keyboard.press('ArrowRight'); await writer.mouse.move(700 + turn, 500); await writer.waitForTimeout(25); }
+      // La pause court pendant le geste : après lui, une machine lente dépasse 20 s, et la page coupe alors d’elle-même une liaison sans réponse.
+      for (let turn = 0; turn < 200; turn += 1) {
+        const pace = writer.waitForTimeout(25);
+        await writer.keyboard.press('ArrowRight');
+        await writer.mouse.move(700 + turn, 500);
+        await pace;
+      }
     });
     await caughtUp();
     await expect.poll(async () => (await find(moved)).x, { timeout: 30_000 }).toBe(moved.x + 200);

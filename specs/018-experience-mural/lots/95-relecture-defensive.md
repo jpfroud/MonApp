@@ -21,7 +21,7 @@ Un refus doit nommer le droit qui manque, ou cacher le tableau ou l’espace : u
 | Le serveur referme ses fichiers dès qu’un envoi se termine ou s’interrompt | `file-descriptors` |
 | Les textes longs et les contours en tirets s’affichent plus vite | `hostile-contents` |
 | Un texte collé avec un caractère nul s’enregistre | `null-character` |
-| Une étiquette ou un croquis écrit en mode privé revient à son auteur s’il arrive après | `late-private-writing` |
+| Une étiquette ou un croquis écrit en mode privé est refusé s’il arrive après. La page rend l’étiquette à son auteur ([lot 97](97-version-1-0-2.md)) ; un croquis en cours est perdu, défaut connu du guide | `late-private-writing` |
 | Un partage retiré ou un statut changé pendant la préparation d’une réponse est relu avant l’envoi | `late-rights` |
 
 Le détail sera ajouté ici après la publication d’une version qui contient ces corrections.

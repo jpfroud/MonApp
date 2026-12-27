@@ -11,7 +11,7 @@ Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plus
 **Textes et gestes perdus**
 
 - **Visiteur** : ce qu’il tape pendant une coupure n’est plus perdu. Une liaison lente ne le met plus dehors avec « Ce lien a expiré ».
-- **Mode privé** : un texte refusé par la manche revient à son auteur, même si quelqu’un a supprimé la note entre-temps. Une étiquette ou un croquis arrivé après la fin lui revient aussi.
+- **Mode privé** : un texte refusé par la manche revient à son auteur, même si quelqu’un a supprimé la note entre-temps. L’étiquette d’une liaison qu’il écrivait au lancement lui revient aussi.
 - **Coupure pendant un geste** : un objet déplacé, une zone étirée ou une flèche en cours restent où vous les avez lâchés, et s’enregistrent au retour.
 - **Vote arrivé après la fin** : la page le dit, au lieu de laisser croire qu’il a compté.
 

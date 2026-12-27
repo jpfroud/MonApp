@@ -11,6 +11,7 @@ Trois agents neufs en lecture seule (produit, sécurité, concurrence) sur `2949
 | Corrigé | Cause | Essai qui échoue sans le correctif |
 |---|---|---|
 | **Texte perdu** : écrit sans savoir qu’une manche privée avait commencé, refusé, puis note supprimée par quelqu’un d’autre avant que la page l’apprenne | L’objet absent faisait sortir sans rendre le texte. Déjà dans la 1.0.1 | `private-workshop` |
+| Étiquette de liaison en cours de frappe quand une manche commence : perdue | Le panneau se fermait, et son enregistrement était refusé sans rendre le texte. Déjà dans la 1.0.1 | `mind-map-building` |
 | Zone étirée quand la liaison tombe : elle revenait à sa taille, avec un refus | Le lâcher envoyait toujours un lot de zone | `cut-while-dragging` |
 | Une recherche de 23 signes pouvait en produire 81 à la suite | Le nombre de graphies se multipliait par mot. Borné à 32 mots en tout : quatre fois le pire cas de la 1.0.1, au lieu de 81 | `library-search.test` |
 | Session refusée et illisible : la liste des tableaux, espaces et salons restait à l’écran | La relecture en échec n’effaçait rien et n’avait pas de délai | `account-sessions` |
@@ -27,7 +28,16 @@ Hypothèse écartée en lisant le serveur : une étape ancienne n’écrase pas 
 
 Trois défauts des bancs eux-mêmes, corrigés sans rien relâcher : un geste commencé dans une manche était jugé sur la manche suivante ; la touche « l » du robot partait dans une note encore choisie ; un trait droit écrit avec ou sans ses deux points comptait pour deux traits différents.
 
-## Reste, sans perte
+## Passe `52084628509`, tête `a6f175b2`
+
+Deux échecs, un par moteur, sur 8 868 parcours réussis.
+
+- `stalled-server:126`, WebKit : **cause établie, l’essai**. Sur la machine lente de la CI, il garde le serveur calé 22 s ; au-delà de 20 s sans réponse, la page coupe d’elle-même la liaison, comme prévu. La pause court maintenant pendant le geste ; mêmes 200 gestes, mêmes exigences.
+- `reaction-pills:39`, Firefox : la bulle des noms ne s’ouvre pas, et la page ne les demande pas. 20 répétitions réussies. **Cause non établie** ; rien ne se perd, bouger de nouveau le pointeur l’ouvre.
+
+## Reste
+
+- **Se perd** : les traits d’un croquis pas encore enregistré quand une manche commence. Déjà dans la 1.0.1, écrit dans le guide.
 
 - Le lot de gestes d’une page très en retard peut fermer et rouvrir la liaison à chaque refus. Avec deux gels du serveur de 12 s et un réseau à 5 s de retard, la page a mis plus d’une minute à revenir (graine 805). Rien ne s’est perdu.
 - Copie d’un tableau de cellules supprimée puis remise : la duplication ne s’annule plus.

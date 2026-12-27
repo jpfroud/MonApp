@@ -8155,11 +8155,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             if (data.opId && isMindMapLink(state.pending.get(data.opId))) {
+              const written = state.pending.get(data.opId);
+              const label = written?.kind === 'update' ? written.patch.mindMapBranchLabel?.text : undefined;
               const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
                 ? t('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.') : data.message;
               finishPending(state, data.opId, undefined, message, data.code);
               returnBranch.current(data.opId);
-              setNotice(message);
+              if (data.code === 'text_private_workshop' && label?.trim()) returnTypedText(label, message);
+              else setNotice(message);
               break;
             }
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
@@ -19929,6 +19932,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
       label: sync.shapeLinkChoices ? (change: Parameters<typeof labelMindMapBranch>[1]) => {
+        // Le panneau se ferme quand une manche commence : l’étiquette qu’on y tapait revient à son auteur.
+        if (change.text?.trim() && cursorChatPrivate.current) { returnTypedText(change.text, t('Le mode privé a commencé : cette étiquette n’est pas enregistrée.')); return; }
         const current = sync.objects.get(branchNode.id);
         if (!branchScope || branchScope !== sync.draftScope || !isMindMapNode(current) || current.locked || current.mindMapParentId !== branchParent.id
           || current.mindMapBranchLabel?.text !== branchNode.mindMapBranchLabel?.text) {
