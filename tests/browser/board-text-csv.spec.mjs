@@ -13,6 +13,8 @@ async function readExport(view, label, filename, browserName) {
   const bytes = await readFile(await download.path());
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  // Le fichier protège la formule ; relu tel quel, il rend le texte d’origine.
+  if (csv.includes('SOMME')) expect(csv).toContain('"\'=SOMME(1,2)"');
   const [columns, ...rows] = parseTableCsv(csv);
   expect(columns).toEqual(headers);
   // Le nom du dernier éditeur est vérifié dans note-reading.
@@ -43,7 +45,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
       await expect(view.locator('#connection-status')).toContainText('En direct');
     }));
 
-    const formulaRow = [formula.id, 'Post-it', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
+    const formulaRow = [formula.id, 'Post-it', formula.text, '', '', 'Bilan, À vérifier'];
     const decisionRow = [decision.id, 'Post-it', decision.text, '', decision.linkUrl, ''];
     await button(page, 'Options du tableau').click();
     await openExport(page, 'Exporter en CSV');

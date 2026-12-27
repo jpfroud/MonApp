@@ -25,10 +25,10 @@ const fullYear = (digits: string) => digits.length > 2 ? Number(digits) : Number
 
 /** Place d’une date dans le temps, telle qu’on l’écrit dans une cellule ; sans année, seuls le mois et le jour comptent. */
 function writtenDay(value: string, monthFirst: boolean) {
-  if (isCalendarDate(value)) return Number(value.replaceAll('-', ''));
   const text = fold(value).replace(weekday, '');
-  const timed = /^(.*\d)\s+(?:a\s+|at\s+)?([01]?\d|2[0-3])[:h]([0-5]\d)?$/u.exec(text);
+  const timed = /^(.*\d)(?:t|\s+(?:a\s+|at\s+)?)([01]?\d|2[0-3])[:h]([0-5]\d)?(?::[0-5]\d)?$/u.exec(text);
   const minutes = timed ? Number(timed[2]) * 60 + Number(timed[3] ?? 0) : 0, date = timed ? timed[1] : text;
+  if (isCalendarDate(date)) return Number(date.replaceAll('-', '')) + minutes / 1440;
   const digits = /^(\d{1,2})(?:\/(\d{1,2})\/(\d{4}|\d{2})|-(\d{1,2})-(\d{4})|\.(\d{1,2})\.(\d{4}))$/u.exec(date);
   if (digits) {
     const first = Number(digits[1]), second = Number(digits[2] ?? digits[4] ?? digits[6]), year = fullYear(digits[3] ?? digits[5] ?? digits[7]);
@@ -49,7 +49,7 @@ const measured = (value: string) => numericCell(value.replace(/^−/u, '-').repl
  */
 export function cellOrder(values: readonly string[]): (first: number, second: number) => number {
   const texts = values.map(value => value.trim());
-  const slashed = texts.filter(text => /^\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2})$/u.test(text));
+  const slashed = texts.filter(text => /^\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2})(?:\s|$)/u.test(text));
   const monthFirst = slashed.some(text => writtenDay(text, false) === undefined) && slashed.every(text => writtenDay(text, true) !== undefined);
   const keys = texts.map((text, index) => {
     const number = measured(text);

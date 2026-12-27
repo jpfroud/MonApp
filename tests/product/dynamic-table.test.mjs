@@ -168,6 +168,8 @@ test('les dates se rangent dans le temps, pas par jour du mois', () => {
   assert.deepEqual(sorted(['02/03/2027 14:30', '02/03/2027 9h', '02/03/2027 09:15']), ['02/03/2027 9h', '02/03/2027 09:15', '02/03/2027 14:30']);
   // Une date qui ne se lit que mois en tête range toute la colonne ainsi.
   assert.deepEqual(sorted(['2/10/2027', '1/25/2027', '12/3/2026']), ['12/3/2026', '1/25/2027', '2/10/2027']);
+  assert.deepEqual(sorted(['02/03/2024 10:00', '02/25/2024 10:00', '2/10/2024']), ['02/03/2024 10:00', '2/10/2024', '02/25/2024 10:00']);
+  assert.deepEqual(sorted(['2024-05-01 10:00', '01/06/2024', '2024-05-01T09:00:30', '2024-05-01']), ['2024-05-01', '2024-05-01T09:00:30', '2024-05-01 10:00', '01/06/2024']);
   // Ni une version, ni un nom, ni une date impossible n’est une date.
   assert.deepEqual(sorted(['1.10.2', '1.2.10', '31/02/2027', 'Marseille 2']), ['1.2.10', '1.10.2', '31/02/2027', 'Marseille 2']);
 });

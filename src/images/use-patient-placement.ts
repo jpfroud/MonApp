@@ -9,7 +9,7 @@ const announceAfter = 1200;
 
 type Placement<Item> = {
   /** Relu à chaque passage, sur l’état du moment. */
-  state: () => PlacementState;
+  state: (item: Item) => PlacementState;
   place: (item: Item) => void;
   /** Dit une fois que l’ajout attend, et pourquoi. */
   waiting: (state: 'typing' | 'closed') => void;
@@ -32,7 +32,7 @@ export function usePatientPlacement<Item>(placement: Placement<Item>) {
   const settle = useCallback(() => {
     while (queue.current.length) {
       const { state: read, place, waiting, refused } = current.current;
-      const state = read();
+      const state = read(queue.current[0]);
       if (state === 'refused') { queue.current = []; refused(); break; }
       if (state !== 'open') {
         if (since.current?.state !== state) since.current = { state, at: performance.now() };

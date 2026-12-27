@@ -15,8 +15,11 @@ export function requiresCsvFormulaEscape(value: string): boolean {
   return /^[\s\u0000-\u001F\u007F\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(value) || /^[\t\r\n]/.test(value);
 }
 
+/** Une apostrophe déjà écrite devant une formule en reçoit une aussi : relue, elle ne se confond pas avec celle de la protection. */
+const takesApostrophe = (value: string) => requiresCsvFormulaEscape(value.replace(/^'+/u, ''));
+
 function csvCell(value: string) {
-  const literal = requiresCsvFormulaEscape(value) ? `'${value}` : value;
+  const literal = takesApostrophe(value) ? `'${value}` : value;
   return `"${literal.replaceAll('"', '""')}"`;
 }
 
@@ -148,6 +151,11 @@ function boundedDecimal(coefficient: bigint, scale: number, approximate = false)
   return { text: sign + mantissa[0] + (mantissa.length > 1 ? `,${mantissa.slice(1)}` : '') + exponentText(exponent), approximate };
 }
 
+function hundredth({ sign, integer, fraction }: NumericCell): NumericCell {
+  const digits = integer.padStart(2, '0');
+  return { sign, integer: digits.slice(0, -2), fraction: (digits.slice(-2) + fraction).replace(/0+$/u, '') };
+}
+
 export function calculateTableColumn(rows: readonly (readonly string[])[], visibleIndices: readonly number[], column: number,
   calculation: TableColumnCalculation): { text: string; approximate: boolean } | null {
   if (!Number.isInteger(column) || column < 0 || column >= (rows[0]?.length ?? 0)) return null;
@@ -158,7 +166,14 @@ export function calculateTableColumn(rows: readonly (readonly string[])[], visib
     if (cell?.trim()) cells.push(cell);
   }
   if (calculation === 'count') return { text: String(cells.length), approximate: false };
-  const numbers = cells.map(numericCell).filter(value => value !== null);
+  // « 12,5 % » vaut 0,125 à côté d’autres nombres ; seuls entre eux, les pourcentages donnent un pourcentage.
+  const percents = cells.map(cell => /%\s*$/u.test(cell) ? numericCell(cell.replace(/[\s\u00a0\u202f]*%\s*$/u, '')) : null);
+  const inPercent = percents.some(Boolean) && cells.every((cell, index) => percents[index] || !numericCell(cell));
+  const numbers = cells.map((cell, index) => { const percent = percents[index]; return percent ? inPercent ? percent : hundredth(percent) : numericCell(cell); }).filter(value => value !== null);
+  const bounded: typeof boundedDecimal = (...of) => {
+    const found = boundedDecimal(...of);
+    return inPercent && found.text.length + 2 <= tableCellLimit ? { ...found, text: `${found.text} %` } : found;
+  };
   if (!numbers.length) return null;
 
   if (calculation === 'min' || calculation === 'max') {
@@ -166,12 +181,12 @@ export function calculateTableColumn(rows: readonly (readonly string[])[], visib
       const order = compareNumericCells(value, best);
       return (calculation === 'min' ? order < 0 : order > 0) ? value : best;
     });
-    return boundedDecimal(scaledCell(extreme, extreme.fraction.length), extreme.fraction.length);
+    return bounded(scaledCell(extreme, extreme.fraction.length), extreme.fraction.length);
   }
 
   let scale = numbers.reduce((greatest, value) => Math.max(greatest, value.fraction.length), 0);
   let coefficient = numbers.reduce((total, value) => total + scaledCell(value, scale), 0n);
-  if (calculation === 'sum') return boundedDecimal(coefficient, scale);
+  if (calculation === 'sum') return bounded(coefficient, scale);
 
   const divisor = BigInt(numbers.length);
   // Every terminating division by at most 23 data rows finishes within this bound.
@@ -182,7 +197,7 @@ export function calculateTableColumn(rows: readonly (readonly string[])[], visib
   const remainder = coefficient % divisor;
   const direction = remainder < 0n ? -1n : 1n;
   const rounding = remainder * direction * 2n >= divisor ? direction : 0n;
-  return boundedDecimal(coefficient / divisor + rounding, scale, remainder !== 0n);
+  return bounded(coefficient / divisor + rounding, scale, remainder !== 0n);
 }
 
 export function tableViewRowIndices(rows: TableRows, view: TableRowView, reference: TableRows = rows): number[] {
@@ -297,7 +312,7 @@ function delimiterEvidence(rows: TableRows) {
 /** L’export de Canevif met une apostrophe devant ce qu’un tableur prendrait pour une formule. Un fichier relu tel quel la rend ; tout autre la garde. */
 function withoutOwnEscapes(rows: TableRows, contents: string): TableRows {
   if (!rows.some(row => row.some(cell => cell[0] === "'"))) return rows;
-  const original = rows.map(row => row.map(cell => cell[0] === "'" && requiresCsvFormulaEscape(cell.slice(1)) ? cell.slice(1) : cell));
+  const original = rows.map(row => row.map(cell => cell[0] === "'" && takesApostrophe(cell) ? cell.slice(1) : cell));
   return tableToCsv(original).slice(1) === contents ? original : rows;
 }
 

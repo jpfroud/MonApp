@@ -40,6 +40,13 @@ test('takes exact sums and extrema outside the range of JavaScript Number', () =
   assert.deepEqual(calculation('max', ['0,100000000000000000001', '.1']), result('0,100000000000000000001'));
 });
 
+test('percentages add up together, and count as hundredths beside other numbers', () => {
+  assert.deepEqual(calculation('sum', ['7,5 %', '2.5%', 'à voir']), result('10 %'));
+  assert.deepEqual(calculation('average', ['10 %', '-20 %']), result('-5 %'));
+  assert.deepEqual(calculation('max', ['9 %', '12,5 %']), result('12,5 %'));
+  assert.deepEqual(calculation('sum', ['1', '5 %', '250 %', '0 %']), result('3,55'));
+});
+
 test('keeps finite averages exact and signals positive or negative repeating averages', () => {
   assert.deepEqual(calculation('average', ['12,34', '1.66']), result('7'));
   assert.deepEqual(calculation('average', ['1', ...Array(15).fill('0')]), result('0,0625'));

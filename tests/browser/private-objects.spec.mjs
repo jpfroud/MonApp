@@ -291,6 +291,34 @@ for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
   });
 }
 
+for (const [how, moment] of [['paste', 'finit'], ['choose', 'finit'], ['paste', 'commence']]) {
+  test(`une image en préparation quand la manche ${moment} reste à son auteur : ${how}`, async ({ browser, baseURL }) => {
+    test.setTimeout(75_000);
+    const { host, member, read, received, close } = await twoPeople(browser, baseURL);
+    try {
+      if (moment === 'finit') { await startRound(host); await expect(bar(member)).toBeVisible(); }
+      await member.evaluate(() => {
+        const decode = HTMLImageElement.prototype.decode;
+        const gate = new Promise(resolve => { window.__release = resolve; });
+        HTMLImageElement.prototype.decode = async function () { if (this.src.startsWith('blob:')) { window.__held = true; await gate; } return decode.call(this); };
+      });
+      if (how === 'paste') await bring(member, 'paste', ['lente-reservee.png']);
+      else await member.locator('input[type=file][accept*="image/"][multiple]').last().setInputFiles({ name: 'lente-reservee.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+      await expect.poll(() => member.evaluate(() => window.__held)).toBe(true);
+      if (moment === 'finit') { await revealAll(host); await expect(bar(member)).toHaveCount(0); }
+      else { await startRound(host); await expect(bar(member)).toBeVisible(); }
+      received.length = 0;
+      await member.evaluate(() => window.__release());
+      if (moment === 'commence') await expect(privateImage(member)).toHaveCount(1);
+      else await expect(member.getByText(/image/iu).first()).toBeVisible();
+      await member.waitForTimeout(1_000);
+      if (process.env.SHOTS) await member.screenshot({ path: `${process.env.SHOTS}/manche-${how}-${moment}.png` });
+      expect(await images(read, host)).toHaveLength(0);
+      expect(received.join('\n')).not.toMatch(/data:image\//u);
+    } finally { await close(); }
+  });
+}
+
 test('an image still loading after a reload is neither removed nor lost', async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);

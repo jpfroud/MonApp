@@ -33,7 +33,7 @@ test('CSV stays literal on import and keeps formula defenses on export', () => {
   assert.deepEqual(parseTableCsv(exported), original);
   assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
   assert.deepEqual(parseTableCsv("Texte,Valeur\r\n'=1+2,5\r\n"), [columns, ["'=1+2", '5']]);
-  assert.deepEqual(parseTableCsv(tableToCsv([['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1']])), [['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1']]);
+  assert.deepEqual(parseTableCsv(tableToCsv([['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]])), [['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]]);
 });
 
 test('CSV rejects malformed quoting and the same limits as the grid', () => {

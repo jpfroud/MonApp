@@ -42,6 +42,8 @@ const presets = new Map<string, PowerPointShape>([
   ['diamond', 'diamond'], ['triangle', 'triangle'],
 ]);
 const slideLimit = 30;
+/** Diapositives masquées comprises : borne la lecture, pas l’import. */
+const slideReadLimit = 200;
 const itemLimit = 512;
 const textLimit = 8_192;
 const emuLimit = 100_000_000;
@@ -238,7 +240,7 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
   const width = integer(size, 'cx', 1);
   const height = integer(size, 'cy', 1);
   const slides = Array.from(list.children);
-  if (!slides.length || slides.length > slideLimit) invalid(t('Importez entre 1 et {slideLimit} diapositives.', { slideLimit }));
+  if (!slides.length || slides.length > slideReadLimit) invalid(t('Importez entre 1 et {slideLimit} diapositives.', { slideLimit }));
   const resolved = new Set<string>();
   const order = archive.relationsFor(part);
   let omitted = 0;
@@ -252,6 +254,7 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
     resolved.add(archive.partKey(item.target));
     const result = parseSlide(item.target, archive, edition, width, height, index);
     if (!result) { hiddenSlides++; return []; }
+    if (index - hiddenSlides >= slideLimit) invalid(t('Importez entre 1 et {slideLimit} diapositives.', { slideLimit }));
     hiddenItems += result.hidden;
     objects += result.slide.items.length + result.omitted;
     if (objects > itemLimit) invalid(t('Réduisez la présentation à {itemLimit} éléments au maximum.', { itemLimit }));

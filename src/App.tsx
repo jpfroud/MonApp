@@ -2457,7 +2457,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const droppedOutside = t('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.');
 /** Images prêtes à se poser. `parentId` : zone d’atelier où la personne travaillait en les ajoutant. */
-type ReadImages = { images: readonly BoardObject[]; point: Point; parentId?: string };
+type ReadImages = { images: readonly BoardObject[]; point: Point; parentId?: string;
+  /** Choisie pendant une manche privée : elle reste à son auteur, même si la manche finit avant elle. */
+  privately?: boolean;
+  /** Image dont celle-ci prend la place. */
+  replaces?: string };
 const nativeBoardFileLimit = 15 * 1024 * 1024;
 const nativeBoardFormat = 'canevif-board';
 
@@ -15038,16 +15042,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (createObjects([made])) show();
   }, [createObjects, landing]);
   const placeReadImages = usePatientPlacement<ReadImages>({
-    state: () => {
+    state: ({ privately }) => {
       const { role, revoked, renewingSession: renewing } = replication.current;
       if (sync.terminal || accessLost || loggingOut || revoked || logoutPending.current || role !== 'owner' && role !== 'editor' || !workshopToolAllowed('images')) return 'refused';
       // Une manche privée garde les images à part : rien ne se pose, rien ne se choisit.
-      if (cursorChatPrivate.current) return 'open';
+      if (privately || cursorChatPrivate.current) return 'open';
       if (!canEdit || renewing || !sync.writeAllowed || activeDiagram.current || coverPickingRef.current || !checkOrganizationProof.current()) return 'closed';
       return hasRichTextWork() || canvasPlacement.current?.writing() ? 'typing' : 'open';
     },
     place: read => {
-      if (cursorChatPrivate.current) keepLanded(read.images.length > 1 ? placeImageDropBatch(read.images, read.point) : read.images.map(image => centredOn(image, read.point)), read.point);
+      if (read.privately || cursorChatPrivate.current) keepLanded(read.images.length > 1 ? placeImageDropBatch(read.images, read.point) : read.images.map(image => centredOn(image, read.point)), read.point);
       else landImages(read);
     },
     waiting: state => setNotice(state === 'typing' ? t('Les images ajoutées se poseront à la fin de votre saisie.') : t('Les images ajoutées se poseront dès que le tableau sera de nouveau modifiable.')),
@@ -15055,7 +15059,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     count: waitingImages,
   });
   /** Pose des images déjà lues. Ce qui les empêche de tenir se dit ; le reste s’enregistre ici d’abord, connecté ou non. */
-  function landImages({ images, point, parentId }: ReadImages) {
+  function landImages({ images, point, parentId, replaces }: ReadImages) {
+    if (replaces) {
+      const target = getProjectedObject(sync, replaces);
+      if (target?.type !== 'image' || target.locked) setNotice(t('L’image à remplacer a été supprimée ou verrouillée entre-temps.'));
+      else enqueue(newOperation({ kind: 'update', objectId: replaces, patch: { url: images[0].url } }));
+      return;
+    }
     const { local, shared } = diagramPresentation.current;
     const batch = images.length > 1;
     const found = parentId ? sync.objects.get(parentId) : undefined;
@@ -15092,8 +15102,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pasteImages = useCallback((images: readonly File[], point: Point) => {
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     if (images.length > 1) { addImageBatch.current(images, point); return; }
+    const privately = cursorChatPrivate.current;
     void readImage(images[0], point).then(object => {
-      placeReadImages({ images: [object], point });
+      placeReadImages({ images: [object], point, privately });
     }).catch(error => setNotice(errorText(error)));
   }, [placeReadImages, readImage, workshopToolAllowed]);
 
@@ -16387,10 +16398,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     try {
       const point = landing.imported(getViewCenter());
+      const privately = cursorChatPrivate.current;
       const object = await readImage(file, point);
-      if (replace && !cursorChatPrivate.current) {
-        enqueue(newOperation({ kind: 'update', objectId: replace.id, patch: { url: object.url } }));
-      } else placeReadImages({ images: [object], point });
+      placeReadImages({ images: [object], point, privately, replaces: replace?.id });
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -16544,7 +16554,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function addCsv(file: File) {
     const point = landing.imported(getViewCenter());
-    try { createImage(await readLocalFile(() => tableFromCsv(file, point)), point); }
+    const privately = cursorChatPrivate.current;
+    try {
+      const table = await readLocalFile(() => tableFromCsv(file, point));
+      if (privately && !cursorChatPrivate.current) keepLanded([table], point);
+      else createImage(table, point);
+    }
     catch (failure) { setNotice(errorText(failure)); }
   }
 
@@ -19827,7 +19842,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const cropLiveObject = imageCropTarget && (imageCropWriting ? sync.objects.get(imageCropTarget.object.id) : liveCropImage(imageCropTarget));
   const activeImageCrop = dialog === 'image-crop' && imageCropTarget && !imageCropTarget.controller.signal.aborted
-    && isImageCropLeaseCurrent(imageCropTarget.lease) && canCropImage(cropLiveObject) ? imageCropTarget : undefined;
+    && isImageCropLeaseCurrent(imageCropTarget.lease) && canCropImage(cropLiveObject, true) ? imageCropTarget : undefined;
   useLayoutEffect(() => {
     if (!imageCropTarget || activeImageCrop && authorizeImageCrop(imageCropTarget.lease)) return;
     closeImageCrop();
