@@ -2644,6 +2644,8 @@ interface HistoryEntry {
   order: number;
   /** Appui sur une flèche qui a fait ce pas : ceux du même appui n’en font qu’une étape. */
   press?: number;
+  /** Numéros des pas réunis dans cette étape : ils ne s’annulent plus à part. */
+  absorbed?: readonly number[];
   afterRevision?: number;
   copiedStyle?: true;
   connectedShape?: ConnectedShapeGuard;
@@ -4907,7 +4909,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number; origin: Origin }>();
   const [recoveredObject, setRecoveredObject] = useState<{ id: string; revision: number; attempt: RecoveryAttempt }>();
   const [createdGridNote, setCreatedGridNote] = useState<{
-    id: string; areaId: string; revision: number; draftScope: string; origin: Origin;
+    id: string; areaId: string; revision: number; draftScope: string; origin: Origin; failed?: () => void;
   }>();
   const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string; plan?: GridAreaPlan } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
@@ -8537,6 +8539,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     calm: () => !requestInFlight() && !sync.pendingBatches.size && !sync.pendingCompletions.size,
     lastOrder: () => sync.historyOrder,
     steps: () => undoHistory.map(({ order }) => order),
+    absorbed: order => [...undoHistory, ...redoHistory].some(({ absorbed }) => absorbed?.includes(order)),
     undone: () => redoHistory.at(-1),
     // Un refus garde son explication, suivie de ce que devient l’annulation. Une commande sans effet a parfois déjà dit pourquoi.
     report: reason => setNotice(current => reason === 'refused' && current ? `${current} ${dropNotices.refused}`
@@ -10769,7 +10772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision, origin });
         if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
-          setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, origin });
+          setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, origin, failed });
         }
       }, error => { failed(); setNotice(errorText(error)); });
       return true;
@@ -10886,14 +10889,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   useEffect(() => {
     if (!createdGridNote) return;
-    const { id, areaId, revision: committedRevision, draftScope, origin } = createdGridNote;
+    const { id, areaId, revision: committedRevision, draftScope, origin, failed } = createdGridNote;
     if (gridAreaScope() === draftScope && revision < committedRevision) return;
     setCreatedGridNote(undefined);
-    if (gridAreaScope() !== draftScope || !stillThere(origin) || dialog) return;
+    // La note ne s’ouvrira pas : la frappe qui l’attendait revient à la personne.
+    if (gridAreaScope() !== draftScope || !stillThere(origin) || dialog) { failed?.(); return; }
     const surface = canvasArea.current?.querySelector('canvas[tabindex="0"]');
-    if (!surface || !isBoardCanvasSurface(surface.ownerDocument.activeElement)) return;
+    if (!surface || !isBoardCanvasSurface(surface.ownerDocument.activeElement)) { failed?.(); return; }
     const note = sync.objects.get(id);
-    if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) return;
+    if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) { failed?.(); return; }
     if (origin.tool === 'sticky') setTool('select');
     replaceSelection([id], origin);
     setNodeToEdit(id);

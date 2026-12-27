@@ -56,6 +56,10 @@ test('the style envelope is invisible, compact, impossible to type and safe to m
   assert.deepEqual(unpackPrivateNote(packPrivateNote('', plain)), { text: '', style: plain });
   assert.equal(privateNoteText(packPrivateNote('Collé', style)).includes('\u{e0001}'), false);
   assert.equal(unpackPrivateNote('\u{e0001}tronqué').text, '\u{e0001}tronqué');
+  // Des milliers de marqueurs emboîtés se défont en un passage : cent notes ainsi piégées ne retiennent pas le serveur.
+  const nested = '\udb40'.repeat(4000) + '\udc01'.repeat(4000), since = performance.now();
+  for (let turn = 0; turn < 100; turn += 1) assert.equal(privateNoteText(nested), '');
+  assert.ok(performance.now() - since < 3000);
   // Un marqueur caché entre deux moitiés de caractère se reforme après un premier filtre : il part aussi.
   const forged = privateNoteText(`\udb40\u{e0001}\udc01${'\u{e0021}'.repeat(9)}Faux`);
   assert.equal(forged, 'Faux');

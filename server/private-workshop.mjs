@@ -206,13 +206,14 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
   }
 
   const limitReached = () => new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
-  function requireRoom(round, userId, added) {
-    const counts = statement.counts.get({ user: userId, round: round.id });
+  /** `counts` : comptes déjà relevés par la série en cours, tenus à jour note après note au lieu d’être relus. */
+  function requireRoom(round, userId, added, counts) {
+    if (counts.stored === undefined) Object.assign(counts, statement.counts.get({ user: userId, round: round.id }));
     if (counts.stored + added > authorStoredLimit) throw limitReached();
     return counts;
   }
 
-  function saveNote(board, round, userId, input) {
+  function saveNote(board, round, userId, input, counts = {}) {
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
       if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Ce post-it privé a déjà été traité.');
@@ -230,18 +231,21 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       // Une page plus ancienne n’en connaît pas le contenu : son texte ne le remplace pas.
       const written = pack(isHeldType(next.object?.type) ? '' : input.text, next);
       const added = Buffer.byteLength(written) - Buffer.byteLength(previous.text);
-      if (added > 0) requireRoom(round, userId, added);
+      if (added > 0) requireRoom(round, userId, added, counts);
       statement.updateNote.run(written, input.x, input.y, previous.ordinal);
+      if (counts.stored !== undefined) counts.stored += added;
       return;
     }
     const holds = isHeldType(input.object?.type);
     // Sans son contenu, l’objet n’a rien à montrer ni à révéler.
     if (!holds || input.object.content === undefined) requireTools(board, userId, input.object);
-    const { own, total, rows } = requireRoom(round, userId, 0);
+    const { own, total, rows } = requireRoom(round, userId, 0, counts);
     if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) throw limitReached();
     const written = pack(input.text, holds ? { object: held.keep(round, userId, input.noteId, input.object) } : input);
-    requireRoom(round, userId, Buffer.byteLength(written));
+    const added = Buffer.byteLength(written);
+    requireRoom(round, userId, added, counts);
     statement.insertNote.run(round.id, userId, input.noteId, written, input.x, input.y);
+    counts.own += 1; counts.total += 1; counts.rows += 1; counts.stored += added;
   }
 
   function deleteNote(round, userId, noteId) {
@@ -332,9 +336,11 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         saveNote(board, round, userId, input);
         return { notify: 'author', commits: [] };
       // Dans la même transaction : toutes entrent, ou aucune.
-      case 'save-notes':
-        for (const note of input.notes) saveNote(board, round, userId, note);
+      case 'save-notes': {
+        const counts = {};
+        for (const note of input.notes) saveNote(board, round, userId, note, counts);
         return { notify: 'author', commits: [] };
+      }
       case 'delete-note':
         deleteNote(round, userId, input.noteId);
         return { notify: 'author', commits: [] };

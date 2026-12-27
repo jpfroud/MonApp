@@ -20,6 +20,7 @@ import { captureTableView, projectTableView, remapTablePresentation, type SavedT
 import { calendarDate, parseCalendarDay } from './timeline';
 import type { TableViewContext } from './table-saved-view-storage';
 import { readCopiedRows } from './table-cells/copied-rows';
+import { cutFromPaste, cutPasteNotice } from './pasted-length';
 import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, serializeTableText,
   tableCellLimit, tableColumnLimit, tableFilterOperators, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
 import { ordinaryTable } from '../server/table-text.mjs';
@@ -770,12 +771,16 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   function pasteRange(row: number, column: number, event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!canEdit || submission.current) return;
     const text = event.clipboardData.getData('text/plain');
-    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
+    const tellCut = (pasted: string) => {
+      const cut = cutFromPaste(event.currentTarget, pasted, tableCellLimit);
+      if (cut) setError(cutPasteNotice(cut, tableCellLimit));
+    };
+    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) { if (!event.currentTarget.readOnly) tellCut(text); return; }
     const fitsClipboard = text.length <= csvFileByteLimit && new TextEncoder().encode(text).byteLength <= csvFileByteLimit;
     const block = fitsClipboard ? readCopiedRows(text.replace(/^\uFEFF/u, '')) : null;
     event.preventDefault();
     // Une cellule seule arrive du tableur avec un saut de ligne à lui.
-    if (block?.length === 1 && block[0].length === 1) { document.execCommand('insertText', false, block[0][0]); return; }
+    if (block?.length === 1 && block[0].length === 1) { tellCut(block[0][0]); document.execCommand('insertText', false, block[0][0]); return; }
     if (!fitsClipboard) { setError(t('Le bloc à coller dépasse la taille maximale.')); return; }
     if (!block?.length) { setError(t('Les guillemets du bloc à coller sont mal formés.')); return; }
     const width = block[0].length;

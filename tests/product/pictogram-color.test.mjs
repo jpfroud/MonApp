@@ -356,3 +356,22 @@ test('la version précédente affiche la couleur confirmée et refuse la garde i
   assert.equal((await old.send(color(before, original))).code, 'invalid_request');
   assert.deepEqual(await f.scene(), before);
 });
+
+test('une icône rangée dans une zone change de couleur, tant qu’elle y est encore', async t => {
+  const f = await fixture(t);
+  const author = await f.open();
+  const zone = { id: 'zone', type: 'frame', x: -200, y: -100, w: 600, h: 500, text: 'Zone' };
+  assert.equal((await author.send({ id: randomUUID(), kind: 'create', object: zone })).type, 'op');
+  const joins = parentId => ({ ...update({ frameParentId: parentId }), expectedFrameLayout: { x: image.x, y: image.y, parentId: parentId ? null : zone.id } });
+  assert.equal((await author.send(joins(zone.id))).type, 'op');
+  const { revision, objects } = await f.scene();
+  const inside = color({ revision, objects: objects.filter(({ id }) => id === image.id) });
+  inside.expectedFrameLayout.parentId = zone.id;
+  const applied = await author.send(inside);
+  assert.equal(applied.type, 'op', applied.message);
+  assert.equal((await author.send(joins(null))).type, 'op');
+  const { revision: later, objects: [...after] } = await f.scene();
+  const stale = color({ revision: later, objects: after.filter(({ id }) => id === image.id) }, red);
+  stale.expectedFrameLayout.parentId = zone.id;
+  assert.equal((await author.send(stale)).code, 'frame_layout_changed');
+});

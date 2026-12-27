@@ -43,3 +43,12 @@ test('the caret tells which of two identical words was removed, and distant corr
   assert.deepEqual(followCellWords(saved, before, grid([['Nom', 'Suivi'], ['Alpha', text], ['Bêta', 'autre']]), { steps: () => made }),
     formats(['r1', 'suivi', bold('un mot mot fin ici', 7, 10)]));
 });
+
+test('past what a table can hold, the copies give up their style first', () => {
+  const lines = Array.from({ length: 64 }, (_, index) => `r${index}`), fields = [{ id: 'a', kind: 'text' }, { id: 'b', kind: 'text' }];
+  const rows = [['A', 'B'], ...lines.map(() => ['mot', 'mot'])];
+  const full = formats(...lines.flatMap(line => [[line, 'a', bold('mot', 0, 3)], [line, 'b', bold('mot', 0, 3)]]));
+  const copied = followCellWords(full, { rows, lines, columns: fields }, { rows: [...rows, rows[1]], lines: [...lines, 'copie'], columns: fields },
+    { copied: { axis: 'row', source: 1, index: 65 } });
+  assert.deepEqual(copied, full);
+});

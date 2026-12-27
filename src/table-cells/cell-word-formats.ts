@@ -1,6 +1,7 @@
 import type { BoardCellTextFormat } from '../../server/board-rich-text.mjs';
 import type { TableFieldState } from '../../server/table-field-data.mjs';
 import type { TableRows } from '../../server/table-text.mjs';
+import { boardRichTextLimits } from '../../server/board-rich-text.mjs';
 import { changedDraftRange, rebaseBoardRichTextDraft, type DraftEditHint } from '../board-rich-text-draft.ts';
 
 /** Une correction d’un seul tenant dans une cellule : le texte obtenu, et où elle a eu lieu. */
@@ -37,14 +38,14 @@ export function followCellWords(format: BoardCellTextFormat, before: Grid, after
   /** Corrections faites dans une cellule, rangée par ses identifiants. */
   steps?: (row: number, column: number) => readonly CellTextStep[] | undefined;
 } = {}): BoardCellTextFormat | null {
-  const cells = format.cells.flatMap(cell => {
+  const followed = format.cells.flatMap(cell => {
     const row = before.lines.indexOf(cell.rowId) + 1, column = before.columns.findIndex(({ id }) => id === cell.columnId);
     const text = before.rows[row]?.[column];
     if (!row || text === undefined) return [];
     const places = [{ rowId: cell.rowId, columnId: cell.columnId }];
     if (copied?.axis === 'row' && copied.source === row) places.push({ rowId: after.lines[copied.index - 1], columnId: cell.columnId });
     if (copied?.axis === 'column' && copied.source === column) places.push({ rowId: cell.rowId, columnId: after.columns[copied.index].id });
-    return places.flatMap(place => {
+    return places.flatMap((place, copy) => {
       const line = after.lines.indexOf(place.rowId) + 1, rank = after.columns.findIndex(({ id, kind, formula }) => id === place.columnId && kind === 'text' && !formula);
       const next = line && rank >= 0 ? after.rows[line]?.[rank] : undefined;
       if (!next) return [];
@@ -55,8 +56,16 @@ export function followCellWords(format: BoardCellTextFormat, before: Grid, after
         label = rebased.ok ? rebased.format?.label : undefined;
         current = step.text;
       }
-      return label ? [{ ...place, format: label }] : [];
+      return label ? [{ copy, entry: { ...place, format: label } }] : [];
     });
   });
+  // Le serveur borne ce qu’un tableau garde. Au-delà, les copies perdent leur style les premières : la ligne, elle, se copie toujours.
+  const cells: BoardCellTextFormat['cells'] = [];
+  let bytes = 40;
+  for (const { entry } of followed.sort((a, b) => a.copy - b.copy)) {
+    bytes += new TextEncoder().encode(JSON.stringify(entry)).byteLength + 1;
+    if (cells.length === boardRichTextLimits.cells || bytes > boardRichTextLimits.encodedBytes) break;
+    cells.push(entry);
+  }
   return cells.length ? { ...format, cells } : null;
 }

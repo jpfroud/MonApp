@@ -6521,7 +6521,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (current.current.selectedIds.length) flushSync(() => onSelection([]));
         let created = true;
         const failed = () => typing.giveUp(note.id);
-        if (origin === 'double-click') typing.expect(note.id);
+        typing.expect(note.id);
         whenWritable({ ids: [area.id, ...area.gridArea.noteIds], confirmed: true, grid: true, dropped: failed }, () => fromReceived(() => {
           const grid = objectsById.current.get(area.id);
           created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note, failed,

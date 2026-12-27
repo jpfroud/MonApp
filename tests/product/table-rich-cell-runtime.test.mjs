@@ -869,6 +869,16 @@ test('an ordinary write carries the styled words it saw and the ones that remain
     cellFormats: { expected: null, next: operation.cellFormats.next } };
   send(owner, back, 'op');
   assert.deepEqual((await answer(reader, back)).tableTextFormat, operation.cellFormats.next);
+  // Deux cellules mises en forme : l’ordre où la page les nomme ne change rien.
+  const both = [cell.columnId, fields[0].id].map(columnId => ({ rowId: cell.rowId, columnId, format: columnId === cell.columnId ? operation.cellFormats.next.cells[0].format : format('Alpha').label }));
+  let known = operation.cellFormats.next;
+  for (const cells of [both, both.toReversed(), both, [both[0]]]) {
+    const write = { ...update(back), expectedText: operation.patch.text, expectedTableFields: await f.readFields(), cellFormats: { expected: known, next: { version: 1, cells } } };
+    send(owner, write, 'op');
+    const applied = await answer(owner, write);
+    assert.equal(applied.type, 'op', applied.code);
+    known = { version: 1, cells };
+  }
   await f.restart();
   assert.deepEqual((await f.open(f.owner, { lists: true, links: true })).snapshot.tableTextFormats, [{ objectId: f.table.id, format: operation.cellFormats.next }]);
 });

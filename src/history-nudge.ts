@@ -1,5 +1,5 @@
 type Update = { kind: string; objectId?: string; patch?: object; expectedFrameLayout?: unknown };
-type Step = { undo: readonly Update[]; redo: readonly Update[]; press?: number; atomic: boolean; area?: true; gridLines?: unknown; raised?: unknown; ranks?: unknown; follows?: number };
+type Step = { undo: readonly Update[]; redo: readonly Update[]; press?: number; order: number; absorbed?: readonly number[]; atomic: boolean; area?: true; gridLines?: unknown; raised?: unknown; ranks?: unknown; follows?: number };
 
 /** Objets touchés, chacun avec sa façon d’être écrit : un pas qui change de zone porte une garde que les autres n’ont pas. */
 const targets = (bodies: readonly Update[]) => bodies.map(({ kind, objectId, expectedFrameLayout }) => `${kind}:${objectId}:${Boolean(expectedFrameLayout)}`).sort().join();
@@ -19,7 +19,7 @@ export function withNudge<T extends Step>(history: readonly T[], step: T): T[] {
     }
     const joined = (kept: readonly Update[], patches: readonly Update[]) => kept.map(body => ({ ...body,
       patch: { ...body.patch, ...patches.find(({ objectId }) => objectId === body.objectId)!.patch } }));
-    return [...history.slice(0, index), ...history.slice(index + 1), { ...step, undo: joined(step.undo, first.undo), redo: joined(first.redo, step.redo) }];
+    return [...history.slice(0, index), ...history.slice(index + 1), { ...step, absorbed: [...first.absorbed ?? [], first.order], undo: joined(step.undo, first.undo), redo: joined(first.redo, step.redo) }];
   }
   return [...history, step];
 }

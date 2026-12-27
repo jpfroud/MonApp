@@ -2109,7 +2109,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           } else if (isOtherEditorType(object.type) && (noteFormatChanged !== undefined || richCellEdit || updatesTableFields || isObjectEditorPatch(storedPatch))) {
             // Les réglages des colonnes et le style d’une cellule vivent à côté de l’objet : les écrire suffit à en être l’éditeur.
             noteLastEditor.rememberObject(boardId, next, current.created_revision, revision, objectEditorChanged(object, next,
-              noteFormatChanged || richCellEdit || updatesTableFields && signature(operation.expectedTableFields.fields) !== signature(operation.patch.tableFields)));
+              noteFormatChanged || richCellEdit || operation.cellFormats && signature(operation.cellFormats.expected) !== signature(operation.cellFormats.next) || updatesTableFields && signature(operation.expectedTableFields.fields) !== signature(operation.patch.tableFields)));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null) || object.mindMapBranchLabel !== next.mindMapBranchLabel) {
@@ -2175,7 +2175,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeCellWords(boardId, { objectId, cellFormats: { expected, next } }, write) {
     const row = statement.objectById.get(boardId, objectId);
     if (!row || row.deleted) throw missingObject();
-    if (signature(boardRichCells.read(boardId, objectId, row.created_revision)) !== signature(expected)) throw richCellChanged();
+    // L’ordre des cellules ne dit rien : le serveur les range par identifiant, la page dans l’ordre du tableau.
+    const inOrder = format => signature(format && { ...format, cells: format.cells.map(cell => signature(cell)).sort() });
+    if (inOrder(boardRichCells.read(boardId, objectId, row.created_revision)) !== inOrder(expected)) throw richCellChanged();
     const written = boardRichText.withPermit(boardId, objectId, write);
     boardRichCells.write(boardId, objectId, row.created_revision, next);
     return { ...written, tableTextFormat: next };
