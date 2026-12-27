@@ -32,7 +32,6 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: jpfroud/MonApp
           ref: ${{ inputs.outils || 'codex/canevif-suite-v3' }}
           persist-credentials: false
           fetch-depth: 0
@@ -67,7 +66,6 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: jpfroud/MonApp
           ref: ${{ needs.preparer.outputs.outils }}
           persist-credentials: false
           sparse-checkout: scripts/agent/bouton

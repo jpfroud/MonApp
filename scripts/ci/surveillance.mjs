@@ -193,7 +193,7 @@ const controls = {
   // Relais d’appels, facultatif : LiveKit y est ajouté tel quel.
   appels: () => image(build('Dockerfile.call-relay'), { kind: 'gobinary' }, '/usr/local/bin/node'),
   async publiee() {
-    const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
+    const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/canevif';
     const releases = JSON.parse(run('gh', ['api', `repos/${repository}/releases?per_page=100`]).stdout)
       .filter(release => !release.draft).sort((a, b) => b.published_at.localeCompare(a.published_at));
     if (!releases[0]) failed('aucune version publiée');

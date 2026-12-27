@@ -2,7 +2,7 @@
 
 Merci. Un ticket clair aide autant que du code, en français ou en anglais.
 
-- **Un défaut ou une idée** : [ouvrir un ticket](https://github.com/jpfroud/MonApp/issues/new/choose). Inventez les noms et les contenus de vos captures.
+- **Un défaut ou une idée** : [ouvrir un ticket](https://github.com/jpfroud/canevif/issues/new/choose). Inventez les noms et les contenus de vos captures.
 - **Une faille de sécurité** : jamais dans un ticket public. Voir [SECURITY.md](SECURITY.md).
 - **Un changement important** : en parler dans un ticket avant de l’écrire.
 

@@ -1,7 +1,7 @@
 // Lectures et écritures GitHub des scripts de surveillance et de fusion, par gh, sans rien exécuter de ce qui est lu.
 import { spawnSync } from 'node:child_process';
 
-export const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
+export const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/canevif';
 /** GITHUB_TOKEN signe ses contrôles par cette application : une autre ne peut pas écrire « CI Success » à sa place. */
 export const actionsApp = 15368;
 export const gateName = 'CI Success';

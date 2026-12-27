@@ -7,7 +7,7 @@ Demande du propriétaire (22 décembre 2026) : économiser le quota. Une session
 Elle coordonne et ne développe pas. Un message du propriétaire passe avant tout le reste : corriger la fiche du lot concerné, ou en écrire une nouvelle.
 
 1. Lire le haut de `docs/interne/plan-en-cours.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
-2. Tenir une **session d’intégration** ouverte, titre `Canevif · intégration · …`. Elle s’abonne à la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) (`subscribe_pr_activity`, une seule session à la fois en reçoit les événements), suit la CI, envoie chaque échec au lot concerné et garde la branche saine. La session parente ne s’y abonne pas.
+2. Tenir une **session d’intégration** ouverte, titre `Canevif · intégration · …`. Elle s’abonne à la [PR nº 5](https://github.com/jpfroud/canevif/pull/5) (`subscribe_pr_activity`, une seule session à la fois en reçoit les événements), suit la CI, envoie chaque échec au lot concerné et garde la branche saine. La session parente ne s’y abonne pas.
 3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, `effort` toujours indiqué (voir « Choisir l’effort »), sans `model`. Sept sous-sessions actives au plus (voir « Parallélisme »).
 4. La consigne tient en quelques lignes : le fichier du lot, cette page, l’identifiant de la session parente (`get_session` sans argument) et ce qui a changé depuis. Tout le reste est dans le dépôt.
 5. Terminer son tour. La sous-session rend compte par `send_message`. Une fin normale peut rester muette : prévoir un rappel `send_later` toutes les heures, puis lire `get_session` et le dernier résultat (`list_events`, `kinds: ["result"]`).
@@ -95,7 +95,7 @@ L’effort d’une session se fixe à sa création. Si un lot se révèle plus d
 2. Développer par petites tranches, regarder chaque écran, écrire les tests des comportements modifiés.
 3. Avant de livrer : `pnpm check`, `pnpm build`, `scripts/agent/product-suite.sh`, les parcours navigateur touchés sous les trois moteurs (voir ci-dessous), puis une relecture du diff par l’agent `enterprise-reviewer` si le lot est significatif.
 4. Remplir « Résultat » et « Décisions prises en autonomie » dans le fichier du lot : ce qui est fait, les contrôles réellement passés, les écarts qui restent. Cocher ses tâches dans `tasks.md`.
-5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) existe déjà : ne pas en ouvrir d’autre.
+5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/canevif/pull/5) existe déjà : ne pas en ouvrir d’autre.
 6. Envoyer à la session parente un message de quinze lignes au plus : commit, fait, contrôles, écarts, décisions prises.
 7. Au-delà d’environ 200 000 jetons de contexte, livrer ce qui est prêt, écrire ce qui reste dans le fichier du lot et rendre la main. Une nouvelle sous-session finira.
 

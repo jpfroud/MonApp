@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import { join, relative, sep } from 'node:path';
 import { crc32 } from 'node:zlib';
 
-const depot = '/jpfroud/MonApp';
+/** Le dépôt, et le nom que demandent encore les versions 1.0.0 à 1.0.2 déjà installées. */
+const depot = '/jpfroud/canevif', former = '/jpfroud/MonApp';
+export const [formerDepot, currentDepot] = [former, depot].map(path => path.slice(1));
 
 /** Un ZIP sans compression : aucun outil n’est commun à Linux et à Windows. */
 function zip(folder) {
@@ -35,11 +37,16 @@ function zip(folder) {
 }
 
 export async function fakePublication() {
-  const place = { releases: [], files: {}, asked: [], elsewhere: '' };
+  const place = { releases: [], files: {}, asked: [], elsewhere: '', movedTo: '' };
   const server = createServer((request, response) => {
-    const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+    const { pathname, search, searchParams } = new URL(request.url, 'http://localhost');
     place.asked.push(pathname);
-    if (pathname === `/repos${depot}/releases`) return response.end(JSON.stringify(searchParams.get('page') === '1' ? place.releases : []));
+    // Relevé sur GitHub après le renommage : les pages mènent au nouveau nom, l’API au numéro du dépôt.
+    if ([`${former}/`, `/repos${former}/`].some(start => pathname.startsWith(start))) {
+      const target = pathname.startsWith('/repos/') ? pathname.replace(`/repos${former}`, '/repositories/42') : pathname.replace(former, depot);
+      return response.writeHead(301, { Location: `${place.movedTo || base}${target}${search}` }).end();
+    }
+    if ([`/repos${depot}/releases`, '/repositories/42/releases'].includes(pathname)) return response.end(JSON.stringify(searchParams.get('page') === '1' ? place.releases : []));
     // Comme GitHub : la version marquée « dernière », jamais une préversion.
     if (pathname === `${depot}/releases/latest/download/installer.ps1` && place.latest) return response.writeHead(302, { Location: `${depot}/releases/download/v${place.latest}/installer.ps1` }).end();
     if (pathname.startsWith(`${depot}/releases/download/`) && place.files[pathname.split('/').slice(-2).join('/')]) {
@@ -73,7 +80,7 @@ export async function fakePublication() {
       place.latest = version;
       place.files[`v${version}/installer.ps1`] = towards(readFileSync(join(repository, 'scripts/windows/installer.ps1'), 'utf8').replaceAll('@NUMERO@', version), base, installer);
     },
-    clear() { Object.assign(place, { releases: [], files: {}, asked: [], elsewhere: '', latest: '' }); },
+    clear() { Object.assign(place, { releases: [], files: {}, asked: [], elsewhere: '', latest: '', movedTo: '' }); },
     close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
   });
 }
@@ -82,7 +89,7 @@ export const placeUpdater = (publication, repository, folder) =>
   writeFileSync(join(folder, 'mise-a-jour.ps1'), publication.script(readFileSync(join(repository, 'scripts/windows/mise-a-jour.ps1'), 'utf8')));
 
 /** La ligne à coller d’un document : elle lit installer.ps1, qui fait le reste. */
-export const commandIn = text => /^irm https:\/\/github\.com\/jpfroud\/MonApp\/releases\/latest\/download\/installer\.ps1 \| iex$/mu.exec(text)?.[0];
+export const commandIn = text => /^irm https:\/\/github\.com\/jpfroud\/canevif\/releases\/latest\/download\/installer\.ps1 \| iex$/mu.exec(text)?.[0];
 /** installer.ps1, tourné vers la fausse publication et vers un dossier de l’essai. */
 export function towards(source, base, place) {
   let text = source;
