@@ -413,21 +413,25 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
 
 type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baseline: number };
 const wrappedLabels = new Map<string, WrappedLabel>();
+/** Les longs, à part et moins nombreux : ils pèsent lourd. */
+const longLabels = new Map<string, WrappedLabel>();
 /** Une police arrivée après coup change les largeurs. */
 function forgetMeasures() {
   wrappedLabels.clear();
+  longLabels.clear();
   forgetLineWidths();
 }
 
 function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number): WrappedLabel {
   const key = `${font}\n${box.width}\n${box.height}\n${leading}\n${text}`;
-  const known = wrappedLabels.get(key);
+  const long = text.length > 2000;
+  const known = (long ? longLabels : wrappedLabels).get(key);
   if (known) return known;
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
   const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
-  return text.length > 2000 ? label : remember(wrappedLabels, key, label);
+  return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
@@ -1477,7 +1481,7 @@ function drawObject(
       if (strokeWidth && (!pictureReady || object.stroke)) {
         if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
         else if (!isShape || !bareFigure(shownShape(object))) {
-          if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth));
+          if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth, 2 * (box.width + box.height)));
           context.stroke();
           if (isFrame) context.setLineDash([]);
         }

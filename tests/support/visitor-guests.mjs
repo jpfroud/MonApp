@@ -12,8 +12,9 @@ export const visitorBoardPath = '/api/visitors/board';
 export const visitorNotesPath = '/api/visitors/notes';
 
 /** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
-export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false } = {}) {
+export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false, prepare } = {}) {
   const database = await temporaryDatabase();
+  prepare?.(database.path);
   const settings = { CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
     CANEVIF_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
   const previous = new Map(Object.keys(settings).map(name => [name, process.env[name]]));
@@ -44,7 +45,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
         response.on('error', reject);
         response.on('end', () => {
           const raw = Buffer.concat(chunks).toString('utf8');
-          resolve({ status: response.statusCode, headers: response.headers, data: raw ? JSON.parse(raw) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
+          resolve({ status: response.statusCode, headers: response.headers, data: raw ? /json/u.test(response.headers['content-type']) ? JSON.parse(raw) : raw : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
         });
       });
       request.on('error', reject);
@@ -100,6 +101,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
       } };
     },
     /** Nom de la base, quand l’essai se joue sur le service PostgreSQL. */
+    get path() { return database.path; },
     get base() { return new URL(database.path).pathname.slice(1); },
     call, socket, database: () => new DatabaseSync(database.path),
     async account(name) {

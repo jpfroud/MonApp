@@ -109,6 +109,8 @@ export function createApplicationAdministration(db, { transaction, rules, requir
 
   return {
     isAdministrator: rules.isAdministrator,
+    /** Session, rôle et identité vérifiée, pour une rubrique qui ne lit rien ici. */
+    authorize: principal => read(principal, () => {}),
     settings: principal => read(principal, () => ({ settings: rules.settings(), ...state() })),
     changeSettings(principal, { expectedRevision, ...next }) {
       return authorized(principal, () => {

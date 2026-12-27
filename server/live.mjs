@@ -2311,6 +2311,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
+      client.fromPrivateRound = false;
       if (input.type === 'table-independent-copy' || input.type === 'table-independent-copy-group') {
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);

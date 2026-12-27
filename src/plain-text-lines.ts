@@ -14,6 +14,23 @@ export function hidesText(text: string, lines: readonly string[]) {
   return lines.reduce((count, line) => count + written(line), 0) < written(text);
 }
 
+/** Le plus grand début, de 0 à `count` éléments, qui tient. La largeur ne se mesure que quelques fois par ligne. */
+export function longestFit(count: number, fits: (size: number) => boolean) {
+  let kept = 0, step = 1;
+  while (kept < count && fits(Math.min(count, kept + step))) {
+    kept = Math.min(count, kept + step);
+    step *= 2;
+  }
+  if (kept === count) return count;
+  let beyond = Math.min(count, kept + step);
+  while (beyond - kept > 1) {
+    const middle = (kept + beyond) >> 1;
+    if (fits(middle)) kept = middle;
+    else beyond = middle;
+  }
+  return kept;
+}
+
 /** Lignes d’un libellé simple, coupées comme celles du texte enrichi : rien ne bouge à la fin de la saisie. */
 export function plainCanvasLines(text: string, box: { width: number; height: number }, leading: number, measure: (value: string) => number) {
   const lines: string[] = [];
@@ -21,8 +38,15 @@ export function plainCanvasLines(text: string, box: { width: number; height: num
   const fits = (value: string) => measure(value.replaceAll('\t', '    ')) <= box.width;
   for (const paragraph of normalizeBoardRichTextLines(text).split('\n')) {
     let line = '';
-    for (const token of keepTextSigns(paragraph.match(/[ \t]+|[^ \t]+/gu) ?? [], fits)) {
-      if (fits(line + token)) { line += token; continue; }
+    const tokens = keepTextSigns(paragraph.match(/[ \t]+|[^ \t]+/gu) ?? [], fits);
+    for (let index = 0; index < tokens.length; index++) {
+      const start = line, from = index;
+      const reach = (size: number) => start + tokens.slice(from, from + size).join('');
+      const taken = longestFit(tokens.length - from, size => fits(reach(size)));
+      line = reach(taken);
+      index += taken;
+      if (index === tokens.length) break;
+      const token = tokens[index];
       if (line.trimEnd()) {
         lines.push(line.trimEnd());
         if (lines.length === limit) return lines;
@@ -30,13 +54,15 @@ export function plainCanvasLines(text: string, box: { width: number; height: num
       line = '';
       if (/^[ \t]/u.test(token)) continue;
       if (fits(token)) { line = token; continue; }
-      for (const { segment } of graphemes.segment(token)) {
-        if (line && !fits(line + segment)) {
+      const signs = Array.from(graphemes.segment(token), ({ segment }) => segment);
+      for (let first = 0; first < signs.length;) {
+        if (line) {
           lines.push(line);
           if (lines.length === limit) return lines;
-          line = '';
         }
-        line += segment;
+        const size = Math.max(1, longestFit(signs.length - first, count => fits(signs.slice(first, first + count).join(''))));
+        line = signs.slice(first, first + size).join('');
+        first += size;
       }
     }
     lines.push(line.trimEnd());

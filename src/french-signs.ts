@@ -1,4 +1,6 @@
 const sign = /^[?!:;]+$/u;
+/** Au-delà, un mot ne se réunit plus à son signe. */
+const longestKept = 200;
 
 /**
  * En français, une espace précède « ? », « ! », « : » et « ; » : la coupure de ligne pourrait y laisser le signe seul. Il suit donc
@@ -10,7 +12,7 @@ export function keepSigns<Token>(tokens: readonly Token[], textOf: (token: Token
   const kept: Token[] = [];
   for (const token of tokens) {
     const space = kept.at(-1), word = kept.at(-2);
-    const joined = word !== undefined && space !== undefined && /^ $/u.test(textOf(space)) && textOf(word).trim() && sign.test(textOf(token))
+    const joined = word !== undefined && space !== undefined && /^ $/u.test(textOf(space)) && textOf(word).length <= longestKept && textOf(word).trim() && sign.test(textOf(token))
       ? join(word, space, token) : undefined;
     if (joined === undefined) kept.push(token);
     else kept.splice(-2, 2, joined);
