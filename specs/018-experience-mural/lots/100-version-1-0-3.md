@@ -103,6 +103,21 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Un essai par cas de D22** : dupliquer, copier, tirer avec Alt, texte et liste collés, couper-coller, cent post-it, CSV, carte mentale, connecteur nommé, image remplacée deux fois. Sur `f9c0c06d`, 16 des 18 essais d’`undo-keeps-others` sont rouges ; ici, tous verts, trois moteurs. **Champ fermé** : aussi étape masquée, activité close, objet verrouillé ou supprimé, trois moteurs.
 
+**Rouges de la passe 52180232784 (`a01c70f6`), causes établies.**
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `grid-note-return:84` | La garde d’annulation prenait le rangement automatique pour le travail d’un autre | Dans une zone, une grille, un planificateur ou une carte mentale, la place seule ne compte pas quand l’étape retire l’objet |
+| `comment-preview:95`, `table-kanban:284`, `together-accidents:262` | La règle des 700 ms avalait une touche après un champ quitté, pas fermé | Un champ encore ouvert quand le clavier le quitte lève la règle |
+| `removal-undone-offline:81`, WebKit | La seconde suppression, confirmée très vite, laissait l’objet noté « à remettre » | Une nouvelle suppression efface cette note |
+| `board-facilitators:279` | L’essai fermait « Texte non ajouté » par Échap | Fermée par son bouton ; Échap est essayé sans effet |
+| `voting:511`, WebKit | L’essai ouvrait un second vote sans attendre la fin du premier | Il l’attend |
+| `access-matrix` | Adresse écrite sans sa barre finale | Corrigée |
+
+**Suite produit entière, en local** : 3 889 essais réussis. Les autres rouges, `note-clusters`, `note-cluster-large-receipt`, `oidc` et `pod-trials`, venaient d’une machine surchargée : verts rejoués seuls. Les cinq écarts sur des tournures propres à SQLite sont attendus et listés par la suite.
+
+**Correctif du lot 103** : image ou CSV préparés pendant une manche et prêts après elle, gardés pour leur auteur (`private-objects`).
+
 **Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
 
 **Reste.** Autre onglet du même compte : annuler ici une création efface ce qu’on y a ajouté là-bas. Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
