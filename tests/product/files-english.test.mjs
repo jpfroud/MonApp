@@ -61,7 +61,7 @@ test('un fichier et un refus suivent la langue de la personne', () => {
 });
 
 test('le type d’un objet dans le CSV suit la langue de la page', () => {
-  assert.match(boardTextCsv([{ id: 'n', type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'Hello' }]), /Note/u);
+  assert.match(boardTextCsv([{ id: 'n', type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'Hello' }]), /"Sticky note"/u);
   assert.doesNotMatch(boardTextCsv([{ id: 't', type: 'text', x: 0, y: 0, w: 160, h: 160, text: 'Hello' }]), /Texte/u);
 });
 

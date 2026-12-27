@@ -66,10 +66,11 @@ Le pilotage et le lot 91 l’avaient accepté pour la 1.0.1 : un seul commit sur
 
 ## Contrôles
 
-- Parcours corrigés, sur le code final : 32 sur 32 sous Chromium, Firefox et WebKit. Dix parcours voisins, avant les retouches de la relecture : 75 sur 75, Chromium seul.
-- Suite produit sur PostgreSQL : 3 897 réussis sur 3 961, 58 ignorés, 6 échecs. Cinq sont les écarts attendus. Le sixième, `pod-trials`, a dépassé son délai (19,5 s) pendant la suite ; rejoué seul, il passe avec et sans ce lot.
-- Relecture indépendante : aucun bloquant ; le point important, une encre illisible sur une zone foncée en PowerPoint, est corrigé.
-- Pas de passe complète des parcours : à faire au dégel.
+- **Première étape** : 32 parcours sur 32 dans chaque moteur.
+- **Seconde étape, trois moteurs**, quinze fichiers : 315 réussis, un échec sous Firefox dû à la sonde de l’essai, corrigé et rejoué sous les trois. Trente-huit fichiers touchés par le vocabulaire et `Tab`, sous Chromium : 318 réussis, deux échecs corrigés et rejoués.
+- **Suite produit** sur PostgreSQL : 3 899 réussis sur 3 964, cinq écarts attendus. Un essai de vocabulaire oublié, corrigé et rejoué. `pod-trials` dépasse son délai dans la suite complète et passe joué seul ; avant ce lot, il n’a été rejoué que seul.
+- **Trois relectures** : aucun bloquant dans le produit ; les points importants sont corrigés.
+- **Pas de passe complète des parcours** : à faire au dégel.
 
 ## Décisions prises en autonomie
 

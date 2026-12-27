@@ -89,7 +89,15 @@ test('Tab laisse le post-it vide où une autre personne écrit', async ({ page, 
     const peer = await context.newPage();
     await grantByApi(page, id, await registerByApi(peer, 'Bruno Modèle'), 'editor');
     // La page d’Anne a reçu ce que Bruno est en train d’écrire.
-    const previewed = new Promise(resolve => page.on('websocket', socket => socket.on('framereceived', ({ payload }) => { if (String(payload).includes('Bruno écrit ici')) resolve(); })));
+    await page.addInitScript(() => {
+      const Native = window.WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(...input) {
+          super(...input);
+          this.addEventListener('message', ({ data }) => { if (String(data).includes('Bruno écrit ici')) window.previewed = true; });
+        }
+      };
+    });
     for (const view of [page, peer]) {
       await view.goto(`/?board=${id}`);
       await expect(view.locator('#connection-status')).toContainText('En direct');
@@ -105,7 +113,7 @@ test('Tab laisse le post-it vide où une autre personne écrit', async ({ page, 
     await peer.keyboard.type('Bruno écrit ici');
     const field = await open(page, source);
     await field.fill('Anne avant');
-    await previewed;
+    await page.waitForFunction(() => window.previewed);
     await field.press('Tab');
     await expect(field).toHaveValue('');
     await page.keyboard.insertText('Anne après');
