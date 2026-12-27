@@ -27,10 +27,11 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 
 ## Contrôles
 
-- `unsaved-writing`, nouveau. Les vingt premiers essais échouaient tous sur la construction de `38503828`. Voir « Derniers passages ».
+- `unsaved-writing`, nouveau. Les vingt premiers essais échouaient tous sur la construction de `38503828`. Les six suivants viennent de la relecture ou du regard.
 - Relecture de sécurité par un agent neuf : un bloquant et six importants, corrigés. Ces corrections n’ont pas été relues à leur tour.
 - Écrans regardés à 1440 et 390 px. Ce regard a trouvé un défaut que les essais ne voyaient pas : « Fermer sans enregistrer » rendait quand même le texte d’une description. Corrigé, avec son essai.
-- `board-document-merge:185` échouait déjà sur `38503828` : le brouillon était rendu alors que l’éditeur le gardait. Corrigé ici.
+- `board-document-merge:185` échouait déjà sur `38503828` ; le correctif du lot 100 (`a01c70f6`) est repris par fusion.
+- Suite produit entière, avant la fusion : cinq échecs. Quatre passent rejoués seuls. **`access-matrix` échoue toujours** : l’adresse `/api/visitors`, citée dans `server/index.mjs` depuis `952cb87f` (lot 100), manque à sa table. Ce lot ne touche pas au serveur.
 
 ## Décisions prises en autonomie
 
@@ -43,7 +44,7 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 
 ## Reste
 
-- `comment-preview:95` (« Fil suivant ») échoue sur `38503828` aussi. Laissé au pilotage.
+- `comment-preview:95` (« Fil suivant ») échoue sur `38503828` aussi. Confié au lot 100 par le pilotage.
 - **C74**, étape masquée pendant la frappe : le texte revient au lieu de s’enregistrer. Pas d’essai propre.
 - Entre la dernière lecture du nombre d’objets privés et l’archivage, un objet peut encore s’ajouter : le fermer demande le serveur.
 - Un choix qui n’est pas du texte (type de graphique, nombre de votes) ne se rend pas ; seules les fenêtres de réglages demandent.
