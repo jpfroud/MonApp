@@ -18,12 +18,28 @@
 
 Corrigé par le même changement, **sans essai propre ni reproduction séparée** : export d’une sélection (C66), couverture d’une zone (C78), commentaires de la zone en présentation (C89), image et CSV d’une zone, menu de l’IA, zone coupée au clavier, attente des écritures en cours sur le contenu d’une zone. C54 n’est décrit nulle part dans le dépôt : à confirmer par qui l’a relevé.
 
+Une relecture indépendante a fait corriger en plus : flèche entre deux colonnes oubliée avec le planificateur ; collage refusé d’une puce en retrait sous un numéro écarté ; hauteur figée d’un paragraphe converti dont on agrandit le texte ; retour au texte d’ouverture après plus de 200 étapes.
+
+## Notés, non corrigés
+
+- « Ouvrir le diagramme » montre le contenu qu’une étape masque : le défaut existait pour le contenu rattaché, il vaut maintenant aussi pour les grilles. Ces données sont déjà dans la page du membre.
+- Champ dont le texte est en lecture seule mais la mise en forme permise : Ctrl+Z n’y défait pas un gras. Lu dans le code, pas essayé.
+- « Annuler » du menu d’un téléphone : traité, pas essayé sur un appareil. Le Firefox d’essai ne garde pas la mise en forme dans son presse-papiers : l’essai y simule les deux gestes.
+- Suppression d’un planificateur par un visiteur : éprouvée sur le geste de la page, pas contre le vrai serveur.
+
 ## Décisions prises en autonomie
 
 - **Copies d’atelier** : la zone distribuée devient libre, comme avant ; seules les grilles posées dedans restent des grilles. Autre option : tout libérer, ce qui perdait les colonnes.
 - **Numéros collés** : « 3. Fin » seul après des puces garde son numéro dans le texte. L’essai existant qui le changeait en liste numérotée à 1 colle maintenant « 1. Fin » : c’est le comportement que ce lot change.
 - **Annuler dans un champ** : des lettres qui se suivent font une étape, une seconde de pause en commence une autre.
 - **Grille exclue de la présentation** : absente du PowerPoint modifiable, et comptée parmi les objets laissés de côté.
+
+## Contrôles joués
+
+- Types, textes et construction : verts. Suite produit entière sur PostgreSQL : vingt et un fichiers à rejouer, la mémoire du conteneur ayant manqué en fin de passe. Au second passage, il restait `pod-relay` et `pod-trials`, verts joués seuls, et `access-matrix`.
+- `access-matrix` échoue : la route `/api/visitors` n’est pas rangée dans la table. Le lot ne touche pas au serveur, et ses fichiers sont ceux de la branche commune : l’échec en vient.
+- Trois moteurs : `rich-draft-steps`, `kept-typing`, `grid-contents`, `note-type-change`, `planner`, `breakout-frame-copies`. Chromium seul : douze fichiers de texte et de changement de type avant la fusion ; `visitor-tools`, `auto-grid-clipboard`, `planner-pptx`, `typing-while-saving`, `canvas-rich-text`, `version-history`, `board-cover-picker` et les trois `diagram-*` après.
+- Pas de regard sur les écrans à 1440 et 390 px : le lot ne change aucune présentation.
 
 ## Reprise
 
