@@ -41,6 +41,7 @@ import type { NativeTable } from '../server/board-native-tables.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
+import type { CellWordFormats } from './table-cells/cell-word-formats';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import type { ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -416,7 +417,7 @@ export type BoardOperation =
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedMindMapLink?: { observedRevision: number; parentId: string | null; label?: BoardObject['mindMapBranchLabel'] | null };
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
-      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
+      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState; /** Mots mis en forme des cellules, avant et après ce contenu. */ cellFormats?: CellWordFormats }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number; expectedText?: string | null };
 
 export type BoardRichTextOperation = {

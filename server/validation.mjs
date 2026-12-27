@@ -10,6 +10,7 @@ import { bendLimit, figureShapes, handRouteTurnLimit, lineLookFields, lineTips, 
 import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
+import { normalizeTableRichCellFormats } from './board-rich-table-cells.mjs';
 import { isTableContentField } from './table-content-patch.mjs';
 import { isLargeTableText, lacksLargeSpaces, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
 import { isChosenTextSize } from './text-size.mjs';
@@ -304,6 +305,7 @@ export function operationInput(input, allowStickyBatch = false) {
         ...(comparesPrototypeBranch ? { expectedPrototypeBranch: prototypeBranchInput(expectedPrototypeBranch), expectedPrototypeRevision } : {}),
         ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
         ...(tableFieldGuard ? { expectedTableFields: tableFieldGuard } : {}),
+        ...(Object.hasOwn(input, 'cellFormats') && { cellFormats: cellFormatsInput(input.cellFormats, fields) }),
       };
     }
     case 'delete':
@@ -311,6 +313,18 @@ export function operationInput(input, allowStickyBatch = false) {
     default:
       throw invalid('Type d’opération inconnu.');
   }
+}
+
+/** Mots mis en forme d’un tableau dont le contenu change : ceux que la page voyait, et ceux qui restent. */
+function cellFormatsInput(input, fields) {
+  const { expected, next } = requireRecord(input);
+  if (Object.keys(input).length !== 2 || !fields.tableFields || !fields.tableRowLayout) throw invalid('Mise en forme des cellules invalide.');
+  for (const format of [expected, next]) {
+    if (format !== null && (!isRecord(format) || Object.keys(format).length !== 2 || format.version !== 1 || !Array.isArray(format.cells) || !format.cells.length
+      || format.cells.some(cell => !isRecord(cell) || typeof cell.rowId !== 'string' || typeof cell.columnId !== 'string'))) throw invalid('Mise en forme des cellules invalide.');
+  }
+  try { return { expected, next: next && normalizeTableRichCellFormats(next.cells, fields.text, fields.tableFields, fields.tableRowLayout) }; }
+  catch (cause) { throw invalid(cause.spoken ?? cause.message); }
 }
 
 // Isoler cette garde du décodeur générique utilisé par les lots et les brouillons hors connexion.

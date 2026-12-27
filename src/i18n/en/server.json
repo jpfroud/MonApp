@@ -1320,6 +1320,7 @@
   "Message du pointeur invalide.": "Invalid pointer message.",
   "Message inconnu.": "Unknown message.",
   "Mise en forme de la consigne invalide.": "Invalid formatting in the instructions.",
+  "Mise en forme des cellules invalide.": "Invalid cell formatting.",
   "Mise en forme trop longue : seul le texte est repris.": "Formatting too long: only the text was kept.",
   "Mise en forme trop riche : seul le texte est repris.": "Formatting too complex: only the text was kept.",
   "Mode de présentation invalide.": "Invalid presentation mode.",

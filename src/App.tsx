@@ -32,6 +32,7 @@ import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } 
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls, { AddCellNote } from './object-bar/TableControls';
 import { pasteInCell } from './table-cells/cell-clipboard';
+import { followCellWords, type CellWordFormats } from './table-cells/cell-word-formats';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
@@ -4080,7 +4081,8 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}),
       ...(operation.prototypeBranchVersion !== undefined ? { prototypeBranchVersion: operation.prototypeBranchVersion } : {}),
       ...(operation.expectedMindMapLink !== undefined ? { expectedMindMapLink: operation.expectedMindMapLink } : {}),
-      ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
+      ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}),
+      ...(operation.cellFormats !== undefined && { cellFormats: operation.cellFormats }) };
     case 'delete': return { kind: operation.kind, objectId: operation.objectId, ...(operation.expectedText !== undefined && { expectedText: operation.expectedText }) };
   }
 }
@@ -4195,7 +4197,8 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     return { kind: 'update', objectId: operation.objectId, patch: { ...before, text: operation.expectedText ?? '', tableFields: fields,
       ...(Object.hasOwn(operation.patch, 'tableRowLayout') && { tableRowLayout: rowLayout ?? null }) },
       expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
-        ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } };
+        ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) },
+      ...(operation.cellFormats && { cellFormats: { expected: operation.cellFormats.next, next: operation.cellFormats.expected } }) };
   }
   const copiedStyle = styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground);
   const defaults: Partial<BoardObject | Extract<BoardOperation, { kind: 'update' }>['patch']> = {
@@ -7911,7 +7914,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const fields = operation.kind === 'update' && operation.expectedTableFields
                 ? { generation: operation.expectedTableFields.generation, fields: operation.patch.tableFields ?? null,
                   ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } : undefined;
-              commit(operation, data.revision, fields);
+              commit(operation, data.revision, fields, undefined, operation.kind === 'update' ? operation.cellFormats?.next : undefined);
             }
             finishPending(state, data.opId, data.revision);
             branchReturns.current.delete(data.opId);
@@ -10754,14 +10757,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const order = ++sync.historyOrder;
       const { origin } = commands;
+      const failed = () => { if (edit.kind === 'create-note') edit.failed?.(); };
       void applyGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
-        if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
+        if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) { failed(); return; }
         recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision, origin });
         if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
           setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, origin });
         }
-      }, error => setNotice(errorText(error)));
+      }, error => { failed(); setNotice(errorText(error)); });
       return true;
     } catch (error) {
       setNotice(errorText(error));
@@ -14048,6 +14052,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   };
 
+  /** Mots mis en forme qui suivent une écriture du tableau ; rien quand aucune cellule n’en a. Un envoi en route a pu les changer. */
+  function cellWords(id: string, before: TableFieldState, rows: TableRows, after: { rows: TableRows; fields: TableFieldState['fields']; rowLayout?: TableFieldState['rowLayout'] | null; copied?: TableContentChange['copied'] },
+    steps?: TableContentChange['steps']): { cellFormats?: CellWordFormats } {
+    const waiting = [...sync.pendingByObject.get(id)?.values() ?? []].reverse().find(operation => operation.kind === 'update' && operation.cellFormats);
+    const expected = waiting?.kind === 'update' && waiting.cellFormats ? waiting.cellFormats.next : sync.tableTextFormats.get(id) ?? null;
+    if (!expected || !before.fields || !before.rowLayout || !after.fields || !after.rowLayout) return {};
+    const next = followCellWords(expected, { rows, columns: before.fields, lines: before.rowLayout.ids }, { rows: after.rows, columns: after.fields, lines: after.rowLayout.ids },
+      { copied: after.copied, steps: steps && ((row, column) => steps.find(cell => cell.row === row && cell.column === column)?.steps) });
+    return { cellFormats: { expected, next } };
+  }
+
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
     refused: (message: string, /** Numéro de l’étape que le serveur a refusée. */ order?: number, held?: boolean) => void = message => setNotice(message), attempts = 3, action = commands.begin(),
@@ -14099,7 +14114,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const rowLayout = state?.rowLayout && (order ? projectTableRows(state.rowLayout, order.rows.slice(1).map(from => from ? from - 1 : null)) : state.rowLayout);
         if (fields) validateTableFieldCells(text, fields);
         operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
-          ...((!fields || sync.tableLookEdits) && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
+          ...((!fields || sync.tableLookEdits) && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state,
+            ...cellWords(id, state, rows, { rows: parseTableText(text), fields, rowLayout, copied }, asked.steps) }) });
         // Un serveur plus ancien veut le contenu des colonnes typées seul : le style ne part qu’une fois ce contenu accepté.
         if (fields && !sync.tableLookEdits) after = restyle;
       }
@@ -14161,7 +14177,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
       const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
-      for (const { before, text, base, ...place } of edits) {
+      const corrections: NonNullable<TableContentChange['steps']>[number][] = [];
+      for (const { before, text, base, steps, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== text
           || !cells.some(({ row, column }) => row === cell.row && column === cell.column)) {
@@ -14169,11 +14186,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
         if (cell.row > 0 && fields?.[cell.column]?.formula) return t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
         next[cell.row][cell.column] = text;
+        if (steps) corrections.push({ row: cell.row, column: cell.column, steps });
       }
-      return { rows: next };
+      return { rows: next, ...(corrections.length && { steps: corrections }) };
     }, (message, _order, held) => {
       kept = false;
-      const [{ text, base, ...origin }] = edits;
+      const [{ text, base, steps: _steps, ...origin }] = edits;
       // Sans droit d’écrire, la cellule ne se rouvre pas : le texte revient dans la fenêtre des textes refusés.
       if (sync.terminal || !sync.writeAllowed) {
         const words = edits.map(edit => edit.text).filter(value => value.trim()).join('\n');
@@ -14268,7 +14286,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } };
     return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { ...together, text, tableFields: fieldChange.fields,
       ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
-      expectedText, expectedTableFields: fieldChange.expected }), ...followers.operations], true,
+      expectedText, expectedTableFields: fieldChange.expected,
+      ...cellWords(id, fieldChange.expected, parseTableText(object.text), { rows: parseTableText(text), fields: fieldChange.fields,
+        rowLayout: fieldChange.rowLayout === undefined ? fieldChange.expected.rowLayout : fieldChange.rowLayout }) }), ...followers.operations], true,
       followers.operations.length ? { ...completion, area: true } : undefined, completion);
   }
 
@@ -15299,7 +15319,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const filled = cut && hasSelectedFrameContents(selection, sync);
       const content = cutContent;
-      if (!filled && content.some(object => object.locked)) {
+      if (cut && !filled && content.some(object => object.locked)) {
         event.preventDefault();
         setNotice(t('Déverrouillez les objets posés sur le tableau avant de le couper.'));
         return;
@@ -19871,7 +19891,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
-    write: writeTableCells, edit: changeTable, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+    write: writeTableCells, edit: changeTable, canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
   const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {

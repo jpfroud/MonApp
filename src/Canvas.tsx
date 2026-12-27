@@ -118,6 +118,8 @@ import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
+import { cutFromPaste, cutPasteNotice } from './pasted-length';
+import { objectTextLimit } from './text-edit-merge';
 import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
 import { maskedInvitationNotice, withoutSecretLinks } from './links/link-card';
 import { readStyledEditorPaste, styledPiece } from './styled-paste';
@@ -6515,11 +6517,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         // La note s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
         if (current.current.selectedIds.length) flushSync(() => onSelection([]));
         let created = true;
-        whenWritable({ ids: [area.id, ...area.gridArea.noteIds], confirmed: true, grid: true }, () => fromReceived(() => {
+        const failed = () => typing.giveUp(note.id);
+        if (origin === 'double-click') typing.expect(note.id);
+        whenWritable({ ids: [area.id, ...area.gridArea.noteIds], confirmed: true, grid: true, dropped: failed }, () => fromReceived(() => {
           const grid = objectsById.current.get(area.id);
-          created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note,
+          created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note, failed,
             index: gridAreaInsertionIndex(gridAreaNotes(grid), point, grid) }));
           if (created) initialViewEstablished.current = true;
+          else failed();
           return created;
         }), () => ({ changes: new Map(), ghosts: [note] }));
         if (created) return 'grid';
@@ -7855,8 +7860,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     event.stopPropagation();
     const plain = event.clipboardData.getData('text/plain');
     const safe = withoutSecretLinks(plain, window.location.origin);
+    const cut = cutFromPaste(event.currentTarget, safe, objectTextLimit);
     if (safe) document.execCommand('insertText', false, safe);
     if (safe !== plain) current.current.onInteractionError?.(maskedInvitationNotice);
+    else if (cut) current.current.onInteractionError?.(cutPasteNotice(cut, objectTextLimit));
   }
 
   function transferEditorTextStyle(action: 'copy' | 'apply') {
@@ -11676,7 +11683,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           }}
           onCopy={copyEditorText}
           onCut={copyEditorText}
-          onPaste={pasteEditorText}
+          onPaste={event => {
+            const field = event.currentTarget, cut = field.readOnly ? 0 : cutFromPaste(field, event.clipboardData.getData('text/plain'), objectTextLimit);
+            pasteEditorText(event);
+            // Laissé au navigateur, le collage s’arrête à la limite du champ.
+            if (cut && !event.defaultPrevented) current.current.onInteractionError?.(cutPasteNotice(cut, objectTextLimit));
+          }}
           onChange={(event) => {
             const active = editing.current;
             if (!active) return;

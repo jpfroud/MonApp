@@ -7,8 +7,10 @@ import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tab
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
-import { pastedRows, pasteRows } from './cell-clipboard';
+import { copiedCells, pastedRows, pasteRows } from './cell-clipboard';
+import { cutFromPaste, cutPasteNotice } from '../pasted-length';
 import CellTextBar, { type CellMark } from './CellTextBar';
+import { addTextStep, type CellTextStep } from './cell-word-formats';
 import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
@@ -43,7 +45,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   leave: () => void;
 }) {
   const { selection, change, write } = control;
-  const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string } | null>(null);
+  const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string; steps?: readonly CellTextStep[] } | null>(null);
   /** Texte envoyé, pas encore revenu dans le tableau : la frappe qui continue part de lui, pas de l’ancien contenu. */
   const sent = useRef<{ id: string; row: number; column: number; text: string; /** Textes que la cellule affichée peut encore porter : deux envois rapprochés se suivent. */ olds: readonly string[]; size: string; answer?: 'kept' | 'refused' } | null>(null);
   const written = draft.current?.id === object.id ? draft.current : null;
@@ -65,6 +67,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const field = useRef<HTMLTextAreaElement>(null);
   const textBar = useRef<HTMLDivElement>(null);
   const caret = useRef(0);
+  /** Passage choisi juste avant la frappe : il dit lequel de deux mots identiques vient d’être retiré. */
+  const beforeInput = useRef<{ start: number; end: number }>(undefined);
   /** Accent ou caractère en cours de composition ; la commande de la barre attend sa fin. */
   const composing = useRef(false);
   const afterComposition = useRef<() => void>(undefined);
@@ -204,6 +208,13 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     if (selection?.selectText || selection?.chosen) input.select();
     else input.setSelectionRange(input.value.length, input.value.length);
   }, [object.id, opened, several]);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    const remember = () => { if (!composing.current) beforeInput.current = { start: input.selectionStart, end: input.selectionEnd }; };
+    input.addEventListener('beforeinput', remember);
+    return () => input.removeEventListener('beforeinput', remember);
+  }, [opened, !cell]);
   // Un autre choix rend le clavier au champ ; une cellule qui s’ouvre pose le curseur à la fin de son texte.
   useLayoutEffect(() => {
     const input = field.current;
@@ -244,15 +255,19 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const safe = withoutSecretLinks(plain, window.location.origin);
     if (safe !== plain) void control.edit(object.id, () => maskedInvitationNotice);
     const found = pastedRows(safe, event.clipboardData.getData('text/html'));
-    if (!found) {
-      if (safe === plain) return;
+    if (!found || 'text' in found) {
+      const text = found?.text ?? safe;
+      if (several) { event.preventDefault(); fill(text.replace(/\r\n?/gu, '\n')); return; }
+      const cut = event.currentTarget.readOnly ? 0 : cutFromPaste(event.currentTarget, text, tableCellLimit);
+      if (cut) void control.edit(object.id, () => cutPasteNotice(cut, tableCellLimit));
+      if (text === plain) return;
       event.preventDefault();
       // Comme une frappe : la limite de longueur et l’annulation valent toujours.
-      document.execCommand('insertText', false, safe);
+      document.execCommand('insertText', false, text);
       return;
     }
     event.preventDefault();
-    const { row, column } = cell;
+    const { row, column } = several && ranges.length === 1 ? { row: chosen!.row, column: chosen!.column } : cell;
     const usable = 'rows' in found ? found.rows : undefined;
     // Un refus prévisible laisse la saisie en cours dans sa cellule.
     const planned = usable ? pasteTableRange(object, row, column, usable) : 'refused' in found && found.refused;
@@ -263,6 +278,29 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
     awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
+  }
+
+  /** Une valeur seule collée sur plusieurs cellules va dans chacune, comme dans un tableur. */
+  function fill(text: string) {
+    if (!text) return;
+    if (text.length > tableCellLimit) { void control.edit(object.id, () => t('Une cellule contient {tableCellLimit} caractères au plus.', { tableCellLimit })); return; }
+    void write(object.id, picked().filter(entry => entry.text !== text).map(({ row, column, text: before }) => ({ row, column, before, text, base: object.text })));
+  }
+
+  const picked = () => table.cells.filter(entry => ranges.some(range => rangesMeet(range, entry)));
+
+  /** Plusieurs cellules choisies partent comme une plage de tableur ; dans une seule, le navigateur copie le texte choisi. */
+  function copy(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!several || !selection) return;
+    event.preventDefault();
+    if (control.canCopy && !control.canCopy()) return;
+    if (ranges.length > 1) { void control.edit(object.id, () => t('Ces cellules ne se touchent pas : copiez-les une plage à la fois.')); return; }
+    event.clipboardData.setData('text/plain', copiedCells(object, selection));
+    if (event.type === 'cut') empty();
+  }
+
+  function empty() {
+    void write(object.id, picked().filter(({ text }) => text).map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
   }
 
   /** Un texte refusé et pas encore corrigé : une commande l’abandonnerait et toucherait celui de l’autre personne. */
@@ -403,8 +441,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       leave();
     } else if (resting && (key === 'Delete' || key === 'Backspace')) {
       event.preventDefault();
-      void write(object.id, table.cells.filter(entry => entry.text && ranges.some(chosen => rangesMeet(chosen, entry)))
-        .map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
+      empty();
     } else if (several && key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Écrire remplace le choix de plusieurs cellules par la première.
       change({ id: object.id, anchor: cell, focus: cell });
@@ -418,7 +455,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         : t('Cellule {name}', { name: `${String.fromCharCode(65 + cell.column)}${cell.row + 1}` })}
       value={current?.text ?? saved()}
       onChange={event => {
-        draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? saved(), text: event.currentTarget.value,
+        const { value, selectionEnd } = event.currentTarget;
+        const before = current?.before ?? saved();
+        const picked = beforeInput.current ?? { start: selectionEnd, end: selectionEnd };
+        beforeInput.current = undefined;
+        draft.current = { id: object.id, row: cell.row, column: cell.column, before, text: value,
+          steps: addTextStep(current?.steps ?? [], current?.text ?? before, value, picked, selectionEnd),
           base: current ? current.base : object.text, refused: current?.refused };
         latestDraft.current?.(true);
         typing?.({ row: cell.row, column: cell.column }, event.currentTarget.value, event.currentTarget.value !== draft.current.before);
@@ -429,6 +471,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onCopy={copy}
+      onCut={copy}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => {
         composing.current = false;

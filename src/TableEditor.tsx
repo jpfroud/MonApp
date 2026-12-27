@@ -19,7 +19,8 @@ import { captureTableView, projectTableView, remapTablePresentation, type SavedT
   type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
 import { calendarDate, parseCalendarDay } from './timeline';
 import type { TableViewContext } from './table-saved-view-storage';
-import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, readDelimitedRows, serializeTableText,
+import { readCopiedRows } from './table-cells/copied-rows';
+import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, serializeTableText,
   tableCellLimit, tableColumnLimit, tableFilterOperators, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
 import { ordinaryTable } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity';
@@ -771,9 +772,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     const text = event.clipboardData.getData('text/plain');
     if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
     const fitsClipboard = text.length <= csvFileByteLimit && new TextEncoder().encode(text).byteLength <= csvFileByteLimit;
-    const block = fitsClipboard ? readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t') : null;
-    if (block?.length === 1 && block[0].length === 1) return;
+    const block = fitsClipboard ? readCopiedRows(text.replace(/^\uFEFF/u, '')) : null;
     event.preventDefault();
+    // Une cellule seule arrive du tableur avec un saut de ligne à lui.
+    if (block?.length === 1 && block[0].length === 1) { document.execCommand('insertText', false, block[0][0]); return; }
     if (!fitsClipboard) { setError(t('Le bloc à coller dépasse la taille maximale.')); return; }
     if (!block?.length) { setError(t('Les guillemets du bloc à coller sont mal formés.')); return; }
     const width = block[0].length;
@@ -1287,10 +1289,13 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         onClick={() => appendRow()}>{t('Ajouter une ligne')}</button>
       <button className="button button-secondary" type="button" disabled={pending || columns >= columnLimit}
         onClick={addColumn}>{t('Ajouter une colonne')}</button>
-      <button className="text-button" type="button" disabled={pending || rows.length === 1}
-        title={t('Retire la dernière ligne dans l’ordre d’origine.')}
-        onClick={() => changeRows(rows.slice(0, -1), rows.slice(2).map((_, index) => index),
-          (activeDraft?.reference ?? original).slice(0, rows.length - 1))}>{t('Retirer la dernière ligne')}</button>
+      <button className="text-button" type="button" disabled={pending || !visibleDataRows.length}
+        title={visibleDataRows.length === rows.length - 1 ? t('Retire la dernière ligne dans l’ordre d’origine.') : t('Retire la dernière ligne affichée, dans l’ordre d’origine.')}
+        onClick={() => {
+          // Une ligne que le filtre cache ne part pas à la place de celle qu’on voit.
+          const last = Math.max(...visibleDataRows), others = (_: unknown, index: number) => index !== last;
+          changeRows(rows.filter(others), rows.slice(1).map((_, index) => index).filter(index => index !== last - 1), (activeDraft?.reference ?? original).filter(others));
+        }}>{t('Retirer la dernière ligne')}</button>
       <button className="text-button" type="button" disabled={pending || columns === 1}
         onClick={() => removeColumn(columns - 1)}>{t('Retirer la dernière colonne')}</button>
     </div>}

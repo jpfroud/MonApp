@@ -315,9 +315,10 @@ function operationSignature(input) {
     && operation.prototypeBranchVersion === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedConnectionStyle, expectedPrototypeTargetId,
     expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision,
-    prototypeBranchVersion, ...applied } = operation;
+    prototypeBranchVersion, cellFormats, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
+    ...(cellFormats !== undefined && { cellFormatsHash: guardHash(cellFormats) }),
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
     ...(expectedImageAlt !== undefined ? { expectedImageAltHash: guardHash(expectedImageAlt) } : {}),
     ...(expectedTags !== undefined ? { expectedTagsHash: guardHash(expectedTags) } : {}),
@@ -2170,10 +2171,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return type === object.type && text === object.text ? boardRichText.readDeleted(boardId, deletion, cutoff) : null;
   }
 
+  /** Le contenu d’un tableau change avec ses mots mis en forme : la page dit ce qu’elle voyait et ce qui reste. */
+  function writeCellWords(boardId, { objectId, cellFormats: { expected, next } }, write) {
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted) throw missingObject();
+    if (signature(boardRichCells.read(boardId, objectId, row.created_revision)) !== signature(expected)) throw richCellChanged();
+    const written = boardRichText.withPermit(boardId, objectId, write);
+    boardRichCells.write(boardId, objectId, row.created_revision, next);
+    return { ...written, tableTextFormat: next };
+  }
+
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
     const beyondLimits = workshopTools.requireOperation(boardId, userId, operation, options);
+    const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
+    const recorded = changes => {
+      if (beyondLimits) workshopTools.withoutGuard(boardId, record);
+      else record();
+      return changes;
+    };
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
+      if (operation.cellFormats) return recorded(writeCellWords(boardId, operation, write));
       let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
         || operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')
         || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape')
@@ -2197,10 +2215,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         boardRichText.write(boardId, operation.object.id, revision, textFormat);
         return textFormat ? { ...written, textFormat } : written;
       }) : permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
-      const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
-      if (beyondLimits) workshopTools.withoutGuard(boardId, record);
-      else record();
-      return changes;
+      return recorded(changes);
     } catch (error) {
       // Sans cette traduction, le navigateur renverrait la même modification sans fin.
       if (error?.code === 'ERR_SQLITE_ERROR' && error.message === shapeRotationPermitRequired) throw frameLayoutChanged();
@@ -5724,7 +5739,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (touched) touched.set(boardId, [reached, time]);
     else statement.updateRevision.run(reached, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
+      ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
   function applyOperation(boardId, userId, operation, scope, principal, sessionHash) {
@@ -6580,7 +6596,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           boardRichText.write(boardId, objectId, target?.generation ?? revision, format);
           return written;
         }) : tables.has(objectId) ? writeCopiedTable(boardId, operation, tables.get(objectId), revision, Boolean(richCopy.deletions), write) : write();
-        if (changes?.tableTextFormat) cellFormats.push({ objectId, format: changes.tableTextFormat });
+        if (changes?.tableTextFormat !== undefined) cellFormats.push({ objectId, format: changes.tableTextFormat });
         if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
