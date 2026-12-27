@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openBoardMenu, register, registerByApi } from './support.mjs';
-import { openRoom, showHome } from './home-support.mjs';
+import { openRoom, openSpaceMenu, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -207,6 +207,22 @@ test('an invitation link opened again leads where it already led', async ({ page
   // Une autre personne apprend aussi que le lien a servi.
   await other.goto(links[1]);
   await expect(other.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
+  await other.close();
+});
+
+test('leaving a space just joined by its link says so, and does not call it out of reach', async ({ page, browser }) => {
+  const other = await browser.newPage();
+  await registerByApi(other, 'Nour Hote');
+  const { organization } = await studio(other, []);
+  const { token } = await create(other, `/api/organizations/${organization.id}/invites`, {});
+  await registerByApi(page, 'Sacha Passage');
+  await page.goto(`/#organization-invite=${token}`);
+  await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Quitter Studio Horizon', exact: true }).click();
+  await button(page, 'Quitter l’espace de travail').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Vous avez quitté « Studio Horizon ».' })).toBeVisible();
+  // La liste des espaces relue ensuite ne remplace pas ce message.
+  await page.waitForTimeout(2500);
+  await expect(page.getByText('Cet espace n’est pas accessible avec cette session.')).toHaveCount(0);
   await other.close();
 });
 

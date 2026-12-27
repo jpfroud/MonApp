@@ -52,3 +52,12 @@ test('une invitation attend le serveur sans se perdre, et la connexion reste pos
   await expect(page.getByLabel('Adresse e-mail')).toBeVisible();
   away = false;
 });
+
+test('la connexion demandée n’attend pas un serveur qui accepte la demande sans répondre', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/auth/me', route => { reads += 1; if (reads <= 4) return route.abort('connectionfailed'); });
+  await page.goto('/');
+  await expect.poll(() => reads, { timeout: 40_000 }).toBe(5);
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+  await expect(page.getByLabel('Adresse e-mail')).toBeVisible({ timeout: 2000 });
+});

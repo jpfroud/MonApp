@@ -10499,7 +10499,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
       if (movedByOthers(action.object, object, released.since)) return current.current.onInteractionError?.(t('L’objet a changé. Reprenez le redimensionnement.'));
-      if (action.areas) return commitAreaResize(object, { x, y, w, h });
+      // La liaison est tombée pendant le geste, ou les zones se sont fermées : la taille seule part, comme hors ligne.
+      if (action.areas && current.current.areaBatches) return commitAreaResize(object, { x, y, w, h });
       if (action.textRevision !== undefined) {
         if (!sameResizedText(action.object)) return current.current.onInteractionError?.(t('Le texte a changé. Reprenez le redimensionnement.'));
         if (patch.fontSize === undefined) {

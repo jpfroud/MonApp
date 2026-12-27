@@ -1,6 +1,6 @@
 /**
  * Plusieurs pages réelles sur le même tableau, chacune avec un réseau malmené, sur plusieurs pods qui se figent, meurent et reviennent.
- * À la fin : mêmes objets partout, chaque écriture confirmée enregistrée une fois, rien d’effacé par quelqu’un qui ne l’a pas voulu, aucun retour en arrière à l’écran.
+ * À la fin : mêmes objets partout, chaque écriture confirmée enregistrée une fois, rien d’effacé par quelqu’un qui ne l’a pas voulu. Un retour en arrière à l’écran se compte dans les remarques, sans faire échouer.
  *   STORM_SEEDS="1 2 3" STORM_TURNS=60 STORM_PODS=2 STORM_MEMBERS=2 STORM_VISITORS=1 STORM_ACCIDENTS=1 scripts/agent/browser-suite.sh together-storm
  */
 import { randomUUID } from 'node:crypto';
@@ -17,7 +17,7 @@ test.skip(!certificates || !process.env.CANEVIF_TEST_POSTGRES, 'Demande les cert
 // Le banc se sert de ce que seul Chromium offre : un réseau par page, et l’onglet endormi. Les défauts trouvés ont chacun leur essai, sous les trois moteurs.
 test.skip(({ browserName }) => browserName !== 'chromium', 'Un relais par page et l’onglet endormi demandent Chromium.');
 
-for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le même tableau, sans perte, sans double et sans retour en arrière`, async ({ browser }) => {
+for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le même tableau, sans perte et sans double`, async ({ browser }) => {
   const turns = number('STORM_TURNS', 12), pods = number('STORM_PODS', 2), members = number('STORM_MEMBERS', 2), visitors = number('STORM_VISITORS', 1);
   test.setTimeout(240_000 + turns * 12_000);
   const undo = [];

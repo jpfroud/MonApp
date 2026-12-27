@@ -110,6 +110,19 @@ test('a session renewed in another tab keeps the home, and a closed one forgets 
   expect(new URL(page.url()).hash).toBe('');
 });
 
+test('a refused home whose session cannot be read again shows nothing of the account', async ({ page }) => {
+  await registerByApi(page, 'Sylvie Partage');
+  expect((await page.request.post('/api/boards', { data: { name: 'Titre confidentiel' } })).ok()).toBe(true);
+  await page.goto('/');
+  const title = page.getByText('Titre confidentiel', { exact: true }).first();
+  await expect(title).toBeVisible();
+  await page.route('**/api/boards', route => route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Connectez-vous pour continuer.' } }));
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 503, body: 'Service Unavailable' }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(title).toHaveCount(0);
+  await expect(page.getByRole('alert').first()).toBeVisible();
+});
+
 test('an older session with no recorded method displays the fallback label', async ({ browser }) => {
   const database = await temporaryDatabase();
   let app;

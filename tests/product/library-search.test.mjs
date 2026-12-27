@@ -5,7 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { copyBase } from '../support/copies.mjs';
-import { createLibrarySearch, librarySearchSchema } from '../../server/library-search.mjs';
+import { createLibrarySearch, librarySearchSchema, matchExpression } from '../../server/library-search.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const sticky = (id, text) => ({ id, type: 'sticky', x: 10, y: 20, w: 100, h: 80, text });
@@ -369,4 +369,11 @@ test('a ligature and its two letters find each other, in titles and contents', a
   await f.board(owner, 'Œuvre et coeur mêlés');
   assert.equal((await f.search(owner, 'voeux noël')).data.results[0].boardName, 'Vœux de Noël');
   assert.equal((await f.search(owner, 'oeuvre cœur mêlés')).data.results[0].boardName, 'Œuvre et coeur mêlés');
+});
+
+test('the spellings of a ligature never make a search much longer than eight plain words', () => {
+  const words = query => matchExpression(query.split(' ')).match(/"[^"]*"/gu).length;
+  assert.equal(words('a b c d e f g h'), 8);
+  for (const query of ['œoe œoe œoe œoe a b c d', 'œoe œoe œoe œoe œoe œoe œoe œoe', 'coeur soeur noeud oeuvre boeuf oeuf voeu choeur', 'œoeæae œoeæae']) assert.ok(words(query) <= 32, `${query} : ${words(query)}`);
+  assert.equal(matchExpression(['cœur']), '"cœur"* OR "coeur"*');
 });

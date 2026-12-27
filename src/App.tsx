@@ -996,15 +996,16 @@ export default function App() {
     let retry = 0;
     let delay = 1000;
     let reading = false;
+    const reads = new AbortController();
     function readSession() {
-      if (reading || controller.signal.aborted) return;
+      if (reading || reads.signal.aborted || controller.signal.aborted) return;
       reading = true;
       window.clearTimeout(retry);
       void request<{ user: User | null }>('/auth/me', 'GET', undefined,
-        AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
-        .then(result => accept(result?.user ?? null, result?.user !== undefined), error => {
+        AbortSignal.any([controller.signal, reads.signal, AbortSignal.timeout(8_000)]))
+        .then(result => { if (!reads.signal.aborted) void accept(result?.user ?? null, result?.user !== undefined); }, error => {
           reading = false;
-          if (controller.signal.aborted) return;
+          if (reads.signal.aborted || controller.signal.aborted) return;
           // Sans réponse, rien ne dit que la session soit finie : la page de connexion le ferait croire.
           if (once || error instanceof ApiRequestError && error.status < 500 && ![408, 429].includes(error.status)) { void accept(null, false); return; }
           setSessionUnread(count => count + 1);
@@ -1014,8 +1015,9 @@ export default function App() {
         });
     }
     sessionRead.current = { again: readSession, without: () => {
-      if (reading || controller.signal.aborted) return;
-      reading = true;
+      if (reads.signal.aborted || controller.signal.aborted) return;
+      // Un serveur muet fait durer chaque lecture : la connexion demandée ne l’attend pas.
+      reads.abort();
       window.clearTimeout(retry);
       void accept(null, false);
     } };
@@ -1428,7 +1430,7 @@ export default function App() {
         : <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>}
     </main>;
   }
-  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} identity={identity} identityOutcome={identityOutcome}
+  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} forgetInvitedOrganization={() => setInvitedOrganization(null)} identity={identity} identityOutcome={identityOutcome}
     identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
     canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
   if (verificationBlocked) return <main className="loading-page"><Mark large/>
@@ -1523,9 +1525,9 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   </Dialog>;
 }
 
-function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnded, invitationError, inbox, initialOrganizationId, identity, identityOutcome,
+function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnded, invitationError, inbox, initialOrganizationId, forgetInvitedOrganization, identity, identityOutcome,
   identityVerified, canRedirectForIdentity }: { user: User; openBoard: (id: string) => void; openSearchResult: (result: SearchResult) => void;
-  logout: () => Promise<void>; onSessionEnded: () => void; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; identity: IdentityConfig | undefined;
+  logout: () => Promise<void>; onSessionEnded: () => void; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; forgetInvitedOrganization: () => void; identity: IdentityConfig | undefined;
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const compact = useCompactBoard();
@@ -1710,10 +1712,27 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     go('home');
     setNotice(t('L’administration générale est réservée aux personnes désignées sur le serveur.'));
   }, [applicationRole, go, place.view]);
+  /** Rien de ce que montrait un compte qui n’est plus là ne reste à l’écran. Seul son nom attend la réouverture, que le message demande. */
+  const hideAccount = useCallback(() => {
+    setBoards(null);
+    if (listed.current) {
+      listed.current = false;
+      forgetAdminAddress();
+      setPlace({ view: 'home', organizationId: '' });
+      setSearch('');
+      setRefusedSpace('');
+      setInvitation(null);
+      setHomeMenu(null);
+      setSessionsTrigger(null);
+      setArchiveTrigger(null);
+      setInboxOpen(false);
+    }
+    setCardAction(null);
+  }, []);
   const sessionDoubts = useRef(0);
   /** Une session renouvelée dans un autre onglet fait échouer une lecture partie avant : elle se relit. Finie, la connexion se propose. */
   const doubtSession = useCallback(() => {
-    void request<{ user: User | null }>('/auth/me').then(({ user: current }) => {
+    void request<{ user: User | null }>('/auth/me', 'GET', undefined, AbortSignal.timeout(8000)).then(({ user: current }) => {
       if (current && sessionDoubts.current < 2) {
         sessionDoubts.current += 1;
         refreshOrganizations();
@@ -1722,8 +1741,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       }
       forgetAdminAddress();
       onSessionEnded();
-    }).catch(error => { loadFailed.current = true; setError(errorText(error)); });
-  }, [onSessionEnded, refreshOrganizations]);
+    }).catch(error => { hideAccount(); loadFailed.current = true; setError(errorText(error)); });
+  }, [hideAccount, onSessionEnded, refreshOrganizations]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1751,28 +1770,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         if (controller.signal.aborted) return;
         // Session fermée ailleurs ou expirée : « Réessayer » n’y changerait rien, la connexion se propose.
         if (error instanceof ApiRequestError && error.status === 401) { doubtSession(); return; }
-        if (error instanceof ApiRequestError && error.status === 403) {
-          setBoards(null);
-          if (listed.current) {
-            // Le compte a changé : rien de ce qu’il montrait ne reste à l’écran. Seul son nom attend la réouverture, que le message demande.
-            listed.current = false;
-            forgetAdminAddress();
-            setPlace({ view: 'home', organizationId: '' });
-            setSearch('');
-            setRefusedSpace('');
-            setInvitation(null);
-            setHomeMenu(null);
-            setSessionsTrigger(null);
-            setArchiveTrigger(null);
-            setInboxOpen(false);
-          }
-          setCardAction(null);
-        }
+        if (error instanceof ApiRequestError && error.status === 403) hideAccount();
         loadFailed.current = true;
         setError(errorText(error));
       });
     return () => controller.abort();
-  }, [loadAttempt, user.id, doubtSession]);
+  }, [loadAttempt, user.id, doubtSession, hideAccount]);
   const spacesSignedOut = organizations.code === 'unauthorized';
   useEffect(() => { if (spacesSignedOut) doubtSession(); }, [spacesSignedOut, doubtSession]);
   useEffect(() => {
@@ -2316,6 +2319,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       left={() => {
         organizations.update(items => items.filter(item => item.id !== departure.organization.id));
         organizations.refresh();
+        // Quitté de soi-même, l’espace de l’invitation n’est plus à rouvrir ni à dire inaccessible.
+        if (departure.organization.id === initialOrganizationId) forgetInvitedOrganization();
         departed(t('Vous avez quitté « {name} ».', { name: departure.organization.name }));
       }}/>}
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} userName={user.name} organizations={organizations.items} organizationId={place.organizationId}
@@ -7142,7 +7147,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setStickyInformation(current => current?.id === objectId && current.type === editorObjectType
                 && (operation.patch.type === undefined || operation.patch.type === current.type) ? { ...current } : current);
             }
-          }
+          } else if (changesEditorContent) noteEditorBadgeChange.current?.(revision); // Une flèche ou une carte porte aussi son étiquette.
           if ((operation.kind !== 'update' || 'type' in operation.patch) && selectionContext.current.selectedIds.includes(objectId)) {
             connectionSelectionEpoch.current++;
           }

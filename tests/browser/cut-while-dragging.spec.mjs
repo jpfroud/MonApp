@@ -56,6 +56,16 @@ test('une zone avec son contenu', async ({ page }) => {
   await expect.poll(places).toEqual([[-220, -160], [-120, -60]]);
 });
 
+test('une zone étirée jusqu’à une note', async ({ page }) => {
+  const zone = { id: randomUUID(), type: 'frame', x: -420, y: -220, w: 320, h: 300, text: 'Zone' };
+  const { id, at, through, quiet } = await board(page, [zone, sticky('Voisine', -60, -120)]);
+  await page.mouse.click(...at(-400, 60));
+  await through([-100, 80], [100, 120]);
+  await quiet();
+  await expect(page.getByText('Revenez à l’édition du tableau connecté pour modifier cette zone.')).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === zone.id)).toMatchObject({ x: -420, y: -220, w: 520, h: 340 });
+});
+
 test('un tableau avec la note posée dessus', async ({ page }) => {
   const table = { id: randomUUID(), type: 'table', x: -420, y: -220, w: 400, h: 300, text: serializeTableText([['', ''], ['', '']]) };
   const { places, through, quiet } = await board(page, [table, sticky('Dessus', -400, -200, { w: 100, h: 100 })]);
