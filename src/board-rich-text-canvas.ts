@@ -12,7 +12,7 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 import { keepSigns } from './french-signs.ts';
 import { drawLineMark, remember, writesText } from './distant-text.ts';
-import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
+import { graphemes, longestFit, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
 import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import { fitsShapeText, smallestShapeTextSize } from './shape-text-size.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
@@ -93,8 +93,13 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       return { start: word.start, end: sign.end, whitespace: false, boundaries: [...word.boundaries, ...space.boundaries.slice(1), ...sign.boundaries.slice(1)] };
     });
     if (strandsSign && !strandSigns) return { lines, complete: false };
-    for (const { start: from, end: to, whitespace, boundaries } of tokens) {
-      if (measure(paragraph, start, to) <= width) { end = to; continue; }
+    for (let index = 0; index < tokens.length; index++) {
+      const first = index;
+      const taken = longestFit(tokens.length - first, count => measure(paragraph, start, tokens[first + count - 1].end) <= width);
+      if (taken) end = tokens[first + taken - 1].end;
+      index += taken;
+      if (index === tokens.length) break;
+      const { start: from, end: to, whitespace, boundaries } = tokens[index];
       if (source.slice(start, end).trimEnd()) {
         emit();
         if (lines.length === limit) return { lines, complete: false };
@@ -105,15 +110,18 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       const splitsWord = !wrapsBetweenCharacters(source.slice(from, to));
       if (splitsWord && !breakWords) return { lines, complete: false };
       breaksWord ||= splitsWord;
-      for (let index = 1; index < boundaries.length; index += 1) {
-        const at = boundaries[index - 1], next = boundaries[index];
-        if (end > start && measure(paragraph, start, next) > width) {
+      const last = boundaries.length - 1;
+      for (let at = 0; at < last;) {
+        if (at) {
           emit();
           if (lines.length === limit) return { lines, complete: false };
-          start = at;
+          start = boundaries[at];
         }
-        if (measure(paragraph, at, next) > width) complete = false;
-        end = next;
+        const count = Math.max(1, longestFit(last - at, size => measure(paragraph, start, boundaries[at + size]) <= width));
+        // Un signe plus large que la note, seul sur sa ligne : il dépasse.
+        if (count === 1 && measure(paragraph, boundaries[at], boundaries[at + 1]) > width) complete = false;
+        at += count;
+        end = boundaries[at];
       }
     }
     emit();

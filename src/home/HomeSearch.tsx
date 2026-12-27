@@ -58,8 +58,8 @@ export default function HomeSearch({ value, setValue, boards, openings, rooms, p
     <ul id={list} role="listbox" aria-label={t('Propositions')} hidden={!shown}>{shown && suggestions.map((suggestion, index) => <li key={`${suggestion.kind}-${suggestion.id}`}
       id={`${list}-${index}`} role="option" aria-selected={index === active} data-kind={suggestion.kind}
       onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => choose(suggestion)}>
-      {suggestion.kind === 'board' ? <><FileText size={17} aria-hidden="true"/><span>{suggestion.board.name}</span><small>{placeOf(suggestion.board)}</small></>
-        : suggestion.kind === 'room' ? <><DoorOpen size={17} aria-hidden="true"/><span>{suggestion.room.name}</span><small>{t('Salon')}</small></>
+      {suggestion.kind === 'board' ? <><FileText size={17} aria-hidden="true"/><span dir="auto">{suggestion.board.name}</span><small>{placeOf(suggestion.board)}</small></>
+        : suggestion.kind === 'room' ? <><DoorOpen size={17} aria-hidden="true"/><span dir="auto">{suggestion.room.name}</span><small>{t('Salon')}</small></>
           : <><Search size={17} aria-hidden="true"/><span>{t('Chercher « {query} » partout, contenus compris', { query })}</span></>}
     </li>)}</ul>
   </div>;

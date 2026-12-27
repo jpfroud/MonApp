@@ -1,4 +1,5 @@
 import { isFormerLivePage } from './former-name.mjs';
+import { errorName } from './error-name.mjs';
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -408,7 +409,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return store.liveAccess(client.boardId, client.ssoPrincipal)?.board ?? null;
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('Canevif workshop scope:', error.code ?? error.name);
+      else console.error('Canevif workshop scope:', errorName(error));
       return null;
     }
   }
@@ -428,7 +429,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         closeBoard(boardId);
         return true;
       }
-      console.error('Canevif live workshop:', error.code ?? error.name);
+      console.error('Canevif live workshop:', errorName(error));
       return closing;
     },
   });
@@ -555,7 +556,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Math.min(session.expiresAt, current.ssoLease?.validUntil ?? Infinity);
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('Canevif call session scope:', error.code ?? error.name);
+      else console.error('Canevif call session scope:', errorName(error));
       return null;
     }
   }
@@ -792,7 +793,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return Boolean(current && (!permits || permits(current.board.role)));
     } catch (error) {
       if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
-      else console.error('Canevif contribution scope:', error.code ?? error.name);
+      else console.error('Canevif contribution scope:', errorName(error));
       return false;
     }
   }
@@ -819,7 +820,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (error instanceof RequestError && error.code === 'organization_sso_required') closeExpiredSso(client);
         else if (error instanceof RequestError && (error.status === 403 || error.status === 404)) disconnect(client, 'Access revoked', 1008, false);
         else {
-          console.error('Canevif note style refresh:', error.code ?? error.name);
+          console.error('Canevif note style refresh:', errorName(error));
           disconnect(client, 'Reconnect to resync', 1013);
         }
       }
@@ -850,7 +851,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           if (!store.mayReceiveBoardHint(boardId, client.ssoPrincipal)) continue;
         } catch (error) {
           // The triggering write may already be committed. Drop the hint if its scope cannot be established.
-          console.error('Canevif notification scope:', error.code ?? error.name);
+          console.error('Canevif notification scope:', errorName(error));
           continue;
         }
       }
@@ -1131,7 +1132,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.sharedPresentation) return;
     try { presentations.sceneChanged(room, commits); }
     catch (error) {
-      console.error('Canevif shared presentation:', error.code ?? error.name);
+      console.error('Canevif shared presentation:', errorName(error));
       presentations.stop(room);
     }
   }
@@ -1140,7 +1141,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refreshSharedOutline(room) {
     try { presentations.outlineChanged(room); }
     catch (error) {
-      console.error('Canevif shared presentation:', error.code ?? error.name);
+      console.error('Canevif shared presentation:', errorName(error));
       presentations.stop(room);
     }
   }
@@ -1148,7 +1149,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function refreshBreakouts(room, commits) {
     try { breakouts.sceneChanged(room, commits); }
     catch (error) {
-      console.error('Canevif breakout groups:', error.code ?? error.name);
+      console.error('Canevif breakout groups:', errorName(error));
       breakouts.stop(room);
     }
   }
@@ -1472,7 +1473,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.asking[name] = false;
       if (error) {
         // Sans contrôle possible, rien ne se montre.
-        console.error(name === 'typing' ? 'Canevif typing previews:' : 'Canevif object motions:', error.code ?? error.name);
+        console.error(name === 'typing' ? 'Canevif typing previews:' : 'Canevif object motions:', errorName(error));
         previews.clearAll();
         return show(() => false);
       }
@@ -1770,7 +1771,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (richCopyKind) {
       client.checkedOperations += Array.isArray(input.operations) ? input.operations.length : 1;
       if (client.checkedOperations > 2 * atomicOperationLimit) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
     }
     if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
@@ -1875,7 +1876,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
       renewCredit(client, Date.now());
       if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += operations.length;
       return [userId, content, id, ...more];
@@ -1997,7 +1998,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // The exact history cohort is only known from its durable receipts. Charge
       // the maximum group size against the existing atomic-write budget.
       if (client.atomicOperations + maximumTableCopies > atomicOperationLimit) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += maximumTableCopies;
     }
@@ -2026,7 +2027,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       pods?.doubt();
       return closeBoard(client.boardId);
     }
-    if (!expected) console.error('Canevif live operation:', error.code ?? error.name);
+    if (!expected) console.error('Canevif live operation:', errorName(error));
     client.refusedWrite = true;
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
@@ -2218,7 +2219,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const expected = error instanceof RequestError;
       if (expected && error.code === 'organization_sso_required') return closeExpiredSso(client);
       if (expected && error.code === 'shared_presentation_host_unavailable') presentations.stop(room);
-      if (!expected) console.error('Canevif presentation comment:', error.code ?? error.name);
+      if (!expected) console.error('Canevif presentation comment:', errorName(error));
       respond({ accepted: false, code: expected ? error.code : 'internal_error' });
     }
   }
@@ -2310,6 +2311,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);
       }
+      client.fromPrivateRound = false;
       if (input.type === 'table-independent-copy' || input.type === 'table-independent-copy-group') {
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
@@ -2427,7 +2429,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function requireCascadeCredit(client, operation) {
     renewCredit(client, Date.now());
     if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
-      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
     }
   }
   /**
@@ -2473,7 +2475,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     let departed;
     const depart = () => {
       departed = performance.now();
-      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       const given = args();
       client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];
@@ -2801,7 +2803,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         read();
       },
     }).then(carried => { if (carried && !answered) forgetOpening(); }, error => { if (!answered) once(error); })
-      .catch(error => { console.error('Canevif live upgrade:', error.code ?? error.name); socket.destroy(); });
+      .catch(error => { console.error('Canevif live upgrade:', errorName(error)); socket.destroy(); });
   }
   /** Vrai si cette page garde ce qu’elle a lu : la liste des personnes et l’échéance de sa preuve d’identité sont alors remises à jour. */
   function sameRights(boardId, { user, hash }, principal, opened) {
@@ -2820,7 +2822,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (error.code === 'board_moving' || error.code === 'board_elsewhere') return rejectUpgrade(socket, 503, 'Service Unavailable');
     if (error instanceof RequestError && error.code === 'organization_sso_required') return rejectUpgrade(socket, 403, 'Forbidden');
     if (error instanceof RequestError || error instanceof URIError) return rejectUpgrade(socket, 404, 'Not Found');
-    console.error('Canevif live upgrade:', error.code ?? error.name);
+    console.error('Canevif live upgrade:', errorName(error));
     return rejectUpgrade(socket, 500, 'Internal Server Error');
   }
 
@@ -2841,7 +2843,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.lease = pods?.hold(boardId);
       try { resumeWorkshops(room, saved); } catch (error) {
         // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
-        console.error('Canevif live workshop:', error.code ?? error.name);
+        console.error('Canevif live workshop:', errorName(error));
         abandonWorkshops(room);
         rooms.delete(boardId);
         workshops.forget(boardId);
@@ -2896,7 +2898,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const recoveryTimer = setInterval(() => {
     if (versionOptions?.maintenanceAllowed?.() === false || versionOptions?.tends?.() === false) return;
     try { store.pruneDeletedObjects(); } catch (error) {
-      console.error('Canevif deleted-object recovery cleanup:', error.code ?? error.name);
+      console.error('Canevif deleted-object recovery cleanup:', errorName(error));
     }
   }, 5000).unref();
   const heartbeat = setInterval(() => {
@@ -2906,7 +2908,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const hash of [...sessions.keys()]) {
         if (!store.sessionInfo(hash)) endSession(hash);
       }
-    } catch (error) { console.error('Canevif session check:', error.code ?? error.name); }
+    } catch (error) { console.error('Canevif session check:', errorName(error)); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);

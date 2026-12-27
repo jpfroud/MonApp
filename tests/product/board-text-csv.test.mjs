@@ -34,10 +34,10 @@ test('board CSV preserves item order, accents and literal spreadsheet cells with
   assert.ok(csv.startsWith('\uFEFF"Identifiant","Type","Texte","Description","Lien","Étiquettes"\r\n'));
   assert.deepEqual(parseTableCsv(csv), [
     header,
-    ['note', 'Note', '\' =1+2, "Équipe"\nDécision', '', '', 'Équipe, À faire'],
+    ['note', 'Post-it', '\' =1+2, "Équipe"\nDécision', '', '', 'Équipe, À faire'],
     ['image-with-link', 'Image', '', '', 'https://example.test/guide', ''],
     ['card', 'Carte', '', '\'@Relire à deux', 'https://example.test/dossier?vue=%C3%A9quipe', ''],
-    ['tagged', 'Note', '', '', '', 'Priorité'],
+    ['tagged', 'Post-it', '', '', '', 'Priorité'],
     ['legacy-link', 'Texte', 'Libellé conservé', '', '', ''],
   ]);
   assert.ok(!/data:image|IMAGEPAYLOAD|identity-outside-export|javascript:/u.test(csv));

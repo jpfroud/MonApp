@@ -214,7 +214,7 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
     if (browserName === 'chromium') await verifyTouchDrag(page, scene);
     await openPhonePalette(page);
     await button(palette(page), 'Ajouter des post-it en série').tap();
-    await expect(page.getByRole('dialog', { name: 'Ajouter des notes en série' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ajouter des post-it en série' })).toBeVisible();
   } finally { await context.close(); }
 });
 

@@ -20,8 +20,7 @@
     "h": 80,
     "text": "Registre des risques",
     "fontSize": 56,
-    "fontWeight": "bold",
-    "textColor": "#1f3547"
+    "fontWeight": "bold"
    },
    {
     "id": "193f872e-2b52-5f9f-a330-b131b9fd1ac4",
@@ -31,8 +30,7 @@
     "w": 2000,
     "h": 37,
     "text": "Un post-it par risque, posé selon sa probabilité et sa gravité. Reportez à droite ceux des cases orange et rouges.",
-    "fontSize": 24,
-    "textColor": "#40566a"
+    "fontSize": 24
    },
    {
     "id": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
@@ -235,55 +233,6 @@
     "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
    },
    {
-    "id": "9b7982e1-38ea-5ab7-ad79-0a92fc64ca81",
-    "type": "sticky",
-    "x": 390,
-    "y": 162,
-    "w": 132,
-    "h": 132,
-    "text": "Un risque : si…, alors…",
-    "fill": "#e3e9ee",
-    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
-    "layer": 1
-   },
-   {
-    "id": "a62f4af4-37b1-5dbe-a1de-4dc9dea1f29a",
-    "type": "sticky",
-    "x": 190,
-    "y": 362,
-    "w": 132,
-    "h": 132,
-    "text": "",
-    "fill": "#e3e9ee",
-    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
-    "layer": 1
-   },
-   {
-    "id": "a3819e4d-bdf7-554b-a957-a0e4dff786f5",
-    "type": "sticky",
-    "x": 590,
-    "y": 362,
-    "w": 132,
-    "h": 132,
-    "text": "",
-    "fill": "#e3e9ee",
-    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
-    "layer": 1
-   },
-   {
-    "id": "5bde835e-ecf0-557b-a642-5f644a8ae1e5",
-    "type": "text",
-    "x": 24,
-    "y": 740,
-    "w": 732,
-    "h": 29,
-    "text": "Relisez cette carte à chaque comité.",
-    "fontSize": 18,
-    "textColor": "#1f3547",
-    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c",
-    "layer": 1
-   },
-   {
     "id": "b848a8d5-30c0-5974-ad52-d92f3aa590dc",
     "type": "table",
     "x": 820,
@@ -418,6 +367,51 @@
     "strokeWidth": 1,
     "fontSize": 20,
     "textColor": "#1f3547"
+   },
+   {
+    "id": "9b7982e1-38ea-5ab7-ad79-0a92fc64ca81",
+    "type": "sticky",
+    "x": 390,
+    "y": 162,
+    "w": 132,
+    "h": 132,
+    "text": "Un risque : si…, alors…",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
+   },
+   {
+    "id": "a62f4af4-37b1-5dbe-a1de-4dc9dea1f29a",
+    "type": "sticky",
+    "x": 190,
+    "y": 362,
+    "w": 132,
+    "h": 132,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
+   },
+   {
+    "id": "a3819e4d-bdf7-554b-a957-a0e4dff786f5",
+    "type": "sticky",
+    "x": 590,
+    "y": 362,
+    "w": 132,
+    "h": 132,
+    "text": "",
+    "fill": "#e3e9ee",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
+   },
+   {
+    "id": "5bde835e-ecf0-557b-a642-5f644a8ae1e5",
+    "type": "text",
+    "x": 24,
+    "y": 740,
+    "w": 732,
+    "h": 29,
+    "text": "Relisez cette carte à chaque comité.",
+    "fontSize": 18,
+    "textColor": "#1f3547",
+    "frameParentId": "a1dbfa14-5982-526a-a3d0-1ee0d91b7d3c"
    }
   ]
  }

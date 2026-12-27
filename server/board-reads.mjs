@@ -32,7 +32,9 @@ export const reads = {
   } },
   versions: { right: 'owner', play: (store, { boardId, userId, principal }) => written({ versions: store.versions.list(boardId, userId, principal), manage: true }) },
   version: { long: true, right: 'owner', play: (store, { boardId, userId, versionId, principal, options }) => written(store.versions.preview(boardId, userId, versionId, principal, options)) },
-  replay: { long: true, play: (store, { boardId, userId, replayId, principal }) => ({ body: store.versionReplays.read(boardId, userId, replayId, {}, principal) }) },
+  replay: { long: true, play: (store, { boardId, userId, replayId, principal }) => ({ body: store.versionReplays.read(boardId, userId, replayId, {}, principal) }),
+    // Le partage du parcours a pu se retirer pendant la lecture ; l’accès au tableau, lui, demeure.
+    confirm: (store, { boardId, userId, replayId, principal }) => store.versionReplays.read(boardId, userId, replayId, { metadataOnly: true }, principal) },
   archive: { long: true, right: 'replicate', play: (store, { boardId, userId, principal, version, options }) => written(store.nativeArchiveScene(boardId, userId, principal, version, options)) },
   archives: { long: true, play: (store, { boardIds, principal, busy }) => ({ body: store.nativeArchiveBatch(boardIds, principal, id => busy.includes(id), 'DEFERRED') }) },
   search: { long: true, play(store, { userId, query, principal }) {
@@ -43,7 +45,7 @@ export const reads = {
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 
-const unauthorized = () => new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+const unauthorized = () => new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
 
 /** Le travail d’un poste : tout sur le même instantané. */
 export function readFor(store, _line, name, sessionHash, input) {
@@ -95,6 +97,7 @@ export function createBoardReads({ store, desks, epoch = () => 0 }) {
     if (response.destroyed) return undefined;
     // Écrit depuis : une session fermée, un accès retiré, un tableau rendu ou archivé.
     store.confirmRead({ userId, sessionHash, boardId: given.boardId, principal: given.principal, right: typeof right === 'function' ? right(given) : right });
+    reads[name].confirm?.(store, given);
     return value;
   }
 }

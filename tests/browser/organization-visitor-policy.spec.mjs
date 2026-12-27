@@ -161,7 +161,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect(field).toBeFocused();
     await field.fill(noteText);
     await field.press('Control+Enter');
-    await expect((await openBoardSearch(member)).locator('.outline-list').getByRole('button', { name: `${noteText} Note`, exact: true })).toBeVisible();
+    await expect((await openBoardSearch(member)).locator('.outline-list').getByRole('button', { name: `${noteText} Post-it`, exact: true })).toBeVisible();
     const committed = await json(await member.request.get(boardPath, { headers }));
     expect(committed.revision).toBe(revision + 2);
     expect(committed.objects).toMatchObject([{ type: 'sticky', text: noteText }]);

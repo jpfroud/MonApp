@@ -118,7 +118,7 @@ test('bulk sticky notes and their redo stay attached to the assigned locked work
 
     await button(editor, 'Post-it (N)').press('Enter');
     await button(editor, 'Ajouter des post-it en série').press('Enter');
-    const batch = editor.getByRole('dialog', { name: 'Ajouter des notes en série', exact: true });
+    const batch = editor.getByRole('dialog', { name: 'Ajouter des post-it en série', exact: true });
     await batch.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Préparer\nPartager');
     await button(batch, 'Créer les notes').click();
     await expect(batch).toHaveCount(0);

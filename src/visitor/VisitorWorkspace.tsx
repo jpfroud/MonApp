@@ -193,7 +193,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setCameraCommand(previous => ({ action, ...extra, token: (previous?.token ?? 0) + 1 })), [setCameraCommand]);
 
   // Le vote garde sa portée pendant une coupure : le lien n’a pas changé.
-  const votingScope = connection?.scope ?? snapshotRead?.scope;
+  // Une relecture faite pendant la coupure n’en porte pas : la dernière connue reste.
+  const lastScope = useRef<{ link?: string; scope?: string }>({});
+  const currentScope = connection?.scope ?? snapshotRead?.scope;
+  if (currentScope) lastScope.current = { link: liveLink, scope: currentScope };
+  const votingScope = currentScope ?? (lastScope.current.link === liveLink ? lastScope.current.scope : undefined);
   const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
   const voting = useVoting(votingAccess);
   const { changed: votingChanged } = voting;
@@ -240,6 +244,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   };
 
   const canEdit = editing.scope !== null && !voting.joined && !presenting;
+  /** Une coupure de la liaison ne ferme pas le champ ouvert : la frappe continue, et part au retour. */
+  const editingReturns = editing.returns && !voting.joined && !presenting;
   const tool = temporaryConnector ? 'connector' : chosenTool;
   const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser' && canvasToolAllowed(hiddenTools, next),
     [contributes, hiddenTools]);
@@ -693,8 +699,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts}
           awaitsRemoval={editing.awaitsRemoval} onIdleEscape={focused ? leaveFocusMode : following?.held && tool === 'select' ? leaveHeld : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
-          tableCells={canEdit ? gestures.tableCells : undefined}
-          selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}
+          tableCells={canEdit || editingReturns ? gestures.tableCells : undefined}
+          selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} writingReturns={editingReturns} tool={shownTool} shape={shape}
           voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks} searchMatchIds={voteFocus ?? searching.matchIds}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
           brushPresets={inkTools.canvasBrushes} eraser={tools?.drawing ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing} areaBatches={canEdit} areaGrids={canEdit && snapshot.contribution?.areaGrids ? 'alone' : false} scaleBatches={canEdit && snapshot.contribution?.scaleBatches === true}

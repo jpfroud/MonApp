@@ -27,6 +27,46 @@ export function nextStickyX(source: BoardObject, objects: readonly BoardObject[]
   return x;
 }
 
+const holdsNote = (area: BoardObject, { x, y, w, h }: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>) =>
+  x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;
+
+/**
+ * Place de la note suivante : à droite. Dans une zone libre, une rangée pleine continue dessous, au début de la rangée ; la note ne sort
+ * de la zone que s’il n’y a plus de place.
+ */
+export function nextStickyPlace(source: BoardObject, objects: readonly BoardObject[], area?: BoardObject) {
+  const beside = { x: nextStickyX(source, objects), y: source.y };
+  if (!area || !holdsNote(area, source) || holdsNote(area, { ...source, ...beside })) return beside;
+  const others = objects.filter(({ id }) => id !== source.id);
+  const start = Math.min(source.x, ...others.filter(note => note.type === 'sticky' && holdsNote(area, note)
+    && note.y < source.y + source.h && note.y + note.h > source.y).map(({ x }) => x));
+  for (let y = source.y + source.h + 24; y + source.h <= area.y + area.h; y += source.h + 24) {
+    // Une note imaginaire juste avant la rangée : la suivante tombe à son début, ou après ce qui l’occupe.
+    const x = nextStickyX({ ...source, x: start - source.w - 24, y }, others);
+    // Ni sur une grille ni sur une autre zone posées dans celle-ci.
+    const covers = others.some(zone => zone.type === 'frame' && zone.id !== area.id && holdsNote(area, zone)
+      && zone.x < x + source.w && zone.x + zone.w > x && zone.y < y + source.h && zone.y + zone.h > y);
+    if (!covers && holdsNote(area, { ...source, x, y })) return { x, y };
+  }
+  return beside;
+}
+
+/** Post-it qui suivent celui-ci dans sa zone : l’ordre de la grille, ou sa rangée puis la rangée du dessous. */
+export function followingNotes(source: BoardObject, objects: readonly BoardObject[], area: BoardObject): BoardObject[] {
+  const noteIds = area.gridArea?.noteIds;
+  if (noteIds) {
+    const byId = new Map(objects.map(object => [object.id, object]));
+    return noteIds.slice(noteIds.indexOf(source.id) + 1).flatMap(id => byId.get(id) ?? []);
+  }
+  const middle = ({ y, h }: BoardObject) => y + h / 2;
+  const notes = objects.filter(({ id, type, frameParentId }) => type === 'sticky' && id !== source.id && frameParentId === area.id);
+  const right = notes.filter(note => Math.abs(middle(note) - middle(source)) < source.h / 2 && note.x > source.x);
+  if (right.length) return right.sort((a, b) => a.x - b.x);
+  const below = notes.filter(note => middle(note) - middle(source) >= source.h / 2);
+  const row = Math.min(...below.map(middle));
+  return below.filter(note => middle(note) - row < source.h / 2).sort((a, b) => a.x - b.x);
+}
+
 export function roundedSticky(object: Pick<BoardObject, 'type' | 'shape'>) {
   return object.type === 'sticky' && object.shape === 'ellipse';
 }

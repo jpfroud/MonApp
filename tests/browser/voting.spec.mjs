@@ -636,6 +636,35 @@ test('a vote starts, ends and shows its results on the other pages without waiti
   } finally { for (const close of cleanup.reverse()) await close(); }
 });
 
+test('un vote cliqué au moment où la session se termine dit qu’il n’a pas compté', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(60_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, press, path, account, objects } = await openVote(browser, '1440', cleanup);
+    const id = randomUUID();
+    const change = async data => expect((await owner.request.post(`${path}/voting`, { headers: account, data })).status()).toBe(200);
+    await change({ action: 'start', id, name: 'Dernière seconde', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null });
+    const target = objects.find(({ type }) => type === 'sticky');
+    const views = [member, visitor], held = [];
+    for (const view of views) {
+      await button(invitation(view), 'Commencer à voter').click();
+      // Le bulletin part, mais n’atteint le serveur qu’après la fin.
+      const gate = Promise.withResolvers();
+      held.push(gate);
+      await view.route(url => url.pathname.endsWith('/voting'), async route => {
+        if (route.request().method() === 'POST') { gate.sent = true; await gate.promise; }
+        await route.continue().catch(() => {});
+      });
+      await press(view, target);
+      await expect.poll(() => gate.sent).toBe(true);
+    }
+    await change({ action: 'close', id });
+    for (const gate of held) gate.resolve();
+    for (const view of views) await expect(view.getByText('Vos derniers votes n’ont pas pu être confirmés.', { exact: false }).first()).toBeAttached();
+  } finally { for (const close of cleanup.reverse()) await close(); }
+});
+
 test('un vote effacé quitte les écrans malgré une lecture refusée, une coupure ou la fenêtre des résultats ouverte', async ({ browser }) => {
   test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
   test.setTimeout(90_000);

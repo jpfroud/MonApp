@@ -153,7 +153,7 @@ for (const command of ['Grouper', 'Dissocier']) {
       const ownerPoint = { x: -145, y: -7 };
       const before = await snapshot(page, boardId);
       await openBoardHistory(page);
-      const observedRevision = revision => page.getByRole('heading', { name: 'Activité · Révision ' + revision, exact: true });
+      const observedRevision = revision => page.locator(`.revision-label[data-revision="${revision}"]`);
       await expect(observedRevision(before.revision)).toBeVisible();
       await ownerBoard.canvas.press('Control+a');
       await rightAt(ownerBoard.canvas, ownerBoard.view(), ownerPoint);
@@ -1786,10 +1786,10 @@ test('a reader browses visible object types and can announce the focused selecti
     await expect(live).toHaveText('Aucun objet accessible sélectionné.');
     const chip = reader.getByTestId('walked-kind');
     // Alt et une flèche verticale choisissent un type, sans bouger ; les flèches horizontales ne passent plus que par lui.
-    const steps = [['Alt+ArrowRight', back, 'Rectangle'], ['Alt+ArrowDown', 'Post-it'], ['Alt+ArrowRight', note, 'Note'], ['Alt+ArrowRight', note, 'Note'],
+    const steps = [['Alt+ArrowRight', back, 'Rectangle'], ['Alt+ArrowDown', 'Post-it'], ['Alt+ArrowRight', note, 'Post-it'], ['Alt+ArrowRight', note, 'Post-it'],
       ['Alt+ArrowDown', 'Textes'], ['Alt+ArrowRight', label, 'Texte'], ['Alt+ArrowDown', 'Formes'], ['Alt+ArrowRight', back, 'Rectangle'],
       ['Alt+ArrowRight', front, 'Rectangle'], ['Alt+ArrowLeft', back, 'Rectangle'], ['Alt+ArrowUp', 'Textes'], ['Alt+End', label, 'Texte'],
-      ['Alt+ArrowUp', 'Post-it'], ['Alt+Home', note, 'Note']];
+      ['Alt+ArrowUp', 'Post-it'], ['Alt+Home', note, 'Post-it']];
     let reached;
     for (const [shortcut, expected, type] of steps) {
       await canvas.press(shortcut);
@@ -1798,7 +1798,7 @@ test('a reader browses visible object types and can announce the focused selecti
         await expect(live).toHaveText(new RegExp(`^${expected}, [12] objets?\\.`, 'u'));
       } else reached = [expected, type];
       await expect(row(...reached)).toHaveClass('is-selected');
-      if (type) await expect(live).toHaveText(announced(type === 'Note' ? 'Post-it' : type, expected.text));
+      if (type) await expect(live).toHaveText(announced(type, expected.text));
       await expect.poll(async () => view().x - (await freeCenter(canvas, { x: reached[0].x + reached[0].w / 2, y: 0 })).x).toBeCloseTo(0, 0);
       await expect(canvas).toBeFocused();
     }
@@ -1806,7 +1806,7 @@ test('a reader browses visible object types and can announce the focused selecti
     await canvas.press('Escape');
     await expect(chip).toHaveCount(0);
     await expect(live).toHaveText('Tous les objets.');
-    await expect(row(note, 'Note')).toHaveClass('is-selected');
+    await expect(row(note, 'Post-it')).toHaveClass('is-selected');
 
     const currentView = view();
     await canvas.press('Alt+KeyD');

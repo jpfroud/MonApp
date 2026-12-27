@@ -40,7 +40,7 @@ test('a guest writes, moves, colours and undoes without an account while a membe
     await guest.keyboard.press('Control+Enter');
     await expect(editor(guest)).toHaveCount(0);
     const list = (await openBoardSearch(owner)).locator('.outline-list');
-    await expect(list.getByRole('button', { name: 'Note rédigée sans compte Note', exact: true })).toBeVisible();
+    await expect(list.getByRole('button', { name: 'Note rédigée sans compte Post-it', exact: true })).toBeVisible();
     const notes = async () => (await board.scene()).objects;
     const [note] = await notes();
     expect(note).toMatchObject({ type: 'sticky', text: 'Note rédigée sans compte', x: -260, y: -170, w: 160, h: 160 });

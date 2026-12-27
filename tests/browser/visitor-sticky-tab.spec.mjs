@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { enterVisit, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
 /** Textes écrits par une commande : la création d’une note vide compte pour un texte vide. */
@@ -177,4 +178,37 @@ test('a guest saves the source and cannot add the following note to a locked gri
     expect(saved.objects).toEqual(before.objects.map(object => object.id === source.id ? { ...object, text: 'Texte confirmé' } : object));
     expect(writtenTexts(writes)).toEqual(['Texte confirmé']);
   }, { lockedGrid: true });
+});
+
+test('in a grid of blank notes, Tab opens the next blank one: the second idea is not typed into the tool bar', async ({ browser }) => {
+  const id = randomUUID();
+  const texts = ['', 'Déjà écrite', '', ''];
+  const notes = texts.map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: -376 + index * 184, y: -100, w: 160, h: 160, fill: '#cfe3fb', frameParentId: id }));
+  const frame = { id, type: 'frame', text: 'Toutes les idées', x: -400, y: -160, w: 760, h: 260 };
+  const { w, h, placements } = layoutGridArea(frame, notes);
+  const area = { ...frame, w, h };
+  notes.forEach((note, index) => Object.assign(note, placements[index]));
+  const board = await visitorBoard(browser, { objects: [area, ...notes], gridAreas: [{ objectId: id, noteIds: notes.map(note => note.id) }], viewport: { width: 1280, height: 840 } });
+  try {
+    const { address } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    await enterVisit(guest, address);
+    await expect(visitorTool(guest, 'sticky')).toBeEnabled();
+    const first = (await board.scene()).objects.find(note => note.id === notes[0].id);
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    await guest.mouse.dblclick(box.x + box.width / 2 + first.x + first.w / 2, box.y + box.height / 2 + first.y + first.h / 2);
+    const field = guest.getByTestId('canvas-text-editor');
+    await expect(field).toBeFocused();
+    for (const text of ['Un concours', 'Une fanfare', 'Un film']) {
+      await expect(field).toHaveValue('');
+      await guest.keyboard.type(text);
+      await guest.keyboard.press('Tab');
+    }
+    // Plus aucune note vide : la dernière est gardée, et le clavier reste au tableau.
+    await expect(guest.getByText('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.')).toBeVisible();
+    expect(await guest.evaluate(() => Boolean(document.activeElement?.closest('.canevif-canvas')))).toBe(true);
+    await expect.poll(async () => { const { objects } = await board.scene(); return notes.map(note => objects.find(object => object.id === note.id)?.text); })
+      .toEqual(['Un concours', 'Déjà écrite', 'Une fanfare', 'Un film']);
+    expect((await board.scene()).objects).toHaveLength(5);
+  } finally { await board.close(); }
 });

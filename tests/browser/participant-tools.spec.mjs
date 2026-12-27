@@ -66,7 +66,7 @@ test('a tool withdrawn or a lost network never closes the window where someone i
   await limited({ browser, baseURL, page }, [], async ({ guest, hide, network, read, told }) => {
     await button(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils').click();
     await guest.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Post-it en série/u }).click();
-    const batch = card(guest, 'Ajouter des notes en série');
+    const batch = card(guest, 'Ajouter des post-it en série');
     const ideas = batch.getByRole('textbox', { name: 'Une idée par ligne', exact: true });
     await ideas.fill('Accueil\nRepas');
     await hide('sticky');

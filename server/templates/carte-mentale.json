@@ -20,8 +20,7 @@
     "h": 80,
     "text": "Carte mentale",
     "fontSize": 56,
-    "fontWeight": "bold",
-    "textColor": "#1f3547"
+    "fontWeight": "bold"
    },
    {
     "id": "e516a857-64b7-577d-a273-dbab9696fc80",
@@ -31,8 +30,7 @@
     "w": 1720,
     "h": 37,
     "text": "Écrivez le sujet au centre. Choisissez un nœud et cliquez sur son + pour ajouter une branche.",
-    "fontSize": 24,
-    "textColor": "#40566a"
+    "fontSize": 24
    },
    {
     "id": "925c1253-603e-58c6-a8c8-e4ddf8294372",

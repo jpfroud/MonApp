@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button } from './comment-support.mjs';
-import { chooseContextCommand, openAtStartView, registerByApi } from './support.mjs';
+import { chooseContextCommand, openAtStartView, registerByApi, undoReady, writeAs } from './support.mjs';
 
 const line = (w, h) => ({ w, h, points: [{ x: 0, y: 0 }, { x: w, y: h }] });
 for (const [label, width, height] of [['ordinateur', 1440, 900], ['téléphone', 390, 844]]) {
@@ -73,3 +74,30 @@ for (const [label, width, height] of [['ordinateur', 1440, 900], ['téléphone',
     await expect.poll(hidden).toBe(true);
   });
 }
+
+test('une flèche supprimée puis remise ne garde pas l’étiquette que le tableau n’a plus', async ({ page }) => {
+  await registerByApi(page, 'Lou Atelier');
+  const arrow = { id: randomUUID(), type: 'connector', x: -150, y: 0, w: 300, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 300, y: 0 }] };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Étiquette', objects: [arrow] } })).json();
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  const choose = () => page.mouse.click(box.x + box.width / 2 - 100, box.y + box.height / 2);
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await choose();
+  await button(bar, 'Afficher le dernier éditeur').click();
+  await expect(button(bar, 'Masquer le dernier éditeur')).toBeVisible();
+  // Un objet sans étiquette ne fait pas relire celles des autres, qui s’effaceraient le temps de la réponse.
+  let reads = 0;
+  page.on('request', request => { if (request.url().includes('/note-last-editors')) reads += 1; });
+  await writeAs(page, board.id, { kind: 'create', object: { ...arrow, id: randomUUID(), y: 200 } });
+  await page.waitForTimeout(600);
+  expect(reads).toBe(0);
+  await canvas.press('Delete');
+  await undoReady(page);
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(2);
+  await page.waitForTimeout(500);
+  await choose();
+  await expect(button(bar, 'Afficher le dernier éditeur')).toBeVisible();
+});

@@ -8,6 +8,7 @@ import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
+import { withoutRestingFields } from './table-rest.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { stickyReactionCounterObjects, stickyReactionCounterSchema,
   stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
@@ -1114,7 +1115,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireCurrentSession(userId, sessionHash, time) {
     const current = statement.currentSession.get(userId, sessionHash, time);
-    if (!current || !accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    if (!current || !accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
     return current;
   }
 
@@ -1784,6 +1785,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (operation.kind === 'update' && operation.patch.locked === true) facilitatorLocks.forget(boardId, object.id);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
       if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      // Quelle que soit la commande qui le porte.
+      if (operation.kind === 'update' && operation.patch.stickySketch?.length && !writingVisibility.open(boardId)
+        && signature(object.stickySketch ?? null) !== signature(operation.patch.stickySketch)) throw stickySketchWorkshop();
       if (operation.kind === 'update' && picturedByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) {
         throw operation.patch.url ? imagePrivateWorkshop() : drawnPrivateWorkshop();
       }
@@ -1818,7 +1822,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         parentOf: mindMapParents(boardId),
         requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
         isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
-        privateRound: privateWorkshop.isActive(boardId),
+        // Hors de la manche, seule une étiquette écrite pendant elle dirait quelque chose de neuf.
+        privateRound: privateWorkshop.isActive(boardId) || Boolean(operation.patch.mindMapBranchLabel?.text) && operation.patch.mindMapBranchLabel.text !== object.mindMapBranchLabel?.text && hidesWriting(boardId),
         refuse: { replaced: objectReplaced, changed: frameLayoutChanged, privateRound: textPrivateWorkshop, linkedCopy: syncedCopyReadOnly },
       });
       const textResize = operation.expectedFrameLayout?.textResize;
@@ -4376,7 +4381,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const proof = preceding?.objectTypeConversion;
       const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
       shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined || proof?.shapeParagraph === true;
-      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
+      // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
+      const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
+      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
         || preceding.patch.type !== original.type || (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
@@ -4992,6 +4999,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || organizationSsoDecision(board.organization_id, accountId, principal)?.allowed === false) {
         throw nativeArchiveBatchForbidden();
       }
+      organizations.refuseBoardGuest(id, accountId);
       return board;
     });
   }
@@ -5030,6 +5038,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if ((action === 'undo' || action === 'redo') && Object.keys(value).length === 4) {
       return { ...command, previousId: identifier(previousId) };
+    }
+    if (action === 'undo' && Object.keys(value).length === 5 && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+      return { ...command, previousId: identifier(previousId), observedRevision };
     }
     throw invalid('Commande de copie de grille invalide.');
   }
@@ -5130,7 +5141,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       object = origin.op.object;
       const oldGeneration = origin.receipt.generation;
       if (action === 'undo') {
-        object = activeTableCopyTarget(board, object.id, oldGeneration, origin.receipt.revision);
+        // `observedRevision` : la page répond de tout ce qui a changé la copie jusque-là. Elle doit être revenue à son état d’origine.
+        const seen = command.observedRevision;
+        if (seen !== undefined && seen < origin.receipt.revision) throw tableCopyConflict();
+        object = activeTableCopyTarget(board, object.id, oldGeneration, seen ?? origin.receipt.revision);
         generation = oldGeneration;
       } else {
         const row = statement.objectById.get(boardId, object.id);
@@ -5143,7 +5157,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         generation = revision;
       }
       state = tableCopyState(boardId, object, oldGeneration);
-      if (state.digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
+      const settled = action === 'undo' && command.observedRevision !== undefined
+        && signature(withoutRestingFields(object)) === signature(withoutRestingFields(origin.op.object));
+      const digest = settled ? tableCopyDigest([origin.op.object, state.layout?.fields ?? null, state.layout?.rowLayout ?? null, state.format]) : state.digest;
+      if (digest !== origin.proof.snapshotDigest) throw tableCopyConflict();
     }
 
     if (action === 'undo') requireTableCopyRemovable(board, object, generation, state.layout?.fields);
@@ -5201,6 +5218,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { ...base, observedRevision, items: normalized };
     }
     if ((action === 'undo' || action === 'redo') && Object.keys(raw).length === 4) return { ...base, previousId: identifier(previousId) };
+    if (action === 'undo' && Object.keys(raw).length === 5 && Number.isSafeInteger(observedRevision) && observedRevision >= 0) {
+      return { ...base, previousId: identifier(previousId), observedRevision };
+    }
     throw invalid('Commande groupée de copie de grilles invalide.');
   }
 
@@ -5250,7 +5270,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // A partial receipt can never be resumed as a new group.
         if (tableCopyReceipt(board, userId, itemId, id)) throw tableCopyConflict();
         const item = { id: itemId, action, draftScope, ...(action === 'copy' ? { ...command.items[index], observedRevision: command.observedRevision }
-          : { previousId: tableCopyGroupMemberId(previousId, index) }) };
+          : { previousId: tableCopyGroupMemberId(previousId, index), ...(command.observedRevision !== undefined && { observedRevision: command.observedRevision }) }) };
         const result = applyIndependentTableCopy(board, userId, item, { id, previousId, index, size, digest, shift });
         receipts.push(result.receipt);
         commits.push({ commit: result.commit, tableTextFormat: result.tableTextFormat });
@@ -7355,7 +7375,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           rows = statement.otherSessions.all(userId, currentHash, time, limit + 1);
         } else {
           const position = statement.sessionByPublicId.get(userId, cursor, time);
-          if (!position) throw new RequestError(409, 'session_cursor_changed', 'Actualise la liste des sessions.');
+          if (!position) throw new RequestError(409, 'session_cursor_changed', 'Actualisez la liste des sessions.');
           rows = statement.olderSessions.all(userId, currentHash, time, position.expires_at, position.token_hash, limit + 1);
         }
         const sessions = rows.slice(0, limit).map((row) => sessionSummary(row, currentHash));
@@ -7393,7 +7413,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     draftKey(userId) {
-      if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       const stored = statement.draftKey.get(userId);
       if (stored) return stored.draft_key;
       return transaction(() => {
@@ -8545,7 +8565,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, sessionHash, Date.now());
       if (!boardId) return;
       const board = requireBoardWithSso(boardId, userId, { owner: role => role === 'owner', edit: canEdit }[right], principal);
-      if (right === 'replicate') requireReplication(board);
+      if (right === 'replicate') {
+        organizations.refuseBoardGuest(boardId, userId);
+        requireReplication(board);
+      }
       if (right === 'open' && privateWorkshop.isActive(boardId)) {
         throw new RequestError(409, 'object_editor_unavailable', 'Le dernier éditeur est indisponible pendant l’atelier.');
       }

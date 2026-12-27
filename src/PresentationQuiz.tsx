@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ActivityResults, OpenActivity, StartActivity, activityResponseExpired, observeActivityDeadline,
   type Activity, type ActivityCommand, type QuizRoundOptions, type StartActivityCommand } from './Activities';
+import { errorText } from './error-text';
 import { getApiError, type BoardObject } from './model';
 import ActivityAudienceControls from './ActivityAudienceControls';
 import './workshop.css';
@@ -174,7 +175,7 @@ function AudienceRankingControls({ path, accountId, runId, atFinal, accepting, m
     } catch (failure) {
       if (current.abort.signal.aborted) return;
       if (denied(failure)) applyRanking(undefined);
-      setActionError(failure instanceof Error ? failure.message : t('Le classement des invités est indisponible.'));
+      setActionError(errorText(failure, t('Le classement des invités est indisponible.')));
     } finally {
       current.writing = false;
       if (!current.abort.signal.aborted) {
@@ -403,7 +404,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     } catch (failure) {
       if (current.abort.signal.aborted) return false;
       if (denied(failure)) { setSnapshot(undefined); setSavedPage(undefined); }
-      setError(failure instanceof Error ? failure.message : t('Le classement est indisponible.'));
+      setError(errorText(failure, t('Le classement est indisponible.')));
       return false;
     } finally {
       current.writing = false;
@@ -444,7 +445,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     } catch (failure) {
       if (current.abort.signal.aborted) return;
       if (denied(failure)) { setSnapshot(undefined); setSavedPage(undefined); }
-      setError(failure instanceof Error ? failure.message : t('Le classement est indisponible.'));
+      setError(errorText(failure, t('Le classement est indisponible.')));
     } finally {
       current.writing = false;
       if (!current.abort.signal.aborted) { setBusy(false); current.refresh(); }

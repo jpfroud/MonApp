@@ -27,7 +27,7 @@ export async function startServer(dbPath, options = {}) {
   await app.relay?.listen();
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close, server: app.server };
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close, drain: app.drain, server: app.server };
 }
 
 export async function request(url, path, { cookie, method = 'GET', body, headers: extraHeaders } = {}) {

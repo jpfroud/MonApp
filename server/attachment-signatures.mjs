@@ -1,3 +1,5 @@
+import { plainText } from './plain-text.mjs';
+
 /**
  * Le contenu répond-il au type annoncé ? Rien n’est décompressé : pour un document bureautique, seuls les noms de ses parties
  * sont lus, dans l’annuaire du fichier.
@@ -11,7 +13,6 @@ const zipEntry = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const zipEnd = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 const videoBrands = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ', 'msdh', 'cmfc', 'cmfs']);
 const audioBrands = new Set([...videoBrands, 'M4A ', 'M4B ']);
-const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 const startsWith = (data, signature) => data.subarray(0, signature.length).equals(signature);
 const latin = (data, start, end) => data.toString('latin1', start, end);
@@ -124,11 +125,10 @@ function archive(data) {
   return names.includes('[content_types].xml') && names.some(name => macros.test(name)) ? 'macros' : 'valid';
 }
 
-/** Un PDF sans octet binaire se lit comme un texte, même précédé d’autre chose : il garde son type, dont dépendent les fichiers fermés aux invités. */
+/** Un PDF sans octet binaire se lit comme un texte, même précédé d’autre chose, et une archive peut suivre une marque d’UTF-16 : chacun garde son type, dont dépendent les fichiers fermés aux invités. */
 function isText(data) {
-  if (/%PDF-\d\.\d/u.test(latin(data, 0, 1024))) return false;
-  try { return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(utf8.decode(data)); }
-  catch { return false; }
+  if (/%PDF-\d\.\d|PK\u0003\u0004/u.test(latin(data, 0, 1024))) return false;
+  return plainText(data) !== undefined;
 }
 
 /** « valid », « mismatch » ou « macros ». */

@@ -76,6 +76,17 @@ test('double-click reuses only the nearby paper, with immediate editing and no c
   expect(objects).toContainEqual(originals[0]);
 });
 
+test('dans une zone libre, un double-clic près d’un post-it en reprend aussi la couleur', async ({ page }) => {
+  await registerByApi(page, 'Anne Zone');
+  const headers = { 'X-Canevif-Account': (await json(await page.request.get('/api/auth/me'))).user.id };
+  const area = { id: randomUUID(), type: 'frame', text: 'Ce qui nous a freinés', x: -300, y: -200, w: 700, h: 400 };
+  const source = { id: randomUUID(), type: 'sticky', text: 'Source', x: -260, y: -120, w: 160, h: 160, fill: '#f5c8d3', frameParentId: area.id };
+  const { board } = await json(await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 2, name: 'Bilan', scene: { objects: [area, source], textFormats: [] } } }), 201);
+  await json(await page.request.put(`/api/boards/${board.id}/start-view`, { headers, data: { x: 0, y: 0, zoom: 1 } }));
+  const create = await open(page, board.id, 1);
+  expect(await create(-40, -40, 'Suite')).toMatchObject({ type: 'sticky', color: source.fill, frameParentId: area.id });
+});
+
 test('confirmed size wins over the adjacent round paper and is not changed by proximity', async ({ page }) => {
   await registerByApi(page, 'Anne Dimensions');
   const source = { id: randomUUID(), type: 'sticky', text: 'Repère', x: -220, y: -120, w: 160, h: 160, shape: 'ellipse', color: '#cbdcfa' };

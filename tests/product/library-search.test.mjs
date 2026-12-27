@@ -5,7 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { copyBase } from '../support/copies.mjs';
-import { createLibrarySearch, librarySearchSchema } from '../../server/library-search.mjs';
+import { createLibrarySearch, librarySearchSchema, matchExpression } from '../../server/library-search.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const sticky = (id, text) => ({ id, type: 'sticky', x: 10, y: 20, w: 100, h: 80, text });
@@ -354,4 +354,26 @@ test('the per-board object index generation follows committed object writes and 
   assert.equal(hits.get('Gentiane').n, 1);
   assert.equal(hits.get('Mimosa').n, 1);
   assert.equal(generation('board-b'), 0);
+});
+
+test('a ligature and its two letters find each other, in titles and contents', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nina');
+  await f.board(owner, 'Œuvre du cœur', [sticky('ligature', 'Nœud à défaire'), sticky('letters', 'Une soeur, un curriculum vitae')]);
+  for (const query of ['coeur', 'CŒUR', 'oeuvre', 'œuvre du coeur']) assert.deepEqual((await f.search(owner, query)).data.results.map(({ kind }) => kind), ['board'], query);
+  assert.equal((await f.search(owner, 'noeud défaire')).data.results[0].excerpt, 'Nœud à défaire');
+  for (const query of ['sœur', 'vitæ', 'soeu']) assert.deepEqual((await f.search(owner, query)).data.results.map(({ sourceId }) => sourceId), ['letters'], query);
+  assert.deepEqual((await f.search(owner, 'choeur')).data.results, []);
+  // Chaque mot garde sa graphie : « ë » n’est pas une ligature, et un titre peut mêler les deux.
+  await f.board(owner, 'Vœux de Noël');
+  await f.board(owner, 'Œuvre et coeur mêlés');
+  assert.equal((await f.search(owner, 'voeux noël')).data.results[0].boardName, 'Vœux de Noël');
+  assert.equal((await f.search(owner, 'oeuvre cœur mêlés')).data.results[0].boardName, 'Œuvre et coeur mêlés');
+});
+
+test('the spellings of a ligature never make a search much longer than eight plain words', () => {
+  const words = query => matchExpression(query.split(' ')).match(/"[^"]*"/gu).length;
+  assert.equal(words('a b c d e f g h'), 8);
+  for (const query of ['œoe œoe œoe œoe a b c d', 'œoe œoe œoe œoe œoe œoe œoe œoe', 'coeur soeur noeud oeuvre boeuf oeuf voeu choeur', 'œoeæae œoeæae']) assert.ok(words(query) <= 32, `${query} : ${words(query)}`);
+  assert.equal(matchExpression(['cœur']), '"cœur"* OR "coeur"*');
 });

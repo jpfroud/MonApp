@@ -26,20 +26,37 @@ function renewed(value: unknown, returned: Returned, revision: number, target?: 
     : sightings.has(key) ? revision : aims.has(key) ? creation ?? item : item);
 }
 
+/** Les objets d’un geste qui ne reviennent pas, et depuis quand il n’a plus regardé le tableau. */
+function stayed(step: object, returned: Returned) {
+  const ids = new Set<string>();
+  let since = Infinity;
+  const read = (value: unknown, key = '') => {
+    if (typeof value === 'string' && (key === 'objectId' || key === 'id') && !returned.has(value)) ids.add(value);
+    else if (typeof value === 'number' && (sightings.has(key) || key === 'afterRevision')) since = Math.min(since, value);
+    else if (value !== null && typeof value === 'object') for (const [name, item] of Object.entries(value)) read(item, name);
+  };
+  read(step);
+  return { ids, since };
+}
+
 /**
  * Les gestes qu’il reste à rétablir visent un contenu qui vient de revenir : sous ses nouveaux identifiants s’il en a reçu, et depuis
  * son retour. Sans cela, le serveur croirait une rotation, une cellule ou une couleur destinée au contenu retiré.
  */
 export function followPlacement<Step extends FollowedStep>(steps: Step[], objects: readonly { id: string }[],
-  { created, series }: ReturnedContent, revision: number, copies?: ReadonlyMap<string, string>): Step[] {
+  { created, series }: ReturnedContent, revision: number, copies?: ReadonlyMap<string, string>,
+  pile: 'undo' | 'redo' = 'redo', touched?: (ids: ReadonlySet<string>, since: number) => boolean): Step[] {
   const returned = new Map(objects.map(({ id }) => [id, created.get(id)]));
   return (copies ? followCopies(steps, copies) : steps).map(step => {
     // Une autre pose ne garde aucune révision, et son contenu peut peser plusieurs mégaoctets.
     if ('scenePlacement' in step || !mentions(step, returned)) return step;
+    // Quelqu’un d’autre a changé un objet resté en place : une révision plus récente cacherait son geste au serveur.
+    const others = touched && stayed(step, returned);
+    if (others && others.ids.size && others.since !== Infinity && touched(others.ids, others.since)) return step;
     const [first] = step.redo as { objectId?: string }[];
     return { ...renewed(step, returned, revision) as Step,
-      // La révision de ces deux gestes leur sert aussi de preuve.
-      ...((step.richCell || step.richSelection?.kind === 'delete') && { afterRevision: revision }),
+      // La révision de ces gestes leur sert aussi de preuve. Une suppression à annuler garde la sienne : elle dit où retrouver ce qu’elle a retiré.
+      ...((step.richCell || step.richSelection?.kind === (pile === 'undo' ? 'create' : 'delete')) && { afterRevision: revision }),
       ...(step.pictogramSeries && { pictogramSeries: series.get(first?.objectId ?? '') ?? step.pictogramSeries }) };
   });
 }

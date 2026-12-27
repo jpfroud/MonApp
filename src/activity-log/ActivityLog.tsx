@@ -171,7 +171,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       {picture ? <ObjectThumb object={picture}/> : <Avatar name={row.authorName} decorative/>}
       <span className="activity-text"><span><strong>{authorShown(row.userId, row.authorName)}</strong> <span>{activityAction(row)}</span></span>
         {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
-        <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${t('{count} modifications', { count: row.changes })}`} · <span>#{row.revision}</span></small></span>
+        <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${t('{count} modifications', { count: row.changes })}`}</small></span>
     </>;
     return <li key={row.since} data-revision={row.revision}>
       {object?.open ? <button type="button" className="activity-row" title={t('Aller à l’objet')} onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
@@ -210,7 +210,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   }
 
   return <div className="panel-body activity-log">
-    <h3 ref={heading} tabIndex={-1} className="revision-label">{t('Activité · Révision {revision}', { revision })}</h3>
+    <h3 ref={heading} tabIndex={-1} className="revision-label sr-only" data-revision={revision}>{t('Activité')}</h3>
     {canRecover && <label className="activity-filter">{t('Afficher l’activité')}<select value={filter} onChange={event => {
       setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
       setLog(undefined);

@@ -63,6 +63,174 @@ test('a cut keeps what is being typed on a line, and nothing typed is lost', asy
   });
 });
 
+test('typing goes on through a short cut, in a note, a line and a table cell', async ({ browser }) => {
+  const [first, aside] = [note('Avant', -400, -80), note('À côté', 400, 180)];
+  let moves = 0;
+  const line = { id: newId(), type: 'connector', x: -180, y: 150, w: 360, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 360, y: 0 }], text: 'lien' };
+  const table = { id: newId(), type: 'table', x: 60, y: -120, w: 300, h: 120, text: serializeTableText([['a', 'b'], ['c', 'd']]) };
+  await visiting(browser, { objects: [first, line, table, aside] }, async ({ board, guest, object, stage, member }) => {
+    /** La liaison tombe au milieu d’une phrase et revient d’elle-même : la personne n’a rien remarqué, elle continue. */
+    async function through(open, id, end) {
+      await open();
+      await guest.keyboard.press('ControlOrMeta+End');
+      await guest.keyboard.type(' début');
+      board.hooks.refuseLive = true;
+      board.liveSockets.at(-1).destroy();
+      await expect(live(guest)).toHaveCount(0);
+      // Quelqu’un change le tableau : la page le relit sans attendre le retour de la liaison.
+      const reread = guest.waitForResponse(response => response.url().includes('/api/visitors/board') && response.ok(), { timeout: 20_000 });
+      await member.write(aside.id, { x: aside.x + ++moves });
+      await reread;
+      await guest.keyboard.type(' et suite');
+      board.hooks.refuseLive = false;
+      await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+      await guest.keyboard.type(' puis fin');
+      await guest.keyboard.press(end);
+      await expect.poll(async () => (await object(id)).text).toContain('début et suite puis fin');
+      await expect(lost(guest)).toHaveCount(0);
+    }
+    await through(() => stage.dblclick(-320, 0), first.id, 'Escape');
+    await stage.click(-100, 150);
+    await through(() => guest.keyboard.press('Enter'), line.id, 'Escape');
+    await stage.click(135, -90);
+    await through(() => stage.dblclick(135, -90), table.id, 'Tab');
+  });
+});
+
+test('a cell left during a cut gives its text back once, and the page asks before closing on unsaved words', async ({ browser }) => {
+  const line = { id: newId(), type: 'connector', x: -400, y: 150, w: 360, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 360, y: 0 }], text: 'lien' };
+  const table = { id: newId(), type: 'table', x: 60, y: -120, w: 300, h: 120, text: serializeTableText([['a', 'b'], ['c', 'd']]) };
+  await visiting(browser, { objects: [line, table] }, async ({ board, guest, object, stage }) => {
+    const warns = () => guest.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    const cut = async () => {
+      board.hooks.refuseLive = true;
+      board.liveSockets.at(-1).destroy();
+      await expect(live(guest)).toHaveCount(0);
+    };
+    const back = async () => {
+      board.hooks.refuseLive = false;
+      await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+    };
+    // Étiquette de ligne : tapée avant la coupure, encore ouverte.
+    await stage.click(-300, 150);
+    await guest.keyboard.press('Enter');
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type(' coupé');
+    await cut();
+    await expect.poll(warns).toBe(true);
+    await back();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await object(line.id)).text).toBe('lien coupé');
+    await expect.poll(warns).toBe(false);
+
+    const cell = guest.getByTestId('table-cell-editor');
+    await stage.click(135, -90);
+    await stage.dblclick(135, -90);
+    await guest.keyboard.press('ControlOrMeta+End');
+    await cut();
+    await guest.keyboard.type(' début');
+    await expect.poll(warns).toBe(true);
+    await guest.keyboard.press('Tab');
+    await expect(lost(guest)).toHaveValue('a début');
+    // De retour dans la cellule : ce que le tableau porte vraiment, pas le texte rendu.
+    await guest.keyboard.press('Shift+Tab');
+    await expect(cell).toHaveValue('a');
+    await back();
+    await button(guest, 'Fermer le brouillon').click();
+    await stage.dblclick(135, -90);
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type(' revu');
+    await guest.keyboard.press('Tab');
+    await expect.poll(async () => (await object(table.id)).text).toContain('a revu');
+    await expect(lost(guest)).toHaveCount(0);
+  });
+});
+
+test('a slow network while reconnecting never says the link has expired', async ({ browser }) => {
+  const board = await visitorBoard(browser, { objects: [note('Toujours là', -80, -80)] });
+  try {
+    const { address } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    let slow = false;
+    await guest.routeWebSocket(url => url.pathname === '/api/visitors/live', socket => {
+      const server = socket.connectToServer(), late = slow ? 6_000 : 0;
+      slow = false;
+      socket.onMessage(message => { setTimeout(() => { try { server.send(message); } catch { /* liaison fermée */ } }, late); });
+    });
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    slow = true;
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await expect(live(guest)).toBeAttached({ timeout: 30_000 });
+    await expect(guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true })).toHaveCount(0);
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+  } finally { await board.close(); }
+});
+
+test('after a wrongly announced end, reloading brings the board back; a withdrawn link stays closed', async ({ browser }) => {
+  const board = await visitorBoard(browser, { objects: [note('Toujours là', -80, -80)] });
+  try {
+    const { address, id } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    // Ce qu’un serveur 1.0.0 ou 1.0.1 envoie à tort quand la page met trop longtemps à se présenter.
+    let lying = false;
+    await guest.routeWebSocket(url => url.pathname === '/api/visitors/live', socket => {
+      if (lying) { socket.onMessage(() => { socket.send('{"type":"ended"}'); }); return; }
+      const server = socket.connectToServer();
+      socket.onMessage(message => server.send(message));
+    });
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    const closed = guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true });
+    lying = true;
+    board.liveSockets.at(-1).destroy();
+    await expect(closed).toBeVisible({ timeout: 20_000 });
+    lying = false;
+    await guest.reload();
+    await expect(live(guest)).toBeAttached();
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+
+    // Lien vraiment retiré, liaison déjà tombée : ni le retour, ni un rechargement ne le rouvre.
+    board.hooks.refuseLive = true;
+    board.liveSockets.at(-1).destroy();
+    expect((await board.revoke(id)).ok()).toBe(true);
+    board.hooks.refuseLive = false;
+    await expect(closed).toBeVisible({ timeout: 20_000 });
+    await guest.reload();
+    await expect(closed).toBeVisible();
+    await expect(guest.getByTestId('board-canvas')).toHaveCount(0);
+  } finally { await board.close(); }
+});
+
+test('a link withdrawn during a cut gives the text back and saves nothing', async ({ browser }) => {
+  const first = note('Avant', -80, -80);
+  const board = await visitorBoard(browser, { objects: [first] });
+  try {
+    const { address, id } = await board.link();
+    const guest = await board.open();
+    const writes = board.watchWrites(guest);
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    const stage = await canvasStage(guest);
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('ControlOrMeta+End');
+    board.hooks.refuseLive = true;
+    await guest.context().setOffline(true);
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await guest.keyboard.type(' écrit sans liaison');
+    expect((await board.revoke(id)).ok()).toBe(true);
+    board.hooks.refuseLive = false;
+    await guest.context().setOffline(false);
+    await expect(guest.getByTestId('board-canvas')).toHaveCount(0, { timeout: 20_000 });
+    await expect(lost(guest)).toHaveValue('Avant écrit sans liaison');
+    expect(writes).toEqual([]);
+    expect((await board.scene()).objects).toMatchObject([{ id: first.id, text: 'Avant' }]);
+  } finally { await board.close(); }
+});
+
 test('a server that no longer offers the command gives the open text back', async ({ browser }) => {
   const first = note('Avant', -80, -80);
   await visiting(browser, { objects: [first] }, async ({ board, guest, writes, object, stage }) => {

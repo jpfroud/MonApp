@@ -38,11 +38,11 @@ export default function BoardTitle({ name, rename }: { name: string; rename?: (n
     setDraft(undefined);
   }
 
-  if (!editing) return <h1 className="board-title">{rename
+  if (!editing) return <h1 className="board-title" dir={rename ? undefined : 'auto'}>{rename
     ? <button ref={trigger} type="button" data-tooltip={t('Cliquer pour renommer')} onClick={() => {
       cancelled.current = false;
       setDraft(name);
-    }}><span>{name}</span></button>
+    }}><span dir="auto">{name}</span></button>
     : name}</h1>;
   return <>
     <h1 className="sr-only">{name}</h1>

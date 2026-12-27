@@ -11,7 +11,11 @@
     <title>Canevif — Tableau blanc collaboratif</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Remplacé dès que le programme démarre. S’il n’a pas pu venir, la page ne reste pas blanche. -->
+    <div id="root">
+      <style>@keyframes tarde { to { visibility: visible; } } .tarde { margin: 40vh 24px 0; text-align: center; font: 16px/1.6 system-ui, sans-serif; color: #33404b; visibility: hidden; animation: tarde 0s 10s forwards; }</style>
+      <p class="tarde">Canevif tarde à s’ouvrir. Patientez un peu, puis rechargez la page.<br /><span lang="en">Canevif is slow to open. Wait a moment, then reload the page.</span></p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

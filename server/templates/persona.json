@@ -20,8 +20,7 @@
     "h": 80,
     "text": "Persona",
     "fontSize": 56,
-    "fontWeight": "bold",
-    "textColor": "#1f3547"
+    "fontWeight": "bold"
    },
    {
     "id": "96b5946a-69fa-546d-ad77-087ebd9294b1",
@@ -31,8 +30,7 @@
     "w": 1760,
     "h": 37,
     "text": "Un personnage inventé, mais des besoins réels : appuyez chaque ligne sur au moins deux entretiens.",
-    "fontSize": 24,
-    "textColor": "#40566a"
+    "fontSize": 24
    },
    {
     "id": "10804720-db08-5965-aa65-34980f120bf7",
@@ -44,6 +42,66 @@
     "text": "Qui est-ce ?",
     "fill": "#ecfaf8",
     "stroke": "#c2ece6",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
+    "type": "frame",
+    "x": 552,
+    "y": 53,
+    "w": 592,
+    "h": 400,
+    "text": "Ce qui compte pour cette personne",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
+    "type": "frame",
+    "x": 1168,
+    "y": 53,
+    "w": 592,
+    "h": 400,
+    "text": "Ce qui la décourage",
+    "fill": "#fdf3f6",
+    "stroke": "#f9d3e0",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
+    "type": "frame",
+    "x": 552,
+    "y": 533,
+    "w": 592,
+    "h": 400,
+    "text": "Ses habitudes",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "fb910cac-f167-5921-abe2-2994e090f681",
+    "type": "frame",
+    "x": 1168,
+    "y": 480,
+    "w": 592,
+    "h": 453,
+    "text": "En un coup d’œil",
+    "fill": "#f5f7f9",
+    "stroke": "#e3e9ee",
     "strokeWidth": 2,
     "shape": "rectangle",
     "fontSize": 28,
@@ -64,8 +122,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "0e2238be-d750-56fb-a4d5-786792b570e9",
@@ -82,8 +139,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "7ccea14b-1f94-5d25-a948-80377a3000fc",
@@ -100,8 +156,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "2d6c9179-b760-50d2-a379-49a1934823ac",
@@ -115,8 +170,7 @@
     "fontWeight": "bold",
     "textColor": "#1f3547",
     "textAlign": "center",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "6cd7f935-bd85-50ed-a8f4-ec10e0408f0e",
@@ -129,8 +183,7 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#0b544c",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "35546223-0430-5ad6-a1b2-42425fba87ff",
@@ -142,8 +195,7 @@
     "text": "Métier, famille, lieu de vie",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "f89940bd-6428-5f42-a0db-f4c9557a31e2",
@@ -156,8 +208,7 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#0b544c",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "0b6dd7c4-903c-56e6-a746-3724dff88e30",
@@ -169,8 +220,7 @@
     "text": "Première demande ? Habitué ?",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "01a3fc09-0dd8-5de4-a84b-6a01ddd7e2a4",
@@ -183,8 +233,7 @@
     "fontSize": 20,
     "fontWeight": "bold",
     "textColor": "#0b544c",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "dab703c1-3214-5814-add7-674d930dacfb",
@@ -196,8 +245,7 @@
     "text": "Au guichet, par téléphone, en ligne",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "8821fd39-ccae-5300-a06f-41036d3e31d1",
@@ -208,23 +256,7 @@
     "h": 239,
     "text": "« Une phrase qui lui ressemble »",
     "fill": "#c2ece6",
-    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7",
-    "layer": 1
-   },
-   {
-    "id": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "type": "frame",
-    "x": 552,
-    "y": 53,
-    "w": 592,
-    "h": 400,
-    "text": "Ce qui compte pour cette personne",
-    "fill": "#f1faf2",
-    "stroke": "#c9edcf",
-    "strokeWidth": 2,
-    "shape": "rectangle",
-    "fontSize": 28,
-    "fontWeight": "bold"
+    "frameParentId": "10804720-db08-5965-aa65-34980f120bf7"
    },
    {
     "id": "687d0844-5f4a-5632-ac99-167361643492",
@@ -235,8 +267,7 @@
     "h": 168,
     "text": "Obtenir une réponse sans se déplacer",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "9662ffd6-0687-53de-a536-f48a8c883e16",
@@ -247,8 +278,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "3f71f3c7-2a59-5b85-a1c5-8cc8b57319b5",
@@ -259,8 +289,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "f7648915-2abc-537b-a4e4-1a9e0b8a1c6d",
@@ -271,8 +300,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "2be0c09c-91a5-534c-a274-23f0f7e67aeb",
@@ -283,8 +311,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "4faaccbf-a620-5e58-a494-e0b441c2853d",
@@ -295,23 +322,7 @@
     "h": 168,
     "text": "",
     "fill": "#c9edcf",
-    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5",
-    "layer": 1
-   },
-   {
-    "id": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "type": "frame",
-    "x": 1168,
-    "y": 53,
-    "w": 592,
-    "h": 400,
-    "text": "Ce qui la décourage",
-    "fill": "#fdf3f6",
-    "stroke": "#f9d3e0",
-    "strokeWidth": 2,
-    "shape": "rectangle",
-    "fontSize": 28,
-    "fontWeight": "bold"
+    "frameParentId": "bc8c6bcc-4b66-5350-ae5e-cbfdc3863ab5"
    },
    {
     "id": "43917c84-5a27-5625-ad60-126951e045c5",
@@ -322,8 +333,7 @@
     "h": 168,
     "text": "Un courrier difficile à comprendre",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "9c3481d8-6fd9-5cc9-a001-5dbbeb4750d4",
@@ -334,8 +344,7 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "d7cd984a-ca1a-52c1-a6b1-11c3dca076c2",
@@ -346,8 +355,7 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "d9b8f4e6-ee88-579d-a115-4f59a7ac97c6",
@@ -358,8 +366,7 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "ef16a1f4-19e4-5e0a-adfd-e9bb64426b14",
@@ -370,8 +377,7 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "15d3003b-1fdf-5085-ad02-0c17a7006f19",
@@ -382,23 +388,7 @@
     "h": 168,
     "text": "",
     "fill": "#f9d3e0",
-    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6",
-    "layer": 1
-   },
-   {
-    "id": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "type": "frame",
-    "x": 552,
-    "y": 533,
-    "w": 592,
-    "h": 400,
-    "text": "Ses habitudes",
-    "fill": "#f0f6fe",
-    "stroke": "#cfe4fb",
-    "strokeWidth": 2,
-    "shape": "rectangle",
-    "fontSize": 28,
-    "fontWeight": "bold"
+    "frameParentId": "4493245b-a4cf-57d3-a6c3-fe58872f78f6"
    },
    {
     "id": "997426d3-a128-5710-aa3a-c27571a53e6e",
@@ -409,8 +399,7 @@
     "h": 168,
     "text": "Demande de l’aide à un proche",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "1409ef9d-f44d-508f-a0dc-1cacc8a76330",
@@ -421,8 +410,7 @@
     "h": 168,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "897987d5-96d5-53ac-a77a-1bb4dac3ee7a",
@@ -433,8 +421,7 @@
     "h": 168,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "b4f695f5-2f8c-5c25-af0d-a1dc55c925a0",
@@ -445,8 +432,7 @@
     "h": 168,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "89995ba6-3a6f-5e84-afeb-af9e5e495c10",
@@ -457,8 +443,7 @@
     "h": 168,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "b50c35ae-5448-573f-aebe-deeb00b66ceb",
@@ -469,23 +454,7 @@
     "h": 168,
     "text": "",
     "fill": "#cfe4fb",
-    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd",
-    "layer": 1
-   },
-   {
-    "id": "fb910cac-f167-5921-abe2-2994e090f681",
-    "type": "frame",
-    "x": 1168,
-    "y": 480,
-    "w": 592,
-    "h": 453,
-    "text": "En un coup d’œil",
-    "fill": "#f5f7f9",
-    "stroke": "#e3e9ee",
-    "strokeWidth": 2,
-    "shape": "rectangle",
-    "fontSize": 28,
-    "fontWeight": "bold"
+    "frameParentId": "cd37c91a-7740-5e2a-a77d-36b7068b82dd"
    },
    {
     "id": "56d28578-a662-521b-aba6-7aa08437fab8",
@@ -497,8 +466,7 @@
     "text": "À l’aise avec le numérique",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "f4b57a1f-27c8-56cc-a912-88353bf1a73d",
@@ -521,8 +489,7 @@
     "strokeWidth": 6,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "9ef6c9a5-5766-539f-a042-b4392ec3ba64",
@@ -539,8 +506,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "f73bd7d2-fbc9-5c57-af2c-24e149978b4d",
@@ -552,8 +518,7 @@
     "text": "Connaît nos démarches",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "ed553e6a-f0b0-59bc-a051-6e8c976d19ab",
@@ -576,8 +541,7 @@
     "strokeWidth": 6,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "3ce14370-d52a-59ce-a3e6-df189a2c57a1",
@@ -594,8 +558,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "753304c4-978b-50dd-aa0b-5a5c66230d31",
@@ -607,8 +570,7 @@
     "text": "A du temps",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "521d8d7c-2a95-5da7-a2b6-0a7fd0cba2cd",
@@ -631,8 +593,7 @@
     "strokeWidth": 6,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "4a091d6d-8a91-51a0-aa39-d094a0bc800a",
@@ -649,8 +610,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "4fdcfd3b-27db-540a-a528-1ff00bd578e9",
@@ -662,8 +622,7 @@
     "text": "Peut se déplacer",
     "fontSize": 20,
     "textColor": "#1f3547",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "393b33c1-2069-553d-aa1d-98315a0760f3",
@@ -686,8 +645,7 @@
     "strokeWidth": 6,
     "lineStartArrow": "none",
     "lineEndArrow": "none",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    },
    {
     "id": "6423692a-0150-5f40-a149-2bebcbf6d028",
@@ -704,8 +662,7 @@
     "textColor": "#1f3547",
     "fontSize": 20,
     "textAlign": "center",
-    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681",
-    "layer": 1
+    "frameParentId": "fb910cac-f167-5921-abe2-2994e090f681"
    }
   ],
   "gridAreas": [

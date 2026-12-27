@@ -1,7 +1,7 @@
 import { writtenPrefix } from '../server/former-name.mjs';
 import { heavyPicture } from './images/heavy-picture.ts';
 import { picturePixelLimit } from '../server/picture-size.mjs';
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
@@ -17,7 +17,8 @@ import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
-import Snow, { type SnowHandle } from './snow/Snow';
+import type { SnowHandle } from './snow/Snow';
+import type { SnowGround } from './snow/snowbanks';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
 import { boardBackgrounds, type BoardPaper, defaultBoardBackground } from './board-background';
@@ -55,7 +56,7 @@ import { isCompactBoard, isTouchScreen } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { gridAbove, othersOf, overGrid, wideForGridNotice } from './grid-others';
-import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameContentTop, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame, titledFrameBox } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -91,7 +92,7 @@ import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-l
 import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
-import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -225,6 +226,8 @@ const selectionStrokeWidth = 1.45;
 const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
+/** Chargée quand on l’allume. Introuvable, elle manque sans rien casser. */
+const Snow = lazy(() => import('./snow/Snow').catch(() => ({ default: (() => null) as unknown as typeof import('./snow/Snow').default })));
 const MIN_ZOOM = 0.05;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
@@ -410,21 +413,25 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
 
 type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baseline: number };
 const wrappedLabels = new Map<string, WrappedLabel>();
+/** Les longs, à part et moins nombreux : ils pèsent lourd. */
+const longLabels = new Map<string, WrappedLabel>();
 /** Une police arrivée après coup change les largeurs. */
 function forgetMeasures() {
   wrappedLabels.clear();
+  longLabels.clear();
   forgetLineWidths();
 }
 
 function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number): WrappedLabel {
   const key = `${font}\n${box.width}\n${box.height}\n${leading}\n${text}`;
-  const known = wrappedLabels.get(key);
+  const long = text.length > 2000;
+  const known = (long ? longLabels : wrappedLabels).get(key);
   if (known) return known;
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
   const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
-  return text.length > 2000 ? label : remember(wrappedLabels, key, label);
+  return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
@@ -1474,7 +1481,7 @@ function drawObject(
       if (strokeWidth && (!pictureReady || object.stroke)) {
         if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
         else if (!isShape || !bareFigure(shownShape(object))) {
-          if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth));
+          if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth, 2 * (box.width + box.height)));
           context.stroke();
           if (isFrame) context.setLineDash([]);
         }
@@ -2698,6 +2705,29 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const snow = useRef<SnowHandle>(null);
+  /** Ce que la neige lit du tableau, sans rien y changer. */
+  const [snowGround] = useState(() => (): SnowGround => {
+    const { selectedIds, searchMatchIds, motions, typing: writing, syncedCopies, stickyReactionCounts } = current.current;
+    const action = interaction.current;
+    const move = action?.kind === 'move' ? action : undefined;
+    return {
+      ordered: orderedObjects.current, objects: objectsById.current, held: editing.current ? [...selectedIds, editing.current.object.id] : selectedIds,
+      moving: move && { ids: move.ids, x: move.end.x - move.start.x, y: move.end.y - move.start.y },
+      // Un texte, un nœud ou un tableau grandit pendant sa saisie, avant que sa taille soit enregistrée.
+      unsettled: Boolean([...writing?.overlay.byObject.keys() ?? [], ...editing.current ? [editing.current.object.id] : []].some(id => objectsById.current.get(id)?.type !== 'sticky')
+        || searchMatchIds || focusedFrame.current || tablePreview.current || motions?.overlay.active
+        || move && (move.gridDrag?.preview || move.ids.length > 100 || move.ids.some(id => ['frame', 'table'].includes(objectsById.current.get(id)?.type ?? '')))
+        || action && !['move', 'pan', 'marquee', 'zoom-area', 'laser', 'context-menu'].includes(action.kind)),
+      bounds: item => {
+        const object = item as BoardObject;
+        const box = object.type === 'frame' ? bounds(titledFrameBox(object)) : paintedObjectBounds(object, objectsById.current);
+        // Dessous se peignent les réactions d’un post-it, ou le nom du dernier éditeur.
+        return { ...box, height: box.height + (object.type !== 'sticky' ? 20 : stickyReactionCounts?.has(object.id) ? 48 : 0) };
+      },
+      openBelow: item => item.type === 'frame' ? frameContentTop(item as BoardObject) : item.type === 'rect' && !item.text ? item.y : undefined,
+      mirrored: id => Boolean(syncedCopies?.has(id)),
+    };
+  });
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
   const commentAnchors = useRef(new Map<string, CommentAnchor>());
@@ -5295,7 +5325,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const kept = Boolean(props.notePermissions || props.onDraftKept);
       if (!kept) keepDraft(editing.current);
       stopEditing(kept);
-    }
+    } else if (editing.current && !editing.current.rich && heldByCut(editing.current)) notifyRichDraftDirty(true);
   }, [props.tool, props.canEdit, props.writingReturns]);
   // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
   useEffect(() => {
@@ -6437,7 +6467,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
     return nearbyStickyPaper(point, orderedObjects.current, {
-      size, linkedCopyIds,
+      size, linkedCopyIds, isFreeArea: id => !isGridArea(objectsById.current.get(id)),
       grid: area && { id: area.id, roundNotes: !!gridAreaControls?.roundNotes, noteAppearance: !!gridAreaControls?.noteAppearance },
       isVisible: object => objectIsVisible(object, view, objectsById.current, camera.zoom),
     }) ?? size;
@@ -6623,7 +6653,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
     const origin = { x: point.x - choice.w / 2, y: point.y - choice.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
-    const area = gridAreaAt(point);
+    // Une note privée ne se range pas dans une grille : posée sans viser, elle évite ce qui s’y trouve.
+    const area = current.current.placePrivateNote ? undefined : gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const corner = position || area ? aligned : beside(aligned, choice, spacing, limit);
@@ -6715,6 +6746,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const [before, after] = [drag.scene.objects.get(id), scene.objects.get(id)];
       return !before || !after || !stillPlaced(before, after, since);
     })) return onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
+    // La liaison est tombée pendant le geste, ou les zones se sont fermées : tout part avec son contenu, comme déplacé hors ligne.
+    if (!current.current.areaBatches) {
+      moveSelection(withTableContents(ids), dx, dy);
+      return;
+    }
     const drop = resolveAreaDrag(latest.drag, dx, dy, keepParent);
     const updates = areaUpdates(scene.objects, drop.parents,
       new Map(objects.map(({ id, x, y }) => [id, drop.places?.get(id) ?? { x: x + dx, y: y + dy }])));
@@ -7042,8 +7078,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Boolean(places || wide) || objects.some(({ frameParentId }) => frameParentId && isGridArea(objectsById.current.get(frameParentId)));
   }
 
+  /** La liaison est tombée pendant le geste : il se garde comme un déplacement fait hors ligne, sans changer de zone, si l’objet n’a pas bougé. */
+  function movesWithoutLink(sources: readonly BoardObject[], since?: number) {
+    return current.current.frameDropRevision === undefined && sources.every(source => {
+      const latest = objectsById.current.get(source.id);
+      return latest && canMove(latest) && stillPlaced(source, latest, since);
+    });
+  }
+
   function dropFrameSelection(selection: FrameSelectionObservation, ids: string[], dx: number, dy: number, autoParent: boolean, since?: number) {
     const { layoutObjects, onOperations, onInteractionError } = current.current;
+    if (movesWithoutLink(selection.sources, since)) return moveSelection(ids, dx, dy);
     const latest = observeFrameSelection(ids);
     // La sélection garde l’ordre des clics, le déplacement celui du tableau : on compare objet par objet, pas rang par rang.
     const placed = new Map(latest?.sources.map(object => [object.id, object]));
@@ -7105,6 +7150,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function dropFrameObject({ source }: NonNullable<Extract<Interaction, { kind: 'move' }>['frameObject']>, dx: number, dy: number, autoParent: boolean, since?: number) {
     const { layoutObjects, onOperation, onInteractionError } = current.current;
+    if (movesWithoutLink([source], since)) return false;
     const latest = objectsById.current.get(source.id);
     const observed = latest && canMove(latest) ? observeFrameObject(latest) : undefined;
     if (!latest || !observed) {
@@ -7377,7 +7423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
-      current.current.onInteractionError?.(t('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.'));
+      current.current.onInteractionError?.(t('Pendant le mode privé, ce texte est lu par tous. Pour écrire, ajoutez votre propre post-it.'));
       return;
     }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
@@ -7629,7 +7675,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
-    notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
+    notifyRichDraftDirty(Boolean(next && (rich ? rich.saving || richDraftChanged(next, rich) : heldByCut(next))));
+  }
+
+  /** Texte simple d’un invité, tapé pendant une coupure : quitter la page le perdrait. */
+  function heldByCut({ object, value }: Edit) {
+    const { canEdit, writingReturns, onDraftKept } = current.current;
+    return !canEdit && Boolean(writingReturns && onDraftKept) && value !== (object.text ?? '');
   }
 
   function notifyRichDraftDirty(dirty: boolean) {
@@ -7832,6 +7884,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return target === null && Boolean(toolbar?.firstElementChild?.matches('[data-link-open], [data-color-palette-open]'));
   }
 
+  /** Le post-it vide qui suit dans la même zone, sans ceux où quelqu’un d’autre écrit en ce moment. Un visiteur, qui n’ajoute rien à une grille, y passe les post-it déjà écrits. */
+  function blankNoteAfter(id: string) {
+    const { linkedCopyIds, readOnlyTexts, richTextFormats, freeNotesOverGrids, typing: others } = current.current;
+    const source = objectsById.current.get(id);
+    const area = source?.frameParentId ? objectsById.current.get(source.frameParentId) : undefined;
+    if (!source || area?.type !== 'frame') return undefined;
+    const notes = followingNotes(source, orderedObjects.current, area).filter(note => !others?.overlay.byObject.has(note.id));
+    return (isGridArea(area) && freeNotesOverGrids ? notes : notes.slice(0, 1)).find(note => !note.text && !note.locked && !note.stickySketch?.length
+      && !linkedCopyIds?.has(note.id) && !readOnlyTexts?.has(note.id) && !richTextFormats?.has(note.id));
+  }
+
   async function saveAndContinueSticky() {
     const active = editing.current;
     const rich = active?.rich;
@@ -7844,6 +7907,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const observed = active.noteObservation && notePermissions?.stickyEpoch
       ? { generation: active.noteObservation.generation, epoch: notePermissions.stickyEpoch } : undefined;
     const gridId = active.stickyGridId ?? gridAreaParent(objectsById.current.get(object.id) ?? object)?.id;
+    const awaited = Boolean(gridId && current.current.awaitsGridFollower?.(object.id));
     const gridFollower = gridId && gridAreaControls?.createNote
       ? prepareGridStickyFollower?.(object.id, gridId, value, gridAreaControls.observedRevision) : undefined;
     const task = new AbortController();
@@ -7867,7 +7931,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     let failure = t('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
     if (!task.signal.aborted) {
       try {
-        if (gridId) {
+        next = awaited ? undefined : blankNoteAfter(object.id);
+        // Un modèle se remplit : la place attend déjà.
+        if (next) current.current.onBlankFollower?.(object.id);
+        else if (gridId && !current.current.freeNotesOverGrids) {
           if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {
@@ -7931,7 +7998,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { canEdit, writingReturns, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // L’écriture revient dans un instant : la personne quitte le champ, et son texte part à ce moment-là.
-    if (!canEdit && writingReturns && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
+    if (!canEdit && writingReturns && !onDraftKept && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
       surface.current?.focus({ preventScroll: true });
       return;
     }
@@ -7976,7 +8043,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       return;
     }
-    if (save && !rich && !current.current.canEdit && current.current.writingReturns) {
+    // Un invité retrouve ce texte dans son brouillon, plus bas.
+    if (save && !rich && !current.current.canEdit && current.current.writingReturns && !current.current.onDraftKept && !current.current.notePermissions?.preserveDraft) {
       notifyRichDraftDirty(value !== (object.text ?? '')); // La page retient un départ tant que ce texte n’est pas parti.
       return;
     }
@@ -10451,7 +10519,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
       if (movedByOthers(action.object, object, released.since)) return current.current.onInteractionError?.(t('L’objet a changé. Reprenez le redimensionnement.'));
-      if (action.areas) return commitAreaResize(object, { x, y, w, h });
+      // La liaison est tombée pendant le geste, ou les zones se sont fermées : la taille seule part, comme hors ligne.
+      if (action.areas && current.current.areaBatches) return commitAreaResize(object, { x, y, w, h });
       if (action.textRevision !== undefined) {
         if (!sameResizedText(action.object)) return current.current.onInteractionError?.(t('Le texte a changé. Reprenez le redimensionnement.'));
         if (patch.fontSize === undefined) {
@@ -10529,8 +10598,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
         Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side, targetCell: target?.cell }, object));
         const draft = action.memberDrop ?? (from && !action.connector ? linkedDraft(from) : undefined);
-        if (draft) {
-          if (!suggestionCurrent(draft) || from?.id !== draft.source.id) return;
+        // Liaison tombée ou objet changé pendant le tracé : plus de suite à proposer, mais le trait tracé se garde.
+        if (draft && from?.id === draft.source.id && suggestionCurrent(draft)) {
           const screen = toScreen(action.end, viewport.current);
           const { width, height } = dimensions.current;
           if (!to && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, screen)) {
@@ -11222,7 +11291,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
     && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
     && !richTextReadOnly && !edit.rich.conflicted
-    && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
+    && (!sequenceGrid || props.freeNotesOverGrids || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
@@ -11448,7 +11517,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.noteReaction && <NoteReactionButton surface={surface} read={reactionNoteAt} corner={noteCornerAt} {...props.noteReaction} handle={noteReactionButton}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
-      {props.snowing && <Snow view={viewport} boardFrame={pendingFrame} handle={snow}/>}
+      {props.snowing && <Suspense fallback={null}><Snow view={viewport} ground={snowGround} boardFrame={pendingFrame} handle={snow}/></Suspense>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
       </div>}

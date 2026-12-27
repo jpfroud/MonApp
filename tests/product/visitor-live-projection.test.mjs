@@ -26,6 +26,8 @@ async function fixture(t) {
   let expiresAt = Date.now() + 60_000;
   let budget = 100;
   let wide = false;
+  let failing = false;
+  let counted = 0;
   let revokeAtProjection;
   const makeBasis = actor => ({ boardId, scope: actor.scope, revision, version: revision.toString(16).padStart(64, '0'),
     metadataVersion, budget, writable: true });
@@ -34,8 +36,9 @@ async function fixture(t) {
   const authorized = (sessionHash, pin) => (!pin || pin === linkId) && expiresAt > Date.now() && sessions.get(sessionHash);
   const deltaReads = [];
   const sockets = new Set();
-  const live = createVisitorLive({ origin, allowsHost: request => request.headers.host === new URL(origin).host, limit() {},
+  const live = createVisitorLive({ origin, allowsHost: request => request.headers.host === new URL(origin).host, limit() { counted++; },
     readStates(clients) {
+      if (failing) throw new Error('La base ne répond pas');
       return clients.map(({ sessionHash, linkId: pin }) => {
         const actor = authorized(sessionHash, pin);
         return actor ? { ...makeBasis(actor), contribution: true, expiresAt } : null;
@@ -83,7 +86,7 @@ async function fixture(t) {
     await new Promise(resolve => app.close(resolve));
   });
   const address = '127.0.0.1:' + app.address().port;
-  async function connect(actor = actors[0]) {
+  async function connect(actor = actors[0], silent = false) {
     const ws = new WebSocket('ws://' + address, { origin, headers: { Host: new URL(origin).host, Cookie: actor.cookie } });
     sockets.add(ws);
     ws.on('error', () => {});
@@ -99,6 +102,7 @@ async function fixture(t) {
         await once(ws, 'message', { signal });
       }
     };
+    if (silent) return { ws, frames };
     send({ type: 'join', linkId });
     const ready = await next(frame => frame.type === 'ready');
     assert.equal(ready.projection, 1);
@@ -128,6 +132,8 @@ async function fixture(t) {
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     widen() { wide = true; },
+    counted: () => counted,
+    fail(now) { failing = now; live.invalidate(); },
     hold: () => live.hold(boardId),
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
     revokeBeforeProjection(actor) { revokeAtProjection = actor.sessionHash; },
@@ -432,4 +438,22 @@ test('with several pods, whatever still waits for a visitor is dropped when its 
   ended = true;
   live.review();
   assert.equal(leaving.socket.destroyed, true, 'visite retirée alors que la page se fermait');
+});
+
+test('une lecture en échec ou une page lente ferme la liaison, sans jamais dire que le lien est fini', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const [reader, slow] = [await f.connect(), await f.connect(f.actors[1], true)];
+  const closing = peer => once(peer.ws, 'close', { signal: AbortSignal.timeout(8_000) });
+  const waits = closing(slow);
+  const stopped = closing(reader);
+  f.fail(true);
+  assert.equal((await stopped)[0], 1013);
+  f.fail(false);
+  // La page se relie d’elle-même, et retrouve le tableau. Fermée par le serveur, elle ne compte pas dans la limite de son adresse.
+  const counted = f.counted();
+  assert.equal((await f.connect()).ready.type, 'ready');
+  assert.equal(f.counted(), counted);
+  // Liaison ouverte dont la demande n’arrive pas : réseau lent, ou serveur qui vient de se figer.
+  assert.equal((await waits)[0], 1013);
+  for (const { frames } of [reader, slow]) assert.equal(frames.some(isType('ended')), false);
 });

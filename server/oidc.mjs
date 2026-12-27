@@ -17,6 +17,20 @@ const random = () => randomBytes(32).toString('base64url');
 const unavailable = () => new RequestError(503, 'oidc_unavailable', 'La connexion au fournisseur est indisponible.');
 const verificationUnavailable = () => new RequestError(403, 'oidc_verification_unavailable', 'La vérification de votre identité d’organisation n’a pas pu être confirmée.');
 const failureLocation = '/?oidc=error';
+/** Nos codes et ceux des bibliothèques. Les mots du fournisseur, qu’il choisit, ne passent que par la liste `answers`. */
+const reasonPattern = /^[A-Za-z][A-Za-z0-9_-]{0,59}$/u;
+const reasonOf = error => {
+  const answered = [error?.error, error?.cause?.error].find(value => value !== undefined);
+  if (answered !== undefined) return answers.has(answered) ? answered : 'provider_error';
+  return [error?.cause?.cause?.code, error?.cause?.code, error?.code, error?.name].find(value => typeof value === 'string' && reasonPattern.test(value)) ?? 'unknown';
+};
+/** Pour la personne qui branche le fournisseur : l’écran, lui, ne dit rien de la cause. */
+const answers = new Set(['access_denied', 'account_selection_required', 'consent_required', 'interaction_required', 'invalid_client', 'invalid_grant', 'invalid_request',
+  'invalid_scope', 'login_required', 'server_error', 'temporarily_unavailable', 'unauthorized_client', 'unsupported_grant_type', 'unsupported_response_type']);
+const report = (step, reason, reference) => console.error(`Canevif sign-in, ${step}:`, reason, ...(reference ? [`(${reference})`] : []));
+/** Lu par la page une seule fois : la personne le donne à qui tient le journal. Il ne dit rien de la cause. */
+const referenceCookie = reference => `canevif-oidc-ref=${reference}; Path=/; Max-Age=60; Secure; SameSite=Lax`;
+const coded = (message, code) => Object.assign(new Error(message), { code });
 
 const expiredLogin = () => new RequestError(403, 'oidc_flow_expired', 'Cette connexion a expiré. Recommencez depuis l’écran de connexion.');
 
@@ -125,7 +139,7 @@ export function createOidc(config, auth, store, state) {
   function trustedEndpoint(value) {
     const url = new URL(value);
     if (url.origin !== config.issuerUrl.origin || url.username || url.password || url.hash) {
-      throw new Error('Untrusted OIDC endpoint');
+      throw coded('Untrusted OIDC endpoint', 'oidc_endpoint_elsewhere');
     }
   }
 
@@ -147,11 +161,12 @@ export function createOidc(config, auth, store, state) {
           },
         );
         const metadata = resolved.serverMetadata();
-        if (metadata.issuer !== config.issuer || !metadata.supportsPKCE('S256')) throw new Error('OIDC issuer or PKCE mismatch');
+        if (metadata.issuer !== config.issuer || !metadata.supportsPKCE('S256')) throw coded('OIDC issuer or PKCE mismatch', 'oidc_issuer_or_pkce');
         for (const endpoint of [metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri]) trustedEndpoint(endpoint);
         return resolved;
-      })().catch(() => {
+      })().catch(error => {
         provider = undefined;
+        report('provider discovery', reasonOf(error));
         throw unavailable();
       });
     }
@@ -171,7 +186,7 @@ export function createOidc(config, auth, store, state) {
   }
 
   function linkSessionRequired() {
-    return new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    return new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
   }
 
   function verificationSession(request) {
@@ -182,7 +197,7 @@ export function createOidc(config, auth, store, state) {
   }
 
   function requireSignedOut(request) {
-    if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnecte-toi avant de changer de mode de connexion.');
+    if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnectez-vous avant de changer de mode de connexion.');
   }
 
   const service = {
@@ -254,7 +269,7 @@ export function createOidc(config, auth, store, state) {
       const begun = await flows.begin(handle, { mode, state, nonce, verifier, subject, startedAt: time,
         ...(session && { session: { hash: session.hash, user: { id: session.user.id } } }),
         ...(challenge && { identity: challenge.identity, accountId: challenge.accountId }) }, expiresAt);
-      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessaie plus tard.');
+      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessayez plus tard.');
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
     },
@@ -327,6 +342,13 @@ export function createOidc(config, auth, store, state) {
       const flow = await flows.read(handle).catch(() => undefined);
       const entry = flow?.entry;
       if (!entry || flow.claimed || entry.state !== states[0] || !await flows.claim(handle, flow).catch(() => false)) return fail();
+      // Notre propre demande revient : son refus s’explique dans le journal. Une adresse forgée, elle, n’y écrit rien.
+      const refused = reason => {
+        const reference = randomBytes(3).toString('hex').toUpperCase();
+        report(entry.mode, reason, reference);
+        response.appendHeader('Set-Cookie', referenceCookie(reference));
+        return fail();
+      };
       /** Dernière étape : retirée avant de servir, donc jamais deux fois. */
       let settled = false; // Terminée ou passée à la suite : plus rien à retirer.
       const finish = async () => {
@@ -342,7 +364,9 @@ export function createOidc(config, auth, store, state) {
       };
       try {
         const codes = url.searchParams.getAll('code');
-        if (codes.length !== 1 || !codes[0] || url.searchParams.has('error') || url.searchParams.getAll('iss').length > 1) return fail();
+        const answered = url.searchParams.get('error');
+        if (answered !== null) return refused(answers.has(answered) ? answered : 'provider_error');
+        if (codes.length !== 1 || !codes[0] || url.searchParams.getAll('iss').length > 1) return refused('oidc_answer_invalid');
         const configured = await discovery();
         const incoming = new URL(url.search, redirectUri);
         const tokens = await client.authorizationCodeGrant(configured, incoming, {
@@ -353,13 +377,13 @@ export function createOidc(config, auth, store, state) {
         const verifiedAt = config.now();
         if (iss !== config.issuer || typeof sub !== 'string' || !/^[\x20-\x7e]{1,255}$/.test(sub)
           || (Array.isArray(aud) && aud.length > 1 && azp !== config.clientId)
-          || (azp !== undefined && azp !== config.clientId)) return fail();
+          || (azp !== undefined && azp !== config.clientId)) return refused('oidc_token_invalid');
         // Annulée ou expirée pendant l’échange, `advance` et `finish` la refusent : rien ne se fait avant leur réponse.
 
         if (entry.mode === 'assure') {
           if (!Number.isSafeInteger(authTime) || authTime < Math.floor(entry.startedAt / 1000) - verificationClockToleranceSeconds
             || authTime > Math.floor(verifiedAt / 1000) + verificationClockToleranceSeconds || entry.identity.subject !== sub
-            || auth.readSession(request)) return fail();
+            || auth.readSession(request)) return refused('oidc_identity_or_time');
           return await advance({ mode: 'complete', identity: entry.identity, accountId: entry.accountId })
             ? { location: '/?oidc=complete' } : fail();
         }
@@ -368,7 +392,7 @@ export function createOidc(config, auth, store, state) {
           const earliest = Math.floor(startedAt / 1000) - verificationClockToleranceSeconds;
           const latest = Math.floor(verifiedAt / 1000) + verificationClockToleranceSeconds;
           if (!Number.isSafeInteger(authTime) || authTime < earliest || authTime > latest
-            || sub !== subject || !activeSession(session) || store.oidcSubject(iss, session.user.id) !== subject) return fail();
+            || sub !== subject || !activeSession(session) || store.oidcSubject(iss, session.user.id) !== subject) return refused('oidc_identity_or_time');
           const subjectFingerprint = organizationSsoSubjectFingerprint(iss, sub);
           if (!profileFingerprint || !subjectFingerprint) return fail();
           const cookieSession = auth.readSession(request);
@@ -380,7 +404,8 @@ export function createOidc(config, auth, store, state) {
         }
         if (entry.mode === 'link') {
           const { hash, user } = entry.session;
-          if (!await finish() || !store.linkOidcIdentity(iss, sub, hash, user.id)) return fail();
+          if (!await finish()) return fail();
+          if (!store.linkOidcIdentity(iss, sub, hash, user.id)) return refused('oidc_link_refused');
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();
@@ -399,11 +424,12 @@ export function createOidc(config, auth, store, state) {
             ? { location: '/?oidc=complete' } : fail();
         }
         const user = store.oidcUser(iss, sub);
-        if (!user || !await finish()) return fail();
+        if (!user) return refused('oidc_account_not_linked');
+        if (!await finish()) return fail();
         const { previous } = auth.startSession(request, response, user, 'oidc', { issuer: iss, verifiedAt });
         return { location: '/', previous };
-      } catch {
-        return fail();
+      } catch (error) {
+        return refused(reasonOf(error));
       } finally {
         // Encore à cette étape : la connexion n’a pas abouti, et ne se rejoue pas. Base injoignable : elle reste prise jusqu’à son expiration.
         if (!settled) await finish().catch(() => {});

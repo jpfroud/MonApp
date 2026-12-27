@@ -407,7 +407,8 @@ export class PostgresDatabase {
     }
     const { text, parameters, columns } = translation;
     if (!this._names.has(text) && this._names.size < keptPlans) this._names.set(text, `s${this._names.size}`);
-    const sent = parameters.map(item => { const value = values.get(item); return ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : value === null ? null : String(value); });
+    // PostgreSQL refuse un caractère nul dans un texte : écrit ainsi, comme `cv_document` le lit dans un JSON, il ne fait plus échouer la demande.
+    const sent = parameters.map(item => { const value = values.get(item); return ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : value === null ? null : String(value).replaceAll('\0', '\ufffd'); });
     return { name: this._names.get(text), text, values: sent, columns, write: statement.type === 'write' };
   }
 

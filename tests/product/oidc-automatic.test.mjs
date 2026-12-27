@@ -59,7 +59,7 @@ async function fixture(t, options = {}) {
         response.on('end', () => {
           const cookieFor = key => (response.headers['set-cookie'] ?? []).find(value => value.startsWith(key + '=') && !value.includes('Max-Age=0'))?.split(';')[0];
           resolve({ status: response.statusCode, data: contents && JSON.parse(contents), location: response.headers.location,
-            flow: cookieFor(flowName), session: cookieFor(sessionName) });
+            flow: cookieFor(flowName), session: cookieFor(sessionName), reference: cookieFor('canevif-oidc-ref')?.split('=')[1] });
         });
       });
       request.on('error', reject);
@@ -232,4 +232,35 @@ test('OIDC accounts retain private palette through a new session with the organi
   assert.notEqual(other.data.user.id, user.data.user.id);
   assert.equal((await call(palettePath, other.session, undefined, origin, pin)).status, 403);
   assert.deepEqual((await call(palettePath, other.session, undefined, origin, { 'X-Canevif-Account': other.data.user.id })).data, { colors: [], revision: 0 });
+});
+
+test('a refused sign-in tells the operator why, without repeating what the provider or the person wrote', async t => {
+  const lines = [];
+  t.mock.method(console, 'error', (...parts) => { lines.push(parts.join(' ')); });
+  const coded = reason => new RegExp(`^Canevif sign-in, login: ${reason} \\([0-9A-F]{6}\\)$`, 'u');
+  const said = () => lines.splice(0);
+  const { begin, call } = await fixture(t);
+  assert.equal((await begin()).location, '/?oidc=complete');
+  assert.deepEqual(said(), []);
+
+  const past = Math.floor(Date.now() / 1000) - 3600;
+  assert.equal((await begin('Late', { ...claims, iat: past, exp: past + 60 })).location, '/?oidc=error');
+  assert.match(said().join('\n'), coded('OAUTH_JWT_TIMESTAMP_CHECK_FAILED'));
+
+  for (const [answer, reason] of [['access_denied', 'access_denied'], ['Jean_Dupont', 'provider_error'], [`${email} <refusé>`, 'provider_error']]) {
+    const { data, flow } = await call(login + 'start', undefined, {});
+    const state = new URL(data.authorizationUrl).searchParams.get('state');
+    const refused = await call(`${login}callback?${new URLSearchParams({ error: answer, error_description: email, state })}`, flow);
+    assert.equal(refused.location, '/?oidc=error');
+    assert.match(refused.reference, /^[0-9A-F]{6}$/u);
+    assert.deepEqual(said(), [`Canevif sign-in, login: ${reason} (${refused.reference})`]);
+  }
+  // Une adresse forgée, sans demande en cours, n’écrit rien.
+  const forged = await call(`${login}callback?${new URLSearchParams({ error: 'access_denied', state: 'x' })}`);
+  assert.deepEqual([forged.location, forged.reference], ['/?oidc=error', undefined]);
+  assert.deepEqual(said(), []);
+
+  const moved = await fixture(t, { metadata: { token_endpoint: 'https://127.0.0.1:4899/token' } });
+  assert.equal((await moved.call(login + 'start', undefined, {})).status, 503);
+  assert.deepEqual(said(), ['Canevif sign-in, provider discovery: oidc_endpoint_elsewhere']);
 });

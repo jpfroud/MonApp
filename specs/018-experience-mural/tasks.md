@@ -214,6 +214,12 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T111 [Lot 90](lots/90-neige.md) : de vrais flocons, qui tombent dans le tableau et le suivent
 - [ ] T113 Un outil glissé depuis la barre juste après une création peut ne rien poser : `drag-from-toolbar.spec.mjs:74`, une fois sous WebKit, passe 52015774399. Trace : appui et geste reçus, aucun aperçu. Cause probable, non prouvée : le tableau reprend le curseur et annule le geste (`onBlur`, `src/use-placement-drag.ts`). 89 répétitions réussies, dont 25 avec un direct ralenti
 - [x] T112 [Lot 91](lots/91-version-1-0-1-gel.md) : geler, contrôler et préparer la 1.0.1
+- [x] T115 [Lot 93](lots/93-plusieurs-et-reseau-malmene.md) : plusieurs pages réelles sous un réseau malmené ; neuf défauts corrigés, dont des lettres perdues et une mise dehors à tort chez les visiteurs
+- [x] T114 [Lot 92](lots/92-essai-au-hasard.md) : essai au hasard rejouable ; douze défauts corrigés, surtout de l’historique et des verrous, pour la 1.0.2
+- [x] T116 [Lot 96](lots/96-entourage.md) : comptes, accueil, administrations, notifications, IA et exploitation regardés et corrigés
+- [x] T120 [Lot 97](lots/97-version-1-0-2.md) : relire l’ensemble, geler, contrôler et préparer la 1.0.2
+- [x] T118 [Lot 95](lots/95-relecture-defensive.md) : table des droits jouée en entier, essais à grand nombre, corrections
+- [x] T119 [Lot 94](lots/94-usage-exigeant.md) : ateliers joués et écrans regardés comme une personne exigeante ; dix-neuf défauts corrigés
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

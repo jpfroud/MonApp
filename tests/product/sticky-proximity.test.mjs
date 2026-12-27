@@ -36,6 +36,14 @@ test('only visible sticky notes from the target area can supply paper', () => {
   assert.equal(paper(225, 50, skipped, { ...context, grid }).color, note.color);
 });
 
+test('un post-it d’une zone libre donne son papier, celui d’une grille le garde', () => {
+  const isFreeArea = id => id === 'zone';
+  const inArea = { ...note, frameParentId: 'zone' };
+  assert.equal(paper(225, 50, [inArea], { isFreeArea }).color, note.color);
+  assert.equal(paper(225, 50, [{ ...note, frameParentId: 'grille' }], { isFreeArea }), undefined);
+  assert.equal(paper(225, 50, [inArea], { isFreeArea, grid: { id: 'grille' } }), undefined);
+});
+
 test('confirmed dimensions prevail and a round outline needs compatible geometry and support', () => {
   const round = { ...note, shape: 'ellipse', h: 200, text: 'Source', linkUrl: 'https://example.test', tags: ['idée'] };
   const size = { w: 215, h: 128 };

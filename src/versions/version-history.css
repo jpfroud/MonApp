@@ -131,6 +131,8 @@
 .version-timeline-slider::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 2px; border: 3px solid var(--panel); border-radius: 50%; appearance: none; background: var(--accent-strong); box-shadow: 0 1px 5px #20324466; }
 .version-timeline-slider::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border: 3px solid var(--panel); border-radius: 50%; background: var(--accent-strong); box-shadow: 0 1px 5px #20324466; }
 .version-timeline-slider:disabled { cursor: default; }
+/* Le cadre du clavier reste dans la frise : au-delà, il barre « Tableau actuel ». */
+.version-timeline-slider:focus-visible { outline-offset: -2px; }
 
 .placement-preview--recovered { border: 2px dashed var(--accent-strong); border-radius: 6px; background: #a5f5ee40; }
 

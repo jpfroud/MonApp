@@ -118,6 +118,36 @@ Sans résultat aux deux, rien à faire : l’ancien paquet ignore les couleurs e
 
 Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
 
+## Lire le journal en cas de panne
+
+Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne l’endroit et un code.
+
+| Ligne | Sens | Geste |
+|---|---|---|
+| `Canevif ne démarre pas : …` | Un réglage ou la base empêche le démarrage | Corriger ce que dit la phrase, puis relancer |
+| `… n’est pas compris et reste sans effet` | Un interrupteur vaut autre chose que `0` ou `1` | Écrire `1` ou `0`, puis relancer |
+| `database_link_lost` | PostgreSQL ne répond plus. `/api/ready` répond 503, les pages affichent « Hors ligne » | Relancer PostgreSQL. Canevif se reconnecte seul et reprend ce que les pages gardaient |
+| `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | Agrandir le volume ou libérer de la place. Ne supprimer aucun fichier du dossier de PostgreSQL |
+
+### Connexion d’organisation refusée
+
+L’écran dit seulement que la connexion n’a pas pu être confirmée, et donne six signes à transmettre. Le journal donne la cause, sans nom, adresse ni jeton : `Canevif sign-in, <étape>: <code> (<six signes>)`. Chercher ces six signes mène à la bonne ligne. Une connexion expirée, annulée ou reprise deux fois n’a ni ligne ni code. L’étape est `provider discovery` (lecture de la configuration du fournisseur), `login`, `link`, `verify` ou `assure`.
+
+| Code | Cause probable |
+|---|---|
+| `invalid_client`, `unauthorized_client`, `OAUTH_WWW_AUTHENTICATE_CHALLENGE` | Identifiant ou secret du client faux ou expiré |
+| `access_denied` | La personne a annulé, ou le fournisseur ne l’autorise pas pour cette application |
+| `invalid_grant` | Adresse de retour différente de celle enregistrée, ou code déjà utilisé |
+| `ENOTFOUND`, `ECONNREFUSED`, `UND_ERR_CONNECT_TIMEOUT` | Canevif ne joint pas le fournisseur : nom, réseau ou proxy |
+| `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | L’autorité de certification du fournisseur manque |
+| `oidc_issuer_or_pkce`, `OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED` | L’émetteur annoncé diffère de `CANEVIF_OIDC_ISSUER`, barre finale comprise, ou PKCE `S256` manque |
+| `oidc_endpoint_elsewhere` | Un point d’accès du fournisseur n’est pas sur l’origine de l’émetteur |
+| `OAUTH_JWT_TIMESTAMP_CHECK_FAILED` | L’horloge du serveur ou du fournisseur est fausse |
+| `oidc_account_not_linked` | En mode manuel, aucun compte Canevif n’est associé à cette identité |
+| `oidc_link_refused` | Identité déjà associée à un autre compte, compte géré par l’annuaire, ou session finie entre-temps |
+| `oidc_identity_or_time` | Une autre personne s’est identifiée, ou l’heure d’identification annoncée est trop ancienne ou absente |
+| `oidc_token_invalid`, `oidc_answer_invalid`, `provider_error` | Réponse du fournisseur inattendue : lire son propre journal |
+
 ## Revenir à la version précédente
 
 1. Sauvegarder la base et noter l’empreinte de l’image en service.

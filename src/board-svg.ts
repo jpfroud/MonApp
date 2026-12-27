@@ -429,7 +429,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       const fill = source && !object.fill ? 'none' : paint(object.fill, sticky ? paint(object.color, '#fff1a5') : frame ? '#ffffffc9' : '#fff');
       const shadow = (sticky || type === 'card') && object.w >= 55;
       scene.hasShadow ||= shadow;
-      const dash = frame && width ? frameOutlineDash(object.linePattern ?? 'solid', strokeWidth) : [];
+      const dash = frame && width ? frameOutlineDash(object.linePattern ?? 'solid', strokeWidth, 2 * (object.w + object.h)) : [];
       const dashAttrs = dash.length ? ` stroke-dasharray="${dash.map(n).join(' ')}"` : '';
       const attrs = `fill="${fill}"${width && (!source || object.stroke) ? ` stroke="${stroke}" stroke-width="${width}"${dashAttrs}` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));

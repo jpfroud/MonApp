@@ -74,7 +74,7 @@ async function seed(owner, baseURL, relations) {
 
 async function rename(page, { text }, value) {
   await openBoardSearch(page);
-  await page.locator('.outline-list').getByRole('button', { name: text + ' Note', exact: true }).click();
+  await page.locator('.outline-list').getByRole('button', { name: text + ' Post-it', exact: true }).click();
   await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(text);

@@ -117,7 +117,8 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await page.goto('/');
     await signIn.click();
     await expect(page.getByRole('alert')).toHaveText('La connexion avec votre organisation n’a pas pu être confirmée.');
-    expect((await context.cookies(origin)).some(cookie => cookie.name === 'canevif_session')).toBeFalsy();
+    await expect(page.getByText(/donnez-lui ce code : [0-9A-F]{6}\./u)).toBeVisible();
+    expect((await context.cookies(origin)).map(({ name }) => name)).toEqual([]);
 
     const password = `Qa-${randomUUID()}`;
     await page.getByRole('button', { name: 'Créer un compte', exact: true }).click();

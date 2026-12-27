@@ -73,7 +73,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
     for (const [id, { at }] of credits) if (time - at > 60_000) credits.delete(id);
     const { left, at } = credits.get(payer) ?? { left: comparedPerSecond, at: time };
     const credit = Math.min(comparedPerSecond, left + (time - at) * comparedPerSecond / 1_000);
-    if (credit <= 0) throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    if (credit <= 0) throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
     const scene = new Map(allObjects.all(boardId).map(({ payload }) => { const object = JSON.parse(payload); return [object.id, object]; }));
     credits.set(payer, { left: credit - scene.size, at: time });
     return scene;

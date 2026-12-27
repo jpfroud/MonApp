@@ -60,7 +60,7 @@ function sessionHash(request) {
 /** `limits` : celles de tous les pods (shared-limits.mjs). */
 export function createAuth(store, { secureCookies, authRateLimit, limits, clientAddress, passwordRegistration = true }) {
 
-  const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessaie dans quelques minutes.');
+  const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessayez dans quelques minutes.');
   const attempts = !authRateLimit ? null : Object.fromEntries(Object.entries({
     ip: 500, email: 12, join: 60, 'join-ip': 1000, oidc: oidcStartsPerAddress, 'oidc-local': localOidcStartsPerAddress,
   }).map(([name, most]) => [name, limits.budget(`auth:${name}`, { most, window: attemptWindow, refuse })]));
@@ -160,7 +160,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     },
     requireSession(request) {
       const session = readSession(request);
-      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       return session;
     },
     async register(request, response, input) {
@@ -183,7 +183,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     async changePassword(request, { currentPassword, newPassword, ...rest }) {
       if (Object.keys(rest).length) throw invalid('Changement de mot de passe invalide.');
       const session = readSession(request);
-      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       const next = passwordInput(newPassword, true);
       store.accountProfile.requirePassword(session.user.id);
       let verified;
@@ -197,9 +197,9 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     },
     async confirmPassword(request, password) {
       const session = readSession(request);
-      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       await verifyPassword(request, session.user.email, password);
-      if (!store.sessionInfo(session.hash)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!store.sessionInfo(session.hash)) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       return session;
     },
     logout(request, response) {

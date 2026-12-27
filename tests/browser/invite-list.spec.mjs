@@ -49,7 +49,7 @@ test('on a secure instance each address of the list gets its own link, and an in
     const { list } = await openList(owner, boardId);
     let sent = 0;
     await owner.route('**/invite', async route => {
-      if (route.request().method() === 'POST' && ++sent === 2) await route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de requêtes. Réessaie dans une minute.' } });
+      if (route.request().method() === 'POST' && ++sent === 2) await route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de requêtes. Réessayez dans une minute.' } });
       else await route.continue();
     });
     await choose(list, 'a@example.test\nb@example.test\nc@example.test');

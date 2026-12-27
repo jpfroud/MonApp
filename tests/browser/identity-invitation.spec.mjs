@@ -196,6 +196,7 @@ test('a provider rejection keeps the invitation available until cancellation', a
   const f = await fixture(page, context, baseURL, oidcRedirect, 'board', { interrupted: true });
   await verificationButton(page).click();
   await expect(page.getByRole('alert')).toHaveText('La vérification n’a pas pu être confirmée. Réessayez depuis cette invitation.');
+  await expect(page.getByText('Si cela continue, contactez la personne qui gère Canevif', { exact: false })).toBeVisible();
   f.expectPrivateRedirect();
   expect(new URL(page.url()).hash).toBe(f.invitationUrl.hash);
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();

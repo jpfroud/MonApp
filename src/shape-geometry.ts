@@ -64,6 +64,10 @@ function outsideLabelBox(object: BoardObject, band: LabelBox): LabelBox {
   return { x, y: band.y, w, h: Math.max(band.h, size * labelLeading * outsideLabelLines + bandInset * 2) };
 }
 
+type Estimate = { text: string; width: number; height: number; size: number; count: number; widest: number };
+/** L’estimation se redemande pour chaque symbole à chaque image, même hors de la vue. */
+const estimates = new WeakMap<BoardObject, Estimate>();
+
 /**
  * Place occupée par le libellé d’un symbole BPMN sous son cadre ; rien pour les autres objets.
  * Avec `measure`, le bloc de lignes tel que le tableau le peint. Sinon, une estimation qui le couvre, où un texte court
@@ -76,10 +80,18 @@ export function outsideLabelBounds(object: BoardObject, measure?: (value: string
   const box = outsideLabelBox(object, band);
   const size = object.fontSize ?? 17;
   const width = box.w - bandInset * 2;
-  const widthOf = measure ?? (value => Array.from(value).reduce((total, letter) => total + letterWidth(letter), 0) * size);
-  const lines = plainCanvasLines(object.text, { width, height: box.h - bandInset * 2 }, size * labelLeading, widthOf);
-  const widest = Math.min(width, Math.max(...lines.map(widthOf)));
-  const h = Math.min(box.h, lines.length * size * labelLeading + bandInset * 2);
+  const height = box.h - bandInset * 2;
+  const { text } = object;
+  const known = measure ? undefined : estimates.get(object);
+  let { count, widest } = known?.text === text && known.width === width && known.height === height && known.size === size ? known : { count: 0, widest: 0 };
+  if (!count) {
+    const widthOf = measure ?? (value => Array.from(value).reduce((total, letter) => total + letterWidth(letter), 0) * size);
+    const lines = plainCanvasLines(text, { width, height }, size * labelLeading, widthOf);
+    count = lines.length;
+    widest = Math.min(width, Math.max(...lines.map(widthOf)));
+    if (!measure) estimates.set(object, { text, width, height, size, count, widest });
+  }
+  const h = Math.min(box.h, count * size * labelLeading + bandInset * 2);
   if (!measure) return widest > band.w - bandInset * 2 ? { ...box, h } : { x: band.x, y: box.y, w: band.w, h };
   const spare = width - widest;
   return { x: box.x + bandInset + (object.textAlign === 'left' ? 0 : object.textAlign === 'right' ? spare : spare / 2), y: box.y, w: widest, h };

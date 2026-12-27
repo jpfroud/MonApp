@@ -274,7 +274,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     };
     if (cursor === null) return statement.latest.all(params);
     const position = statement.before.get(organizationId, cursor);
-    if (!position || position.ordinal < floors[reserves.reserveOf(position.type)]) throw new RequestError(409, 'audit_cursor_changed', 'Actualise le journal d’audit.');
+    if (!position || position.ordinal < floors[reserves.reserveOf(position.type)]) throw new RequestError(409, 'audit_cursor_changed', 'Actualisez le journal d’audit.');
     return statement.page.all({ ...params, ordinal: position.ordinal });
   }
 

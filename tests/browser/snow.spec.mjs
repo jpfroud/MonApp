@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { openAtStartView, openBoardMenu, registerByApi } from './support.mjs';
+import { readFile } from 'node:fs/promises';
+import { openAtStartView, openBoardMenu, openExport, registerByApi } from './support.mjs';
 
 const screen = { width: 1920, height: 910 };
 
@@ -196,4 +197,91 @@ test('éteinte ou sans animations, la neige ne dessine plus rien ; elle ne s’i
   await page.keyboard.press('Escape');
   await expect(snow).toHaveCount(0);
   await stopped();
+});
+
+/** Opacité de la neige, de 0 à 255, le long d’une ligne de l’écran ; la part de points presque blancs dit s’il y a une couche. Des flocons passent devant : plus de la moitié suffit. */
+const coveredAt = (page, left, top, width) => page.getByTestId('snow').evaluate((canvas, [left, top, width]) => {
+  const ratio = canvas.width / canvas.clientWidth;
+  const { data } = canvas.getContext('2d').getImageData(left * ratio, Math.round(top * ratio), width * ratio, 1);
+  let covered = 0;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3] > 230 && data[at] > 240) covered++;
+  return covered / (data.length / 4);
+}, [left, top, width]);
+
+test('la neige se pose sur un post-it, tombe quand on le prend et ne change rien au tableau', async ({ page }) => {
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => { sent.push(JSON.parse(String(payload)).type); }));
+  const note = (text, x) => ({ id: crypto.randomUUID(), type: 'sticky', text, x, y: -100, w: 240, h: 240, color: '#fff1a5' });
+  await snowyBoard(page, [note('Gauche', -400), note('Droite', 100)]);
+  const boardId = new URL(page.url()).searchParams.get('board');
+  const saved = async () => { const { objects, revision } = await (await page.request.get(`/api/boards/${boardId}`)).json(); return { objects, revision }; };
+  const before = await saved();
+  // Bord haut des post-it à 355 px ; la couche se lit deux pixels plus haut.
+  const left = () => coveredAt(page, 600, 353, 160), right = () => coveredAt(page, 1100, 353, 160);
+  expect(await left()).toBeLessThan(.2);
+  await expect.poll(async () => Math.min(await left(), await right()), { timeout: 30_000 }).toBeGreaterThan(.5);
+  // Elle suit le tableau.
+  await page.mouse.wheel(40, 80);
+  await expect.poll(() => coveredAt(page, 560, 273, 160)).toBeGreaterThan(.5);
+  await page.mouse.wheel(-40, -80);
+  await expect.poll(left).toBeGreaterThan(.5);
+  expect(await saved()).toEqual(before);
+  expect(sent.filter(type => /^op/u.test(type))).toEqual([]);
+
+  // Glissé au-dessus de l’autre, le post-it perd sa neige puis fait tomber celle qu’il couvre.
+  await page.mouse.move(680, 480);
+  await page.mouse.down();
+  await expect.poll(left).toBeLessThan(.2);
+  expect(await right()).toBeGreaterThan(.5);
+  await page.mouse.move(1180, 330, { steps: 12 });
+  await expect.poll(right).toBeLessThan(.2);
+  await page.mouse.up();
+});
+
+test('la neige ne se charge qu’allumée, n’entre pas dans un export et s’arrête avec les images du navigateur', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Onglet caché : le navigateur garde les images demandées et ne les joue qu’au retour.
+    const native = window.requestAnimationFrame.bind(window);
+    const waiting = [];
+    const cancel = window.cancelAnimationFrame.bind(window);
+    const due = window.framesDue = new Set();
+    const play = callback => {
+      const id = native(time => { due.delete(id); callback(time); });
+      due.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = id => { due.delete(id); cancel(id); };
+    window.requestAnimationFrame = callback => window.tabHidden ? -waiting.push(callback) : play(callback);
+    window.showTab = () => { window.tabHidden = false; waiting.splice(0).forEach(play); };
+  });
+  const loaded = [];
+  page.on('request', request => { if (/\/Snow-[^/]+\.js$/u.test(request.url())) loaded.push(request.url()); });
+  let early;
+  page.on('websocket', () => { early ??= loaded.length; });
+  await snowyBoard(page, [{ id: crypto.randomUUID(), type: 'sticky', text: 'Exporté', x: -100, y: -100, w: 240, h: 240, color: '#fff1a5' }]);
+  await expect.poll(() => coveredAt(page, 900, 353, 160), { timeout: 30_000 }).toBeGreaterThan(.5);
+  expect([early, loaded.length]).toEqual([0, 1]);
+  const picture = async () => {
+    const dialog = await openExport(page, 'Exporter en PNG');
+    const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Exporter en PNG', exact: true }).click()]);
+    const bytes = await readFile(await file.path());
+    if (await dialog.isVisible()) await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    return bytes;
+  };
+  const snowing = await picture();
+  const frames = () => page.evaluate(() => window.snowSeen.frames);
+  await page.evaluate(() => { window.tabHidden = true; });
+  // Les images déjà demandées se jouent encore, plus ou moins vite selon la machine.
+  await expect.poll(() => page.evaluate(() => window.framesDue.size)).toBe(0);
+  const hidden = await frames();
+  await page.waitForTimeout(500);
+  expect(await frames()).toBe(hidden);
+  await page.evaluate(() => window.showTab());
+  await expect.poll(frames).toBeGreaterThan(hidden + 5);
+
+  await (await snowLine(page)).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('snow')).toHaveCount(0);
+  expect((await picture()).equals(snowing)).toBe(true);
 });

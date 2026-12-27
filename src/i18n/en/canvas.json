@@ -461,6 +461,7 @@
   "Le fil a déjà été publié et a changé depuis.": "The thread was already posted and has changed since.",
   "Le lien de la carte n’a pas été modifié. Vérifiez la synchronisation du tableau, puis réessayez.": "The card’s link wasn’t changed. Check that the board is synced, then try again.",
   "Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.": "The batch is too large. Reduce the number of objects.",
+  "Le mode privé a commencé : cette étiquette n’est pas enregistrée.": "Private mode has started: this label isn’t saved.",
   "Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.": "Private mode has started: the rest of your text is in a private sticky note next to it.",
   "Le mode privé a commencé : vos post-it, textes, formes, traits, images et tableaux sont gardés, invisibles des autres. Le reste n’a pas été ajouté.": "Private mode has started: your sticky notes, texts, shapes, drawings, images and tables are kept, hidden from others. The rest wasn’t added.",
   "Le mode privé a commencé : votre texte est dans un post-it privé, posé ailleurs. Sa place aurait dit que vous l’avez écrit.": "Private mode has started: your text is in a private sticky note, placed elsewhere. Its position would have shown that you wrote it.",
@@ -624,16 +625,16 @@
   "Même largeur ({size} px)": "Same width ({size} px)",
   "Nom de la copie": "Copy name",
   "Nom de la version": "Version name",
-  "Note coupée.": "Note cut.",
+  "Post-it coupé.": "Note cut.",
   "Note créée. | {count} notes créées.": {
     "one": "Note created.",
     "other": "{count} notes created."
   },
-  "Notes regroupées dans une zone.": "Notes grouped into an area.",
-  "Notes regroupées par auteur.": "Notes grouped by author.",
-  "Notes regroupées par couleur.": "Notes grouped by color.",
-  "Notes regroupées par mots-clés.": "Notes grouped by keyword.",
-  "Notes regroupées par étiquette.": "Notes grouped by tag.",
+  "Post-it regroupés dans une zone.": "Notes grouped into an area.",
+  "Post-it regroupés par auteur.": "Notes grouped by author.",
+  "Post-it regroupés par couleur.": "Notes grouped by color.",
+  "Post-it regroupés par mots-clés.": "Notes grouped by keyword.",
+  "Post-it regroupés par étiquette.": "Notes grouped by tag.",
   "Nouveau commentaire ancré à la zone": "New comment attached to the area",
   "Objet ajouté": "Object added",
   "Objet modifié": "Object edited",
@@ -999,7 +1000,6 @@
   "{message} Texte non enregistré : « {text} »": "{message} Text not saved: “{text}”",
   "{name} (copie)": "{name} (copy)",
   "{name} peut maintenant choisir de suivre votre vue.": "{name} can now choose to follow your view.",
-  "{name} · Révision {revision}": "{name} · Revision {revision}",
   "{objects} déverrouillé. | {objects} déverrouillés.": {
     "one": "{objects} unlocked.",
     "other": "{objects} unlocked."

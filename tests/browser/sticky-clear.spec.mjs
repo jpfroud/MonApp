@@ -179,7 +179,7 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await showSelectionProperties(page);
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await openBoardHistory(page);
-    const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (before.revision + delta), exact: true });
+    const activity = delta => page.locator(`.revision-label[data-revision="${before.revision + delta}"]`);
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();

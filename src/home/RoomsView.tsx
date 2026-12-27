@@ -15,9 +15,9 @@ export function RoomGrid({ rooms, boards, accountId, coverUrl, open, toggleFavor
         {inside.length ? inside.slice(0, 3).map(board => <BoardPreview key={board.id} board={board} accountId={accountId} coverUrl={coverUrl(board)}/>)
           : <DoorOpen size={28}/>}
       </span>
-      <span className="room-card-caption"><strong title={room.name}>{room.name}</strong>
+      <span className="room-card-caption"><strong title={room.name} dir="auto">{room.name}</strong>
         {room.description && <span title={room.description}>{room.description}</span>}
-        <span>{countBoards(inside.length)} · {room.organizationName}</span>
+        <span>{(room.role || inside.length > 0) && `${countBoards(inside.length)} · `}{room.organizationName}</span>
         <span className="room-card-role"><Lock size={13} aria-hidden="true"/> {t('Privé · {role}', { role: room.role ? roomRoleLabels[room.role] : t('Gestion') })}</span></span>
     </button>
       {room.favorite !== undefined && <button type="button" className="board-tile-button board-favorite" title={room.favorite ? t('Retirer des favoris') : t('Ajouter aux favoris')}

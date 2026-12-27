@@ -72,7 +72,7 @@ test('an editor converts selected published notes into one editable grid and und
     expect(grid).toBeTruthy();
     expect(grid.x).toBeGreaterThan(second.x + second.w);
     const cells = parseTableText(grid.text);
-    expect(cells[0]).toEqual(['Note', 'Étiquettes']);
+    expect(cells[0]).toEqual(['Post-it', 'Étiquettes']);
     expect(cells.slice(1)).toEqual(expect.arrayContaining([[first.text, 'Prioritaire · Équipe'], [second.text, '']]));
     expect(cells).toHaveLength(3);
     for (const original of [first, second, outside]) {

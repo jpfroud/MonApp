@@ -158,6 +158,25 @@ test('grid copy rejects obsolete observations and history never removes edited o
   assert.deepEqual(f.snapshot(), bounded);
 });
 
+test('a copy whose own edits are all undone can still be withdrawn, never a copy that differs or changed since the page last looked', async t => {
+  const f = await fixture(t);
+  const copied = () => { const command = f.command(); f.change(command); return command; };
+  const seen = copy => ({ ...f.history('undo', copy.id), observedRevision: f.snapshot().revision });
+  const update = (objectId, patch) => f.apply({ kind: 'update', objectId, patch });
+  const styled = copied();
+  const { stroke = '#d7d9e9', x } = f.snapshot().objects.find(({ id }) => id === styled.objectId);
+  update(styled.objectId, { stroke: '#075957' });
+  update(styled.objectId, { x: x + 33.3 });
+  assert.throws(() => f.change(seen(styled)), { code: 'table_copy_changed' });
+  update(styled.objectId, { x });
+  update(styled.objectId, { stroke });
+  assert.throws(() => f.change(f.history('undo', styled.id)), { code: 'table_copy_changed' });
+  assert.throws(() => f.change({ ...f.history('undo', styled.id), observedRevision: f.snapshot().revision - 1 }), { code: 'table_copy_changed' });
+  assert.throws(() => f.change({ ...f.history('undo', styled.id), observedRevision: 1 }), { code: 'table_copy_changed' });
+  f.change(seen(styled));
+  assert.equal(f.snapshot().objects.some(({ id }) => id === styled.objectId), false);
+});
+
 test('a failed rich-cell write rolls back the copy, the typed fields and the command receipt', async t => {
   const f = await fixture(t);
   const sql = new DatabaseSync(f.database.path);

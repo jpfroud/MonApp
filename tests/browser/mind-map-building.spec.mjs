@@ -520,3 +520,17 @@ test('a refused attachment puts the branch and its neighbours back', async ({ pa
   expect(refused).toBe(1);
   await expect(page.getByRole('button', { name: /^Annuler/u })).toBeDisabled();
 });
+
+test('a branch label being typed when a private round starts comes back to its author, never to the board', async ({ page }) => {
+  const root = node('Racine', -300, -28);
+  const child = node('Enfant', 60, -28, root);
+  const { id, at, read } = await openBoard(page, [root, child]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.mouse.click(...await at(-26, 0));
+  await page.getByRole('button', { name: 'Étiqueter la liaison', exact: true }).click();
+  await page.getByLabel('Étiquette de la liaison').fill('car');
+  const started = await page.request.post(`/api/boards/${id}/private-workshop`, { headers: { 'X-Canevif-Account': user.id }, data: { action: 'start', anonymous: false, allowOthersToClose: false } });
+  expect(started.ok(), await started.text()).toBe(true);
+  await expect(page.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('car');
+  expect(JSON.stringify(await read())).not.toContain('"car"');
+});

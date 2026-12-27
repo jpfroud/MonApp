@@ -45,7 +45,7 @@ export default function BoardTile({ board, accountId, userName, coverUrl, place,
     <button type="button" className="board-card" aria-pressed={selected} disabled={disabled} onClick={open}>
       <BoardPreview board={board} accountId={accountId} coverUrl={coverUrl}/>
       <span className="board-card-caption">
-        <strong title={board.name}>{board.name}</strong>
+        <strong title={board.name} dir="auto">{board.name}</strong>
         <span className="board-card-edited">{editor && <i className="board-card-person-place"/>}
           <span title={editor && !self ? t('Dernière modification par {name}', { name: editor.name }) : undefined}>
             {when && `${verb} ${when}`}{editor && <span className="board-card-author"> · {self ? t('Vous') : editor.name}</span>}</span></span>

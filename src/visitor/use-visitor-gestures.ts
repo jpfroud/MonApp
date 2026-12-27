@@ -440,7 +440,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     return true;
   }
 
-  /** Le changement se recalcule si quelqu’un a écrit dans le tableau entre-temps : ses lignes ne sont jamais perdues. */
+  /** Le changement se recalcule si quelqu’un a écrit dans le tableau entre-temps : ses lignes ne sont jamais perdues. Rend faux quand rien ne part. */
   function changeTable(id: string, next: (table: BoardObject, rows: TableRows) => TableContentChange | string, draft?: string) {
     const edits = (current: readonly BoardObject[]) => {
       const table = current.find(object => object.id === id);
@@ -456,14 +456,16 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     };
     const first = edits(objects);
     const refused = typeof first === 'string' ? first : undefined;
-    if (typeof first !== 'string' && (!first.length || editing.submit(first, { rebase: edits, ...(draft && { draft }) }))) return;
+    if (typeof first !== 'string' && (!first.length || editing.submit(first, { rebase: edits, ...(draft && { draft }) }))) return true;
     if (draft) editing.keepDraft(draft);
     if (refused) say(refused);
+    else if (!draft && editing.returns) say(t('Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.'));
+    return false;
   }
 
   function writeCells(id: string, changes: readonly TableCellEdit[]) {
-    if (!changes.length) return;
-    changeTable(id, (table, rows) => {
+    if (!changes.length) return Promise.resolve(true);
+    return Promise.resolve(changeTable(id, (table, rows) => {
       const next = rows.map(row => [...row]);
       const { all: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text: value, base, ...origin } of changes) {
@@ -473,7 +475,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
         next[cell.row][cell.column] = value;
       }
       return { rows: next };
-    }, changes.length === 1 ? changes[0].text : undefined);
+    }, changes.length === 1 ? changes[0].text : undefined));
   }
 
   /** Suite d’un objet depuis ses points de connexion, comme pour un membre. */
@@ -494,7 +496,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     },
   };
 
-  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: changeTable, duplicate };
+  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: (id, next) => { changeTable(id, next); }, duplicate,
+    onDraft: dirty => { editing.drafting.current = dirty; } };
   return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, prepareCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, linkedObjects, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),

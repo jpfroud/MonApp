@@ -126,7 +126,7 @@ test('the activity log goes back past a hundred lines, and filters by person and
     await expect(lines).toHaveCount(0);
     await batch.click();
     await expect(lines).toHaveCount(100);
-    await expect(lines.first()).toContainText(/Note · Idée/u);
+    await expect(lines.first()).toContainText(/Post-it · Idée/u);
     await more.click();
     // Le lot s’agrandit sans se replier.
     await expect(batch).toContainText('a ajouté 105 objets');

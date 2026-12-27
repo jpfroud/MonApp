@@ -77,7 +77,16 @@ test('un lien de tableau ouvert sans session revient à l’invitation après le
     expect(state.requests.length).toBeGreaterThan(0);
     expect([...state.requests, ...state.addresses].filter(value => value.includes(token))).toEqual([]);
 
-    // Le même lien, une seconde fois, dans une session déjà ouverte.
+    // Le même lien, une seconde fois, dans une session déjà ouverte : il ramène au tableau, sans nouvel accès.
+    const members = await shop.members();
+    await page.goto('/');
+    await page.goto(shop.link(token));
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect(await shop.members()).toEqual(members);
+    expect(page.url()).toBe(`${origin}/?board=${shop.board.id}`);
+    expect(await known(page)).not.toContain(token);
+    // Sans souvenir dans ce navigateur, il dit qu’il a servi.
+    await page.evaluate(() => localStorage.clear());
     await page.goto('/');
     await page.goto(shop.link(token));
     await expect(page.getByRole('alert')).toHaveText('Cette invitation a expiré ou a déjà été utilisée. Demandez-en une nouvelle à la personne qui vous a invité.');

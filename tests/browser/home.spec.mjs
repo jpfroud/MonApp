@@ -214,3 +214,20 @@ test('a home left open is emptied when the person signs out in another window', 
   expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
   await expect(page.getByText('Plan confidentiel')).toHaveCount(0, { timeout: 15_000 });
 });
+
+test('long, emoji and right-to-left names stay in their column', async ({ page }) => {
+  await registerByApi(page, 'Zoé 🎉 Müller');
+  const { organization } = await create(page, '/api/organizations', { name: 'Un espace de travail au nom vraiment très long, plus large que la colonne' });
+  await create(page, `/api/organizations/${organization.id}/spaces`, { name: 'Un salon au nom vraiment très long, plus large lui aussi que la colonne' });
+  await create(page, '/api/boards', { name: 'لوحة التخطيط السنوي' });
+  await page.goto('/');
+  await expect(page.locator('.home-account .avatar')).toHaveAttribute('data-initials', 'ZM');
+  await expect(page.locator('.board-card-caption strong')).toHaveCSS('direction', 'rtl');
+  await page.locator('.board-card').click();
+  await expect(page.locator('.board-title button > span')).toHaveCSS('direction', 'rtl');
+  await page.goto('/');
+  await chooseOrganization(page, organization.id);
+  const side = page.getByRole('navigation', { name: 'Navigation de l’accueil', exact: true });
+  await expect(side.locator('.home-side-rooms .home-entry')).toBeVisible();
+  expect(await side.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+});

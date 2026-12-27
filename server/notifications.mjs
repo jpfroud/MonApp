@@ -320,7 +320,7 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       statement.removeExpiredDirectLimits.run(time);
       for (const userId of directRecipients) {
         if (!statement.directMention.run(authorId, userId, time + directMentionInterval, repeatedDirectMentions).changes) {
-          throw new RequestError(429, 'rate_limited', 'Trop de mentions directes vers la même personne. Réessaie plus tard.');
+          throw new RequestError(429, 'rate_limited', 'Trop de mentions directes vers la même personne. Réessayez plus tard.');
         }
       }
     }
@@ -330,7 +330,7 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       throw new RequestError(409, 'board_mention_limit', 'Ce tableau compte trop de membres pour une mention collective.');
     }
     if (!statement.boardMention.run(board.id, authorId, Date.now(), boardMentionInterval).changes) {
-      throw new RequestError(429, 'rate_limited', 'Attends une minute entre deux mentions du tableau.');
+      throw new RequestError(429, 'rate_limited', 'Attendez une minute entre deux mentions du tableau.');
     }
     for (const { user_id: userId } of members) if (!recipients.has(userId)) recipients.set(userId, 'board-mention');
     return recipients;
@@ -407,7 +407,7 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       return transaction(() => {
         const { queries, parameters } = reader(userId, principal);
         const before = cursor === null ? null : queries.select.get({ ...parameters, id: cursor });
-        if (before === undefined) throw new RequestError(409, 'notification_cursor_changed', 'Actualise la boîte de réception.');
+        if (before === undefined) throw new RequestError(409, 'notification_cursor_changed', 'Actualisez la boîte de réception.');
         const rows = queries.page.all({ ...parameters, anchor: before?.anchor ?? null, lane: before?.lane ?? null,
           ordinal: before?.ordinal ?? null, boardId, unread: Number(unread), limit: limit + 1 });
         const notifications = rows.slice(0, limit).map(summary);

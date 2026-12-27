@@ -175,7 +175,9 @@ function pack(objects: BoardObject[], selection: BoardObject[], action: PackingA
   if (units.length < 2) return [];
   const axis = action === 'pack-row' ? 'x' : 'y';
   const cross = axis === 'x' ? 'y' : 'x';
-  units.sort((first, second) => first.bounds[axis] - second.bounds[axis] || first.bounds[cross] - second.bounds[cross]);
+  // Sur une même rangée, un reste de calcul ne doit pas changer l’ordre : ranger deux fois ne bouge plus rien.
+  const place = (unit: PackingUnit, along: Axis) => Math.round(unit.bounds[along] * 1000);
+  units.sort((first, second) => place(first, axis) - place(second, axis) || place(first, cross) - place(second, cross));
   const origin = units.map(unit => unit.bounds).reduce(mergeBounds);
   const layout = action === 'pack-grid' ? packGrid(units, origin) : action === 'pack-type' ? packByType(units, origin) : packLine(units, origin, axis);
   return layout.flatMap(({ unit, at }) => {

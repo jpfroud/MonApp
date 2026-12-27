@@ -38,6 +38,8 @@ export interface EditableBoardPresentationSlide {
   title: string;
   width: number;
   height: number;
+  /** Couleur pleine de la zone, blanche sans elle. */
+  background?: string;
   /** Titre à l’intérieur de la zone : il appartient à la zone et ne compte pas comme un objet de plus. */
   heading?: EditableBoardPresentationShape;
   shapes: readonly EditableBoardPresentationShape[];
@@ -72,7 +74,8 @@ const slideHeight = 6_858_000;
 const group = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
   <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`;
 const colorMapOverride = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>';
-const frameBackground = '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
+const slideBackground = (color = '#ffffff') => `<p:bg><p:bgPr>${solidFill(color, false)}<a:effectLst/></p:bgPr></p:bg>`;
+const frameBackground = slideBackground();
 
 function relationships(entries: Array<readonly [kind: string, target: string, external?: true]>) {
   return `${xml}<Relationships xmlns="${packageNamespace}/relationships">${entries.map(([kind, target, external], i) =>
@@ -413,7 +416,7 @@ export async function renderEditableBoardPresentationPptx(
       }
       const geometry = slideGeometry(slide.width, slide.height);
       if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error(t('La zone est trop étroite à l’échelle de la diapositive.'));
-      const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
+      const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${slideBackground(slide.background)}<p:spTree>${group}`);
       const links = new Map<string, string>();
       const shapes = (slide.heading ? [slide.heading, ...slide.shapes] : slide.shapes)
         .map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));

@@ -72,3 +72,28 @@ test('pending invitations are listed and revoked by the workspace owner alone', 
   await ok(owner, `${path}/${legacy.id}`, 'DELETE');
   assert.equal((await redeem(guest, old)).status, 404);
 });
+
+test('a full workspace refuses to create an invitation its guest could not use', { timeout: 30_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const owner = await account(app.url, 'Ana Plein');
+  const call = (path, method, body) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } });
+  const { organization } = (await call('/api/organizations', 'POST', { name: 'Atelier plein' })).data;
+  const invite = () => call(`/api/organizations/${organization.id}/invites`, 'POST', {});
+  const db = new DatabaseSync(database.path);
+  try {
+    const user = db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)');
+    const member = db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')");
+    for (let index = 0; index < 199; index += 1) {
+      const id = `membre-${index}`;
+      user.run(id, `Membre ${index}`, `${id}@example.test`, 'x');
+      if (index < 198) member.run(organization.id, id);
+    }
+    assert.equal((await invite()).status, 201);
+    member.run(organization.id, 'membre-198');
+  } finally { db.close(); }
+  const refused = await invite();
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.message, /espace est complet/u);
+});

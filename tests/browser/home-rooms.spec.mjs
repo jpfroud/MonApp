@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openBoardMenu, register, registerByApi } from './support.mjs';
-import { openRoom, showHome } from './home-support.mjs';
+import { openRoom, openSpaceMenu, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -45,7 +45,7 @@ test('a board copied, archived then restored stays in its room', async ({ page }
   await button(page, 'Tableaux archivés').click();
   const archives = dialogNamed(page, 'Tableaux archivés');
   await expect(archives.getByRole('listitem')).toContainText(design.name);
-  await button(archives, 'Sélectionner Plan (copie) pour restauration').click();
+  await button(archives, 'Restaurer Plan (copie)').click();
   await expect(archives.getByText('Les membres du salon y auront accès.')).toBeVisible();
   await button(archives, 'Restaurer dans le salon').click();
   await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -173,4 +173,77 @@ test('first arrival joins a workspace with a real invitation link', async ({ pag
   await expect(welcome).toHaveCount(0);
   await expect(page.locator('.error-banner')).toHaveCount(0);
   await other.close();
+});
+
+test('an invitation link opened again leads where it already led', async ({ page, browser }) => {
+  const other = await browser.newPage();
+  await registerByApi(other, 'Nour Invite');
+  const { organization } = await studio(other, []);
+  const { board } = await create(other, '/api/boards', { name: 'Plan partagé' });
+  const links = [`/#organization-invite=${(await create(other, `/api/organizations/${organization.id}/invites`, {})).token}`,
+    `/#invite=${(await create(other, `/api/boards/${board.id}/invite`, { role: 'editor' })).token}`];
+  await registerByApi(page, 'Sacha Arrive');
+  const arrived = [() => expect(button(page, 'Espace de travail : Studio Horizon')).toBeVisible(), () => expect(page.locator('#connection-status')).toContainText('En direct')];
+  for (const [index, link] of links.entries()) for (const visit of ['première', 'seconde']) {
+    await page.goto('about:blank');
+    await page.goto(link);
+    await arrived[index]();
+    await expect(page.locator('.error-banner'), visit).toHaveCount(0);
+  }
+  // Retirée de l’espace, la même personne n’y revient pas par son ancien lien, et l’apprend.
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { user: owner } = await (await other.request.get('/api/auth/me')).json();
+  expect((await other.request.delete(`/api/organizations/${organization.id}/members/${user.id}`, { headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
+  await page.goto('about:blank');
+  await page.goto(links[0]);
+  await expect(page.getByText('Cet espace n’est pas accessible avec cette session.')).toBeVisible();
+  await expect(button(page, 'Espace de travail : Studio Horizon')).toHaveCount(0);
+  // Un second compte du même navigateur ne profite pas de ce souvenir.
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await registerByApi(page, 'Lou Seconde');
+  await page.goto('about:blank');
+  await page.goto(links[1]);
+  await expect(page.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
+  // Une autre personne apprend aussi que le lien a servi.
+  await other.goto(links[1]);
+  await expect(other.getByText('Cette invitation a expiré ou a déjà été utilisée.', { exact: false })).toBeVisible();
+  await other.close();
+});
+
+test('leaving a space just joined by its link says so, and does not call it out of reach', async ({ page, browser }) => {
+  const other = await browser.newPage();
+  await registerByApi(other, 'Nour Hote');
+  const { organization } = await studio(other, []);
+  const { token } = await create(other, `/api/organizations/${organization.id}/invites`, {});
+  await registerByApi(page, 'Sacha Passage');
+  await page.goto(`/#organization-invite=${token}`);
+  await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Quitter Studio Horizon', exact: true }).click();
+  await button(page, 'Quitter l’espace de travail').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Vous avez quitté « Studio Horizon ».' })).toBeVisible();
+  // La liste des espaces relue ensuite ne remplace pas ce message.
+  await page.waitForTimeout(2500);
+  await expect(page.getByText('Cet espace n’est pas accessible avec cette session.')).toHaveCount(0);
+  await other.close();
+});
+
+test('a room its administrator has not joined says so, and its members are counted', async ({ page, browser }) => {
+  await registerByApi(page, 'Ana Gestion');
+  const { organization, spaces: [room] } = await studio(page, ['Recherche']);
+  const member = await browser.newPage();
+  await registerByApi(member, 'Bilal Membre');
+  const { token } = await create(page, `/api/organizations/${organization.id}/invites`, {});
+  expect((await member.request.post('/api/organization-invites/redeem', { data: { token } })).ok()).toBe(true);
+  const { user } = await (await member.request.get('/api/auth/me')).json();
+  const { user: owner } = await (await page.request.get('/api/auth/me')).json();
+  expect((await page.request.put(`/api/spaces/${room.id}/members/${user.id}`, { data: { role: 'editor' }, headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
+  await create(member, '/api/boards', { name: 'Notes de Bilal', spaceId: room.id });
+  await page.goto('/');
+  await openRoom(page, 'Recherche');
+  await expect(page.getByText('Vous gérez ce salon sans en être membre', { exact: false })).toBeVisible();
+  await expect(page.getByText('Ce salon est vide')).toHaveCount(0);
+  await expect(page.getByText('Aucun tableau', { exact: false })).toHaveText('Aucun tableau accessible');
+  await button(page, 'Accès et réglages').click();
+  await page.getByText('Membres du salon « Recherche »').click();
+  await expect(page.getByText('1 membre', { exact: true })).toBeVisible();
+  await member.close();
 });

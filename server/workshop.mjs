@@ -230,7 +230,7 @@ export function createWorkshop(db, requireBoard, transaction, facilitation = own
         break;
       case 'vote-start': {
         const previous = statement.latestPoll.get(boardId);
-        if (previous?.closed_at === null) throw new RequestError(409, 'vote_open', 'Ferme le vote ouvert avant d’en lancer un autre.');
+        if (previous?.closed_at === null) throw new RequestError(409, 'vote_open', 'Fermez le vote ouvert avant d’en lancer un autre.');
         const id = randomUUID();
         statement.startPoll.run(id, boardId, input.title, time);
         for (const [position, label] of input.options.entries()) statement.insertOption.run(id, randomUUID(), position, label);

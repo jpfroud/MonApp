@@ -546,7 +546,7 @@
   "Supprimer le salon": "Delete room",
   "Supprimer « {name} » ?": "Delete “{name}”?",
   "Sélectionner des tableaux": "Select boards",
-  "Sélectionner {name} pour restauration": "Select {name} to restore",
+  "Restaurer {name}": "Restore {name}",
   "Sélectionner « {name} »": "Select “{name}”",
   "Sélectionnez au plus {libraryArchiveSelectionLimit} tableaux.": "Select up to {libraryArchiveSelectionLimit} boards.",
   "Sélectionnez un export JSON de Canevif contenant le nom et les objets du tableau.": "Select a Canevif JSON export that contains the board’s name and objects.",
@@ -744,5 +744,9 @@
   "Écrivez au moins deux caractères pour chercher dans les contenus.": "Type at least two characters to search in content.",
   "Éditeur": "Editor",
   "Équipe design": "Design team",
-  "à l’instant": "just now"
+  "à l’instant": "just now",
+  "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. You can add yourself in “Access and settings”.",
+  "Si cela continue, contactez la personne qui gère Canevif.": "If this keeps happening, contact the person who manages Canevif.",
+  "Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.": "If this keeps happening, contact the person who manages Canevif and give them this code: {code}.",
+  "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. Le propriétaire de l’espace peut vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. The workspace owner can add you."
 }

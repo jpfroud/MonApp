@@ -1,7 +1,9 @@
 import { sealedName } from './former-name.mjs';
+import { errorName } from './error-name.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +131,7 @@ import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
 import { searchTerms } from './library-search.mjs';
+import { ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
 import { withPageLanguage } from './board-words.mjs';
@@ -346,6 +349,9 @@ async function fileInfo(path) {
   }
 }
 
+/** Le fichier et la réponse se ferment ensemble, envoi fini ou interrompu. */
+function sendFile(path, response) { pipeline(createReadStream(path), response, () => {}); }
+
 async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies, previousRoot } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
@@ -378,7 +384,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
     'Cache-Control': /[/\\]assets[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   if (request.method === 'HEAD') response.end();
-  else createReadStream(path).on('error', () => response.destroy()).pipe(response);
+  else sendFile(path, response);
 }
 
 export function createCanevifServer({
@@ -553,9 +559,9 @@ export function createCanevifServer({
   const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive, revision: store.boardRevision,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
-    report: error => console.error('Canevif visitor presence:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor presence:', errorName(error)) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
-    report: error => console.error('Canevif visitor audience:', error.code ?? error.name) }) : undefined;
+    report: error => console.error('Canevif visitor audience:', errorName(error)) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
@@ -571,19 +577,19 @@ export function createCanevifServer({
   const reserveAttachmentTransfer = createAttachmentTransfers();
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
-    const failed = error => console.error('Canevif session cleanup:', error.code ?? error.name, error.errcode ?? '');
+    const failed = error => console.error('Canevif session cleanup:', errorName(error), error.errcode ?? '');
     try { if (tends()) auth.cleanup(); } catch (error) { failed(error); }
     Promise.all([sharedLimits.sweep(), oidc.cleanup()]).catch(failed);
   }, 25_000).unref();
   const attachmentCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', error.code ?? error.name); }
-    try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', error.code ?? error.name); }
+    try { store.attachments.pruneExpired(); } catch (error) { console.error('Canevif attachment cleanup:', errorName(error)); }
+    try { store.liveWorkshops.sweep(); } catch (error) { console.error('Canevif live workshop cleanup:', errorName(error)); }
   }, 60_000).unref();
   const batchImportLifetime = new AbortController();
   const batchImportCleanup = setInterval(() => {
     if (!maintenance || !tends()) return;
-    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('Canevif import cleanup:', error.code ?? error.name); }
+    try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('Canevif import cleanup:', errorName(error)); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
@@ -643,32 +649,32 @@ export function createCanevifServer({
   const visitorCleanup = visitorOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.visitorLinks.prune(); } catch (error) {
-      console.error('Canevif visitor link cleanup:', error.code ?? error.name);
+      console.error('Canevif visitor link cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
-      console.error('Canevif activity audience cleanup:', error.code ?? error.name);
+      console.error('Canevif activity audience cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
   const embedCleanup = versionEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.versionEmbeds.pruneExpired(); } catch (error) {
-      console.error('Canevif version embed cleanup:', error.code ?? error.name);
+      console.error('Canevif version embed cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
 
   const liveEmbedCleanup = liveBoardEmbedsOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.liveBoardEmbeds.pruneExpired(); } catch (error) {
-      console.error('Canevif live board embed cleanup:', error.code ?? error.name);
+      console.error('Canevif live board embed cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
 
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
-    void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', error.code ?? error.name));
+    void oidc.endSessions(ended).catch(error => console.error('Canevif sign-in cleanup:', errorName(error)));
     for (const hash of ended) live.endSession(hash, { renewed });
   }
 
@@ -826,7 +832,7 @@ export function createCanevifServer({
         'Content-Type': 'text/html; charset=utf-8', 'Content-Length': info.size, 'Cache-Control': 'no-store',
       });
       if (method === 'HEAD') return response.end();
-      return createReadStream(entry).on('error', () => response.destroy()).pipe(response);
+      return sendFile(entry, response);
     }
     const audiencePage = /^\/participer\/?$/u.test(path);
     const visitorPage = /^\/visiteur\/?$/u.test(path);
@@ -1262,7 +1268,7 @@ export function createCanevifServer({
     const reader = { response, ...member };
     /** Une limite a pu attendre la base : la session, contrôlée avant, se relit. Une personne déconnectée entre-temps n’obtient plus rien. */
     const signedIn = async limited => {
-      if (await limited && auth.requireSession(request).hash !== hash) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (await limited && auth.requireSession(request).hash !== hash) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
     };
     if (path === '/api/account/color-palette') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -3912,7 +3918,7 @@ export function createCanevifServer({
       const lost = error.code === databaseLinkLost || isLeaseLost(error);
       if (isLeaseLost(error)) pods?.doubt();
       if (lost) response.setHeader('Retry-After', '1');
-      if (!expected) console.error('Canevif request:', error.code ?? error.name);
+      if (!expected) console.error('Canevif request:', errorName(error));
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
         code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
@@ -3951,7 +3957,7 @@ export function createCanevifServer({
       if (visitorLive && url.pathname === '/api/visitors/live') void visitUpgrade(request, socket, head, url).catch(() => socket.destroy());
       else live.upgrade(request, socket, head, url);
     } catch (error) {
-      console.error('Canevif WebSocket:', error.code ?? error.name);
+      console.error('Canevif WebSocket:', errorName(error));
       socket.destroy();
     }
   };
@@ -4071,6 +4077,11 @@ export const forcedExit = 28_000;
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stopOnFormerSettings();
   try { await refuseFormerInstallation(); } catch (error) { console.error(error.message); process.exit(1); }
+  let port;
+  const failed = error => { console.error(startupFailure(error, port)); process.exit(1); };
+  process.once('uncaughtException', failed);
+  for (const line of ignoredSwitches(process.env)) console.error(line);
+  port = listeningPort(process.env.PORT);
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
   const dbPath = configuredDatabase();
@@ -4081,13 +4092,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
   const { server } = app;
-  const port = Number(process.env.PORT ?? 4173);
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
   await app.relay?.listen();
   await app.relay?.agree();
-  server.listen(port, host, () => console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`));
+  server.listen(port, host, () => {
+    process.off('uncaughtException', failed);
+    console.log(`Canevif · ${https ? 'https' : 'http'}://${host}:${server.address().port}`);
+  });
   let forced;
   async function stop() {
     forced ??= setTimeout(() => process.exit(1), forcedExit).unref();

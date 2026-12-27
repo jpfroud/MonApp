@@ -8,7 +8,7 @@ import { parseTableText, tableToCsv, type TableRows } from './table';
 import { t } from './i18n/text.ts';
 
 const typeLabels: Record<BoardObject['type'], string> = {
-  sticky: t('Note'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'),
+  sticky: t('Post-it'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'),
   arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'),
   table: t('Grille'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
 };

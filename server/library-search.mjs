@@ -84,22 +84,35 @@ function acceptsPrefix(token) {
   return [...token].length >= 3;
 }
 
-function matchExpression(terms) {
-  return terms.map((term, index) => {
-    const prefix = index === terms.length - 1 && acceptsPrefix(term) ? '*' : '';
-    return `"${term.replaceAll('"', '""')}"${prefix}`;
-  }).join(' AND ');
-}
-
 const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** « coeur » se tape souvent pour « cœur », et l’inverse. */
+const apart = text => fold(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
+const joined = text => fold(text).replaceAll('oe', 'œ').replaceAll('ae', 'æ');
+
+/** Mots de toute l’expression, relus dans chaque texte par PostgreSQL : quatre fois une recherche de huit termes au plus. Au-delà, un mot ne se cherche que tel qu’il est écrit. */
+const writtenLimit = 32;
+
+/** Sans parenthèses, que la recherche de PostgreSQL ne lit pas : chaque choix de graphies fait une suite de AND, séparée par OR. */
+export function matchExpression(terms) {
+  let choices = [[]];
+  for (const term of terms) {
+    const spellings = [...new Set([fold(term), apart(term), joined(term)])];
+    const written = spellings.length > 1 && choices.length * spellings.length * terms.length <= writtenLimit ? spellings : [term];
+    choices = choices.flatMap(words => written.map(word => [...words, word]));
+  }
+  return choices.map(words => words.map((word, index) => {
+    const prefix = index === terms.length - 1 && acceptsPrefix(terms[index]) ? '*' : '';
+    return `"${word.replaceAll('"', '""')}"${prefix}`;
+  }).join(' AND ')).join(' OR ');
+}
 
 function excerpt(text, terms) {
   const content = text.trim().replace(/\s+/gu, ' ');
-  const folded = terms.map(fold);
+  const folded = terms.map(apart);
   const last = folded.at(-1);
   let offset = 0;
   for (const match of content.matchAll(termPattern)) {
-    const word = fold(match[0]);
+    const word = apart(match[0]);
     if (folded.includes(word) || (acceptsPrefix(last) && word.startsWith(last))) {
       offset = Math.max(0, match.index - 44);
       break;
@@ -117,9 +130,9 @@ function boardText(name, description) {
 
 function boardExcerpt(name, description, terms) {
   if (!description) return excerpt(name, terms);
-  const titleWords = Array.from(name.normalize('NFC').matchAll(termPattern), ([word]) => fold(word));
+  const titleWords = Array.from(name.normalize('NFC').matchAll(termPattern), ([word]) => apart(word));
   const remaining = terms.filter((term, index) => {
-    const token = fold(term);
+    const token = apart(term);
     const prefix = index === terms.length - 1 && acceptsPrefix(term);
     return !titleWords.some(word => word === token || (prefix && word.startsWith(token)));
   });
