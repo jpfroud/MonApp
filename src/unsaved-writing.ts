@@ -121,5 +121,11 @@ export function useUnsavedWriting(text: string, { brief = false } = {}) {
     entry.current.taken = false;
     setWatched(true);
   }, []);
-  return useMemo(() => ({ done, again, giveBack, watch }), [again, done, giveBack, watch]);
+  /** Pour le composant qui rend lui-même la fenêtre : il se tient au-dessus d’elle, elle le prend par sa propriété `writing`. */
+  const join = useCallback((own: WindowWriting) => {
+    const { current } = entry;
+    own.entries.add(current);
+    return () => { own.entries.delete(current); };
+  }, []);
+  return useMemo(() => ({ done, again, giveBack, watch, join }), [again, done, giveBack, join, watch]);
 }

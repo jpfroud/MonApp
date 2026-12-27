@@ -104,7 +104,7 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, contents
   }
 
   // Un clic à côté, pendant l’envoi, jetterait le contenu sans que la personne l’ait voulu.
-  return <Dialog title={t('Ajouter à la bibliothèque')} initialFocus={field} onClose={cancel} guarded={busy}>
+  return <Dialog writing={writing} title={t('Ajouter à la bibliothèque')} initialFocus={field} onClose={cancel} guarded={busy}>
     <form className="stack-form" onSubmit={save}>
       <Preview key={(sent ?? { contents }).contents} capture={capture}/>
       <label>{t('Nom du contenu')}<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} onChange={event => setTyped(event.currentTarget.value)} placeholder={t('Fiche persona')}

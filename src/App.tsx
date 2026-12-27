@@ -24082,7 +24082,7 @@ function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, clo
     finally { setBusy(false); }
   }
 
-  return <Dialog title={t('Informations du tableau')} icon="boards" unsaved={descriptionChanged || statusChanged} restoreFocus={trigger} onClose={close}>
+  return <Dialog title={t('Informations du tableau')} icon="boards" writing={writing} unsaved={descriptionChanged || statusChanged} restoreFocus={trigger} onClose={close}>
     <p className="dialog-subtitle">{board.name}</p>
     <dl className="board-details-facts">
       {ownerName && <div><dt>{t('Propriétaire')}</dt><dd>{ownerName}</dd></div>}

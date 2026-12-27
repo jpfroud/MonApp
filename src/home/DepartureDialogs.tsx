@@ -32,7 +32,7 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
   const described = room.description !== undefined;
   const action = useAction();
   const writing = useUnsavedWriting('');
-  return <Dialog title={described ? t('Nom et description du salon') : t('Renommer le salon')} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+  return <Dialog writing={writing} title={described ? t('Nom et description du salon') : t('Renommer le salon')} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <form className="stack-form" onInput={described ? writing.watch : undefined} onSubmit={event => {
       event.preventDefault();
       const next = name.current?.value.trim();

@@ -319,7 +319,10 @@ test('a post-it refused after its tool was withdrawn gives the text back to its 
       await guest.keyboard.type('tl');
       await expect(field).toHaveValue(text);
       await expect(button(guest, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+      // Seul un bouton ferme cette fenêtre : Échap y laisserait perdre le texte.
       await guest.keyboard.press('Escape');
+      await expect(field).toHaveValue(text);
+      await button(returned, 'Fermer').last().click();
       await expect(returned).toHaveCount(0);
       expect((await objects()).map(object => object.text)).toEqual(['Idée posée']);
     }

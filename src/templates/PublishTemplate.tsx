@@ -67,7 +67,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
 
   const cancel = () => close(busy || attempt.current !== undefined);
 
-  return <Dialog title={t('Publier comme modèle')} initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
+  return <Dialog writing={writing} title={t('Publier comme modèle')} initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
     <form className="stack-form" onInput={writing.watch} onSubmit={publish}>
       <TemplateFields field={field} busy={busy} values={{ name: board.name.slice(0, 80), description: board.description?.replace(/\s+/gu, ' ').slice(0, 240) }}/>
       <label>{t('Visible par')}<select name="audience" defaultValue="">

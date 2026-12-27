@@ -112,12 +112,14 @@ export function DiscardQuestion({ keep, discard }: { keep: () => void; discard: 
 
 /**
  * `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. `byButton` : seul un bouton la ferme, car son contenu serait perdu.
+ * `writing` : la saisie du composant qui rend cette fenêtre.
  * `closed` : le navigateur l’a fermée sans passer par `onClose`.
  * Une saisie déclarée par `useUnsavedWriting`, ou `unsaved`, fait poser la question avant toute fermeture.
  */
-export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, unsaved = false, closed, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; unsaved?: boolean; closed?: () => void; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, unsaved = false, writing: outer, closed, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; unsaved?: boolean; writing?: { join: (own: WindowWriting) => () => void }; closed?: () => void; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [writing] = useState(() => new WindowWriting());
+  useLayoutEffect(() => outer?.join(writing), [outer, writing]);
   const [asking, setAsking] = useState(false);
   /** Rouverte, la fenêtre passerait devant sa question : la question se rouvre après elle. */
   const [raised, setRaised] = useState(0);

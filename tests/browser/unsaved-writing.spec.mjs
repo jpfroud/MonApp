@@ -309,6 +309,17 @@ test('annuler une fenêtre jette la saisie : elle ne revient pas en « Texte non
   await choosePaletteCommand(page, 'Informations du tableau');
   const details = dialog(page, 'Informations du tableau');
   await details.getByRole('textbox', { name: 'Description' }).fill('Abandonnée');
+  await page.keyboard.press('Escape');
+  await button(question(page), 'Fermer sans enregistrer').click();
+  await expect(details).toHaveCount(0);
+  await choosePaletteCommand(page, 'Publier comme modèle');
+  const publish = dialog(page, 'Publier comme modèle');
+  await publish.getByRole('textbox', { name: 'Description (facultative)' }).fill('Longue présentation');
+  await page.keyboard.press('Escape');
+  await button(question(page), 'Fermer sans enregistrer').click();
+  await expect(publish).toHaveCount(0);
+  await choosePaletteCommand(page, 'Informations du tableau');
+  await details.getByRole('textbox', { name: 'Description' }).fill('Abandonnée');
   await button(details, 'Annuler').click();
   await expect(details).toHaveCount(0);
   await expect(returned(page)).toHaveCount(0);
