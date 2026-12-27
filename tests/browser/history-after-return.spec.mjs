@@ -195,3 +195,25 @@ test('deux post-it en gras, puis leur zone, supprimés à la suite : tout revien
   await expect.poll(state).toEqual(start);
   expect(await formats()).toBe(2);
 });
+
+test('un texte tourné, déplacé puis ajusté à son contenu, revient à sa place', async ({ page }) => {
+  // Une hauteur venue d’ailleurs, avec d’autres polices, ne convient pas toujours : le premier changement de texte la refait.
+  const { center: [x, y], objects } = await boardWith(page, [{ id: randomUUID(), type: 'text', x: -110.3, y: -80.7, w: 220, h: 160, text: 'Un texte', rotation: 30, rotationActive: true }]);
+  const place = async () => { const [object] = await objects(); return [object.x, object.y, object.h]; };
+  await page.mouse.move(x, y - 35);
+  await page.mouse.down();
+  await page.mouse.move(x + 180, y + 55, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await place())[0]).toBeGreaterThan(0);
+  await undoReady(page);
+  await page.getByRole('button', { name: 'Gras', exact: true }).click();
+  await expect.poll(async () => (await place())[2]).toBeLessThan(100);
+  const moved = await place();
+  await press(page, 'Control+z');
+  await page.waitForTimeout(500);
+  await press(page, 'Control+z');
+  // Le texte garde sa nouvelle hauteur, et son bord d’avant le déplacement.
+  await expect.poll(async () => (await place())[0]).toBeLessThan(-60);
+  await press(page, 'Control+Shift+z', redoReady);
+  await expect.poll(async () => (await place()).map(Math.round)).toEqual(moved.map(Math.round));
+});

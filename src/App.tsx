@@ -3038,6 +3038,8 @@ interface SyncState {
   elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
   createdRevisions: Map<string, number>;
+  /** Déplacements qu’un texte tourné a reçus de cette page quand sa hauteur a suivi son contenu, dans l’ordre. */
+  textShifts: Map<string, { from: Point; to: Point }[]>;
   /** Objets retirés pendant cette visite : l’un d’eux peut revenir par l’historique. */
   removed: Set<string>;
   sent: Set<string>;
@@ -4323,6 +4325,28 @@ function replayTextResize(operation: BoardOperation, state: SyncState): BoardOpe
     expectedFrameLayout: { ...guard, x: current.x, y: current.y, textResize: { ...textResize, h: current.h } } };
 }
 
+function recordTextShift(state: SyncState, id: string, from: Point, to: Point) {
+  state.textShifts.set(id, [...state.textShifts.get(id) ?? [], { from: { x: from.x, y: from.y }, to }].slice(-20));
+}
+
+/**
+ * Un texte tourné glisse un peu quand sa hauteur suit son contenu : l’annulation d’un déplacement part de là où cette page l’a laissé.
+ * Un texte que quelqu’un d’autre a déplacé n’est plus à cette place, et le serveur refuse comme avant.
+ */
+function replayTextShift(operation: BoardOperation, state: SyncState): BoardOperation {
+  const guard = operation.kind === 'update' ? operation.expectedFrameLayout : undefined;
+  if (operation.kind !== 'update' || !guard || guard.textResize) return operation;
+  const { x, y } = operation.patch;
+  const shifts = state.textShifts.get(operation.objectId), current = state.objects.get(operation.objectId);
+  if (!shifts || !current || x === undefined || y === undefined || current.x === guard.x && current.y === guard.y) return operation;
+  let place: Point = guard;
+  for (const { from, to } of shifts) if (from.x === place.x && from.y === place.y) place = to;
+  if (place.x !== current.x || place.y !== current.y) return operation;
+  const moved = { x: x + current.x - guard.x, y: y + current.y - guard.y };
+  recordTextShift(state, operation.objectId, { x, y }, moved);
+  return { ...operation, patch: { ...operation.patch, ...moved }, expectedFrameLayout: { ...guard, x: current.x, y: current.y } };
+}
+
 /** Un objet encore vide n’a pas de texte, ou un texte vide s’il en a eu un : l’étape qui l’écrit vise l’un comme l’autre. */
 function replayEmptyText(operation: BoardOperation, state: SyncState): BoardOperation {
   if (operation.kind !== 'update' || operation.expectedText !== null && operation.expectedText !== '') return operation;
@@ -5223,7 +5247,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), removed: new Set(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
+    createdRevisions: new Map(), removed: new Set(), textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -9004,7 +9028,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const height = canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
-    if (Math.abs(height - object.h) > 1) enqueue(newOperation({ kind: 'update', objectId: id, patch: growText(object, height) }), false);
+    if (Math.abs(height - object.h) <= 1) return;
+    const patch = growText(object, height);
+    if (patch.x !== undefined && patch.y !== undefined) recordTextShift(sync, id, object, { x: patch.x, y: patch.y });
+    enqueue(newOperation({ kind: 'update', objectId: id, patch }), false);
   };
   const enqueueSeparately = useCallback((operations: BoardOperation[]) => { enqueueOperations(operations); }, [enqueueOperations]);
   const enqueueAtomic = useCallback((operations: BoardOperation[], area?: boolean) => {
@@ -12407,7 +12434,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (unavailable) { setNotice(unavailable); return; }
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.undo, entry.redo, entry.ranks, 'undo', currentAreaScene().objects) : entry.undo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextResize(replayOperation(body, members), sync), sync), sync));
+    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayOperation(body, members), sync), sync), sync), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
@@ -12539,7 +12566,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let redone = { ...entry, ...(entry.follows && { follows: sync.historyOrder }), order: ++sync.historyOrder };
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextResize(replayOperation(body, members), sync), sync), sync));
+    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayOperation(body, members), sync), sync), sync), sync));
     let operations = replayed;
     let copies: ReadonlyMap<string, string> | undefined;
     const creationBatch = entry.atomic && replayed.every(operation => operation.kind === 'create');
@@ -16447,7 +16474,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lockShownId = lockingId ?? selected?.id;
   const facilitatorCandidate = lockShownId === undefined ? undefined : sync.objects.get(lockShownId);
   const canFacilitateLock = canEdit && facilitating && status === 'live' && !(lockShownId !== undefined && linkedCopyIds.has(lockShownId))
-    && !presenting && !privateRoundActive && !navigationFrame;
+    && !privateRoundActive && !navigationFrame && (lockingId !== undefined || !presenting);
   const releaseOnlyTarget = canFacilitateLock && isV3ReleaseTarget(facilitatorCandidate, sync.facilitatorLockV3Release) && facilitatorCandidate.locked;
   const placementV3Target = canFacilitateLock && isV3ReleaseTarget(facilitatorCandidate, sync.facilitatorLockV3Placement)
     && !facilitatorCandidate.locked && isSelectionLockTarget(facilitatorCandidate, canvasBounds?.bounds);
