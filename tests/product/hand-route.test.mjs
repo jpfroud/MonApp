@@ -327,3 +327,10 @@ test('un seul objet tourné ne fait pas tourner le tracé ; un bout libre suit s
   assert.equal(places.get('lien').handRoute, undefined);
   assert.deepEqual(path(turned, objects), spun(path({ ...shaped }), middle, 1));
 });
+
+test('un trait sans points, remis par l’historique, garde le tracé que l’annulation écrit en clair', () => {
+  const line = { id: 'trait', type: 'connector', x: 12.3, y: 4.5, w: 162, h: 0 };
+  const undone = [{ kind: 'update', objectId: 'trait', patch: { handRoute: null, lineAnchors: 'center', points: [{ x: 0, y: 0 }, { x: 162, y: 0 }] } }];
+  assert.equal(reshapedSince(undone, () => line), false);
+  assert.equal(reshapedSince(undone, () => ({ ...line, w: 200 })), true);
+});

@@ -106,6 +106,20 @@ export function randomScene(seed, count, { span = Math.max(500, Math.sqrt(count)
     if (roll.chance(0.15) && ['sticky', 'rect', 'ellipse', 'text'].includes(object.type)) Object.assign(object, { rotation: roll.between(-179, 179), ...(!object.figure && ['sticky', 'text', 'ellipse'].includes(object.type) || !object.figure && ['rectangle', 'rounded-rectangle'].includes(object.shape) ? { rotationActive: true } : { turned: true }) });
     if (roll.chance(0.05) && object.type !== 'frame') object.locked = true;
     objects.push(object);
+    if (object.type === 'frame' && Math.abs(object.x) < 1e5) for (const inside of objects) {
+      if (inside !== object && !['frame', 'connector'].includes(inside.type) && !inside.frameParentId && !inside.rotation && inside.x > object.x && inside.y > object.y && inside.x + inside.w < object.x + object.w && inside.y + inside.h < object.y + object.h) inside.frameParentId = object.id;
+    }
+    if (roll.chance(0.06)) {
+      const alone = objects.filter(({ type, groupId, rotationActive }) => !groupId && !rotationActive && !['frame', 'connector', 'table'].includes(type)).slice(-3);
+      const groupId = roll.id();
+      if (alone.length > 1 && new Set(alone.map(({ frameParentId }) => frameParentId)).size === 1) for (const member of alone) member.groupId = groupId;
+    }
+    if (roll.chance(0.03) && objects.length + 6 < count) {
+      const [x, y] = [roll.between(-span, span), roll.between(-span, span)];
+      const branches = Array.from({ length: 5 }, () => ({ id: roll.id(), type: 'rect', x, y, w: roll.between(180, 260), h: roll.between(56, 110), text: roll.pick(['Idée', 'שלום', 'Suite 👩‍👩‍👧‍👦', '']), mindMapParentId: null }));
+      for (const [at, node] of branches.entries()) if (at) Object.assign(node, { mindMapParentId: branches[at < 4 ? 0 : 1].id, x: x + (at < 4 ? 380 : 760) + roll.between(0, 9), y: y + at * 140 - 280 });
+      objects.push(...branches);
+    }
     const others = objects.filter(({ type, x, y }) => ['sticky', 'rect', 'ellipse', 'card'].includes(type) && Math.max(Math.abs(x), Math.abs(y)) < 1e5);
     if (others.length > 2 && roll.chance(0.12) && objects.length < count) {
       const [from, to] = [roll.pick(others), roll.pick(others)];
@@ -149,8 +163,8 @@ const readPage = page => page.evaluate(() => {
 const untold = new Set(['revision', 'updatedAt', 'createdAt', 'createdBy', 'updatedBy', 'layer']);
 /** Ce qu’« Annuler » écrit à la place d’un champ absent : la même chose à l’écran. */
 const resting = { fontSize: [14, 15, 17, 23], stroke: ['#33404b', '#8065e9', '#cfd2e4', '#d7d9e9'], textColor: ['#29263d'], strokeWidth: [1, 1.8, 2.5, 3], fontWeight: ['normal'], fontStyle: ['normal'], linePattern: ['solid'],
-  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], opacity: [1], rotation: [0], fill: ['#ffffff'] };
-const usual = (key, value, type) => resting[key]?.includes(value) || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length;
+  lineRoute: ['straight'], lineAnchors: ['center'], lineStartArrow: ['none'], shape: ['rounded-rectangle'], opacity: [1], rotation: [0], fill: ['#ffffff'] };
+const usual = (key, value, type) => resting[key]?.includes(value) || key === 'rotationActive' || key === 'turned' || key === 'textAlign' && value === (type === 'text' ? 'left' : 'center') || value === null || value === undefined || value === '' || value === false || Array.isArray(value) && !value.length;
 const fieldsOf = object => Object.entries(object).filter(([key, value]) => !untold.has(key) && !usual(key, value, object.type)).sort(([a], [b]) => a < b ? -1 : 1);
 const meaning = object => JSON.stringify(fieldsOf(object));
 /** Le contenu sans les identifiants : un objet rétabli peut en avoir un nouveau, avec ses liaisons. La hauteur d’un texte suit son contenu. */
@@ -269,6 +283,8 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     await page.mouse.up();
   };
   const press = keys => page.keyboard.press(keys);
+  // Firefox refuse d’écrire un texte vide, ou sans champ ouvert.
+  const write = async text => { if (text) await page.keyboard.insertText(text).catch(error => { if (!/insertText/u.test(error.message)) throw error; }); };
   const paste = data => page.evaluate(({ text, html, image }) => {
     const transfer = new DataTransfer();
     if (text !== undefined) transfer.setData('text/plain', text);
@@ -347,10 +363,10 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
       log(`    barre : ${label} › ${choice.text}`);
       await inside.nth(choice.place).click({ timeout: 1500 }).catch(() => {});
     },
-    'écrire': async roll => { await page.mouse.dblclick(...await onObject(roll)); await page.keyboard.insertText(someText(roll).slice(0, 300)); if (roll.chance(0.3)) await press(roll.pick(['Enter', 'Backspace', 'Control+a', 'Control+b', 'Tab'])); },
-    'créer au clavier': async roll => { await release(); await page.mouse.move(...at(roll)); await press(`Control+Alt+${roll.pick(['n', 'm', 'x', 'h', 't', 'r', 'o', 'l'])}`); if (roll.chance(0.5)) await page.keyboard.insertText(someText(roll).slice(0, 200)); },
-    'créer en tirant': async roll => { await release(); await press(roll.pick(['n', 'r', 't', 'f', 'l'])); await drag(at(roll), at(roll)); if (roll.chance(0.3)) await page.keyboard.insertText(someText(roll).slice(0, 200)); },
-    'double-clic dans le vide': async roll => { await release(); await page.mouse.dblclick(...at(roll)); await page.keyboard.insertText(someText(roll).slice(0, 200)); },
+    'écrire': async roll => { await page.mouse.dblclick(...await onObject(roll)); await write(someText(roll).slice(0, 300)); if (roll.chance(0.3)) await press(roll.pick(['Enter', 'Backspace', 'Control+a', 'Control+b', 'Tab'])); },
+    'créer au clavier': async roll => { await release(); await page.mouse.move(...at(roll)); await press(`Control+Alt+${roll.pick(['n', 'm', 'x', 'h', 't', 'r', 'o', 'l'])}`); if (roll.chance(0.5)) await write(someText(roll).slice(0, 200)); },
+    'créer en tirant': async roll => { await release(); await press(roll.pick(['n', 'r', 't', 'f', 'l'])); await drag(at(roll), at(roll)); if (roll.chance(0.3)) await write(someText(roll).slice(0, 200)); },
+    'double-clic dans le vide': async roll => { await release(); await page.mouse.dblclick(...at(roll)); await write(someText(roll).slice(0, 200)); },
     'dessiner': async roll => {
       await release();
       await press('d');
@@ -364,7 +380,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     'objet suivant relié': async roll => { await press(`Alt+Shift+Arrow${roll.pick(['Left', 'Right', 'Up', 'Down'])}`); },
     'coller du texte': async roll => { await page.mouse.move(...at(roll)); await paste(roll.pick([{ text: someText(roll) }, { text: 'a\tb\n1\t2', html: '<table><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>' }])); },
     'coller une image': async roll => { await page.mouse.move(...at(roll)); await paste({ image: plainPng(roll.whole(1, 90), roll.whole(1, 90), [roll.whole(0, 255), roll.whole(0, 255), roll.whole(0, 255)]).toString('base64') }); },
-    'parcourir au clavier': async roll => { await press(roll.pick(['Alt+ArrowRight', 'Alt+ArrowLeft', 'Alt+Home', 'Alt+End', 'Tab', 'Enter'])); },
+    'parcourir au clavier': async roll => { await press(roll.pick(['Alt+ArrowRight', 'Alt+ArrowLeft', 'Alt+Home', 'Alt+End', 'Tab', 'Tab', 'Enter'])); },
     'échapper': release,
   };
   const weights = [[10, 'choisir'], [4, 'ajouter au choix'], [5, 'entourer'], [1, 'tout choisir'], [10, 'tirer'], [2, 'tirer une copie'], [9, 'étirer ou tourner'], [1, 'agrandir au clavier'], [3, 'pousser'], [3, 'grouper'], [2, 'dissocier'],
@@ -411,6 +427,7 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
       if (lost.length) note('rétablir ne revient pas à la fin', `gestes ${from} à ${step}, ${undone} annulations, ${redone} rétablissements, avant → après :\n${lost.slice(0, 6).join('\n')}\nannoncé : ${said.join(' | ')}`);
     }
     // L’historique repart de zéro : la page se recharge, et doit retrouver le tableau, peint de la même façon.
+    await release();
     await page.mouse.move(box.x + box.width - 4, box.y + 4);
     await page.waitForTimeout(700);
     const [shown, view] = [await answer(painted(page), 'image'), (await answer(readPage(page), 'lecture'))?.view];
@@ -423,6 +440,8 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     if (view && same && Math.abs(view.zoom - same.zoom) < 1e-9 && Math.hypot(view.x - same.x, view.y - same.y) < 0.01) {
       let squares = [];
       // Les polices et les images arrivent après la page.
+      await release();
+      await page.mouse.move(box.x + box.width - 4, box.y + 4);
       for (let wait = 0; wait < 6; wait++) { await page.waitForTimeout(400); squares = changedSquares(shown, await answer(painted(page), 'image')); if (!squares.length) break; }
       log(`    image comparée, ${squares.length} carrés différents`);
       if (squares.length) {
