@@ -1,4 +1,4 @@
-# Lot 94 · T115 — Se servir de Canevif comme une personne exigeante
+# Lot 94 · T118 — Se servir de Canevif comme une personne exigeante
 
 **But.** Jouer de vrais ateliers, regarder chaque écran et ouvrir chaque fichier produit, puis corriger ce qui gêne. Nuit du 26 décembre 2026, pendant le gel de la 1.0.1 : commits locaux, rien de poussé avant le « Dégel ».
 
