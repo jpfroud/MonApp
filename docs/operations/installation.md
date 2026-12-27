@@ -38,6 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
+| La 1.0.0 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : environ 20 secondes avec Docker, 7 à 23 à un pod. À plusieurs pods, le service continue |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
 | `52b40a9` ou une version plus ancienne | Canevif **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
@@ -374,7 +375,7 @@ Il n’est pas utile de les signaler.
 
 - **Page restée ouverte pendant un changement de nom**, depuis `4b48470` ou `aa058e7` : elle demande de se recharger, puis de se reconnecter. Ne pas la fermer avant : le texte pas encore envoyé se retrouve après la reconnexion, dans le même navigateur.
 - **Après un retour vers ces versions**, un texte pas encore envoyé n’est pas retrouvé par la version d’avant. L’envoyer avant de revenir.
-- **Visiteur** : si une réponse lente le fait sortir, rouvrir son lien suffit.
+- **Visiteur, réseau très lent** : après une coupure, il peut lire à tort que son lien a expiré. Rouvrir le lien le ramène au tableau.
 - **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
 - **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
