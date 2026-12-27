@@ -433,6 +433,17 @@ export function judge({ people, result, history, stored, initial }) {
       }
     }
   }
+  // Peint à une place, puis à 80 pixels de là, puis revenu : un retour en arrière, sauf annulation ou suppression juste avant.
+  const undoing = result.journal.filter(({ kind }) => ['undo', 'redo', 'erase'].includes(kind)).map(({ at }) => at);
+  for (const [name, { painted }] of Object.entries(result.logs)) for (const part of painted) {
+    const trails = new Map();
+    for (const [at, mark, x, y] of part) if (x !== undefined) trails.set(mark, [...trails.get(mark) ?? [], [at, x, y]]);
+    for (const [mark, trail] of trails) trail.forEach(([at, x, y], index) => {
+      const far = trail.slice(0, index).findLast(([, a, b]) => Math.abs(a - x) + Math.abs(b - y) > 80);
+      const first = far && trail.slice(0, trail.indexOf(far)).findLast(([, a, b]) => Math.abs(a - x) + Math.abs(b - y) < 4);
+      if (first && at - far[0] < 2500 && !undoing.some(time => time > at - 9000 && time < at + 200)) notes.push(`ÉCRAN ${name} : « ${mark} » ${first[0]} → ${far[0]} → ${at} (${x},${y}), (${far[1]},${far[2]})`);
+    });
+  }
   const messages = {};
   for (const [name, list] of Object.entries(result.said)) for (const [, text] of list) (messages[text] ??= new Set()).add(name);
   return { problems, notes, messages: Object.fromEntries(Object.entries(messages).map(([text, who]) => [text, [...who].join(', ')])),

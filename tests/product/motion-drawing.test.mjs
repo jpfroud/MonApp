@@ -257,3 +257,33 @@ test('un objet lâché rejoint sa place enregistrée dès qu’elle est peinte, 
   await new Promise(resolve => { setTimeout(resolve, 600); });
   assert.equal(overlay.overlay.active, false);
 });
+
+test('deux déplacements rapprochés du même objet : le premier, qui se retire, ne le ramène jamais en arrière', async () => {
+  let shown = false;
+  const overlay = createMotionOverlay(() => false, 20, () => () => shown);
+  const [start, middle, end] = [note('a', 0), note('a', 100), note('a', 300)];
+  const place = scene => {
+    overlay.overlay.step(performance.now(), true);
+    const positions = byId([scene]);
+    overlay.overlay.apply(positions, none);
+    return positions.get('a').x;
+  };
+  const moved = (id, from, to) => overlay.receive({ started: [wire({ id, key: id, ids: ['a'], from: [from, 0, 100, 100, 0], kind: 'at', values: [to, 0] })], moved: [], ended: [] });
+  moved(1, 0, 100);
+  overlay.receive({ started: [], moved: [], ended: [1], kept: [1] });
+  assert.equal(place(start), 100);
+  assert.equal(place(middle), 100);
+  // Le second commence avant que le premier se soit retiré, et finit pareil.
+  moved(2, 100, 300);
+  assert.equal(place(start), 300, 'le second geste se voit aussitôt');
+  overlay.receive({ started: [], moved: [], ended: [2], kept: [2] });
+  shown = true;
+  await new Promise(resolve => { setTimeout(resolve, 60); });
+  assert.equal(place(start), 300, 'son enregistrement n’est pas encore peint : il garde l’objet');
+  assert.equal(place(middle), 300);
+  assert.equal(place(end), 300, 'enregistré, sans repasser par la place du premier');
+  await new Promise(resolve => { setTimeout(resolve, 150); });
+  assert.equal(place(end), 300);
+  assert.equal(overlay.overlay.active, false);
+  overlay.clear();
+});
