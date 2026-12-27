@@ -113,9 +113,10 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const middle = object => [object.x + object.w / 2, object.y + object.h * 0.8];
     const covers = (object, [x, y]) => x > object.x - 10 && x < object.x + object.w + 10 && y > object.y - 10 && y < object.y + object.h + 10;
     const reachable = all.filter((object, index) => object.type === 'sticky' && inside(at(...middle(object))) && !all.slice(index + 1).some(above => covers(above, middle(object))));
-    const target = reachable.length ? dice.pick(reachable) : undefined;
+    const target = reachable.length ? dice.pick(process.env.STORM_FOCUS === 'undo' ? reachable.slice(0, 2) : reachable) : undefined;
     const hidden = await page.evaluate(() => window.storm.privately());
-    const kind = dice.weigh({ write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5, double: 5, several: 4, arrow: 4 });
+    // STORM_FOCUS=undo : annuler et rétablir sans cesse, chacun sur les objets de l’autre.
+    const kind = dice.weigh(process.env.STORM_FOCUS === 'undo' ? { write: 24, move: 20, colour: 10, erase: 5, several: 5, undo: 24, redo: 16 } : { write: 34, move: 22, create: 16, erase: 6, undo: 9, redo: 3, look: 5, colour: 5, double: 5, several: 4, arrow: 4 });
     const mark = () => `${name[0].toLowerCase()}${++marks}`;
     /** Le champ est ouvert et reçoit les touches ; un champ laissé ouvert ailleurs ne compte pas. */
     const opened = () => page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.dataset.testid !== 'canvas-typing-field' && !document.activeElement.readOnly, undefined, { timeout: 2500 }).then(() => true, () => false);
