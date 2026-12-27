@@ -8,6 +8,8 @@ import { fewVotersWarning } from './voting-text';
 import './facilitation.css';
 import './voting.css';
 import { t } from '../i18n/text.ts';
+import { DiscardQuestion } from '../ui';
+import { useUnsavedWriting, WindowWriting, WritingWindow } from '../unsaved-writing';
 
 /** Objets visés par la sélection : une zone désigne son contenu, ou elle-même si elle est vide. */
 export function votableSelection(objects: readonly BoardObject[], selectedIds: readonly string[]) {
@@ -33,6 +35,9 @@ export type VotingDraft = { id: string; name: string; votes: number; closers: 'o
 /** Fenêtre du réglage, au centre du tableau assombri. */
 export function VotingSetupWindow({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [writing] = useState(() => new WindowWriting());
+  const [asking, setAsking] = useState(false);
+  const leave = () => { if (writing.holds()) setAsking(true); else close(); };
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -40,9 +45,10 @@ export function VotingSetupWindow({ title, close, children }: { title: string; c
     element.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
     return () => element.close();
   }, []);
-  return <dialog ref={dialog} className="facilitation-window voting-window" aria-label={title} onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => event.stopPropagation()}>
-    <header><h2>{title}</h2><button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={close}><X size={18} aria-hidden="true"/></button></header>
-    {children}
+  return <dialog ref={dialog} className="facilitation-window voting-window" aria-label={title} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); leave(); }} onKeyDown={event => event.stopPropagation()}>
+    <header><h2>{title}</h2><button type="button" className="facilitation-icon" aria-label={t('Fermer')} onClick={leave}><X size={18} aria-hidden="true"/></button></header>
+    <WritingWindow value={writing}>{children}</WritingWindow>
+    {asking && <DiscardQuestion keep={() => setAsking(false)} discard={() => { writing.drop(); setAsking(false); close(); }}/>}
   </dialog>;
 }
 
@@ -54,6 +60,7 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
 }) {
   const [name, setName] = useState(draft?.name ?? '');
   const [votes, setVotes] = useState(draft?.votes ?? 1);
+  const writing = useUnsavedWriting(name);
   const [closers, setClosers] = useState<'owner' | 'editors'>(draft?.closers ?? 'owner');
   const [kinds, setKinds] = useState<ReadonlySet<VotableKind>>(() => draft?.kinds ?? new Set(votableKinds.filter(kind => kind !== 'frame')));
   const [selection] = useState(() => votableSelection(objects, selectedIds));
@@ -68,6 +75,8 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const present = votableKinds.filter(kind => counts.has(kind));
+  /** Le tracé garde le réglage : rien n’est perdu en fermant la fenêtre. */
+  const hand = (kept: VotingDraft) => { writing.done(); trace(kept); };
   const listed = scope === 'selection' ? selection : scope === 'area' ? area ?? [] : null;
   const tooMany = Boolean(listed && listed.length > votingSelectionLimit);
   const targets = listed ? listed.length : present.reduce((total, kind) => total + (kinds.has(kind) ? counts.get(kind)! : 0), 0);
@@ -108,8 +117,8 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
         <input type="radio" name="voting-scope" checked={scope === 'selection'} disabled={!selection.length || selection.length > votingSelectionLimit} onChange={() => setScope('selection')}/>
         {selection.length ? t('La sélection ({count})', { count: selection.length }) : t('La sélection')}</label>
       <div className="voting-area"><label onPointerDown={() => { pointed.current = true; }}><input type="radio" name="voting-scope" checked={scope === 'area'}
-        onChange={() => { if (area || !pointed.current) setScope('area'); else trace({ id, name, votes, closers, kinds }); }}/>{area ? t('Une partie du tableau ({count})', { count: area.length }) : t('Une partie du tableau')}</label>
-        {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => trace({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? t('Tracer de nouveau') : t('Tracer')}</button>}</div>
+        onChange={() => { if (area || !pointed.current) setScope('area'); else hand({ id, name, votes, closers, kinds }); }}/>{area ? t('Une partie du tableau ({count})', { count: area.length }) : t('Une partie du tableau')}</label>
+        {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => hand({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? t('Tracer de nouveau') : t('Tracer')}</button>}</div>
       {(tooMany || selection.length > votingSelectionLimit) && <p className="field-hint">{t('Un vote accepte {votingSelectionLimit} objets choisis au plus.', { votingSelectionLimit })}</p>}
     </fieldset></div>
     {error && <p className="form-error" role="alert">{error}</p>}

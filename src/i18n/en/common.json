@@ -1,4 +1,27 @@
 {
+  "Archiver et perdre cet objet privé | Archiver et perdre ces {count} objets privés": {
+    "one": "Archive and lose this private object",
+    "other": "Archive and lose these {count} private objects"
+  },
+  "Archiver quand même": "Archive anyway",
+  "Canevif n’a pas pu vérifier si un mode privé est en cours. Si c’est le cas, les objets privés de chacun seront effacés, sans retour possible.": "Canevif could not check whether private mode is running. If it is, everyone’s private objects will be erased for good.",
+  "Ce bloc ne peut plus être modifié pour le moment. Votre texte est encore dans l’éditeur, sans être enregistré.": "This block cannot be edited right now. Your text is still in the editor, not saved.",
+  "Ce document ne peut plus être modifié pour le moment. Votre brouillon est encore ici, sans être enregistré.": "This document cannot be edited right now. Your draft is still here, not saved.",
+  "Ce graphique ne peut plus être modifié pour le moment. Vos données sont encore ici, sans être enregistrées.": "This chart cannot be edited right now. Your data is still here, not saved.",
+  "Ce message a été supprimé.": "This message was deleted.",
+  "Ce que vous avez saisi n’est pas enregistré et sera perdu.": "What you typed is not saved and will be lost.",
+  "Ce texte a changé pendant votre saisie. Rien n’est encore enregistré.": "This text changed while you were typing. Nothing is saved yet.",
+  "Continuer la saisie": "Keep typing",
+  "Enregistrez ou fermez votre saisie avant de quitter le tableau.": "Save or close what you are writing before leaving the board.",
+  "Fermer sans enregistrer ?": "Close without saving?",
+  "La zone a été supprimée. Vos notes de présentation ne sont pas enregistrées.": "The area was deleted. Your presenter notes are not saved.",
+  "Reprendre le texte enregistré": "Use the saved text",
+  "Un mode privé est en cours : {count} objet privé pas encore révélé sera effacé, sans retour possible. Restaurer le tableau ne le rendra pas. | Un mode privé est en cours : {count} objets privés pas encore révélés seront effacés, sans retour possible. Restaurer le tableau ne les rendra pas.": {
+    "one": "Private mode is running: {count} private object not revealed yet will be erased for good. Restoring the board will not bring it back.",
+    "other": "Private mode is running: {count} private objects not revealed yet will be erased for good. Restoring the board will not bring them back."
+  },
+  "Votre saisie s’est fermée avant d’être enregistrée.": "Your text was closed before it was saved.",
+  "Votre session s’est terminée avant l’enregistrement.": "Your session ended before this was saved.",
   "{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.": "{label} contains invisible characters that could be misleading. Type it again.",
   "{label} doit contenir entre 1 et {max} caractères.": "{label} must be between 1 and {max} characters long."
 }

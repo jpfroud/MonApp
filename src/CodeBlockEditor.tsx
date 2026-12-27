@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { codeBlockMetrics } from './code-block';
+import { useUnsavedWriting } from './unsaved-writing';
 import './code-block-editor.css';
 import { t } from './i18n/text.ts';
 
@@ -25,7 +26,12 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
   const mounted = useRef(false);
   const replicationAllowed = useRef(canReplicateContent);
   const committed = text ?? '';
-  const value = readOnly ? committed : draft?.value ?? committed;
+  // Verrouillé ou passé en lecture pendant la frappe : le brouillon reste sous les yeux de son auteur.
+  const value = draft?.value ?? committed;
+  const kept = readOnly && value !== committed;
+  // Copie interdite : seules les lignes de cette personne lui reviennent.
+  const base = draft?.base?.split('\n') ?? [];
+  const writing = useUnsavedWriting(value === committed ? '' : canReplicateContent ? value : value.split('\n').filter(line => !base.includes(line)).join('\n'));
   const stale = Boolean(draft && draft.base !== text && draft.value !== committed);
 
   useEffect(() => {
@@ -44,14 +50,17 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
     if (readOnly || pending || stale || !draft || draft.value === committed) return;
     setError('');
     setPending(true);
+    writing.done();
     if (!save(draft.value, draft.base, {
       accept: () => { if (mounted.current) close(); },
       reject: message => {
+        writing.again();
         if (!mounted.current) return;
         setPending(false);
         setError(message ?? t('Le code n’a pas pu être enregistré.'));
       },
     })) {
+      writing.again();
       setPending(false);
       setError(t('Attendez la synchronisation du tableau, puis réessayez.'));
     }
@@ -85,6 +94,7 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
         }}/>
     </label>
     {error && <p className="form-error" role="alert">{error}</p>}
+    {kept && <p className="code-editor-conflict" role="status">{t('Ce bloc ne peut plus être modifié pour le moment. Votre texte est encore dans l’éditeur, sans être enregistré.')}</p>}
     {!readOnly && !pending && stale && <div className="code-editor-conflict" role="status">
       <p>{t('Le code a changé sur le tableau. Votre texte est encore dans l’éditeur.')}</p>
       <div className="code-editor-choices">

@@ -4954,7 +4954,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      if (activeEdit.value !== (activeEdit.object.text ?? '')) props.onDraftKept?.(activeEdit.value);
+      keepDraft(activeEdit);
       stopEditing(false);
     }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {

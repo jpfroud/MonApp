@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../home/workspace-api';
 import { Dialog } from '../ui';
@@ -18,6 +19,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
   close: (abandoned: boolean) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const writing = useUnsavedWriting('');
   const lifetime = useRef<AbortController>(undefined);
   const attempt = useRef<{ requestId: string; sent: string }>(undefined);
   const [spaces, setSpaces] = useState<{ id: string; name: string }[]>([]);
@@ -48,6 +50,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
     try {
       const { template, omitted } = await publishTemplate(accountId, { ...details, requestId: attempt.current.requestId, boardId: board.id, organizationId }, signal);
       if (signal.aborted) return;
+      writing.done();
       const { name } = template;
       const space = offered.find(({ id }) => id === organizationId)?.name;
       const done = !organizationId ? t('Modèle « {name} » publié dans Mes modèles.', { name })
@@ -65,7 +68,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
   const cancel = () => close(busy || attempt.current !== undefined);
 
   return <Dialog title={t('Publier comme modèle')} initialFocus={field} restoreFocus={restoreFocus} guarded={busy} onClose={cancel}>
-    <form className="stack-form" onSubmit={publish}>
+    <form className="stack-form" onInput={writing.watch} onSubmit={publish}>
       <TemplateFields field={field} values={{ name: board.name.slice(0, 80), description: board.description?.replace(/\s+/gu, ' ').slice(0, 240) }}/>
       <label>{t('Visible par')}<select name="audience" defaultValue="">
         <option value="">{t('Moi')}</option>
@@ -77,7 +80,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
       </div>
       {!settled && !busy && <p className="field-hint" role="status">{t('Vos dernières modifications s’enregistrent. Vous pourrez publier ensuite.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => { writing.done(); cancel(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={busy || !settled}>{busy ? t('Publication…') : tc('modèle', 'Publier')}</button></div>
     </form>
   </Dialog>;

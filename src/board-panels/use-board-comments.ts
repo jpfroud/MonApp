@@ -3,14 +3,14 @@ import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from 
 import { underCoverNotice } from '../outline/covers';
 import { catchTypedTail } from '../facilitation/typed-tail.ts';
 import { typedWithin } from '../typing/unasked-close.ts';
-import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
+import { holdsRevision, newComment, refusal, ReturnedToAuthor, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 import { useCommentReads } from './comment-reads';
 import { t } from '../i18n/text.ts';
 
 /** Nom du brouillon, de la carte et de la pastille du commentaire qui s’écrit sur le canevas. */
-export const newComment = 'new';
+export { newComment };
 
 type CardSubject = { kind: 'thread'; id: string } | { kind: 'new'; place: CommentPlace };
 /** `opening` distingue deux ouvertures : une réponse du serveur n’agit que sur la carte qui l’a demandée. */
@@ -61,6 +61,8 @@ export interface BoardCommentsOptions {
   request: ApiRequest;
   accept: (comment: Comment) => void;
   notify: (text: string) => void;
+  /** Rend à son auteur un texte que son fil, disparu, ne peut plus garder. */
+  giveBack: (text: string, reason: string) => void;
   link: (commentId: string) => string;
   /** Dernière vérification avant d’ouvrir ou d’écrire : la session et le mode privé peuvent avoir changé. */
   allowed: () => boolean;
@@ -75,7 +77,7 @@ export interface BoardCommentsOptions {
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
 export function useBoardComments({ boardId, user, colorOf, comments, known, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
-  compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
+  compact, panelOpen, closePanel, followRevision, request, accept, notify, giveBack, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
   shownCard.current = card;
@@ -85,9 +87,19 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
   useEffect(() => {
     for (const { id, text, deletedAt } of comments) {
       const draft = drafts.get(`edit:${id}`);
-      if (draft && (deletedAt || draft.text.trim() === text)) drafts.set(`edit:${id}`);
+      if (!draft || !deletedAt && draft.text.trim() !== text) continue;
+      const left = drafts.take([`edit:${id}`]);
+      if (deletedAt) for (const written of left) giveBack(written, t('Ce message a été supprimé.'));
     }
-  }, [comments, drafts]);
+  }, [comments, drafts, giveBack]);
+  /** Fils encore ouverts à une réponse. Une liste vide est une page qui se relit, pas un fil supprimé. */
+  const openRoots = useMemo(() => new Set(commentThreads(known).map(({ root }) => root.id)), [known]);
+  const gone = useCallback((id: string) => known.length > 0 && !openRoots.has(id), [known, openRoots]);
+  useLayoutEffect(() => {
+    for (const text of drafts.take(drafts.replies().filter(gone))) giveBack(text, t('Ce fil a été supprimé. Votre réponse n’est pas partie.'));
+  }, [drafts, giveBack, gone]);
+  const isGone = useRef(gone);
+  isGone.current = gone;
   const openings = useRef(0);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
@@ -287,6 +299,11 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
       drafts.settle(name);
       return comment;
     } catch (failure) {
+      if (target && 'parentId' in target && isGone.current(name)) {
+        drafts.settle(name);
+        giveBack(written, t('Ce fil a été supprimé. Votre réponse n’est pas partie.'));
+        throw new ReturnedToAuthor();
+      }
       drafts.restore(name, { text: written, mentions, attempt });
       throw new Error(refusal(failure) ?? unconfirmed);
     }

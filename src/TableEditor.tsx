@@ -25,6 +25,7 @@ import { ordinaryTable } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity';
 import './table-editor.css';
 import { plural, t, tc } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 interface Completion {
   accept: () => void;
@@ -230,6 +231,14 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
   const reorderedColumnButton = useRef<HTMLButtonElement | null>(null);
   const activeDraft = canEdit ? draft : null;
+  // Les cellules changées et pas encore enregistrées reviennent à leur auteur si le volet se ferme ou passe en lecture.
+  const writing = useUnsavedWriting(useMemo(() => draft?.rows.flatMap((row, index) =>
+    row.filter((cell, column) => cell.trim() && cell !== draft.reference[index]?.[column])).join('\n') ?? '', [draft]));
+  useLayoutEffect(() => {
+    if (canEdit || !draft) return;
+    writing.giveBack();
+    setDraft(null);
+  }, [canEdit, draft, writing]);
   const rows = activeDraft?.rows ?? original;
   const columns = rows[0].length;
   const originalWidth = original[0].length;
@@ -852,6 +861,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       return;
     }
     const attempt = { text: next, columnIds: activeDraft.columnIds, fieldChange };
+    writing.done();
     submission.current = attempt;
     setPending(true);
     setError('');
@@ -871,7 +881,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         setDraft(null);
         setRowSelection(emptyRowSelection);
         setSaved(true);
-      } else setError(message);
+      } else {
+        writing.again();
+        setError(message);
+      }
     }
     try {
       const completion: Completion = { accept: () => finish(true), reject: message => finish(false, message) };
