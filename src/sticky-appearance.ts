@@ -51,6 +51,22 @@ export function nextStickyPlace(source: BoardObject, objects: readonly BoardObje
   return beside;
 }
 
+/** Post-it qui suivent celui-ci dans sa zone : l’ordre de la grille, ou sa rangée puis la rangée du dessous. */
+export function followingNotes(source: BoardObject, objects: readonly BoardObject[], area: BoardObject): BoardObject[] {
+  const noteIds = area.gridArea?.noteIds;
+  if (noteIds) {
+    const byId = new Map(objects.map(object => [object.id, object]));
+    return noteIds.slice(noteIds.indexOf(source.id) + 1).flatMap(id => byId.get(id) ?? []);
+  }
+  const middle = ({ y, h }: BoardObject) => y + h / 2;
+  const notes = objects.filter(({ id, type, frameParentId }) => type === 'sticky' && id !== source.id && frameParentId === area.id);
+  const right = notes.filter(note => Math.abs(middle(note) - middle(source)) < source.h / 2 && note.x > source.x);
+  if (right.length) return right.sort((a, b) => a.x - b.x);
+  const below = notes.filter(note => middle(note) - middle(source) >= source.h / 2);
+  const row = Math.min(...below.map(middle));
+  return below.filter(note => middle(note) - row < source.h / 2).sort((a, b) => a.x - b.x);
+}
+
 export function roundedSticky(object: Pick<BoardObject, 'type' | 'shape'>) {
   return object.type === 'sticky' && object.shape === 'ellipse';
 }

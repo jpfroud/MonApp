@@ -418,12 +418,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const source = objects.find(object => object.id === sourceId);
     if (signal.aborted || source?.type !== 'sticky' || source.locked || (source.text ?? '') !== savedText) return undefined;
     const area = objects.find(object => object.id === source.frameParentId);
-    // Une grille ne reçoit pas de note d’un visiteur : Tab passe à la suivante encore vide, comme dans un modèle à remplir.
-    if (isGridArea(area)) {
-      const { noteIds } = area.gridArea;
-      return noteIds.slice(noteIds.indexOf(sourceId) + 1).map(id => objects.find(object => object.id === id))
-        .find(note => note && !note.locked && !note.text && !note.stickySketch?.length && editableRef.current.has(note.id));
-    }
+    if (isGridArea(area)) return undefined;
     const { x, y } = nextStickyPlace(source, objects, area);
     const { w, h, color, fill, stroke, strokeWidth, shape, textColor, fontWeight, fontStyle, textAlign, fontSize } = source;
     if (objects.some(object => object.locked && isGridArea(object) && object.x < x + w && object.x + object.w > x

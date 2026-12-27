@@ -887,6 +887,8 @@ export interface CanvasProps {
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
     BoardObject | undefined | Promise<BoardObject | undefined>;
+  /** Une note suivante demandée à la grille, dont la réponse n’est jamais arrivée : Tab la retrouve avant tout. */
+  awaitsGridFollower?: (sourceId: string) => boolean;
   prepareGridStickyFollower?: (sourceId: string, areaId: string, savedText: string, observedRevision: number) =>
     (signal: AbortSignal) => Promise<{ note: BoardObject; revision: number; consume: () => boolean } | undefined>;
   onRichTextDraftChange?: (dirty: boolean) => void;

@@ -13481,6 +13481,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }), [canvasModule, commands, enqueueOperations, linkedCopyIds, sync]);
 
+  const awaitsGridFollower = useCallback((sourceId: string) => pendingGridStickyFollowers.current.has(sourceId), []);
   const prepareGridStickyFollower = useCallback<NonNullable<CanvasProps['prepareGridStickyFollower']>>((sourceId, areaId, savedText, observedRevision) => {
     const scope = gridAreaScope();
     const connection = socket.current;
@@ -21847,7 +21848,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}
           submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting && offered('sticky') ? appendSticky : undefined}
-          prepareGridStickyFollower={prepareGridStickyFollower}
+          awaitsGridFollower={awaitsGridFollower} prepareGridStickyFollower={prepareGridStickyFollower}
           workshopCreation={canvasCreation}
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}

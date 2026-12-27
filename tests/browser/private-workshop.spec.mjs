@@ -542,7 +542,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await unseen('toujours');
     // Un texte commun ne s’ouvre plus avant la fin.
     await open(known.id);
-    await expect(page.getByText('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Pendant le mode privé, ce texte est lu par tous. Pour écrire, ajoutez votre propre post-it.', { exact: true })).toBeVisible();
     await expect(editor).toHaveCount(0);
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
@@ -808,7 +808,7 @@ test('notes refused after a series, a removal or an undo are kept once, or not a
     // Une série demandée juste avant l’annonce : la fenêtre se ferme, les notes sont privées, une seule fois.
     await button(page, 'Plus d’outils').click();
     await page.getByRole('button', { name: /^Post-it en série/u }).click();
-    const dialog = page.getByRole('dialog', { name: 'Ajouter des notes en série', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Ajouter des post-it en série', exact: true });
     await dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Première\nSeconde');
     live.hold();
     await startRound(owner.page);

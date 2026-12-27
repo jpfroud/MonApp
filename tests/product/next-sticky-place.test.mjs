@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextStickyPlace } from '../../src/sticky-appearance.ts';
+import { followingNotes, nextStickyPlace } from '../../src/sticky-appearance.ts';
 
 const note = (id, x, y, rest = {}) => ({ id, type: 'sticky', x, y, w: 168, h: 168, ...rest });
 // Une colonne du modèle « Bilan d’équipe » : trois notes de front, une rangée libre dessous ; la colonne suivante à droite.
@@ -35,4 +35,16 @@ test('zone pleine, note hors de la zone ou sans zone : la suivante reste à droi
   assert.deepEqual(nextStickyPlace(row[1], scene), { x: 1232, y: 84 });
   const out = note('h', 560, 84);
   assert.deepEqual(nextStickyPlace(out, [area, out], area), { x: 752, y: 84 });
+});
+
+test('le post-it suivant se lit dans l’ordre de la grille, ou dans la rangée puis celle du dessous', () => {
+  const inside = notes => notes.map(note => ({ ...note, frameParentId: area.id }));
+  const lower = inside([note('i', 216, 276), note('h', 32, 276)]);
+  const all = [area, next, ...inside(row), ...lower, ...across];
+  const after = id => followingNotes(all.find(object => object.id === id), all, area).map(object => object.id);
+  assert.deepEqual(after('a'), ['b', 'c']);
+  assert.deepEqual(after('c'), ['h', 'i']);
+  assert.deepEqual(after('i'), []);
+  const grid = { ...area, gridArea: { version: 1, noteIds: ['c', 'a', 'manquante', 'b'] } };
+  assert.deepEqual(followingNotes(row[2], [grid, ...row], grid).map(object => object.id), ['a', 'b']);
 });
