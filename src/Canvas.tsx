@@ -230,14 +230,18 @@ const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 /** Une neige qui n’a pas pu se charger se redemande : à la fin d’une coupure, sinon après une demi-minute, cinq fois au plus. */
 const loadSnow = async (): Promise<typeof import('./snow/Snow')> => {
   for (let attempt = 1; ; attempt += 1) {
+    // Le réseau peut revenir pendant que cet essai échoue : le suivant part alors aussitôt.
+    let back = false;
+    const returned = () => { back = true; };
+    window.addEventListener('online', returned);
     try { return await import('./snow/Snow'); } catch {
       if (attempt > 5) return { default: () => null } as unknown as typeof import('./snow/Snow');
-      await new Promise<void>(resolve => {
+      if (!back) await new Promise<void>(resolve => {
         const again = () => { window.clearTimeout(timer); window.removeEventListener('online', again); resolve(); };
         const timer = window.setTimeout(again, 30_000);
         window.addEventListener('online', again);
       });
-    }
+    } finally { window.removeEventListener('online', returned); }
   }
 };
 const Snow = lazy(loadSnow);

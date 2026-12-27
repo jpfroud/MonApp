@@ -95,6 +95,10 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Relecture du second passage, agent neuf, sur `a01c70f6`.** Aucun bloquant, cinq importants. Corrigés : la suite d’une phrase était recueillie après les écouteurs du tableau, donc une lettre pouvait encore s’écrire dans l’objet choisi, elle l’est maintenant dans le premier écouteur ; lettre tenue avalée ; date choisie au calendrier après une frappe ; « Texte copié » affiché pour un texte pas encore copié. **Laissé** : hors ligne, je supprime puis j’annule, et quelqu’un retire l’objet entre-temps : il revient. Rien ne se perd. `board-document-merge:185`, rouge dû à D37 : corrigé. **Ces dernières corrections n’ont pas été relues.**
 
+**Grand passage à plusieurs, 388 fichiers, Chromium, code `db2253aa`** : 1 949 verts, 2 rouges. `board-document-merge:185`, ci-dessus. `snow:289` : le réseau revenait pendant que le chargement échouait, et la page manquait le signal ; corrigé dans la page, essai rouge avant.
+
+**Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
+
 **Reste.** Autre onglet du même compte : annuler ici une création efface ce qu’on y a ajouté là-bas. Verrou qu’on ne peut pas lever : il arrête aussi les annulations plus anciennes. Suppression faite hors ligne sur un objet changé entre-temps : elle part quand même. Vérification de la révision par le serveur lui-même : elle change le protocole, donc version suivante. Un tableau lourd à 1 Mbit/s et 120 vraies pages derrière une adresse : essayés en petit seulement. TM-005 et TM-071 ne parlent pas encore de la garde des réponses.
 
 **E7, pas fait.** Garder les textes privés d’un membre passé en lecture contredirait la décision du propriétaire du 22 décembre 2026 ([lot 07](07-mode-prive.md)) : il doit la changer lui-même.
