@@ -27,6 +27,7 @@ import { strokePieces } from '../drawing/stroke-cut';
 import { fitsOnCanvas } from '../../server/canvas-area.mjs';
 import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
 import { visitorEditLimit, type VisitorEdit } from './edits';
+import { areaContentSelection } from '../frame-layout';
 import { branchGesture, copyGesture, creatable, creationGesture, removalGesture, visitorCopy, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
 import { roomForText } from '../canvas-object-style';
@@ -239,14 +240,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
 
   /** Une zone emporte son contenu dans la copie, sauf ce qu’un rideau cache. */
   const withContent = (sources = selection) => {
-    const chosen = new Set(sources.map(({ id }) => id));
-    for (let grown = true; grown;) {
-      grown = false;
-      for (const { id, frameParentId } of objects) {
-        if (frameParentId && chosen.has(frameParentId) && !chosen.has(id)) grown = Boolean(chosen.add(id));
-      }
-    }
-    const whole = objects.filter(({ id }) => chosen.has(id));
+    const whole = areaContentSelection(objects, sources.map(({ id }) => id));
     const content = withoutCovered(whole, covered.hidden);
     return { content, partial: content.length < whole.length };
   };

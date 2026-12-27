@@ -8515,7 +8515,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Objets qu’une commande de sélection peut toucher, groupes et contenus compris. */
   const wholeObjects = (ids: readonly string[]) => {
     const objects = projectObjects(sync);
-    return frameContentSelection(objects, selectionWithGroups(objects, [...mindMapBranchIds(objects, ids)]).map(({ id }) => id));
+    return areaContentSelection(objects, selectionWithGroups(objects, [...mindMapBranchIds(objects, ids)]).map(({ id }) => id));
   };
   /** Une création en route va changer la sélection. */
   const selectionSettling = () => requestInFlight()
@@ -14416,7 +14416,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function createBreakoutCopies(sourceId: string, count: number) {
     if (!facilitating || !canEdit || status !== 'live') throw new Error(t('Seules les personnes qui animent le tableau préparent ces copies.'));
     const whole = projectObjects(sync);
-    const source = frameContentSelection(whole, [sourceId]);
+    const source = areaContentSelection(whole, [sourceId]);
     // Les groupes ne reçoivent pas ce que le plan masque dans la zone, sauf si c’est elle que l’on distribue.
     const covered = new Set(coveredSteps.hidden.has(sourceId) ? [] : source.flatMap(({ id }) => coveredSteps.hidden.has(id) ? [id] : []));
     const scene = withoutCovered(whole, covered);
@@ -14424,13 +14424,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const formatted = branch.some(object => sync.richTextFormats.has(object.id) || sync.richTextAttempt?.op.objectId === object.id
       || object.type === 'table' && sync.tableLayouts);
     const formats = formatted ? selectionWithTextFormats(branch, sync) : undefined;
-    const { objects: copies, frameIds, textFormats, tables } = buildBreakoutFrameCopies(scene, sourceId, count,
+    const { objects: copies, frameIds, textFormats, tables, gridAreas } = buildBreakoutFrameCopies(scene, sourceId, count,
       { textFormats: formats?.textFormats, tables: formats?.tables, shapeLabels: supportsShapeLabels(sync) });
     const names = new Map(copies.map(object => [object.id, object.text ?? t('Zone sans titre')]));
     const groups = frameIds.map(frameId => ({ frameId, name: names.get(frameId) ?? t('Zone sans titre') }));
     const operations = copies.map(object => newOperation({ kind: 'create', object }));
-    const richSelection: RichSelectionBatch | undefined = textFormats.length || tables ? {
-      kind: 'create', scene: { objects: copies, textFormats, ...(tables && { tables }) },
+    const richSelection: RichSelectionBatch | undefined = textFormats.length || tables || gridAreas ? {
+      kind: 'create', scene: { objects: copies, textFormats, ...(tables && { tables }), ...(gridAreas && { gridAreas }) },
     } : undefined;
     const packet = atomicBatchMessage(operations[0].id, operations, sync.draftScope, undefined, richSelection);
     if (new TextEncoder().encode(packet).byteLength > atomicLifecycleMessageLimit) {
@@ -14459,7 +14459,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const w = (area?.clientWidth ?? 0) / zoom;
     const h = (area?.clientHeight ?? 0) / zoom;
     const bounds = selectedArea ?? (frame ? frameBox(frame) : { x: x - w / 2, y: y - h / 2, w, h });
-    const { image } = await renderBoardPage(frame ? frameContentSelection(scene, [frame.id]) : scene, bounds);
+    const { image } = await renderBoardPage(frame ? areaContentSelection(scene, [frame.id]) : scene, bounds);
     signal.throwIfAborted();
     return image;
   }
@@ -14966,9 +14966,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
   const cutConfirmed = useQueued(commands, useCallback(() => {
     const selection = withMindMapBranches(getSelection());
-    if (selection.some(isGridArea)) void cutGridSelection(selection);
-    else void cutRichSelection(withTables(hasSelectedFrameContents(selection, sync) && areaGestures.current
-      ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection));
+    const whole = areaGestures.current && selection.some(object => object.type === 'frame')
+      ? areaContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
+    if (whole.some(isGridArea)) void cutGridSelection(selection);
+    else void cutRichSelection(withTables(whole));
   }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches, withTables]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
@@ -15962,7 +15963,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Ce qu’une sélection montre : le contenu de ses zones, sans ce qui est masqué ni ce qui dépasse des limites du tableau. */
   function selectionSubject(ids: readonly string[]): ExportSubject {
-    let selection = withoutCovered(frameContentSelection(unfoldedView.objects, ids), coveredSteps.hidden).filter(object => object.opacity !== 0);
+    let selection = withoutCovered(areaContentSelection(unfoldedView.objects, ids), coveredSteps.hidden).filter(object => object.opacity !== 0);
     let area: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> | undefined;
     if (declaredCanvasBounds && !showOutsideCanvas) {
       const limits = declaredCanvasBounds;
@@ -15995,7 +15996,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
     try {
       const output = captureVisualExport();
-      const frameObjects = withoutCovered(frameContentSelection(objects, [frame.id]), coveredSteps.hidden);
+      const frameObjects = withoutCovered(areaContentSelection(objects, [frame.id]), coveredSteps.hidden);
       const area = frameBox(frame);
       const textBackgrounds = output.textBackgroundsFor(frameObjects, area);
       const image = format === 'svg'
@@ -16025,7 +16026,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const chosen = selectionOnly ? getSelection() : [];
     if (selectionOnly && !chosen.length) return;
     const boardObjects = projectObjects(sync);
-    const content = selectionOnly ? withoutCovered(frameContentSelection(boardObjects, chosen.map(object => object.id)), coveredSteps.hidden)
+    const content = selectionOnly ? withoutCovered(areaContentSelection(boardObjects, chosen.map(object => object.id)), coveredSteps.hidden)
       .map(object => resolveCardMirror(object, shownCards)) : boardObjects;
     void downloadTextCsv(content, selectionOnly ? 'selection' : undefined);
   }
@@ -16254,7 +16255,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         };
         requireConfirmedFormats();
         const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, snapshot.sequence,
-          new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds));
+          new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds),
+          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])));
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
@@ -20943,7 +20945,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Le contenu d’une zone choisie compte avec elle ; ce qu’une étape masque ici ne compte pas. */
   function aiMenu() {
     if (!aiOffer || privateRoundActive || presenting || !selectedIds.length) return null;
-    const chosen = frameContentSelection(Array.from(sync.objects.values()), selectedIds).filter(({ id }) => !coveredSteps.hidden.has(id) && !linkedCopyIds.has(id));
+    const chosen = areaContentSelection(Array.from(sync.objects.values()), selectedIds).filter(({ id }) => !coveredSteps.hidden.has(id) && !linkedCopyIds.has(id));
     const rewritableIds = new Set(replaceableObjects(chosen, linkedCopyIds, sync.richTextFormats).map(({ id }) => id));
     const frameId = selectedIds.length === 1 && getProjectedObject(sync, selectedIds[0])?.type === 'frame' && rewritableIds.has(selectedIds[0]) ? selectedIds[0] : undefined;
     const node = selectedIds.length === 1 ? getProjectedObject(sync, selectedIds[0]) : undefined;
@@ -23926,7 +23928,7 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
 function PresentationFrameComments({ frameId, objects, comments, covered, writer }: {
   frameId: string; objects: ReadonlyMap<string, BoardObject>; comments: Comment[]; covered: boolean; writer?: PresentationCommentWriter;
 }) {
-  const anchors = new Set(frameContentSelection([...objects.values()], [frameId]).map(object => object.id));
+  const anchors = new Set(areaContentSelection([...objects.values()], [frameId]).map(object => object.id));
   const frame = objects.get(frameId);
   const roots: Comment[] = [];
   const children = new Map<string, Comment[]>();
