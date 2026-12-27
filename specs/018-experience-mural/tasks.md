@@ -215,7 +215,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T113 Un outil glissé depuis la barre juste après une création peut ne rien poser : `drag-from-toolbar.spec.mjs:74`, une fois sous WebKit, passe 52015774399. Trace : appui et geste reçus, aucun aperçu. Cause probable, non prouvée : le tableau reprend le curseur et annule le geste (`onBlur`, `src/use-placement-drag.ts`). 89 répétitions réussies, dont 25 avec un direct ralenti
 - [x] T112 [Lot 91](lots/91-version-1-0-1-gel.md) : geler, contrôler et préparer la 1.0.1
 - [x] T115 [Lot 93](lots/93-plusieurs-et-reseau-malmene.md) : plusieurs pages réelles sous un réseau malmené ; neuf défauts corrigés, dont des lettres perdues et une mise dehors à tort chez les visiteurs
-- [ ] T114 [Lot 92](lots/92-essai-au-hasard.md) : essai au hasard rejouable ; douze défauts corrigés, surtout de l’historique et des verrous. À pousser au dégel
+- [x] T114 [Lot 92](lots/92-essai-au-hasard.md) : essai au hasard rejouable ; douze défauts corrigés, surtout de l’historique et des verrous, pour la 1.0.2
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
 
 ## Clôture

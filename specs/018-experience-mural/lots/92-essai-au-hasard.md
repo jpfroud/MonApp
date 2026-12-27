@@ -2,7 +2,7 @@
 
 **But.** Demande du propriétaire, 26 décembre 2026 : « Si tu n’as plus rien à faire, continue à chercher et corriger des défauts ». La 1.0.0 figeait la page au clic droit sur un objet à place fractionnaire ; 8 700 parcours ne l’avaient pas vu, car ils n’emploient que des valeurs rondes.
 
-**État.** Commits locaux sur `11d85f8f`, la 1.0.1 gelée ; rien de poussé avant le dégel. Prévu pour la 1.0.2. Aucune passe de CI sur ces commits.
+**État.** Développé sur la 1.0.1, replacé sur le lot 93 pour la 1.0.2.
 
 ## L’essai
 
