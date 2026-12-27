@@ -409,7 +409,7 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);

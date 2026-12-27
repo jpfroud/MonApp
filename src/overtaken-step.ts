@@ -24,7 +24,7 @@ export const changedObject = (before: BoardObject, now: BoardObject, content = f
  * laissé. Seuls comptent les objets que quelqu’un d’autre a touchés : seul sur un tableau, tout s’annule comme avant.
  * Ce qu’une étape annonce au serveur est jugé par lui, avec un message plus précis : le texte par `expectedText`, la place par `expectedFrameLayout`.
  * Sans autre précision, celui-ci ne dit rien de la taille ; avec une (couleur, taille du texte…), il couvre tout le changement.
- * `arranged` : une grille range cet objet, et le déplace quand un voisin entre ou sort ; sa place ne compte pas.
+ * `arranged` : cet objet se range avec d’autres, qui le déplacent en entrant ou en sortant ; sa place ne compte pas.
  * « locked » : un verrou posé par quelqu’un d’autre arrête un changement ; l’étape reste, pour après. Le serveur refuse lui-même de retirer un objet verrouillé.
  */
 export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean, dressed: (id: string) => boolean = () => false,
