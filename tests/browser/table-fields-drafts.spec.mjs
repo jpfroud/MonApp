@@ -8,6 +8,8 @@ const tablePanel = page => page.getByRole('region', { name: 'Données du tableau
 const tableCells = panel => panel.getByRole('table', { name: 'Cellules du tableau', exact: true });
 const liveStatus = page => page.locator('#connection-status');
 
+/** L’écriture seule : une page rouverte dit en plus ce que son auteur voyait. */
+const written = ({ seen, ...message }) => message;
 async function pickFromOutline(page, name) {
   await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name, exact: typeof name === 'string' }).click();
@@ -221,7 +223,8 @@ async function verifyReplay({ page, context }, mode) {
   await expect.poll(() => storedDrafts(withoutCapability, draftKey)).toEqual({
     version: 1, records: [barrier, suffix], legacyIds: [],
   });
-  expect(guarded.sent).toEqual([earlier]);
+  expect(guarded.sent.map(written)).toEqual([written(earlier)]);
+  expect(guarded.sent[0].seen).toMatchObject({ own: true });
   expect(guarded.events).toEqual([]);
   expect(await snapshot()).toEqual(committed);
   expect(await readFields()).toEqual(fields);
@@ -239,11 +242,11 @@ async function verifyReplay({ page, context }, mode) {
   } else await expect(tableCells(recoveredGrid).getByRole('columnheader', { name: formula ? /^B\s*Formule$/u : /^B\s*Décimal$/u })).toBeVisible();
   await expect(tableCells(recoveredGrid).getByRole('textbox', { name: 'Cellule A2', exact: true })).toHaveValue(markers[1]);
   await expect.poll(() => replay.sent.map(({ op }) => op.id)).toEqual([barrier.id, suffix.id]);
-  expect(replay.sent[0]).toEqual(typed);
+  expect(written(replay.sent[0])).toEqual(written(typed));
   expect(replay.sent[1]).toMatchObject({ draftScope: scope, op: { objectId: after.id, patch: { text: markers[2] } } });
   expect(replay.sent[1].op).not.toHaveProperty('expectedTableFields');
   const previouslySentSuffix = first.sent.find(({ op }) => op.id === suffix.id);
-  if (previouslySentSuffix) expect(replay.sent[1]).toEqual(previouslySentSuffix);
+  if (previouslySentSuffix) expect(written(replay.sent[1])).toEqual(written(previouslySentSuffix));
 
   await expect.poll(() => [...guarded.acks, ...replay.acks].map(({ opId, revision }) => [opId, revision])).toEqual([
     [earlier.op.id, baseline.revision + 1],
