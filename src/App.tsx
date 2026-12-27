@@ -1698,6 +1698,20 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     go('home');
     setNotice(t('L’administration générale est réservée aux personnes désignées sur le serveur.'));
   }, [applicationRole, go, place.view]);
+  const sessionDoubts = useRef(0);
+  /** Une session renouvelée dans un autre onglet fait échouer une lecture partie avant : elle se relit. Finie, la connexion se propose. */
+  const doubtSession = useCallback(() => {
+    void request<{ user: User | null }>('/auth/me').then(({ user: current }) => {
+      if (current && sessionDoubts.current < 2) {
+        sessionDoubts.current += 1;
+        refreshOrganizations();
+        setLoadAttempt(value => value + 1);
+        return;
+      }
+      forgetAdminAddress();
+      onSessionEnded();
+    }).catch(error => { loadFailed.current = true; setError(errorText(error)); });
+  }, [onSessionEnded, refreshOrganizations]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1709,6 +1723,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         setPersonPages(personPage === true);
         setTemplatesOffered(templates === true);
         listed.current = true;
+        sessionDoubts.current = 0;
         if (loadFailed.current) { loadFailed.current = false; setError(''); }
         setBoards(boards);
         setCardAction(current => {
@@ -1723,7 +1738,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       .catch(error => {
         if (controller.signal.aborted) return;
         // Session fermée ailleurs ou expirée : « Réessayer » n’y changerait rien, la connexion se propose.
-        if (error instanceof ApiRequestError && error.status === 401) { onSessionEnded(); return; }
+        if (error instanceof ApiRequestError && error.status === 401) { doubtSession(); return; }
         if (error instanceof ApiRequestError && error.status === 403) {
           setBoards(null);
           if (listed.current) {
@@ -1745,9 +1760,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         setError(errorText(error));
       });
     return () => controller.abort();
-  }, [loadAttempt, user.id, onSessionEnded]);
+  }, [loadAttempt, user.id, doubtSession]);
   const spacesSignedOut = organizations.code === 'unauthorized';
-  useEffect(() => { if (spacesSignedOut) onSessionEnded(); }, [spacesSignedOut, onSessionEnded]);
+  useEffect(() => { if (spacesSignedOut) doubtSession(); }, [spacesSignedOut, doubtSession]);
   useEffect(() => {
     const refresh = () => { if (!document.hidden) setLoadAttempt(value => value + 1); };
     // Déconnexion dans une autre fenêtre : la liste relue une fois vide l’écran, sans attendre que la personne revienne ici.

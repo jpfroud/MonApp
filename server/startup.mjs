@@ -1,5 +1,7 @@
 /** Ce que la personne qui installe Canevif lit quand un réglage est faux : une phrase, pas une trace de programme. */
 
+import { errorName } from './error-name.mjs';
+
 const switches = ['CANEVIF_ACTIVITY_AUDIENCE', 'CANEVIF_AUDIENCE_QUIZ_RANKING', 'CANEVIF_BOARD_CALLS', 'CANEVIF_BOARD_NOTE_API',
   'CANEVIF_BOARD_RECORDING', 'CANEVIF_GENERAL_ACCESS_ACCOUNTS', 'CANEVIF_LIVE_BOARD_EMBEDS', 'CANEVIF_MIND_MAP_BRANCH_STYLES',
   'CANEVIF_SECURE_COOKIES', 'CANEVIF_VERSION_EMBEDS', 'CANEVIF_VISITOR_CONTRIBUTION', 'CANEVIF_VISITOR_HISTORY_V13_STYLES', 'CANEVIF_VISITOR_LINKS'];
@@ -22,11 +24,15 @@ const listening = {
 };
 
 /** Un refus prévu se lit seul, avec son code s’il en a un. Une panne du programme garde sa trace, utile à qui la corrige. */
-export function startupFailure(error) {
+export function startupFailure(error, port) {
   if (error?.syscall === 'listen' || error?.syscall === 'getaddrinfo') {
-    const reason = listening[error.code];
+    // À plusieurs pods, un second port s’ouvre avant celui des pages.
+    const reason = error.syscall === 'listen' && port !== undefined && error.port !== port
+      ? 'le port réservé aux autres pods ne s’ouvre pas. Vérifier CANEVIF_POD_PORT et CANEVIF_POD_IP.' : listening[error.code];
     if (reason) return `Canevif ne démarre pas : ${reason} (${error.code}, ${error.address ?? error.hostname ?? 'adresse par défaut'}${error.port === undefined ? '' : `:${error.port}`})`;
   }
+  // Le message d’une panne de la base cite sa requête : sa trace suffit.
+  if (error?.code === 'ERR_SQLITE_ERROR') return `Canevif ne démarre pas : ${errorName(error)}\n${error.stack.split('\n').filter(line => /^\s+at /u.test(line)).join('\n')}`;
   if (!(error instanceof Error) || error.constructor !== Error || error.syscall) return error;
   return `Canevif ne démarre pas : ${error.message}${typeof error.code === 'string' ? ` (${error.code})` : ''}`;
 }

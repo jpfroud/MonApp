@@ -246,7 +246,7 @@ test('a refused sign-in tells the operator why, without repeating what the provi
   assert.equal((await begin('Late', { ...claims, iat: past, exp: past + 60 })).location, '/?oidc=error');
   assert.deepEqual(said(), ['Canevif sign-in, login: OAUTH_JWT_TIMESTAMP_CHECK_FAILED']);
 
-  for (const [answer, reason] of [['access_denied', 'access_denied'], [`${email} <refusé>`, 'provider_error']]) {
+  for (const [answer, reason] of [['access_denied', 'access_denied'], ['Jean_Dupont', 'provider_error'], [`${email} <refusé>`, 'provider_error']]) {
     const { data, flow } = await call(login + 'start', undefined, {});
     const state = new URL(data.authorizationUrl).searchParams.get('state');
     assert.equal((await call(`${login}callback?${new URLSearchParams({ error: answer, error_description: email, state })}`, flow)).location, '/?oidc=error');

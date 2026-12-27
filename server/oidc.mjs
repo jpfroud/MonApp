@@ -17,10 +17,16 @@ const random = () => randomBytes(32).toString('base64url');
 const unavailable = () => new RequestError(503, 'oidc_unavailable', 'La connexion au fournisseur est indisponible.');
 const verificationUnavailable = () => new RequestError(403, 'oidc_verification_unavailable', 'La vérification de votre identité d’organisation n’a pas pu être confirmée.');
 const failureLocation = '/?oidc=error';
-/** Un code court et sûr : le fournisseur choisit certains de ces textes, et une adresse ou un jeton peut se trouver dans les autres. */
+/** Nos codes et ceux des bibliothèques. Les mots du fournisseur, qu’il choisit, ne passent que par la liste `answers`. */
 const reasonPattern = /^[A-Za-z][A-Za-z0-9_-]{0,59}$/u;
-const reasonOf = error => [error?.error, error?.cause?.error, error?.cause?.cause?.code, error?.cause?.code, error?.code, error?.name].find(value => typeof value === 'string' && reasonPattern.test(value)) ?? 'unknown';
+const reasonOf = error => {
+  const answered = [error?.error, error?.cause?.error].find(value => value !== undefined);
+  if (answered !== undefined) return answers.has(answered) ? answered : 'provider_error';
+  return [error?.cause?.cause?.code, error?.cause?.code, error?.code, error?.name].find(value => typeof value === 'string' && reasonPattern.test(value)) ?? 'unknown';
+};
 /** Pour la personne qui branche le fournisseur : l’écran, lui, ne dit rien de la cause. */
+const answers = new Set(['access_denied', 'account_selection_required', 'consent_required', 'interaction_required', 'invalid_client', 'invalid_grant', 'invalid_request',
+  'invalid_scope', 'login_required', 'server_error', 'temporarily_unavailable', 'unauthorized_client', 'unsupported_grant_type', 'unsupported_response_type']);
 const report = (step, reason) => console.error(`Canevif sign-in, ${step}:`, reason);
 const coded = (message, code) => Object.assign(new Error(message), { code });
 
@@ -352,7 +358,7 @@ export function createOidc(config, auth, store, state) {
       try {
         const codes = url.searchParams.getAll('code');
         const answered = url.searchParams.get('error');
-        if (answered !== null) return refused(reasonPattern.test(answered) ? answered : 'provider_error');
+        if (answered !== null) return refused(answers.has(answered) ? answered : 'provider_error');
         if (codes.length !== 1 || !codes[0] || url.searchParams.getAll('iss').length > 1) return refused('oidc_answer_invalid');
         const configured = await discovery();
         const incoming = new URL(url.search, redirectUri);
@@ -391,7 +397,8 @@ export function createOidc(config, auth, store, state) {
         }
         if (entry.mode === 'link') {
           const { hash, user } = entry.session;
-          if (!await finish() || !store.linkOidcIdentity(iss, sub, hash, user.id)) return refused('oidc_identity_already_linked');
+          if (!await finish()) return fail();
+          if (!store.linkOidcIdentity(iss, sub, hash, user.id)) return refused('oidc_link_refused');
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();

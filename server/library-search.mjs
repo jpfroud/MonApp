@@ -89,12 +89,22 @@ const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(
 const apart = text => fold(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
 const joined = text => fold(text).replaceAll('oe', 'œ').replaceAll('ae', 'æ');
 
+/** Mots dont l’autre graphie se cherche aussi ; au-delà, l’expression doublerait à chaque mot. */
+const spelledLimit = 4;
+
+/** Sans parenthèses, que la recherche de PostgreSQL ne lit pas : chaque choix de graphies fait une suite de AND, séparée par OR. */
 function matchExpression(terms) {
-  const words = spelled => spelled.map((term, index) => {
+  let choices = [[]];
+  let spelled = 0;
+  for (const term of terms) {
+    const spellings = [...new Set([fold(term), apart(term), joined(term)])];
+    const written = spellings.length > 1 && (spelled += 1) <= spelledLimit ? spellings : [term];
+    choices = choices.flatMap(words => written.map(word => [...words, word]));
+  }
+  return choices.map(words => words.map((word, index) => {
     const prefix = index === terms.length - 1 && acceptsPrefix(terms[index]) ? '*' : '';
-    return `"${term.replaceAll('"', '""')}"${prefix}`;
-  }).join(' AND ');
-  return terms.some(term => apart(term) !== joined(term)) ? [...new Set([terms, terms.map(apart), terms.map(joined)].map(words))].join(' OR ') : words(terms);
+    return `"${word.replaceAll('"', '""')}"${prefix}`;
+  }).join(' AND ')).join(' OR ');
 }
 
 function excerpt(text, terms) {

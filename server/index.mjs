@@ -4073,10 +4073,11 @@ export const forcedExit = 28_000;
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stopOnFormerSettings();
   try { await refuseFormerInstallation(); } catch (error) { console.error(error.message); process.exit(1); }
-  const failed = error => { console.error(startupFailure(error)); process.exit(1); };
+  let port;
+  const failed = error => { console.error(startupFailure(error, port)); process.exit(1); };
   process.once('uncaughtException', failed);
   for (const line of ignoredSwitches(process.env)) console.error(line);
-  const port = listeningPort(process.env.PORT);
+  port = listeningPort(process.env.PORT);
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('Canevif group calls: unavailable');
   const dbPath = configuredDatabase();

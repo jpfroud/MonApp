@@ -364,4 +364,9 @@ test('a ligature and its two letters find each other, in titles and contents', a
   assert.equal((await f.search(owner, 'noeud défaire')).data.results[0].excerpt, 'Nœud à défaire');
   for (const query of ['sœur', 'vitæ', 'soeu']) assert.deepEqual((await f.search(owner, query)).data.results.map(({ sourceId }) => sourceId), ['letters'], query);
   assert.deepEqual((await f.search(owner, 'choeur')).data.results, []);
+  // Chaque mot garde sa graphie : « ë » n’est pas une ligature, et un titre peut mêler les deux.
+  await f.board(owner, 'Vœux de Noël');
+  await f.board(owner, 'Œuvre et coeur mêlés');
+  assert.equal((await f.search(owner, 'voeux noël')).data.results[0].boardName, 'Vœux de Noël');
+  assert.equal((await f.search(owner, 'oeuvre cœur mêlés')).data.results[0].boardName, 'Œuvre et coeur mêlés');
 });
