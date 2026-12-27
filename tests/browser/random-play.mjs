@@ -274,7 +274,9 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     if (text !== undefined) transfer.setData('text/plain', text);
     if (html) transfer.setData('text/html', html);
     if (image) transfer.items.add(new File([Uint8Array.from(atob(image), sign => sign.charCodeAt(0))], 'image.png', { type: 'image/png' }));
-    (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: transfer });
+    (document.activeElement ?? document.body).dispatchEvent(event);
   }, data);
   const release = async () => { await press('Escape'); await press('Escape'); };
   const actions = {

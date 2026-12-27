@@ -11155,7 +11155,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       enqueueOperations(operations, false, {
         richSelection,
         accept: afterRevision => {
-          from(history => history.filter(candidate => candidate !== entry));
+          // Les étapes suivantes visent les copies, et depuis leur création.
+          const copies = new Map([...sources ?? []].map(([copy, source]) => [source, copy]));
+          from(history => {
+            const rest = history.filter(candidate => candidate !== entry);
+            return copies.size ? followPlacement(rest, [...copies.values()].map(id => ({ id })), { created: sync.createdRevisions, series: new Map() }, afterRevision ?? sync.revision, copies) : rest;
+          });
           if (direction === 'redo' || sync.historyOrder === order) {
             // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
             const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };

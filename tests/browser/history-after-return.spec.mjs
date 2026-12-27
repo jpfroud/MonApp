@@ -115,3 +115,24 @@ test('un post-it créé puis changé en forme se refait après avoir tout annul�
   for (const expected of [['sticky'], []]) { await press(page, 'Control+z'); await expect.poll(types).toEqual(expected); }
   for (const expected of [['sticky'], ['rect']]) { await press(page, 'Control+Shift+z', redoReady); await expect.poll(types).toEqual(expected); }
 });
+
+test('un lien collé puis agrandi se refait après avoir tout annulé', async ({ page }) => {
+  const { center, objects } = await boardWith(page, []);
+  const widths = async () => (await objects()).map(({ w }) => Math.round(w));
+  await page.mouse.move(...center);
+  await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'https://exemple.test/chemin');
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+    document.body.dispatchEvent(event);
+  });
+  await expect.poll(async () => (await widths()).length).toBe(1);
+  const [start] = await widths();
+  await undoReady(page);
+  await page.keyboard.press('Control+Alt+Shift+Equal');
+  await expect.poll(async () => (await widths())[0]).toBeGreaterThan(start);
+  const [wide] = await widths();
+  for (const expected of [[start], []]) { await press(page, 'Control+z'); await expect.poll(widths).toEqual(expected); }
+  for (const expected of [[start], [wide]]) { await press(page, 'Control+Shift+z', redoReady); await expect.poll(widths).toEqual(expected); }
+});
