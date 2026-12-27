@@ -205,6 +205,10 @@ test('un commentateur n’a que l’outil Commentaire et C l’arme aussitôt ; 
     await commenter.keyboard.press('Enter');
     await expect.poll(comments).toMatchObject([{ text: 'Je peux aider', objectId: note.id, authorName: 'Alex Bernard' }]);
 
+    // Le serveur l’a, la page l’apprend ensuite : sa bulle se ferme et la pastille prend le curseur.
+    await expect(bubble(commenter)).toHaveCount(0);
+    await expect(pins(commenter).first()).toBeFocused();
+
     // Au clavier seul : Entrée pose le commentaire au centre de la vue.
     await surface(commenter).press('c');
     await surface(commenter).press('Enter');
