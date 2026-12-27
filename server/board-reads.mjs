@@ -43,7 +43,7 @@ export const reads = {
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 
-const unauthorized = () => new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+const unauthorized = () => new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
 
 /** Le travail d’un poste : tout sur le même instantané. */
 export function readFor(store, _line, name, sessionHash, input) {

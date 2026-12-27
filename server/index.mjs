@@ -1262,7 +1262,7 @@ export function createCanevifServer({
     const reader = { response, ...member };
     /** Une limite a pu attendre la base : la session, contrôlée avant, se relit. Une personne déconnectée entre-temps n’obtient plus rien. */
     const signedIn = async limited => {
-      if (await limited && auth.requireSession(request).hash !== hash) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (await limited && auth.requireSession(request).hash !== hash) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
     };
     if (path === '/api/account/color-palette') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();

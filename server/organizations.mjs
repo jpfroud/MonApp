@@ -340,7 +340,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
 
   function createOrganization(userId, name, actorId) {
     if (statement.organizationCount.get(userId).count >= organizationLimit) {
-      throw limited('Tu as atteint la limite d’organisations que tu peux créer.');
+      throw limited('Vous avez atteint la limite d’organisations que vous pouvez créer.');
     }
     const id = randomUUID();
     statement.createOrganization.run(id, name);

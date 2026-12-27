@@ -55,7 +55,7 @@ const visits = {
   comment: (store, ...input) => store.visitorLinks.writeComment(...input),
 };
 function requireMember(store, { userId, sessionHash }) {
-  if (store.sessionInfo(sessionHash)?.user.id !== userId) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+  if (store.sessionInfo(sessionHash)?.user.id !== userId) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
 }
 /** Chaque travail est un appel synchrone du stockage. Une écriture ne sort pas de son tableau : ses droits se relisent dans sa transaction. */
 export const deskWork = {

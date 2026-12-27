@@ -22,4 +22,4 @@ export function commentDeleteVersion(params) {
 }
 
 export const deletedComment = () => new RequestError(409, 'comment_deleted', 'Ce commentaire a été supprimé.');
-export const changedComment = () => new RequestError(409, 'comment_changed', 'Ce commentaire a changé. Actualise-le puis réessaie.');
+export const changedComment = () => new RequestError(409, 'comment_changed', 'Ce commentaire a changé. Actualisez-le puis réessayez.');

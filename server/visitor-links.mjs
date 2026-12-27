@@ -294,7 +294,7 @@ export function visitorCookie(token, maxAgeSeconds) {
 
 const entersToContribute = sessionHash => sessionHash.startsWith(contributionSessionPrefix) || sessionHash.startsWith(organizationContributionPrefix);
 
-const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.'), { retryAfter: seconds });
+const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessayez dans une minute.'), { retryAfter: seconds });
 
 /**
  * `limits` : celles de tous les pods (shared-limits.mjs), sous ce nom. `reads` : lectures par minute et par adresse. Une salle entière de visiteurs

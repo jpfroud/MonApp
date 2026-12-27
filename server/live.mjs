@@ -1770,7 +1770,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (richCopyKind) {
       client.checkedOperations += Array.isArray(input.operations) ? input.operations.length : 1;
       if (client.checkedOperations > 2 * atomicOperationLimit) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
     }
     if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
@@ -1875,7 +1875,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
       renewCredit(client, Date.now());
       if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += operations.length;
       return [userId, content, id, ...more];
@@ -1997,7 +1997,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // The exact history cohort is only known from its durable receipts. Charge
       // the maximum group size against the existing atomic-write budget.
       if (client.atomicOperations + maximumTableCopies > atomicOperationLimit) {
-        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += maximumTableCopies;
     }
@@ -2427,7 +2427,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function requireCascadeCredit(client, operation) {
     renewCredit(client, Date.now());
     if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
-      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
     }
   }
   /**
@@ -2473,7 +2473,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     let departed;
     const depart = () => {
       departed = performance.now();
-      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       const given = args();
       client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];

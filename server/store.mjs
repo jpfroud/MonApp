@@ -1115,7 +1115,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireCurrentSession(userId, sessionHash, time) {
     const current = statement.currentSession.get(userId, sessionHash, time);
-    if (!current || !accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    if (!current || !accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
     return current;
   }
 
@@ -7370,7 +7370,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           rows = statement.otherSessions.all(userId, currentHash, time, limit + 1);
         } else {
           const position = statement.sessionByPublicId.get(userId, cursor, time);
-          if (!position) throw new RequestError(409, 'session_cursor_changed', 'Actualise la liste des sessions.');
+          if (!position) throw new RequestError(409, 'session_cursor_changed', 'Actualisez la liste des sessions.');
           rows = statement.olderSessions.all(userId, currentHash, time, position.expires_at, position.token_hash, limit + 1);
         }
         const sessions = rows.slice(0, limit).map((row) => sessionSummary(row, currentHash));
@@ -7408,7 +7408,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     draftKey(userId) {
-      if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
       const stored = statement.draftKey.get(userId);
       if (stored) return stored.draft_key;
       return transaction(() => {

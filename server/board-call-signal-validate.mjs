@@ -6,7 +6,7 @@ const messages = new Map([
   [400, 'La demande d’appel est invalide.'],
   [401, 'L’accès à l’appel est refusé.'],
   [403, 'L’accès à l’appel est refusé.'],
-  [429, 'Réessaie dans un instant.'],
+  [429, 'Réessayez dans un instant.'],
   [503, 'Le relais d’appel est indisponible.'],
 ]);
 

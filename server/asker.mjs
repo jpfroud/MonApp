@@ -15,7 +15,7 @@ const context = new AsyncLocalStorage();
 
 /** Ce que dit PostgreSQL quand la session ou le compte ne vaut plus. Rien n’a été écrit. */
 export const askerGone = 'canevif_asker_gone';
-export const goneError = () => Object.assign(new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.'), { settled: true });
+export const goneError = () => Object.assign(new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.'), { settled: true });
 
 /** Les demandes HTTP que sert le travail en cours. */
 const served = current => current?.requests ?? (current?.open ? [current] : []);

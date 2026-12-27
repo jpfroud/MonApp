@@ -171,7 +171,7 @@ export function createOidc(config, auth, store, state) {
   }
 
   function linkSessionRequired() {
-    return new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+    return new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
   }
 
   function verificationSession(request) {
@@ -182,7 +182,7 @@ export function createOidc(config, auth, store, state) {
   }
 
   function requireSignedOut(request) {
-    if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnecte-toi avant de changer de mode de connexion.');
+    if (auth.readSession(request)) throw new RequestError(409, 'oidc_already_signed_in', 'Déconnectez-vous avant de changer de mode de connexion.');
   }
 
   const service = {
@@ -254,7 +254,7 @@ export function createOidc(config, auth, store, state) {
       const begun = await flows.begin(handle, { mode, state, nonce, verifier, subject, startedAt: time,
         ...(session && { session: { hash: session.hash, user: { id: session.user.id } } }),
         ...(challenge && { identity: challenge.identity, accountId: challenge.accountId }) }, expiresAt);
-      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessaie plus tard.');
+      if (!begun) throw new RequestError(429, 'rate_limited', 'Trop de connexions sont en cours. Réessayez plus tard.');
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
     },

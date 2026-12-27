@@ -31,7 +31,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   /** Prend une place pour `who` et rend de quoi la rendre ; refuse sans rien mettre en file. */
   function reserve(who) {
     const count = waiting.get(who) ?? 0;
-    if (count >= mostWaiting) throw Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessaie dans une minute.'), { retryAfter: 1 });
+    if (count >= mostWaiting) throw Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessayez dans une minute.'), { retryAfter: 1 });
     waiting.set(who, count + 1);
     return () => {
       const left = waiting.get(who) - 1;
