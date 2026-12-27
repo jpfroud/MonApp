@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClassificationAudit } from '../board-classification';
 import { downloadFile } from '../board-files';
+import { errorText } from '../error-text';
 import { roomRoleLabels, type Room, type RoomRole } from '../home/home-data';
 import { ApiError, request } from '../home/workspace-api';
 import { getApiError } from '../model';
@@ -74,7 +75,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) setPage(null);
-      setError(failure instanceof Error ? failure.message : t('Le journal est indisponible.'));
+      setError(errorText(failure, t('Le journal est indisponible.')));
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
   }, [path, filters, accountId]);
 
