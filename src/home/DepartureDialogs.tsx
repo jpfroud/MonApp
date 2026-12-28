@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accountRequest, Feedback, useAction } from '../admin/shared';
 import { Dialog } from '../ui';
@@ -30,20 +31,21 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
   const description = useRef<HTMLTextAreaElement>(null);
   const described = room.description !== undefined;
   const action = useAction();
-  return <Dialog title={described ? t('Nom et description du salon') : t('Renommer le salon')} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
-    <form className="stack-form" onSubmit={event => {
+  const writing = useUnsavedWriting('');
+  return <Dialog writing={writing} title={described ? t('Nom et description du salon') : t('Renommer le salon')} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+    <form className="stack-form" onInput={described ? writing.watch : undefined} onSubmit={event => {
       event.preventDefault();
       const next = name.current?.value.trim();
       const text = described ? description.current?.value.trim().replace(/\s+/gu, ' ') ?? '' : undefined;
-      if (!next || (next === room.name && text === room.description)) { if (next) close(); return; }
+      if (!next || (next === room.name && text === room.description)) { if (next) { writing.done(); close(); } return; }
       void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { ...(next !== room.name && { name: next }), ...(text !== undefined && text !== room.description && { description: text }) }),
-        ({ space }) => { renamed(space); close(); });
+        ({ space }) => { writing.done(); renamed(space); close(); });
     }}>
-      <label>{t('Nom du salon')}<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      {described && <label>{t('Description (facultative)')}<textarea ref={description} rows={3} maxLength={300} defaultValue={room.description}
+      <label>{t('Nom du salon')}<input ref={name} readOnly={action.busy} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
+      {described && <label>{t('Description (facultative)')}<textarea ref={description} readOnly={action.busy} rows={3} maxLength={300} defaultValue={room.description}
         placeholder={t('À quoi sert ce salon ?')}/></label>}
       <Feedback error={action.error}/>
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={action.busy}>{action.busy ? t('Enregistrement…') : described ? t('Enregistrer') : t('Renommer')}</button></div>
     </form>
   </Dialog>;

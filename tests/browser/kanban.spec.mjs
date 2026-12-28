@@ -106,7 +106,8 @@ test('une échéance tapée chiffre par chiffre ne part qu’entière, et se vid
   expect(sent).toEqual([]);
   await due.blur();
   await expect.poll(stored).toBe('2027-12-31');
-  expect(sent).toEqual(['2027-12-31']);
+  // Firefox annonce parfois l’envoi à l’essai après que le serveur l’a enregistré.
+  await expect.poll(() => sent).toEqual(['2027-12-31']);
   await expect(due).toHaveValue('2027-12-31');
   // Une année à moitié tapée n’efface rien.
   if (browserName !== 'webkit') {

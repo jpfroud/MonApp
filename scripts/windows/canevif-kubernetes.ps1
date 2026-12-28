@@ -67,7 +67,9 @@ $fichierEtat = ''
 $portDonne = $PSBoundParameters.ContainsKey('Port')
 if ($PlusieursPods -and -not $portDonne) { $Port = 8445 }
 
-function Dire([string]$texte) { Write-Host $texte }
+# Une adresse de proxy peut porter un mot de passe (http://nom:secret@proxy), que docker recopie dans ses erreurs : rien ne s'affiche avant @.
+function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@' -replace '(^|[\s"''=])[^\s"''/@:=]+:(?!/)[^\s"''@]+@(?!sha256:)', '$1***@') }
+function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
 
 # Lance un programme et rend sa réponse. Un échec arrête le script, sauf avec -Tolerer. Aucun guillemet double dans un argument :
 # Windows PowerShell 5.1 et PowerShell 7 ne les transmettent pas de la même façon.
@@ -826,10 +828,10 @@ try {
     Dire "Administration générale confiée à : $(Kube @('-n', $espace, 'exec', "deployment/$(Famille-En-Place)", '-c', (Famille-En-Place), '--', 'node', 'server/manage-accounts.mjs', 'administrator', '--email', $Administrateur, '--add'))"
     Dire 'Recharger la page : « Administration générale » apparaît dans la colonne de gauche de l''accueil.'
   } else { Installer }
-} catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = $(if ($script:absent) { 3 } else { 1 }) } # 3 : rien à mettre à jour, voir mise-a-jour.ps1.
+} catch { [Console]::Error.WriteLine((Sans-Secret "ERREUR : $($_.Exception.Message)")); $code = $(if ($script:absent) { 3 } else { 1 }) } # 3 : rien à mettre à jour, voir mise-a-jour.ps1.
 finally { $env:DOCKER_CONTEXT = $contexteAvant; if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
 if ($suivante -and -not $code) {
   try { Installer-MiseAJour $suivante 'canevif-kubernetes.ps1' $script:optionsSuivantes; $code = $LASTEXITCODE }
-  catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }
+  catch { [Console]::Error.WriteLine((Sans-Secret "ERREUR : $($_.Exception.Message)")); $code = 1 }
 }
 exit $code

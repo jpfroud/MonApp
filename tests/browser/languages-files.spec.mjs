@@ -73,6 +73,8 @@ test('board import windows read in English', async ({ page }) => {
     }
     await look(page, title, dialog);
     await page.keyboard.press('Escape');
+    // Une source collée ne se jette pas sans demander.
+    if (title.endsWith('org chart')) await button(page.getByRole('dialog', { name: 'Close without saving?' }), 'Close without saving').click();
     await expect(dialog).toHaveCount(0);
   }
 });

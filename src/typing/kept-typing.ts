@@ -5,7 +5,7 @@ import type { TableCell } from '../table-style';
 import type { TypingPlace } from './typing-previews';
 
 /** Une saisie que la page précédente n’a pas pu finir. `base` : le texte de l’objet quand elle a commencé, inconnu pour une cellule. */
-export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell };
+export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell } & Pick<TypingPlace, 'format' | 'savedFormat'>;
 type KeptRecord = { id: string; userId: string; boardId: string; savedAt: number; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
 
 /** Assez pour rouvrir un onglet fermé par erreur ; au-delà, la saisie s’efface à la prochaine ouverture d’un tableau. */
@@ -67,9 +67,15 @@ const params = ({ id, userId, boardId, savedAt, iv }: Omit<KeptRecord, 'cipherte
 /** Gardiens de cette page. */
 const keepers = new Set<{ stop: (account: unknown) => void }>();
 const channelName = 'canevif-typing';
+/** Prévient cette page qu’un compte vient de se déconnecter volontairement, ici ou dans un autre onglet. */
+export function watchDepartures(left: (account: unknown) => void) {
+  if (!globalThis.BroadcastChannel) return () => {};
+  const channel = new BroadcastChannel(channelName);
+  channel.onmessage = ({ data }) => left(data);
+  return () => channel.close();
+}
 /** Déconnexion volontaire : plus aucune saisie de ce compte sur cet appareil, et ses autres onglets n’en gardent plus. */
 export async function forgetKeptTyping(userId: string) {
-  if (!available()) return;
   for (const keeper of keepers) keeper.stop(userId);
   if (globalThis.BroadcastChannel) {
     for (const name of [channelName, formerStorage.typing]) {
@@ -78,6 +84,7 @@ export async function forgetKeptTyping(userId: string) {
       channel.close();
     }
   }
+  if (!available()) return;
   const forget = (texts: IDBObjectStore, departures: IDBObjectStore) => {
     departures.put(Date.now(), userId);
     const request = texts.openCursor();
@@ -193,16 +200,17 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
 
   const keeper = {
     write(next: TypingPlace) {
-      const { objectId, text, base, cell } = next;
+      const { objectId, text, base, cell, format, savedFormat } = next;
       const { changed } = next;
       if (stopped || privateRound || !changed || !allowed(objectId)) {
         if (place) forget();
         return;
       }
       if (samePlace(place, next)) {
-        if (place?.text === text) return;
+        if (place?.text === text && JSON.stringify(place.format) === JSON.stringify(format)) return;
       } else if (place) forget();
-      place = { objectId, text, ...(base !== undefined && { base }), ...(cell && { cell }) };
+      place = { objectId, text, ...(base !== undefined && { base }), ...(cell && { cell }),
+        ...(format !== undefined && { format, savedFormat }) };
       if (!timer) timer = window.setTimeout(save, saveInterval);
     },
     finish() {

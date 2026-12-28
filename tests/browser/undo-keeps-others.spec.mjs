@@ -1,6 +1,7 @@
 // Annuler et rétablir ne touchent que ce que l’on a fait soi-même : ce qu’une autre personne a changé depuis reste, et la page le dit.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { everythingConfirmed } from './slow-support.mjs';
 import { grantByApi, openAtStartView, redoReady, registerByApi, showBoardOptionsGroup, showObjectProperties, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
@@ -141,9 +142,11 @@ test('annuler une création garde l’objet si une autre personne n’en a chang
   } finally { await context.close(); await f.close(); }
 });
 
-for (const [name, change, kept] of [
+for (const [name, change, kept, unanswered] of [
   ['verrouillé', { locked: true }, 'verrouillé cet objet'],
   ['agrandi', { w: 240, h: 240 }, 'changé cet objet'],
+  // Le serveur l’avait, mais la page n’a jamais reçu sa réponse : elle ne connaît l’objet que par ce qu’elle montre.
+  ['dont l’enregistrement est resté sans réponse, agrandi', { w: 240, h: 240 }, 'changé cet objet', true],
 ]) test(`un post-it ${name} par quelqu’un d’autre pendant ma coupure le reste quand j’annule`, async ({ page, browser, baseURL }) => {
   const live = await slowReceipts(page);
   const first = note(-380);
@@ -154,12 +157,19 @@ for (const [name, change, kept] of [
       await page.mouse.move(...f.at(from)); await page.mouse.down(); await page.mouse.move(...f.at(from + 60, 80), { steps: 5 }); await page.mouse.up();
       await expect.poll(async () => (await f.read())[0].x).not.toBe(first.x);
     } else {
-      await page.mouse.click(...f.at(from)); await page.keyboard.press('Control+d');
+      await page.mouse.click(...f.at(from));
+      if (unanswered) live.hold();
+      await page.keyboard.press('Control+d');
       await expect.poll(async () => (await f.read()).length).toBe(2);
+      // Sans quoi la réponse peut se perdre dans la coupure : c’est l’autre essai.
+      if (!unanswered) await everythingConfirmed(page);
     }
     const target = (await f.read()).at(-1);
     await live.down();
+    // La page doit avoir vu la coupure : sinon « En direct », plus bas, serait encore celui d’avant.
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
     await f.write({ kind: 'update', objectId: target.id, patch: change });
+    if (unanswered) live.resume();
     live.up();
     await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
     const before = await f.read();

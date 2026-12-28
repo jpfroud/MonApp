@@ -188,6 +188,8 @@ docker compose cp canevif:/var/lib/canevif/visitor-link-key ./sauvegardes/
 
 La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. `cp` la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. **Ce dossier contient tout**, adresses, empreintes de mots de passe et clé des liens visiteurs comprises : en limiter l’accès et le chiffrer. La dernière commande échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
 
+**Avant de restaurer, même pour changer seulement de machine** : la restauration ferme les sessions, les liens et séances de visite, les intégrations, les jetons d’API, les invitations et l’accès général par lien que contient la sauvegarde. Sans cela, ceux qui ont été retirés depuis se rouvriraient. Chacun se reconnecte, et **les liens, invitations et jetons encore utiles sont à recréer et à renvoyer** : prévenir les personnes. Les comptes, les tableaux et les personnes qui y ont déjà accès restent. La commande l’annonce en commençant et donne à la fin le nombre d’accès fermés par sorte.
+
 Restaurer, avec le nom donné par la sauvegarde :
 
 ```bash
@@ -197,7 +199,7 @@ docker compose stop canevif
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
 ```
 
-**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, liens visiteurs et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, mots de passe, identités associées et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
 
 ```bash
 docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
@@ -251,7 +253,7 @@ oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
   && oc logs "job/$copie"   # « Sauvegarde vérifiée : canevif-….dump »
 ```
 
-Restaurer se fait dans une base neuve, l’ancienne restant à côté :
+Restaurer se fait dans une base neuve, l’ancienne restant à côté. Les liens, invitations, jetons et sessions de la sauvegarde se ferment, comme avec Compose : prévenir d’abord les personnes.
 
 ```bash
 avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde restauration serait sinon refusée
@@ -261,8 +263,10 @@ avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde rest
 && oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump \
 && oc exec canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 -q -o /dev/null canevif_neuve -c 'SELECT 1 FROM public.cv_schema' \
+&& sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh > fermer.sql && [ -s fermer.sql ] \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire --single-transaction -At -f - canevif_neuve < fermer.sql \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --single-transaction -v avant="$avant" -f - postgres <<'ECHANGE' \
-&& echo "Restaurée. L’ancienne base est $avant."
+&& rm fermer.sql && echo "Restaurée. L’ancienne base est $avant."
 DROP DATABASE IF EXISTS canevif_neuve;
 CREATE DATABASE canevif_neuve OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
 NEUVE
@@ -274,7 +278,7 @@ SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles W
 ECHANGE
 ```
 
-Les deux bases ne s’échangent qu’une fois la nouvelle entière. **Sans « Restaurée », la base d’avant est toujours en place** : relancer Canevif la sert.
+Les deux bases ne s’échangent qu’une fois la nouvelle entière, ses sessions, visites, jetons et invitations fermés comme avec Compose ; leur nombre s’affiche. **Sans « Restaurée », la base d’avant est toujours en place** : relancer Canevif la sert.
 
 À un pod, l’init `schema` rend ses droits au service et refait les statistiques :
 

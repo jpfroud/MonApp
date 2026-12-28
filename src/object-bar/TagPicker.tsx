@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
 import type { BoardObject } from '../model';
@@ -38,6 +39,7 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   submit: () => void;
 }) {
   const { icon, text, color } = draft;
+  useUnsavedWriting(adds ? text : '', { brief: true });
   const submitLabel = adds ? t('Ajouter l’étiquette') : t('Enregistrer');
   const [picking, setPicking] = useState<'icon' | 'color'>();
   const field = useRef<HTMLInputElement>(null);

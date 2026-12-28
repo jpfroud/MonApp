@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import CommentMentionField from '../CommentMentionField';
 import type { Member } from '../model';
-import { unconfirmed, type CommentDraft } from './comment-drafts';
+import { newComment, ReturnedToAuthor, unconfirmed, type CommentDraft } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
 import { t } from '../i18n/text.ts';
 
@@ -22,9 +22,12 @@ export default function CommentForm({ name, comments, label, placeholder, member
 }) {
   const { drafts, notify, canEdit: allowBoard } = comments;
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(name)) ?? nothing;
-  /** Texte parti, montré jusqu’à la réponse. */
+  /** Texte parti. Une réponse laisse le champ ouvert à la suite ; la bulle d’un nouveau commentaire, qui va se fermer, le montre jusqu’à la réponse. */
   const [sent, setSent] = useState<CommentDraft>();
-  const { text, mentions } = sent ?? draft;
+  /** Entrée pendant cet envoi : le commentaire suivant part à son tour. */
+  const next = useRef(false);
+  const shown = name === newComment ? sent : undefined;
+  const { text, mentions } = shown ?? draft;
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const field = () => form.current?.querySelector('textarea');
@@ -40,14 +43,22 @@ export default function CommentForm({ name, comments, label, placeholder, member
     element.setSelectionRange(element.value.length, element.value.length);
   }, [focus]);
 
-  function change(next: Pick<CommentDraft, 'text' | 'mentions'>) {
-    drafts.set(name, { ...draft, ...next });
+  useEffect(() => {
+    if (sent || !next.current) return;
+    next.current = false;
+    form.current?.requestSubmit();
+  }, [sent]);
+
+  function change(changed: Pick<CommentDraft, 'text' | 'mentions'>) {
+    next.current = false;
+    drafts.set(name, { ...draft, ...changed });
     setError('');
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!text.trim() || sent) return;
+    if (!text.trim()) return;
+    if (sent) { next.current = true; return; }
     const available = new Set(members.map(member => member.userId));
     const valid = mentions.filter(mark => mark.userId ? available.has(mark.userId) : allowBoard);
     if (valid.length !== mentions.length) {
@@ -62,6 +73,8 @@ export default function CommentForm({ name, comments, label, placeholder, member
       const { activeElement } = document;
       if (activeElement === document.body || form.current?.contains(activeElement)) field()?.focus({ preventScroll: true });
     } catch (failure) {
+      next.current = false;
+      if (failure instanceof ReturnedToAuthor) return;
       const reason = failure instanceof Error ? failure.message : t('Le commentaire n’a pas pu être envoyé.');
       if (form.current && drafts.get(name)?.text === text) setError(reason);
       else notify(t('{reason} Le texte est gardé en brouillon.', { reason }));
@@ -77,8 +90,8 @@ export default function CommentForm({ name, comments, label, placeholder, member
   }
 
   return <form className="comment-form" ref={form} onSubmit={submit} onKeyDown={sendWithEnter}>
-    <CommentMentionField label={label} placeholder={placeholder} value={text} mentions={mentions} members={members} allowBoard={allowBoard} readOnly={Boolean(sent)}
-      onChange={(next, marks) => change({ text: next, mentions: marks })}/>
+    <CommentMentionField label={label} placeholder={placeholder} value={text} mentions={mentions} members={members} allowBoard={allowBoard} readOnly={Boolean(shown)}
+      onChange={(written, marks) => change({ text: written, mentions: marks })}/>
     <div className="comment-form__actions">
       {hint && <span>{hint}</span>}
       <button className="button button-primary" disabled={!text.trim() || Boolean(sent)}>{t('Envoyer')}</button>

@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { t } from './i18n/text.ts';
+import { WindowWriting, WritingWindow } from './unsaved-writing';
 import { personInitials } from './person-initials';
 
 export type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'shield' | 'lock' | 'unlock' | 'tag' | 'duplicate' | 'paste' | 'image' | 'archive';
@@ -85,9 +86,46 @@ function OpenFirst() {
   return <span ref={mark} hidden/>;
 }
 
-/** `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. `byButton` : seul un bouton la ferme, car son contenu serait perdu. */
-export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+/** Un champ rempli : un clic à côté de la fenêtre ne le jette pas. Une recherche ne compte pas. */
+const typedField = 'input:not([type=search], [type=radio], [type=checkbox], [readonly]), textarea:not([readonly])';
+
+/** L’enregistrement a changé pendant la saisie : la personne choisit, rien ne s’écrase tout seul. */
+export function ChangedElsewhere({ reload, keep }: { reload: () => void; keep: () => void }) {
+  return <div className="stack-form">
+    <p className="form-error" role="alert">{t('Ce texte a changé pendant votre saisie. Rien n’est encore enregistré.')}</p>
+    <button type="button" className="button button-secondary" onClick={reload}>{t('Reprendre le texte enregistré')}</button>
+    <button type="button" className="button button-secondary" onClick={keep}>{t('Garder ma saisie')}</button>
+  </div>;
+}
+
+/** Fermer jetterait une saisie : la personne choisit. Échap revient à la saisie. */
+export function DiscardQuestion({ keep, discard }: { keep: () => void; discard: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  return <Dialog title={t('Fermer sans enregistrer ?')} icon="edit" initialFocus={stay} onClose={keep}>
+    <p className="dialog-subtitle">{t('Ce que vous avez saisi n’est pas enregistré et sera perdu.')}</p>
+    <div className="dialog-actions">
+      <button type="button" className="button button-secondary" onClick={discard}>{t('Fermer sans enregistrer')}</button>
+      <button type="button" ref={stay} className="button button-primary" onClick={keep}>{t('Continuer la saisie')}</button>
+    </div>
+  </Dialog>;
+}
+
+/**
+ * `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. `byButton` : seul un bouton la ferme, car son contenu serait perdu.
+ * `writing` : la saisie du composant qui rend cette fenêtre.
+ * Une saisie déclarée par `useUnsavedWriting`, ou `unsaved`, fait poser la question avant toute fermeture.
+ */
+export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, unsaved = false, writing: outer, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; unsaved?: boolean; writing?: { join: (own: WindowWriting) => () => void }; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [writing] = useState(() => new WindowWriting());
+  useLayoutEffect(() => outer?.join(writing), [outer, writing]);
+  const [asking, setAsking] = useState(false);
+  /** Rouverte, la fenêtre passerait devant sa question : la question se rouvre après elle. */
+  const [raised, setRaised] = useState(0);
+  /** Un glisser commencé dans un champ et lâché dehors finit aussi par un clic sur le fond. */
+  const pressedBeside = useRef(false);
+  /** Champs touchés, avec leur valeur d’avant. */
+  const touched = useRef(new Map<HTMLInputElement | HTMLTextAreaElement, string>());
   // Une fenêtre peut s’ouvrir au-dessus d’une autre : chacune garde son titre.
   const titleId = useId();
   useLayoutEffect(() => {
@@ -104,14 +142,34 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
       });
     };
   }, [initialFocus, restoreFocus]);
-  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (dismissible && !byButton) onClose(); }}
+  const held = () => unsaved || writing.holds();
+  const leave = () => { if (held()) setAsking(true); else onClose(); };
+  const typed = () => [...touched.current].some(([field, before]) => field.isConnected && field.value !== before && field.value.trim());
+  function beside() {
+    if (!dismissible || guarded || byButton) return;
+    if (held()) setAsking(true);
+    else if (!typed()) onClose();
+  }
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (dismissible && !byButton) leave(); }}
     onKeyDown={byButton ? event => { if (event.key === 'Escape') event.preventDefault(); } : undefined}
-    onClose={byButton ? event => { if (event.target === event.currentTarget && event.currentTarget.isConnected && !event.currentTarget.open) event.currentTarget.showModal(); } : undefined}
-    onClick={event => { if (dismissible && !guarded && !byButton && event.target === event.currentTarget) onClose(); }}>
+    onClose={event => {
+      // Un second Échap ferme parfois la fenêtre sans rien demander à la page.
+      if (event.target !== event.currentTarget || !event.currentTarget.isConnected || event.currentTarget.open) return;
+      if (dismissible && !byButton && !held()) { onClose(); return; }
+      event.currentTarget.showModal();
+      setRaised(count => count + 1);
+      if (dismissible && !byButton) setAsking(true);
+    }}
+    onFocusCapture={({ target }) => { if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.matches(typedField) && !touched.current.has(target)) touched.current.set(target, target.value); }}
+    onPointerDownCapture={event => { pressedBeside.current = event.target === event.currentTarget; }}
+    onClick={event => { if (event.target === event.currentTarget && pressedBeside.current) beside(); }}>
     <OpenFirst/>
-    <div className="dialog-content">
-      <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id={titleId}>{title}</h2></div><IconButton icon="close" label={t('Fermer')} disabled={!dismissible} onClick={onClose}/></div>
-      {children}
-    </div>
+    <WritingWindow value={writing}>
+      <div className="dialog-content">
+        <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id={titleId}>{title}</h2></div><IconButton icon="close" label={t('Fermer')} disabled={!dismissible} onClick={leave}/></div>
+        {children}
+      </div>
+    </WritingWindow>
+    {asking && <DiscardQuestion key={raised} keep={() => setAsking(false)} discard={() => { writing.drop(); setAsking(false); onClose(); }}/>}
   </dialog>;
 }

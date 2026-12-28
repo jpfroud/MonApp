@@ -748,5 +748,18 @@
   "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. « Accès et réglages » permet de vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. You can add yourself in “Access and settings”.",
   "Si cela continue, contactez la personne qui gère Canevif.": "If this keeps happening, contact the person who manages Canevif.",
   "Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.": "If this keeps happening, contact the person who manages Canevif and give them this code: {code}.",
-  "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. Le propriétaire de l’espace peut vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. The workspace owner can add you."
+  "Vous gérez ce salon sans en être membre : ses tableaux ne vous sont pas montrés. Le propriétaire de l’espace peut vous y ajouter.": "You manage this room without being a member, so its boards aren’t shown to you. The workspace owner can add you.",
+  "Une identité d’organisation ({provider}) a été associée à votre compte le {date}. Si ce n’est pas vous, changez votre mot de passe et retirez-la.": "An organization identity ({provider}) was linked to your account on {date}. If this wasn’t you, change your password and remove it.",
+  "Voir mon compte": "View my account",
+  "C’est bien moi": "This was me",
+  "Identité retirée.": "Identity removed.",
+  "Retirer aussi l’identité d’organisation associée": "Also remove the linked organization identity",
+  "Conseillé si une autre personne a pu entrer dans votre compte. Vous pourrez l’associer de nouveau.": "Recommended if someone else may have accessed your account. You can link it again later.",
+  "Identité d’organisation associée": "Linked organization identity",
+  "associée le {date}": "linked on {date}",
+  "Elle ouvre votre compte sans mot de passe. Si vous ne la reconnaissez pas, retirez-la et changez votre mot de passe.": "It opens your account without a password. If you don’t recognize it, remove it and change your password.",
+  "Votre mot de passe, pour la retirer": "Your password, to remove it",
+  "Retirer cette identité": "Remove this identity",
+  "Un de vos espaces exige la connexion de l’organisation. Pour retirer cette identité, vérifiez-la d’abord depuis cet espace, puis revenez ici dans les cinq minutes. Si ce n’est pas la vôtre, prévenez la personne qui exploite Canevif.": "One of your workspaces requires the organization sign-in. To remove this identity, first verify it from that workspace, then come back here within five minutes. If it isn’t yours, tell the person who runs Canevif.",
+  "Vous possédez un espace qui exige cette identité : seule la personne qui exploite Canevif peut la retirer.": "You own a workspace that requires this identity: only the person who runs Canevif can remove it."
 }

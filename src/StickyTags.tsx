@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from './unsaved-writing';
 import { useState, type CSSProperties, type FormEvent, type RefObject } from 'react';
 import { newTagLength, type TagColors } from './board-tags';
 import { tagChipStyle } from './sticky-tag-badge';
@@ -23,6 +24,7 @@ export default function StickyTags({ tags, colors, limit = stickyTagLimit, canEd
   pending?: boolean;
 }) {
   const [input, setInput] = useState('');
+  useUnsavedWriting(input, { brief: true });
   const [choices, setChoices] = useState<string[] | null>(null);
   const full = tags.length >= limit;
   const assigned = new Set(tags.map(stickyTagKey));

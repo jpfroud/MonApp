@@ -41,6 +41,7 @@ export function prepareActiveHighlights(db) {
 
 export function createBoardTextHighlights(db) {
   const find = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 1');
+  const among = db.prepare('SELECT id FROM board_objects WHERE board_id = ? AND id IN (SELECT value FROM json_each(?)) AND deleted = 1');
   const save = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)
     ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`);
   const remove = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND id = ? AND id >= '${objectRow}' AND id < '${after(objectRow)}'`);
@@ -63,6 +64,8 @@ export function createBoardTextHighlights(db) {
       const saved = parse(find.get(boardId, objectRow + objectId));
       return saved?.generation === generation ? saved : undefined;
     },
+    /** Ceux de ces objets qui ont pu être surlignés, à relire un par un. */
+    among: (boardId, ids) => new Set(among.all(boardId, JSON.stringify(ids.map(id => objectRow + id))).map(({ id }) => id.slice(objectRow.length))),
     active: boardId => active.all(boardId).map(({ object_id: objectId, saved, text }) => ({ objectId, saved: JSON.parse(saved), text })),
     write(boardId, objectId, generation, marks, text, fresh = false) {
       const previous = fresh ? undefined : parse(find.get(boardId, objectRow + objectId));

@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { BoardCellTextFormat, BoardLabelTextFormat, BoardRichTextLabel } from '../server/board-rich-text.mjs';
 import type { TableFieldState } from '../server/table-field-data.mjs';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
-import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
+import { rebaseBoardRichTextDraft, type DraftEditHint } from './board-rich-text-draft';
 import { boardRichTextFontFamily } from './board-rich-text-fonts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList } from './board-rich-text-layout';
 import { changeBoardRichTextListWithKey, toggleBoardRichTextList } from './board-rich-text-list-edit';
@@ -77,6 +77,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
   const field = useRef<HTMLTextAreaElement>(null);
   const active = useRef<AbortController | null>(null);
   const composition = useRef<{ text: string; format: BoardLabelTextFormat | null } | null>(null);
+  const beforeInput = useRef<{ start: number; end: number }>(undefined);
   const [text, setText] = useState(anchor.expectedText);
   const [format, setFormat] = useState(anchor.expectedTextFormat);
   const [selection, setSelection] = useState<BoardRichTextSelection>();
@@ -95,8 +96,12 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
   }, [dirty, onDraftChange]);
 
   useLayoutEffect(() => {
-    field.current?.focus({ preventScroll: true });
-    return () => active.current?.abort();
+    const input = field.current!;
+    input.focus({ preventScroll: true });
+    // Entre deux mots identiques, seule la place du curseur dit lequel vient d’être retiré.
+    const remember = () => { if (!composition.current) beforeInput.current = { start: input.selectionStart, end: input.selectionEnd }; };
+    input.addEventListener('beforeinput', remember);
+    return () => { input.removeEventListener('beforeinput', remember); active.current?.abort(); };
   }, []);
 
   useLayoutEffect(() => {
@@ -121,8 +126,8 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
     return true;
   }
 
-  function resizeFormatting(next: string, before: { text: string; format: BoardLabelTextFormat | null }) {
-    const rebased = rebaseBoardRichTextDraft(before.text, next, before.format);
+  function resizeFormatting(next: string, before: { text: string; format: BoardLabelTextFormat | null }, hint?: DraftEditHint) {
+    const rebased = rebaseBoardRichTextDraft(before.text, next, before.format, hint);
     if (!rebased.ok) {
       setText(before.text);
       setFormat(before.format);
@@ -195,7 +200,8 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
       onChange={event => {
         const value = event.currentTarget.value;
         if (composition.current) setText(value);
-        else resizeFormatting(value, { text, format });
+        else resizeFormatting(value, { text, format }, beforeInput.current && { before: beforeInput.current, caret: event.currentTarget.selectionEnd });
+        beforeInput.current = undefined;
       }}/></label>
     {format && !composing && <div className="table-rich-cell-preview" aria-label={t('Aperçu de la cellule')}>
       <TableRichCellText text={text} format={format.label}/>

@@ -91,7 +91,8 @@ function compose(rest) {
     return finish(`Sauvegarde : ${name}`);
   }
   if (line.includes('restaurer.sh') && all.restaurationRatee) return finish('disque plein', 1);
-  if (line.includes('restaurer.sh')) { all.base = structuredClone(all.copies[command.at(-1)]); return finish('L’ancienne base : canevif_avant_20260101_000000'); }
+  if (line.includes('restaurer.sh')) { all.avant = all.base; all.base = structuredClone(all.copies[command.at(-1)]); return finish('L’ancienne base : canevif_avant_20260101_000000\nFermés : sessions : 2.'); }
+  if (line.includes('ALTER DATABASE canevif_avant_')) { all.base = all.avant; return finish(); }
   if (line.includes('count(*) FROM users')) return finish(all.comptes === undefined ? '2|5' : all.comptes, all.comptes === '' ? 1 : 0);
   if (line.includes('sum(writes)')) return finish(all.compteurMuet ? '' : String(all.base.ecrits.length));
   if (line.includes('DELETE FROM sessions')) { all.sessions = 0; return finish(); }

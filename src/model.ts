@@ -1,6 +1,7 @@
 import { serverText } from './i18n/text.ts';
 import type { MotionFrame } from './motions/object-motions';
 import type { MotionControl } from './motions/use-object-motions';
+import type { KeptText } from './typing/kept-typing';
 import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
@@ -41,6 +42,7 @@ import type { NativeTable } from '../server/board-native-tables.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
+import type { CellWordFormats } from './table-cells/cell-word-formats';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import type { ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -416,7 +418,7 @@ export type BoardOperation =
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedMindMapLink?: { observedRevision: number; parentId: string | null; label?: BoardObject['mindMapBranchLabel'] | null };
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
-      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
+      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState; /** Mots mis en forme des cellules, avant et après ce contenu. */ cellFormats?: CellWordFormats }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number; expectedText?: string | null };
 
 export type BoardRichTextOperation = {
@@ -626,7 +628,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; privateWrites?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; privateWrites?: true; seenWrites?: true; operationLists?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
@@ -703,8 +705,8 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'laser-clear'; ids: string[] }
   | { type: 'access-requests-changed' }
   | { type: 'organizations-changed' }
-  | { type: 'batch-error'; id: string; code: string; message: string }
-  | { type: 'error'; code: string; message: string; opId?: string };
+  | { type: 'batch-error'; id: string; code: string; message: string; objectIds?: string[] }
+  | { type: 'error'; code: string; message: string; opId?: string; objectIds?: string[] };
 
 export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'zoom' | 'focus' | 'center' | 'follow' | 'start';
@@ -808,12 +810,14 @@ export type CanvasPlacementSurface = {
   noteInCell: (tableId: string, cell: { row: number; column: number }) => void;
   /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
+  /** Un éditeur de texte est ouvert sur le canevas. */
+  writing: () => boolean;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /**
    * Rouvre cet objet à la saisie avec un texte gardé d’une page fermée. Faux s’il ne peut pas s’y écrire ; rien tant que le tableau n’est pas prêt.
    */
-  resumeText: (id: string, text: string) => boolean | undefined;
+  resumeText: (id: string, text: string, kept?: Pick<KeptText, 'format' | 'savedFormat'>) => boolean | undefined;
   /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
   moving: () => ReadonlySet<string>;
   /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
@@ -885,6 +889,8 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  /** Sans liaison : le suivant se pose sur l’appareil. */
+  appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
     BoardObject | undefined | Promise<BoardObject | undefined>;
   /** Tab a ouvert un post-it vide déjà là : une création restée sans réponse depuis cette note n’est plus à retrouver. */
@@ -994,6 +1000,10 @@ export interface CanvasProps {
   ownWrites?: OwnWrites;
   /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
   onSeparateOperations?: (operations: BoardOperation[]) => void;
+  /** Un pas au clavier va s’écrire, ou vient de l’être ; les pas d’une même flèche tenue portent le même numéro. */
+  onNudge?: (press: number | undefined) => void;
+  /** Un trait trop long pour un seul objet : ses morceaux forment un dessin, annulé d’un coup. */
+  onLongStroke?: (pieces: BoardObject[]) => boolean;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;

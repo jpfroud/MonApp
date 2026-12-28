@@ -46,6 +46,7 @@ import { stickyReactionCountsInput, stickyReactionCountsLimit, stickyReactionCou
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
+import { seenWritesInput } from './seen-writes.mjs';
 import { heldEditBatchType, heldEditInput } from './held-edit.mjs';
 import { strokeCutBatchType, strokeCutInput } from './stroke-cut.mjs';
 import { updateBatchLimit } from './turn-batch.mjs';
@@ -113,6 +114,8 @@ const durableBufferLimit = 8 * 1024 * 1024;
 const sharedLimit = 48 * 1024 * 1024;
 /** Attente la plus longue entre deux parts d’une révélation, quand une liaison lente n’a pas fini de recevoir. */
 const revealPauseMs = 250;
+/** Une révélation en compte des dizaines de parts : à chacune, tous ses auteurs reliraient leur manche. */
+const revealNewsMs = 500;
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
 
 function rejectUpgrade(socket, status, reason) {
@@ -147,7 +150,7 @@ export function publicOperation(operation) {
     return applied;
   }
   if (operation.expectedTableFields !== undefined) {
-    const { expectedText, expectedTableFields, patch, ...applied } = operation;
+    const { expectedText, expectedTableFields, cellFormats, patch, ...applied } = operation;
     return { ...applied, patch: tableObjectPatch(patch) };
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
@@ -264,7 +267,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -1290,8 +1293,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
-            const cells = features.cells && cellsById.get(entry.op.object?.id);
-            if (cells) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
+            const cells = features.cells && cellsById.get(entry.op.object?.id ?? entry.op.objectId);
+            if (cells !== undefined && cells !== false) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
             if (!features.shapeLabels && (shapeUpdates || objectFontShapes?.has(entry.op.objectId) || richTextShapeLabelTypes.includes(entry.op.object?.type))) return entry;
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
@@ -1416,9 +1419,22 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const [raw, binary] = waiting.shift();
       client.inboxBytes -= raw.length;
       receive(client, raw, binary);
-      if (client.inbox) { client.inbox = waiting; client.inboxBytes = waiting.reduce((total, [{ length }]) => total + length, 0); return; }
+      if (client.inbox) { client.inbox.push(...waiting); client.inboxBytes = client.inbox.reduce((total, [{ length }]) => total + length, 0); return; }
     }
     if (client.departing && !client.saving) detach(client, true, client.returns);
+  }
+  /** Reprend ce qui attend, sous le bail du tableau comme un message qui arrive. */
+  function resumeInbox(client) {
+    const read = () => { client.reading = false; readInbox(client); };
+    client.reading = true;
+    setImmediate(pods ? () => pods.guard(client.boardId, read) : read);
+  }
+  const readsOn = client => client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart;
+  /** Remet ce message en tête : il se rejoue quand le crédit de la page revient, et tout ce qui le suit attend derrière lui. */
+  function awaitCredit(client, raw) {
+    client.inbox = [[raw, false], ...client.inbox ?? []];
+    client.inboxBytes = client.inbox.reduce((total, [{ length }]) => total + length, 0);
+    client.creditTimer ??= setTimeout(() => { client.creditTimer = undefined; if (!client.closed && readsOn(client)) resumeInbox(client); }, 100).unref();
   }
   /** Une page fermée juste après ses dernières écritures : celles que le serveur a déjà reçues s’enregistrent d’abord, à leur rythme. */
   function leave(client, returns) {
@@ -1430,10 +1446,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.saving--;
     if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
     if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client, true, client.returns); });
-    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart) {
-      client.reading = true;
-      setImmediate(() => { client.reading = false; readInbox(client); });
-    }
+    if (readsOn(client)) resumeInbox(client);
     if (client.saving || !client.afterSave.length) return;
     const waiting = client.afterSave;
     client.afterSave = [];
@@ -1920,7 +1933,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
         } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
-        } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
+        } else if (textFormats || tableTextFormats) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats);
         else if (store.resetsShapeTextSize(client.boardId, operations)) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
         } else broadcastOperationBatch(client.room, commits);
@@ -1971,7 +1984,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       };
       const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
         ...(result.tableFields && { tableFields: result.tableFields }) };
-      if (result.settled && operation.kind === 'update' && result.textFormat !== undefined) {
+      if (result.settled && operation.kind === 'update' && (result.textFormat !== undefined || richCell)) {
         // Un texte mis en forme a changé de hauteur sous une grille : elle s’ajuste juste après lui.
         commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
         broadcastOperationBatch(client.room, result.settled);
@@ -2032,6 +2045,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
+      ...(expected && Array.isArray(error.objectIds) && { objectIds: error.objectIds }),
       ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
@@ -2130,13 +2144,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }, 'write', front);
   }
   function publishWrites(room, current, results, writeTime) {
-    for (const [index, { client, request: { operation, scope } }] of current.entries()) {
+    for (const [index, { client, request: { operation, scope, seen } }] of current.entries()) {
       const outcome = results[index];
       if (outcome.value?.alone) {
         // Rien n’a été écrit pour ce geste ni pour les suivants : il passe seul, à sa place, et les autres repartent après lui.
         if (room.writtenAlone.size >= 1000) room.writtenAlone.clear();
         room.writtenAlone.add(operation.objectId);
-        writeAlone(client, operation, scope, true);
+        writeAlone(client, operation, scope, true, seen);
         saved(client);
         return commitCanvasWrites(room, current.slice(index + 1), true);
       }
@@ -2163,13 +2177,50 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.writtenAlone.delete(operation.objectId);
     }
     const { boardId, session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
-    const request = { boardId, userId, sessionHash, operation, scope, principal };
+    const request = { boardId, userId, sessionHash, operation, scope, principal, seen: client.seenWrites };
     room.writes.push({ client, request });
     saving(client);
     waitingRooms.add(room);
     if (room.writes.length >= groupLimit()) pushWrites(room);
     else room.writeTimer ??= setTimeout(() => { room.writeTimer = undefined; pushWrites(room); }, 10).unref();
     return true;
+  }
+
+  /**
+   * Un geste sur beaucoup d’objets, en une fois : chaque écriture garde son reçu et son refus. Celle qui en entraînerait d’autres passe seule,
+   * à sa place (`publishWrites`). Entre deux listes, les écritures des autres passent.
+   */
+  function receiveOperationList(client, input, bytes, raw) {
+    requireEditor(client);
+    const scope = writeScope(client, identifier(input.draftScope));
+    const { room, boardId, seenWrites: seen } = client;
+    if (client.fromPrivateRound || Object.keys(input).length !== 3 || bytes > atomicUpdateMessageLimit
+      || !Array.isArray(input.ops) || !input.ops.length || input.ops.length > canvasCommitLimit) throw invalid('Liste de modifications invalide.');
+    const ids = input.ops.map(op => identifier(op?.id));
+    if (new Set(ids).size !== ids.length) throw invalid('Liste de modifications invalide.');
+    renewCredit(client, Date.now());
+    const refuse = (error, id) => sendOperationError(client, error, id);
+    // Refusée, elle repasserait après la suivante, peut-être déjà partie, et rendrait à ses objets leur état d’avant.
+    if (client.atomicOperations + ids.length > atomicOperationLimit) return awaitCredit(client, raw);
+    client.atomicOperations += ids.length;
+    const operations = input.ops.flatMap((op, index) => {
+      try {
+        const operation = operationInput(op);
+        if (operation.kind !== 'update' || Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText')) throw invalid('Cette modification ne passe pas dans une liste.');
+        return [knownView(client, operation)];
+      } catch (error) { refuse(error, ids[index]); return []; }
+    });
+    if (!operations.length) return;
+    if (room.privateRoundActive || room.sharedPresentation || room.breakoutSession) {
+      for (const operation of operations) writeAlone(client, operation, scope, false);
+      return;
+    }
+    const { session: { user: { id: userId }, hash: sessionHash }, ssoPrincipal: principal } = client;
+    // Ce qui attendait passe d’abord : la même personne a pu écrire ces objets juste avant.
+    pushWrites(room, true);
+    room.group = undefined;
+    for (const _ of operations) saving(client);
+    commitCanvasWrites(room, operations.map(operation => ({ client, request: { boardId, userId, sessionHash, operation, scope, principal, listed: true, seen } })));
   }
 
   function presentationCommentView(client, input, bytes) {
@@ -2312,12 +2363,22 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return clearLaser(client, time);
       }
       client.fromPrivateRound = false;
+      client.seenWrites = undefined;
       if (input.type === 'table-independent-copy' || input.type === 'table-independent-copy-group') {
         opId = identifier(input.command?.id);
         return receiveIndependentTableCopy(client, input, raw.length);
       }
       client.fromPrivateRound = input.privateRound === true;
       delete input.privateRound;
+      let bytes = raw.length;
+      if (input.seen !== undefined) {
+        if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
+        else if (typeof input.id === 'string') batchId = identifier(input.id);
+        bytes -= Buffer.byteLength(JSON.stringify(input.seen)) + 8; // Les limites portent sur l’écriture, pas sur ce que voyait son auteur.
+        client.seenWrites = seenWritesInput(input.seen);
+        delete input.seen;
+      }
+      if (input.type === 'op-list') return receiveOperationList(client, input, bytes, raw);
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
@@ -2328,7 +2389,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         batchId = identifier(input.id);
         if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
         if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
-        return receiveOperationBatch(client, input, raw.length, batchId, lifecycleKind, richCopyKind);
+        return receiveOperationBatch(client, input, bytes, batchId, lifecycleKind, richCopyKind);
       }
       const diagramMove = input.type === 'op-diagram-move';
       const documentMerge = input.type === 'op-document-merge';
@@ -2336,10 +2397,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCell = input.type === 'op-rich-cell';
       const textBackground = input.type === 'op-text-background';
       if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell && !textBackground) {
-        settleRoom(client.room);
-        if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
-        if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
-        throw invalid('Message inconnu.');
+        // Le type et le droit d’abord, puis sa place derrière les gestes déjà reçus.
+        const director = breakoutTypes.has(input.type) ? breakouts : sharedPresentationTypes.has(input.type) ? presentations : undefined;
+        if (!director) throw invalid('Message inconnu.');
+        director.admit(client, input, raw.length);
+        if (client.closed) return;
+        return inTurn(client, () => director.handle(client, input, raw.length, time));
       }
       if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
       if (diagramMove) {
@@ -2418,7 +2481,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (operation.expectedMindMapLink && (client.room.breakoutSession || client.room.sharedPresentation)) {
         throw new RequestError(409, 'mind_map_link_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer cette liaison.');
       }
-      if (queueCanvasWrite(client, operation, scope, raw.length)) return;
+      if (queueCanvasWrite(client, operation, scope, bytes)) return;
       applyAlone(client, operation, scope);
     } catch (error) {
       sendOperationError(client, error, opId, batchId);
@@ -2448,20 +2511,45 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     requireCascadeCredit(client, operation);
     writeAlone(client, operation, scope, false);
   }
+  /**
+   * Joue `work` à sa place derrière les gestes déjà reçus du tableau, une fois ceux-ci enregistrés et publiés. Le fil principal n’attend pas ;
+   * les messages suivants de cette connexion, si.
+   */
+  function inTurn(client, work) {
+    const { room, boardId } = client;
+    pushWrites(room, true);
+    if (!desks.parallel) return work();
+    room.group = undefined;
+    client.apart++;
+    saving(client);
+    if (!client.inbox) {
+      client.inbox = [];
+      client.inboxBytes = 0;
+    }
+    room.alone++;
+    desks.turn(boardId, () => {
+      room.alone--;
+      client.apart--;
+      try {
+        if (!client.closed && !client.accessRevoked && (!organizationSsoActive || leaseCurrent(client)) && client.session.expiresAt > Date.now()) work();
+      } catch (error) { sendOperationError(client, error); }
+      saved(client);
+    });
+  }
   /** `front` : à la place d’un envoi groupé qui vient de l’écarter, avant ce qui attend. */
-  function writeAlone(client, operation, scope, front) {
+  function writeAlone(client, operation, scope, front, seen) {
     writeApart(client, 'applyMemberOperation', () => {
       // Ce que les écritures précédentes ont déplacé est compté : un envoi en rafale ne passe pas avant son addition.
       requireCascadeCredit(client, operation);
       return [client.session.user.id, client.session.hash, operation, scope, client.ssoPrincipal];
-    }, result => publishSingleOperation(client, operation, result), { opId: operation.id, front });
+    }, result => publishSingleOperation(client, operation, result), { opId: operation.id, front, seen });
   }
 
   /**
    * Une écriture qui part seule, à sa place dans la file du tableau. Session et droits se relisent dans sa transaction. `args` rend ses
    * arguments au départ, ou lève un refus ; `publish` reçoit la réponse, avant tout ce que le fil principal écrit ensuite.
    */
-  function writeApart(client, method, args, publish, { opId, batchId, front = false }) {
+  function writeApart(client, method, args, publish, { opId, batchId, front = false, seen = front ? undefined : client.seenWrites }) {
     const { room, session } = client;
     const fromPrivateRound = !front && client.fromPrivateRound;
     if (!front) {
@@ -2480,7 +2568,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.writingSince = Date.now(); // Un tableau écrit un geste à la fois : jamais deux ensemble pour une même connexion.
       return [method, ...given];
     };
-    desks.run(client.boardId, fromPrivateRound ? 'privateCommand' : 'command', depart, (failure, result) => {
+    const job = seen ? 'seenCommand' : fromPrivateRound ? 'privateCommand' : 'command';
+    desks.run(client.boardId, job, () => seen ? [seen, fromPrivateRound, ...depart()] : depart(), (failure, result) => {
       room.alone--;
       client.apart--;
       // La page est partie et une autre a rouvert le tableau entre-temps : cette écriture se publie à ceux qui y sont.
@@ -3186,11 +3275,27 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
     },
     /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
-    async publishRevealPart(boardId, operations, authors) {
-      const room = rooms.get(boardId);
-      if (room) broadcastRevealed(room, operations);
-      // Leurs notes ne sont plus privées : ces personnes, et elles seules, relisent ce qui leur reste.
-      for (const author of authors) for (const client of room?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
+    /** Les parts d’une révélation. Leurs notes ne sont plus privées : leurs auteurs, et eux seuls, relisent ce qui leur reste, une fois par `revealNewsMs` au plus. */
+    revealNews(boardId) {
+      const awaited = new Set();
+      let next = 0;
+      const tell = () => {
+        for (const author of awaited) for (const client of rooms.get(boardId)?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
+        awaited.clear();
+        next = performance.now() + revealNewsMs;
+      };
+      return {
+        publish(operations, authors) {
+          const room = rooms.get(boardId);
+          if (room) broadcastRevealed(room, operations);
+          for (const author of authors) awaited.add(author);
+          if (performance.now() >= next) tell();
+        },
+        /** Finie, la manche s’annonce à tous ; interrompue, il reste des auteurs à prévenir. */
+        end() { if (awaited.size && rooms.get(boardId)?.privateRoundActive) tell(); },
+      };
+    },
+    async revealPause(boardId) {
       const limit = performance.now() + revealPauseMs;
       do await new Promise(resolve => setTimeout(resolve, 20));
       while (performance.now() < limit && [...rooms.get(boardId)?.clients ?? []].some(({ socket }) => socket.bufferedAmount > ephemeralBufferLimit));

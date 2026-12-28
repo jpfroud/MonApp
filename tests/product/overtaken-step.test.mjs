@@ -41,6 +41,7 @@ test('dans une grille, retirer un post-it que le rangement a déplacé reste pos
   assert.equal(judge({ ...note, x: 40 }, () => true), undefined);
   assert.equal(judge({ ...note, x: 40, text: 'b' }, () => true), 'changed');
   assert.equal(judge({ ...note, x: 40 }, ({ frameParentId }) => Boolean(frameParentId)), undefined);
+  assert.equal(judge({ ...note, x: 40, frameParentId: 'h' }, () => true), 'changed', 'rangé ailleurs par quelqu’un');
   assert.equal(judge({ ...note, x: 40, frameParentId: null }, ({ frameParentId }) => Boolean(frameParentId)), 'changed', 'sorti de la grille par quelqu’un');
 });
 

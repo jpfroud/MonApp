@@ -987,7 +987,10 @@ test('recovers an acknowledged-on-server edit once and waits for the draft key o
     await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeEnabled();
     await expect.poll(() => draftRecords(page, board.id, marker)).toEqual([]);
     expect(writes).toHaveLength(2);
-    expect(writes[1]).toEqual(writes[0]);
+    // Une page rouverte dit en plus ce que son auteur voyait ; l’écriture est la même.
+    const { seen, ...resent } = writes[1];
+    expect(resent).toEqual(writes[0]);
+    expect(seen).toMatchObject({ own: true });
     const persisted = await boardSnapshot(page, board.id);
     expect(persisted.revision).toBe(baseRevision + 1);
     expect(persisted.objects[0].text).toBe(marker);
@@ -1035,7 +1038,10 @@ test('replays an unsent arrangement as a single intact batch after reloading', a
   await expect(status).toContainText('En direct');
   await expect.poll(() => draftRecords(page, board.id, groupId)).toEqual([]);
   expect(writes).toHaveLength(2);
-  expect(writes[1]).toEqual(writes[0]);
+  // Une page rouverte dit en plus ce que son auteur voyait ; l’écriture est la même.
+  const { seen, ...resent } = writes[1];
+  expect(resent).toEqual(writes[0]);
+  expect(seen).toMatchObject({ own: true });
   const persisted = await boardSnapshot(page, board.id);
   expect(persisted.revision).toBe(baseRevision + 2);
   expect(persisted.objects.map(object => object.groupId)).toEqual([groupId, groupId]);

@@ -12,6 +12,8 @@ export interface DraftEntry {
   requiresRowRelations?: boolean;
   /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
   privateRound?: boolean;
+  /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écritures précédentes sur le même objet. Une page plus ancienne l’ignore. */
+  seen?: (readonly [id: string, revision: number, was: string | null, after: readonly string[] | null])[];
 }
 
 interface DraftRecord {
@@ -22,6 +24,8 @@ interface DraftRecord {
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
   quarantined?: boolean;
+  /** Page qui a écrit ce brouillon (tab-drafts.ts). */
+  tab?: string;
 }
 
 interface StoredDraft extends DraftRecord {
@@ -139,9 +143,12 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
     && current.iv.every((byte, index) => byte === record.iv[index]);
 }
 
+const isSeen = (value: unknown): value is NonNullable<DraftEntry['seen']>[number] => Array.isArray(value) && typeof value[0] === 'string' && Number.isSafeInteger(value[1]) && value[1] >= 0
+  && (value[2] === null || typeof value[2] === 'string') && (value[3] === null || Array.isArray(value[3]) && value[3].length > 0 && value[3].length <= 20 && value[3].every(id => typeof id === 'string'));
+
 function decodeEntry(raw: string, id: string): DraftEntry {
-  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown } = JSON.parse(raw);
-  const mark = value?.privateRound === true && { privateRound: true };
+  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; seen?: unknown } = JSON.parse(raw);
+  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
     throw new Error(t('Brouillon local invalide.'));
   }
@@ -242,13 +249,13 @@ export class BoardOutbox {
   private tail = Promise.resolve();
 
   private constructor(private userId: string, private boardId: string, private scope: string, private database: IDBDatabase,
-    private key: CryptoKey, private access?: ProtectedBoardLocalDataKey) {}
+    private key: CryptoKey, private access?: ProtectedBoardLocalDataKey, private tab?: string) {}
 
-  static async open(userId: string, boardId: string, scope: string, access?: ProtectedBoardLocalDataKey) {
+  static async open(userId: string, boardId: string, scope: string, access?: ProtectedBoardLocalDataKey, tab?: string) {
     access?.assertCurrent();
     const [database, key] = await Promise.all([openDatabase(), access?.key ?? draftKey(userId)]);
     access?.assertCurrent();
-    return new BoardOutbox(userId, boardId, scope, database, key, access);
+    return new BoardOutbox(userId, boardId, scope, database, key, access, tab);
   }
 
   private scopeFor(version: CipherVersion) {
@@ -286,12 +293,12 @@ export class BoardOutbox {
   private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
     this.access?.assertCurrent();
     const scope = this.scopeFor(version);
-    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound }) => {
+    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, seen }) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }) }));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(seen && { seen }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
-      return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext };
+      return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext, ...(this.tab && { tab: this.tab }) };
     }));
   }
 
@@ -356,13 +363,30 @@ export class BoardOutbox {
           const existing = drafts.getKey([this.userId, this.boardId, next.scope, next.id]);
           existing.onsuccess = () => {
             try { this.access?.assertCurrent(); } catch { return; }
-            if (existing.result === undefined) cursor.update({ ...next, sequence: old.sequence });
+            if (existing.result === undefined) cursor.update({ ...next, sequence: old.sequence, ...(old.tab && { tab: old.tab }) });
             else cursor.delete();
           };
         };
       }
     }, this.access);
     return unreadable;
+  }
+
+  /** File d’une page disparue : elle passe à celle-ci, qui la rend à relire. */
+  async take(tab: string) {
+    const taken = (await this.records(this.lanes())).filter(record => record.tab === tab && !record.quarantined);
+    if (!taken.length) return [];
+    await write(this.database, store => {
+      for (const record of taken) {
+        const request = store.openCursor(record.sequence);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor && sameStoredDraft(record, cursor.value as StoredDraft)) cursor.update({ ...record, tab: this.tab });
+        };
+      }
+    }, this.access);
+    const ids = new Set(taken.map(({ id }) => id));
+    return (await this.read()).entries.filter(({ id }) => ids.has(id));
   }
 
   async read() {

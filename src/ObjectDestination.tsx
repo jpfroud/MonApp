@@ -3,6 +3,7 @@ import { useContext, useState, type FormEvent, type MouseEvent, type RefObject }
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
 import { OpenLinkContext } from './links/open-link';
 import { completeWebAddress, siteOf } from './links/web-address.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 import { t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
 
@@ -29,7 +30,8 @@ export function ObjectDestinationLink({ url, objectId, selected }: { url?: strin
 export default function ObjectDestination({ url, editable, update, inputRef }: {
   url?: string | null;
   editable: boolean;
-  update: (url: string | null) => boolean;
+  /** `saved` : à appeler si l’adresse part plus tard, avant de refermer la fenêtre. */
+  update: (url: string | null, saved: () => void) => boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const current = normalizeObjectLink(url);
@@ -37,13 +39,14 @@ export default function ObjectDestination({ url, editable, update, inputRef }: {
   const [error, setError] = useState('');
   const text = draft?.text ?? current ?? '';
   const changed = draft && draft.base !== current;
+  const writing = useUnsavedWriting(draft && text.trim() !== (current ?? '') ? text : '');
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editable || !draft || changed) return;
     const next = completeWebAddress(text);
     if (!next) { setError(t('Saisissez une adresse HTTP ou HTTPS, par exemple exemple.fr/page.')); return; }
-    if (update(next)) { setDraft(null); setError(''); }
+    if (update(next, writing.done)) { writing.done(); setDraft(null); setError(''); }
   }
 
   if (!editable && !current) return null;
@@ -57,7 +60,7 @@ export default function ObjectDestination({ url, editable, update, inputRef }: {
       <div className="button-row">
         <button type="submit" className="button button-secondary" disabled={!draft || !text.trim() || Boolean(changed)}>{t('Enregistrer le lien')}</button>
         {current && <button type="button" className="text-button" disabled={Boolean(changed)} onClick={() => {
-          if (update(null)) { setDraft(null); setError(''); }
+          if (update(null, writing.done)) { writing.done(); setDraft(null); setError(''); }
         }}>{t('Retirer le lien')}</button>}
       </div>
     </form>}

@@ -662,6 +662,19 @@ test('la commande à coller vérifie, reconnaît l’installation en place, ou p
   rmSync(join(root, '1.0.1', 'coller.ps1'));
 });
 
+test('une adresse de proxy recopiée par docker s’affiche sans son mot de passe', () => {
+  for (const name of ['mise-a-jour.ps1', 'canevif.ps1', 'canevif-kubernetes.ps1']) {
+    const script = readFileSync(join(repository, 'scripts/windows', name), 'utf8');
+    const patterns = [.../function Sans-Secret.*$/mu.exec(script)[0].matchAll(/-replace '((?:[^']|'')+)', '\$1\*\*\*@'/gu)].map(([, pattern]) => new RegExp(pattern.replaceAll("''", "'").replace('(?i)', ''), 'giu'));
+    assert.equal(patterns.length, 2, name);
+    const shown = text => patterns.reduce((left, pattern) => left.replace(pattern, '$1***@'), text);
+    assert.equal(shown('parse "http://nom:a/b@c#d@proxy.test:8080": invalid port'), 'parse "http://***@proxy.test:8080": invalid port');
+    assert.equal(shown('HTTP_PROXY=nom:mot@proxy.test:8080'), 'HTTP_PROXY=***@proxy.test:8080');
+    for (const kept of ['https://localhost:8443', 'pull quay.io/a/b:1.0@sha256:abcd', 'https://ghcr.io/a@sha256:abcd', 'postgres:/sauvegardes/x']) assert.equal(shown(kept), kept);
+    assert.match(script, /Write-Host \(Sans-Secret \$texte\)/u, name);
+  }
+});
+
 test('le script livré : seuls hôtes permis, marque d’une version contrôlée, lecture en UTF-8', () => {
   const updater = readFileSync(join(repository, 'scripts/windows/mise-a-jour.ps1'), 'utf8');
   const allowed = new RegExp(/\$hotesPermis = '([^']+)'/u.exec(updater)[1], 'u');

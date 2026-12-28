@@ -79,7 +79,9 @@ $fichiers = @('compose.yaml', 'compose.https.yaml', 'kubernetes/base/postgres/ca
 # Ceux-ci viennent du script ou de Compose ; les autres réglages de la personne passent d'une version à l'autre.
 $reglagesDuScript = @('CANEVIF_HTTPS', 'CANEVIF_SECURE_COOKIES', 'CANEVIF_PUBLIC_ORIGIN', 'CANEVIF_TRUSTED_PROXY_IPS', 'CANEVIF_DB', 'CANEVIF_ROLLING', 'CANEVIF_BOARD_DESKS')
 
-function Dire([string]$texte) { Write-Host $texte }
+# Une adresse de proxy peut porter un mot de passe (http://nom:secret@proxy), que docker recopie dans ses erreurs : rien ne s'affiche avant @.
+function Sans-Secret([string]$texte) { return ($texte -replace '(?i)([a-z][a-z0-9+.-]*:/+)[^\s"'']*@(?!sha256:)', '$1***@' -replace '(^|[\s"''=])[^\s"''/@:=]+:(?!/)[^\s"''@]+@(?!sha256:)', '$1***@') }
+function Dire([string]$texte) { Write-Host (Sans-Secret $texte) }
 # La commande entière, à recopier telle quelle : le nom du script seul ne se lance pas dans PowerShell.
 function Commande([string]$options) { return "powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" $options" }
 
@@ -704,7 +706,7 @@ function Restaurer-Copie($etat) {
   # Un nom à elle : une archive du même nom, déjà dans le volume, n'est ni remplacée ni effacée.
   $archive = "restauration-$([Guid]::NewGuid().ToString('N')).dump"
   Dire "À LIRE : vos comptes et vos tableaux reviennent à la date de cette copie, $($trouvees[0].Name) (heure UTC). Ce qui a été fait depuis n'y sera pas."
-  Dire 'Un accès, un lien ou un jeton retiré depuis cette copie marchera de nouveau, et un mot de passe changé depuis reprend sa valeur d''avant : les relire ensuite.'
+  Dire 'Un droit retiré depuis cette copie revient, et un mot de passe changé depuis reprend sa valeur d''avant : les relire ensuite. Chacun se reconnectera, et les liens visiteurs, invitations et jetons seront à recréer.'
   Demander-Accord 'Taper OUI pour remettre cette copie'
   # D'ici à la fin, rien ne se remet tout seul : une coupure se finit par la même commande, que l'état nomme.
   $script:defaire = $null
@@ -722,8 +724,6 @@ function Restaurer-Copie($etat) {
     Ecrire-Etat $etat
     $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $archive)
     $change = $true
-    # Une session fermée depuis cette copie ne se rouvre pas.
-    Fermer-Sessions $cote
     Servir $cote
   } catch {
     $raison = $_.Exception.Message
@@ -734,7 +734,10 @@ function Restaurer-Copie($etat) {
       Dire 'Canevif ne démarre pas sur cette copie : la base d''avant revient…'
       try {
         Arreter-Canevif $cote
-        Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $deLaVeille) | Out-Null
+        # Par un échange de noms : rendue par restaurer.sh, elle perdrait ses liens et ses jetons d'aujourd'hui.
+        if ($reponse -notmatch '(canevif_avant_\d+_\d+)') { throw 'Le nom de la base d''avant est inconnu.' }
+        Compose $cote @('exec', '-T', 'postgres', 'psql', '--no-psqlrc', '-q', '-v', 'ON_ERROR_STOP=1', '--single-transaction', 'postgres',
+          '-c', "ALTER DATABASE canevif RENAME TO canevif_refusee_$((Get-Date).ToUniversalTime().ToString('yyyyMMdd_HHmmss'))", '-c', "ALTER DATABASE $($Matches[1]) RENAME TO canevif") | Out-Null
       } catch { throw "Ni la copie ni la base d'avant ne servent : Canevif est arrêté, et rien n'est effacé. $reponse Relancer -Restaurer avec le dossier « canevif-avant-restauration-… » le plus récent de $copies. $($_.Exception.Message) Au départ : $raison" }
     }
     Servir $cote
@@ -747,6 +750,7 @@ function Restaurer-Copie($etat) {
   Effacer-Archives $cote @($archive, $deLaVeille)
   $cle = Join-Path $lieu 'visitor-link-key'
   if (Test-Path -LiteralPath $cle -PathType Leaf) { Remettre-Cle $cote $cle }
+  if ($reponse -match '(?m)^(Fermés : .+)$') { Dire $Matches[1].Trim() }
   Dire "Copie remise. Canevif sert : $(Origine-De $cote)"
   if ($reponse -match '(canevif_avant_\d+_\d+)') { Dire "La base d'avant reste aussi dans PostgreSQL, sous le nom $($Matches[1])." }
 }
@@ -766,11 +770,12 @@ function Remettre-Copie([string]$cote, $etat) {
   Compose $cote ($demarrer + @('postgres')) | Out-Null
   # Un essai a pu servir un instant : sans preuve que personne n'a écrit, la personne choisit.
   if ($script:repris -or -not $etat.ecritures -or (Compter-Ecritures $cote) -ne $etat.ecritures) {
-    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise avant l'essai, peut la remplacer ; ce qui a été écrit depuis n'y sera pas."
+    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise avant l'essai, peut la remplacer ; ce qui a été écrit depuis n'y sera pas. Chacun se reconnectera, et les liens visiteurs, invitations et jetons seront à recréer."
     if ("$(Read-Host 'Taper OUI pour remettre cette copie')".Trim() -ne 'OUI') { throw 'La copie n''a pas été remise : Canevif reste arrêté.' }
   }
-  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace…'
+  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace. Ses sessions, liens visiteurs, invitations et jetons se ferment…'
   $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $etat.archive)
+  if ($reponse -match '(?m)^(Fermés : .+)$') { Dire $Matches[1].Trim() }
   if ($reponse -match '(canevif_avant_\d+_\d+)') { Dire "L'autre base reste dans PostgreSQL, sous le nom $($Matches[1])." }
 }
 

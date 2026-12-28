@@ -5,6 +5,7 @@ import { grantedRoles, isAddress, roleRights, typedAddresses, type GrantedRole }
 import { addressInviter, onlyThisAddress, type InvitedPerson as Person } from './invite-address';
 import type { InvitationHours, InvitationsState } from './invitations';
 import { plural, t } from '../i18n/text.ts';
+import { useUnsavedWriting } from '../unsaved-writing';
 
 const mostAddresses = 20;
 export const roleOptions = grantedRoles.map(role => <option key={role} value={role}>{roleRights[role]}</option>);
@@ -47,6 +48,8 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
   const query = workspace ? addresses.slice(addresses.lastIndexOf(',') + 1).trim() : '';
   const shown = query && people.query === query ? people.found : [];
   const current = Math.min(active, shown.length - 1);
+  // Une recherche de quelques lettres ne vaut pas une question ; des adresses ou un message, si.
+  useUnsavedWriting([addresses.includes('@') ? addresses : '', message ?? ''].filter(text => text.trim()).join('\n\n'));
   /** Les options n’apparaissent qu’avec une adresse : la fenêtre s’ouvre sur un seul champ. */
   const composing = addresses.trim() !== '' || busy;
 
