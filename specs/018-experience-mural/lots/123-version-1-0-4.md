@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 101 à 109, corriger, éprouver, puis geler la 1.0.4 avec la rigueur de la [1.0.3](100-version-1-0-3.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Relue et corrigée. Passe `52260902144` (`6251081a`) entièrement verte sous les trois moteurs, restauration par Docker Compose comprise ; les corrections qui suivent attendent la leur.
+**État.** Gelée sur `314df6d0`. Passe `52303374607` verte au second essai ; image `sha256:44755d03…`, essais réels réussis. Détail : [contrôles](../../../docs/operations/publication/controles.md).
 
 ## Relecture de l’ensemble
 
@@ -101,6 +101,12 @@ Ces correctifs ont été relus à part : aucun point bloquant, deux importants e
 | Délai médian, en suivi | 1,8 et 1,7 s | 1,7 et 1,7 s |
 
 Sur machine chargée, `slow-results` peut rougir sous WebKit à la pose d’une vidéo : l’essai retient la réponse plus de 8 secondes, et la page abandonne la commande en le disant.
+
+## Gel sur `314df6d0`
+
+- **Bancs** : 23 parties avec pannes, dont 11213 six fois, sans défaut. Au hasard, 14 parcours sur 15 ; 4604 est un texte importé avec une hauteur impossible, comme 4504, et la 1.0.3 donne le même résultat.
+- **Rouge WebKit du premier essai**, `dynamic-table:232` : case décochée à l’espace, puis frappe immédiate. La page croit la cellule changée par quelqu’un d’autre et garde le texte dans le champ. En rafale : 15 fois sur 72 en 1.0.4, 19 sur 72 en 1.0.3. **À corriger en 1.0.5.**
+- **Rouge serveur de la passe `52313397488`** (même code), `live-workshops`, « un curseur masqué s’est montré » : l’essai cherchait « 4321 » dans tout le journal, identifiants et dates compris. Mesuré : 0,3 % de faux rouge par passage ; le journal de la CI ne garde pas de quoi le voir dans ce passage précis. 660 redémarrages avec retards injectés : aucune place masquée reçue. Le code en cause est celui de la 1.0.3. L’essai lit maintenant la place écrite comme un nombre ; il rougit si l’on casse le masquage.
 
 ## Décisions prises en autonomie
 

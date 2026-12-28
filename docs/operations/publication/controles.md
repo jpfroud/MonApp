@@ -18,9 +18,17 @@
 
 **Image et ZIP de cette version**, construits par la [CI du dépôt](https://github.com/jpfroud/canevif/actions/runs/52313389692), joués sous Linux, avec PowerShell 7 et un Kubernetes jetable qui imite celui de Docker Desktop. L’adresse de GitHub y est remplacée par un serveur local : la page n’existait pas encore.
 
-@TABLE@
+| Essai, avec les vrais ZIP | Docker | Un pod | Plusieurs pods |
+|---|---|---|---|
+| Depuis la 1.0.3 : `-MettreAJour`, et ligne à coller | Réussis | Réussis | Réussis |
+| Depuis la 1.0.2 : `-MettreAJour` | Réussi | Réussi | Réussi |
+| Depuis la 1.0.2 : ligne à coller | Réussi | Pas rejoué | Pas rejoué |
+| Depuis la 1.0.0 : `-MettreAJour` | Réussi | Réussi | Pas rejoué |
+| Chaque fois : retour, nouvelle mise à jour, puis version suivante | Réussis | Réussis | Réussis |
+| Comptes, tableaux, jetons et liens visiteurs d’avant | Gardés | Gardés | Gardés |
+| Plus longue coupure | 21 à 24 secondes | 7 à 28 secondes | Aucune : 0,3 s d’attente au plus |
 
-- **Chacun se reconnecte une fois en HTTPS** : vu dans tous ces essais, avec Docker comme avec Kubernetes. À plusieurs pods, une seule fois ici ; deux sont possibles. Les scripts d’essai se reconnectent maintenant comme une personne, et comptent ces reconnexions.
+- **Chacun se reconnecte une fois en HTTPS** : vu dans tous ces essais, avec Docker comme avec Kubernetes. À plusieurs pods, une seule fois ici ; deux sont possibles. Les scripts d’essai se reconnectent maintenant comme une personne, et comptent ces reconnexions. Deux premiers essais à plusieurs pods avaient échoué sur ce seul point : le script se croyait encore connecté. Corrigé, puis rejoués.
 - **Page laissée ouverte pendant la mise à jour**, puis pendant le retour, entre les images de la 1.0.3 et de la 1.0.4 : elle demande de se reconnecter, puis reprend sans être rechargée. Les déplacements se voient chez l’autre personne.
 - **Page d’une version, serveur de l’autre**, dans les deux sens, et deux pods de versions différentes : ce qui est fait pendant l’arrêt s’enregistre, série privée de 60 post-it comprise. Fait sur un état un peu plus ancien du code.
 - **Clic droit**, avec la vraie image : la place qui figeait la 1.0.0 et d’autres tirées au sort. Aucune page figée.

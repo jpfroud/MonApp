@@ -27,7 +27,7 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 - **Restaurer une sauvegarde ferme maintenant les accès qu’elle contient** : sessions, liens visiteurs, jetons, intégrations et invitations. La commande l’annonce avant. Prévoir de recréer les liens utiles. `-Retour`, lui, garde les liens et les jetons.
 - **Depuis la 1.0.0 et les suivantes**, `-MettreAJour` marche aussi, dans le dossier de votre version, par exemple `Canevif\canevif-1.0.3`. Depuis une version d’avant, prendre la ligne ci-dessus.
 - **Le dépôt a changé de nom** : `jpfroud/canevif`. Les versions 1.0.0 à 1.0.2 cherchent encore l’ancien, et GitHub les redirige. Vu le 28 décembre 2026 [sur un vrai Windows](https://github.com/jpfroud/canevif/actions/runs/52250633130) : liste des versions lue, fichier téléchargé, rien d’installé. Si la mise à jour s’arrête, rien n’a changé chez vous : prendre la ligne ci-dessus.
-- **Un court arrêt** : environ 15 secondes avec Docker, 8 à 30 secondes à un pod. À plusieurs pods, le service continue.
+- **Un court arrêt** : 15 à 25 secondes avec Docker, 7 à 30 secondes à un pod. À plusieurs pods, le service continue.
 - **Il faut un processeur récent** : Intel Core depuis 2013, AMD depuis 2015 (x86-64-v3, avec AVX2). Le script le vérifie avant d’arrêter la version en place.
 - **Ne jamais supprimer** les volumes Docker `canevif-app_…`, ni l’espace Kubernetes `canevif` ou `canevif-pods` : vos données y sont.
 
@@ -64,7 +64,9 @@ Le guide donne les défauts connus et la taille d’installation mesurée.
 
 - **Parcours automatiques** dans le navigateur : 3 200 réussis avec Chromium, 3 160 avec Firefox, 3 162 avec WebKit. [Passe complète du commit](https://github.com/jpfroud/canevif/actions/runs/52303374607), verte au second essai : au premier, un parcours WebKit avait échoué, sur la case décochée des limites ci-dessus.
 - **Essais du serveur**, sur un vrai PostgreSQL : 4 080 réussis. Cinq écarts attendus : ils demandent ce que PostgreSQL n’a pas.
-@K8S@
+- **Mise à jour depuis la 1.0.3 et la 1.0.2**, avec leurs vrais ZIP, puis retour, puis nouvelle mise à jour : réussie avec Docker, Kubernetes à un pod et à plusieurs. Jetons et liens visiteurs marchent encore.
+- **Depuis la 1.0.0**, avec Docker et Kubernetes à un pod : données gardées, retour possible.
+- **À plusieurs pods, aucune demande refusée** pendant la mise à jour : 579 lectures et 117 écritures, 0,3 seconde d’attente au plus, et une reconnexion.
 - **Pages et serveurs de deux versions** : une page de la 1.0.3 devant un serveur 1.0.4, l’inverse, et un pod de chaque. Rien de perdu.
 - **À plusieurs, réseau malmené**, sur ce commit : 23 parties avec lenteurs, coupures, serveurs figés ou arrêtés. Aucune écriture perdue ni doublée. Les parties d’avant ont trouvé cinq défauts, corrigés et rejoués.
 - **120 personnes qui écrivent ensemble**, sur un état un peu plus ancien du code : 66 000 modifications, aucune perdue, délais semblables à ceux de la 1.0.3.
