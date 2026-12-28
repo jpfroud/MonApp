@@ -155,6 +155,11 @@ test('un texte refusé pendant que la page se recharge n’est pas perdu : la pa
   const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
   // La modification est à l’abri : la page peut partir sans rien demander.
   await expect.poll(() => page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  // Un vrai départ, dont la page suivante tarde à venir.
+  let asked = false;
+  await page.route('**/ailleurs', async route => { asked = true; await route.fulfill({ status: 204 }); });
+  await page.evaluate(() => { location.href = '/ailleurs'; });
+  await expect.poll(() => asked).toBe(true);
   // Le refus arrive entre cette demande et la page suivante.
   slow = false;
   for (const send of waiting.splice(0)) send();

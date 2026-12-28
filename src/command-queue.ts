@@ -62,8 +62,8 @@ export type OwnWrites = {
   changedByOthers: (objectId: string, since: number) => boolean;
   /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
   apply: (gesture: CanvasGesture) => void;
-  /** Rend à la personne un texte qui n’a pas pu être enregistré après une attente. */
-  returnText: (text: string, reason: DropReason) => void;
+  /** Rend à la personne un texte qui n’a pas pu être enregistré. `closing` : le champ où il s’écrivait se ferme à l’instant. */
+  returnText: (text: string, reason: DropReason, closing?: boolean) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */

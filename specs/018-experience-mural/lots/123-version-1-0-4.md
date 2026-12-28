@@ -89,6 +89,8 @@ Sur `d8863ba3`, les graines 3307, 3308 et 3402 sont vertes. Graines neuves : 360
 
 Sur `5c28e320`, 3604 est verte, ainsi que dix graines neuves : 3901 à 3905 et 3911 à 3915.
 
+Ces correctifs ont été relus à part : aucun point bloquant, deux importants et trois mineurs, tous repris. Un texte sans mise en forme attend maintenant dans la file commune dès le départ, sous un seul numéro. Une page qui s’en va ne retient que les refus qui rendent un texte, 4 secondes au plus.
+
 120 personnes qui écrivent ensemble sur 2 000 objets, deux essais par version, sur la même machine de quatre cœurs. Rien n’est perdu, et les deux versions se valent :
 
 | | 1.0.3 | 1.0.4 |

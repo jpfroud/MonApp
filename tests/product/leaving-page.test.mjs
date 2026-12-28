@@ -16,8 +16,14 @@ test('un refus reçu par une page qui s’en va attend, avec la suite ; il est r
     receive(true, 'refus');
     receive(false, 'b');
     assert.deepEqual(done, ['avant', 'a']);
-    now = 10_000;
-    mock.timers.tick(10_000);
+    // La personne était restée, puis s’en va de nouveau : l’attente repart.
+    now = 3000;
+    departure.leaves();
+    now = 4000;
+    mock.timers.tick(4000);
+    assert.deepEqual(done, ['avant', 'a']);
+    now = 7000;
+    mock.timers.tick(3000);
     assert.deepEqual(done, ['avant', 'a', 'refus', 'b']);
     receive(true, 'après');
     assert.equal(done.at(-1), 'après');

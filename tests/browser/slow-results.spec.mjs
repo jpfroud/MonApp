@@ -504,27 +504,35 @@ for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplac
   } finally { await peer.close(); }
 });
 
-for (const arrived of [true, false]) test(`liaison coupée pendant l’envoi d’un mot ${arrived ? 'déjà enregistré' : 'qui n’est pas arrivé'} : il est là au retour`, async ({ page }) => {
-  const { at, left, read, receipts, step, writes } = await openBoard(page);
-  const editor = page.locator('.canevif-canvas__editor');
-  receipts.hold();
-  await step('Shift+ArrowRight', [10, 0]);
-  await page.mouse.dblclick(...at(left.x + 70, left.y + 60));
-  await expect(editor).toBeFocused();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.type(' neuve');
-  // Le mot attend la réponse au déplacement, puis part ; la liaison tombe avant sa réponse.
-  await page.mouse.click(...at(-300, 300));
-  if (!arrived) receipts.lose('op-rich-text');
-  await expect.poll(() => { receipts.confirm(); return writes.some(({ type }) => type === 'op-rich-text'); }).toBe(true);
-  if (arrived) await expect.poll(async () => (await read()).find(object => object.id === left.id).text).toBe('Gauche neuve');
-  await receipts.down();
-  await expect(page.locator('#connection-status')).not.toContainText('En direct');
-  receipts.up();
-  await expect.poll(async () => (await read()).find(object => object.id === left.id).text, { timeout: 20_000 }).toBe('Gauche neuve');
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect(editor).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true })).toHaveCount(0);
+for (const arrived of [true, false]) test(`liaison coupée pendant l’envoi d’un mot ${arrived ? 'déjà enregistré, et complété par une autre personne' : 'qui n’est pas arrivé'} : il est là une fois au retour`, async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const { at, id, left, read, receipts, step, writes } = await openBoard(page, await registerByApi(guest, 'Bruno Collègue'));
+    const editor = page.locator('.canevif-canvas__editor');
+    receipts.hold();
+    await step('Shift+ArrowRight', [10, 0]);
+    await page.mouse.dblclick(...at(left.x + 70, left.y + 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' neuve');
+    // Le mot attend la réponse au déplacement, puis part ; la liaison tombe avant sa réponse.
+    await page.mouse.click(...at(-300, 300));
+    if (!arrived) receipts.lose('op');
+    await expect.poll(() => { receipts.confirm(); return writes.some(({ op }) => op?.patch?.text === 'Gauche neuve'); }).toBe(true);
+    if (arrived) await expect.poll(async () => (await read()).find(object => object.id === left.id).text).toBe('Gauche neuve');
+    await receipts.down();
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    if (arrived) await guest.goto('/');
+    if (arrived) await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { text: 'Gauche neuve Bruno' }, expectedText: 'Gauche neuve' });
+    receipts.up();
+    await expect.poll(async () => (await read()).find(object => object.id === left.id).text, { timeout: 20_000 }).toBe(arrived ? 'Gauche neuve Bruno' : 'Gauche neuve');
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await everythingConfirmed(page);
+    expect((await read()).find(object => object.id === left.id).text).toBe(arrived ? 'Gauche neuve Bruno' : 'Gauche neuve');
+    await expect(editor).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true })).toHaveCount(0);
+  } finally { await peer.close(); }
 });
 
 test('droit d’écrire retiré au milieu d’un mot : le mot entier revient', async ({ browser, page }) => {
