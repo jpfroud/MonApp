@@ -6,6 +6,8 @@ export interface AreaRemoval {
   /** Ce qui s’en va : une zone, un tableau, ou une ligne ou une colonne d’un tableau. */
   kind?: 'area' | 'table' | 'row' | 'column';
   title: string; count: number; mixed: boolean; uncovers?: boolean;
+  /** Ce qui partirait, au moment où la question se pose. */
+  known?: ReadonlySet<string>;
   /** Suite du choix quand la suppression ne porte pas sur la sélection. */
   run?: (content: 'keep' | 'remove') => void;
 }

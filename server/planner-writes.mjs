@@ -161,7 +161,9 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
         }
         return patch;
       };
-      steps.push([planner.zone.id, differs(planner.zone, plan.zone)]);
+      // Verrouillé, le cadre du planificateur garde sa place et sa largeur ; sa hauteur suit toujours ses cartes.
+      const { h, ...frame } = differs(planner.zone, plan.zone);
+      steps.push([planner.zone.id, { ...still(planner.zone, frame), ...(h !== undefined && { h }) }]);
       for (const { column, next } of plan.columns) {
         const { placements, carried } = layouts.get(column.id);
         const members = new Map(membersOf(column).map(member => [member.id, member]));

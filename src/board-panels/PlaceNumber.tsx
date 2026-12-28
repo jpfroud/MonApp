@@ -6,6 +6,8 @@ const shown = (value: number) => Math.round(value * 10) / 10;
 export function PlaceNumber({ label, value, min, readOnly, save }: { label: string; value: number; min?: number; readOnly?: boolean; save: (value: number) => void }) {
   const field = useRef<HTMLInputElement>(null);
   const last = useRef(String(shown(value)));
+  /** Déjà demandée par Entrée : quitter le champ ne la renvoie pas. */
+  const sent = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const input = field.current!, next = String(shown(value));
     if (input.value === last.current || document.activeElement !== input) {
@@ -14,9 +16,19 @@ export function PlaceNumber({ label, value, min, readOnly, save }: { label: stri
       if (whole) input.select();
     }
     last.current = next;
+    sent.current = undefined;
   }, [value]);
-  return <input ref={field} aria-label={label} type="number" defaultValue={shown(value)} min={min} step="any" readOnly={readOnly} onBlur={event => {
-    const next = event.target.valueAsNumber;
-    if (Number.isFinite(next) && next !== shown(value)) save(next);
-  }}/>;
+  /** Une valeur impossible ne reste pas affichée : le champ reprend celle de l’objet. */
+  function write(input: HTMLInputElement) {
+    const next = input.valueAsNumber;
+    if (readOnly || !Number.isFinite(next) || min !== undefined && next < min) input.value = String(shown(value));
+    else if (next !== shown(value) && input.value !== sent.current) { sent.current = input.value; save(next); }
+  }
+  return <input ref={field} aria-label={label} type="number" defaultValue={shown(value)} min={min} step="any" readOnly={readOnly} onBlur={event => write(event.currentTarget)}
+    onKeyDown={event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      write(event.currentTarget);
+      event.currentTarget.select();
+    }}/>;
 }

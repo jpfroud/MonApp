@@ -112,6 +112,7 @@ import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
 import { textChain } from './typing/text-chain';
+import { withZoneContents } from './zone-carry';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -13531,7 +13532,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (moves && areaGestures.current) {
         const areas = currentAreaScene();
         const places = new Map(operations.flatMap(operation => operation.kind === 'update' ? [[operation.objectId, operation.patch] as const] : []));
-        const carried = sync.tableContents ? carriedPlaces(areas, places) : places;
+        const zoned = withZoneContents(areas.objects, places);
+        const carried = sync.tableContents ? carriedPlaces(areas, zoned) : zoned;
         // Une zone rangée avec son contenu le garde : il se compare à la place où elle arrive.
         const arrived = [...carried.keys()].some(id => areas.objects.get(id)?.type === 'frame')
           ? currentAreaScene([...areas.objects.values()].map(object => ({ ...object, ...carried.get(object.id) }))) : areas;
@@ -15019,7 +15021,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content === 'keep') { if (removeAreasAlone(areas)) replaceSelection([]); return; }
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
-          mixed: removed.some(object => !areas.has(object.id)),
+          mixed: removed.some(object => !areas.has(object.id)), known: new Set(whole.map(object => object.id)),
           uncovers: facilitates() && removalUncoversComments(commentCache.current, scene, outlineCovers, new Set(whole.map(object => object.id))) });
         setDialog('area-removal');
         return;
@@ -15147,21 +15149,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const erasable = free.filter(stroke => !closed(stroke.frameParentId, (cuts?.get(stroke.id)?.length ?? 0) - 1));
     if (erasable.length < free.length) setNotice(t('Une zone verrouillée ou pleine garde ses traits entiers. Choisissez « Trait entier » pour les effacer.'));
     if (!erasable.length) return false;
+    const piecesOf = new Map<string, ReadonlySet<string>>();
     const operations = erasable.map(stroke => {
       const pieces = cuts?.get(stroke.id);
       if (!pieces?.length) return newOperation({ kind: 'delete', objectId: stroke.id });
       const cut = strokePieces(stroke, pieces, sketch.current?.ids.has(stroke.id) ? sketch.current.groupId : undefined);
       added.push(...cut.added);
+      piecesOf.set(stroke.id, new Set(cut.added.map(({ id }) => id)));
       return newOperation({ kind: 'update', objectId: stroke.id, patch: cut.kept });
     });
     // Sans reste, la gomme retire des traits comme une suppression ordinaire, même hors connexion.
     if (operations.every(({ kind }) => kind === 'delete')) return enqueueOperations(operations);
     if (!sync.strokeCuts || !canSendNow()) { setNotice(t('Reconnectez le tableau pour effacer une partie d’un trait.')); return false; }
     if (cursorChatPrivate.current) { setNotice(t('Pendant le mode privé, un trait ne se coupe pas. Choisissez « Trait entier » pour l’effacer.')); return false; }
+    // Les morceaux d’un dessin choisi restent choisis avec lui.
+    const chosen = selectionContext.current.selectedIds;
     return enqueueOperations([...operations, ...capGroups(added, scene).map(object => newOperation({ kind: 'create', object }))], true, { strokeCut: true, accept: () => {
+      const pieces = added.filter(({ id }) => chosen.some(source => piecesOf.get(source)?.has(id)));
+      if (pieces.length && selectionContext.current.selectedIds === chosen) replaceSelection([...chosen, ...pieces.map(({ id }) => id)]);
       if (sketch.current && operations.some(operation => sketch.current!.ids.has(operationObjectId(operation)))) for (const { id } of added) sketch.current.ids.add(id);
     } });
-  }, [canEdit, enqueueOperations, sync]);
+  }, [canEdit, enqueueOperations, replaceSelection, sync]);
 
   const workshopClipboard = useRef<{
     scope: string; epoch: number; round: number; sourceIds: string[]; observedRevision: number;
@@ -17754,6 +17762,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (selected.type === 'frame' && areaGestures.current && ['x', 'y', 'w', 'h'].some(field => Object.hasOwn(patch, field))) {
       return placeArea(selected, patch);
+    }
+    // Placé par ses coordonnées, un objet quitte sa zone ou entre dans une autre, comme au lâcher de la souris.
+    if (areaGestures.current && (patch.x !== undefined || patch.y !== undefined) && Object.keys(patch).every(field => field === 'x' || field === 'y')
+      && !isMindMapNode(selected) && !linkedCopyIds.has(selected.id)) {
+      const areas = currentAreaScene();
+      const places = new Map([[selected.id, patch]]);
+      const { parents } = placedMembers(areas, places);
+      if (parents.size) {
+        const updates = areaUpdates(areas.objects, parents, places);
+        if (!updates.ok) { setNotice(updates.error.message); return false; }
+        return enqueueOperations(updates.operations.map(newOperation), true, updates.operations.length > 1 ? { area: true } : undefined);
+      }
     }
     if (selected.type === 'frame' && (patch.x !== undefined || patch.y !== undefined) && hasSelectedFrameContents([selected], sync)) {
       const current = getProjectedObject(sync, selected.id);
@@ -23332,7 +23352,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}
       close={abandoned => { setDialog(null); focusBoardSurface(); if (abandoned) setNotice(t('Enregistrement abandonné.')); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
     {dialog === 'area-removal' && <AreaRemovalDialog removal={areaRemoval} onClose={() => { setDialog(null); focusBoardSurface(); }}
-      onRemove={content => { setDialog(null); if (areaRemoval.run) areaRemoval.run(content); else removeSelected(content); focusBoardSurface(); }}/>}
+      onRemove={content => { setDialog(null);
+        // Déposé pendant la question, un objet n’était pas dans ce que la personne a accepté de supprimer.
+        const { known } = areaRemoval;
+        if (content === 'remove' && known && areaContentSelection(projectObjects(sync), selectedIds).some(({ id }) => !known.has(id))) {
+          setNotice(t('Un objet vient d’arriver dans la zone. Vérifiez son contenu, puis recommencez.'));
+          focusBoardSurface();
+          return;
+        }
+        if (areaRemoval.run) areaRemoval.run(content); else removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
       choose={mode => applyExternalPaste(externalPaste, mode)}
