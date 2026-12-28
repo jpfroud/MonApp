@@ -14,7 +14,9 @@ const accessStatuses = [401, 403, 404, 410];
 function pinVisit(current: { current: string | undefined }, linkId: string) {
   if (current.current === linkId) return;
   current.current = linkId;
-  window.history.replaceState({ ...window.history.state, canevifVisitorLink: linkId }, '');
+  // La visite est ouverte : le lien gardé pour un retour ne la remplacera plus par la page d’entrée.
+  const { canevifReload: _kept, ...state } = window.history.state ?? {};
+  window.history.replaceState({ ...state, canevifVisitorLink: linkId }, '');
 }
 
 /** Capacités négociées : seule une lecture faite par la liaison en cours peut en retirer une. */

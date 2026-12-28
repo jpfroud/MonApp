@@ -3271,12 +3271,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
     /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
     renameAccount(userId, name, boardIds) {
+      const renamed = new Set();
       for (const client of connectedUsers.get(userId) ?? []) {
+        if (client.session.user.name !== name) renamed.add(client.room);
         client.session = { ...client.session, user: { ...client.session.user, name } };
         client.presence = { ...client.presence, name, changedAt: Date.now() };
         client.room.presenceDirty = true;
         send(client, JSON.stringify({ type: 'account-renamed', userId, name }));
       }
+      // Qui présente ou anime peut être parti un instant : sa place, gardée, porte aussi le nouveau nom.
+      for (const boardId of boardIds) if (rooms.has(boardId)) renamed.add(rooms.get(boardId));
+      for (const room of renamed) { presentations.renamed(room, userId, name); breakouts.renamed(room, userId, name); }
       for (const boardId of boardIds) if (rooms.has(boardId)) this.refreshMembers(boardId, { sceneUnchanged: true });
     },
     publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },

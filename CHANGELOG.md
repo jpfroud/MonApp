@@ -2,6 +2,27 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.6 · en préparation
+
+### Nouveau
+
+- **Salon** : « Archivés » montre vos tableaux archivés depuis ce salon et les rend. Sa tuile a le menu … de sa page.
+- **Recherche de l’accueil** : les résultats se resserrent sur un espace de travail ou sur un propriétaire. Changer d’espace garde la recherche.
+- **Nom d’un espace de travail** : il se change dans « Administration de l’espace », « Vue d’ensemble ».
+- **Inviter dans un espace** : plusieurs adresses à la fois, un lien pour chacune, à copier d’un coup ou à envoyer de votre messagerie.
+- **Visiteur en lecture** : « Demander à modifier », en haut du tableau, prévient le propriétaire.
+
+### Corrigé
+
+- **« Précédent » à l’accueil** revient à la page d’avant au lieu de quitter Canevif, et la liste reprend sa hauteur au retour d’un tableau.
+- **« Réessayer » après une étoile refusée** refait le geste.
+- **Lien visiteur ouvert avec un compte sans accès** : votre nom est déjà rempli, et la page ne vous envoie plus vers « Tableau introuvable ». « Précédent » n’annonce plus un lien expiré.
+- **Compte désactivé dans un espace** : la page d’un tableau introuvable le dit et permet de demander votre réactivation.
+- **Écrire au bord de l’écran ou sous un volet** : la vue glisse pour montrer ce que vous tapez.
+- **Bloc de texte vidé** : il disparaît au lieu de rester invisible, et « Annuler » le rend.
+- **Rechercher en mode privé** trouve aussi vos propres notes.
+- **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
+
 ## 1.0.5 · en préparation
 
 ### Nouveau

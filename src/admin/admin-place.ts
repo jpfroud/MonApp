@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { accountFromUrl, accountHref, type AccountSection } from '../account/account-place';
 import { applicationFromUrl, applicationHref, type ApplicationSection } from '../application/application-place';
 import type { HomeView } from '../home/home-data';
+import { forgetKeptPlace, keepPlace, keptPlace, samePlace } from '../home/home-history';
 import { t } from '../i18n/text.ts';
 
 /** Rubriques de la page Administration, dans l’ordre de sa colonne. */
@@ -29,12 +30,6 @@ export function adminFromUrl(): AdminPlace | null {
   return { organizationId, section: adminSections.find(({ id }) => id === fragment.get('rubrique'))?.id ?? 'apercu' };
 }
 
-function write(hash: string, replace = false) {
-  const url = new URL(window.location.href);
-  url.hash = hash;
-  if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
-}
-
 type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; /** Tableau dont la page « Personnes » est ouverte. */ boardId?: string; personId?: string };
 
 export const peopleHref = (boardId: string) => `#${new URLSearchParams({ personnes: boardId })}`;
@@ -60,12 +55,18 @@ export function pageFromUrl(): Partial<Place> & Pick<Place, 'view'> | null {
   const account = accountFromUrl();
   return account && (account === 'espaces' ? { view: 'spaces' } : { view: 'account', accountSection: account });
 }
-const pageHref = ({ view, organizationId, section, accountSection, applicationSection, boardId, personId }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
+export const pageHref = ({ view, organizationId, section, accountSection, applicationSection, boardId, personId }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
   : view === 'application' ? applicationHref(applicationSection) : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection)
     : view === 'people' && boardId ? peopleHref(boardId) : view === 'person' && personId ? personHref(personId) : '';
 
 /** Une adresse refusée est remplacée dans l’historique. */
-export function forgetAdminAddress() { if (pageFromUrl()) write('', true); }
+/** La page ouverte n’est plus à montrer : la suivante la remplace dans l’historique. */
+export function forgetAdminAddress() {
+  if (!pageFromUrl()) { forgetKeptPlace(); return; }
+  const url = new URL(window.location.href);
+  url.hash = '';
+  window.history.replaceState(null, '', url);
+}
 
 let held = '';
 export const addressHeld = () => held !== '';
@@ -80,26 +81,37 @@ export function useHeldAddress(saving: boolean) {
 }
 
 /**
- * Accorde l’adresse et la page ouverte. Quitter l’administration ou le compte par « Précédent » rend la page d’où l’on venait.
+ * Accorde l’adresse, l’historique et la page ouverte : « Précédent » rend la page d’où l’on venait, avec ou sans adresse à elle.
  * `refused` : l’espace que le serveur vient de refuser ; « Précédent » n’y ramène pas.
  */
-export function useAdminAddress<P extends Place>(place: P, go: (view: HomeView, change: Partial<P>) => void, refused = '') {
+export function useAdminAddress<P extends Place>(accountId: string, place: P, go: (view: HomeView, change: Partial<P>, back?: boolean) => void, refused = '') {
   const hash = pageHref(place);
-  const latest = useRef({ hash, go, refused });
-  latest.current = { hash, go, refused };
+  const latest = useRef({ accountId, place, hash, go, refused });
+  latest.current = { accountId, place, hash, go, refused };
+  const first = useRef(true);
   const origin = useRef<P | null>(null);
   useEffect(() => { if (!pageHref(place)) origin.current = place; }, [place]);
-  useEffect(() => { if (hash || pageFromUrl()) write(hash); }, [hash]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (hash || pageFromUrl()) url.hash = hash;
+    keepPlace(accountId, place, url.href, first.current);
+    first.current = false;
+  }, [accountId, hash, place]);
   useEffect(() => {
     function follow() {
+      const { accountId, place, hash, go, refused } = latest.current;
       if (held) {
-        if (window.location.href !== held) window.history.pushState(null, '', held);
+        if (window.location.href !== held || !samePlace(keptPlace<P>(accountId), place)) keepPlace(accountId, place, held, false);
         return;
       }
+      // La page d’un tableau remplace l’accueil : elle ne le fait pas changer de page au passage.
+      if (new URLSearchParams(window.location.search).has('board')) return;
       const target = pageFromUrl();
-      const { hash, go, refused } = latest.current;
+      const kept = keptPlace<P>(accountId);
       if (target?.organizationId && target.organizationId === refused) forgetAdminAddress();
-      else if (target) {
+      else if (kept && pageHref(kept) === (target ? pageHref(target) : '')) {
+        if (!samePlace(kept, place)) go(kept.view, kept, true);
+      } else if (target) {
         if (pageHref(target) !== hash) go(target.view, target as Partial<P>);
       } else if (hash) go(origin.current?.view ?? 'home', origin.current ?? {});
     }

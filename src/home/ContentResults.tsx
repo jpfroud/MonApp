@@ -15,34 +15,38 @@ export interface SearchResult {
 
 const kinds = { board: { label: t('Tableau'), Icon: FileText }, object: { label: t('Objet'), Icon: StickyNote }, comment: { label: t('Commentaire'), Icon: MessageSquareText } };
 
+/** Ce que la page resserre : un espace de travail, '' pour ce qui n’en a pas, un propriétaire ou tous les autres. */
+export type SearchFilter = { space?: string; owner?: string; except?: string };
+
 /** Textes et commentaires trouvés à l’intérieur des tableaux accessibles. */
-export default function ContentResults({ accountId, query, request, open }: {
-  accountId: string; query: string; request: ApiRequest; open: (result: SearchResult) => void;
+export default function ContentResults({ accountId, query, filter, request, open }: {
+  accountId: string; query: string; filter: SearchFilter; request: ApiRequest; open: (result: SearchResult) => void;
 }) {
-  const [reading, setReading] = useState<{ query: string; results?: SearchResult[]; error?: string }>();
+  const [reading, setReading] = useState<{ asked: string; results?: SearchResult[]; error?: string }>();
   const [attempt, setAttempt] = useState(0);
   const short = query.length < 2;
+  const asked = JSON.stringify({ query, ...filter });
   useEffect(() => {
     if (short) return;
     const controller = new AbortController();
-    setReading({ query });
-    void request<{ results: SearchResult[] }>('/search', 'POST', { query }, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
+    setReading({ asked });
+    void request<{ results: SearchResult[] }>('/search', 'POST', JSON.parse(asked), AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
       { 'X-Canevif-Account': accountId }).then(({ results }) => {
-      if (!controller.signal.aborted) setReading({ query, results });
+      if (!controller.signal.aborted) setReading({ asked, results });
     }).catch((failure: unknown) => {
-      if (!controller.signal.aborted) setReading({ query, error: failure instanceof Error && failure.name !== 'TimeoutError'
+      if (!controller.signal.aborted) setReading({ asked, error: failure instanceof Error && failure.name !== 'TimeoutError'
         ? failure.message : t('La recherche est indisponible. Réessayez.') });
     });
     return () => controller.abort();
-  }, [accountId, attempt, query, request, short]);
-  const { results, error } = reading?.query === query ? reading : {};
+  }, [accountId, asked, attempt, request, short]);
+  const { results, error } = reading?.asked === asked ? reading : {};
 
   return <section className="home-section library-content-search" aria-label={t('Dans les contenus')}>
     <h2>{t('Dans les contenus')}</h2>
     {short ? <p className="muted">{t('Écrivez au moins deux caractères pour chercher dans les contenus.')}</p>
       : error ? <p className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Réessayer')}</button></p>
         : !results ? <p className="muted" role="status">{t('Recherche en cours…')}</p>
-          : !results.length ? <p className="muted" role="status">{t('Aucun résultat dans les tableaux accessibles.')}</p>
+          : !results.length ? <p className="muted" role="status">{Object.keys(filter).length ? t('Aucun résultat avec ces filtres.') : t('Aucun résultat dans les tableaux accessibles.')}</p>
             : <ul className="library-content-results" aria-label={t('Résultats de recherche')}>{results.map(result => {
               const { label, Icon } = kinds[result.kind];
               return <li key={`${result.boardId}/${result.kind}/${result.sourceId}`}><button type="button" onClick={() => open(result)}>

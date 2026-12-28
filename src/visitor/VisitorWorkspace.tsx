@@ -79,6 +79,7 @@ import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
 import VisitorPresentation, { VisitorOwnPresentation } from './VisitorPresentation';
+import VisitorRequestDialog from './VisitorRequestDialog';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorSearch from './VisitorSearch';
 import VisitorShortcuts from './VisitorShortcuts';
@@ -89,7 +90,7 @@ import { t, tc } from '../i18n/text.ts';
 const visitorTables = { people: [] };
 
 type CanvasModule = typeof import('../Canvas');
-type Dialog = 'shortcuts' | 'name' | 'leave';
+type Dialog = 'shortcuts' | 'name' | 'leave' | 'request';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
@@ -680,6 +681,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           if (restoreFocus) menuButton.current?.focus({ preventScroll: true });
         }}/>}
         {!contributes && <span className="board-access-mode">{t('Lecture seule')}</span>}
+        {!contributes && <BarButton label={t('Demander à modifier')} text={compact ? undefined : t('Demander à modifier')} icon={<Pencil size={18} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('request')}/>}
         {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? t('Contribution en pause') : t('En direct') : t('Reconnexion…')}</div>}
         {contributes && <>
           <span className="board-bar__divider"/>
@@ -847,6 +849,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
     {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} comments={commentsNotes} close={() => setDialog(undefined)}/>}
     {dialog === 'leave' && <VisitorLeaveDialog saving={editing.saving} leave={leave} close={() => setDialog(undefined)}/>}
+    {dialog === 'request' && <VisitorRequestDialog boardId={snapshot.board.id} close={() => { setDialog(undefined); focusCanvas(); }}/>}
     {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
   </div>;
 }

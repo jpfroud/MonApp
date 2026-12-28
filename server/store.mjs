@@ -796,9 +796,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     throw error;
   }
 
-  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id,
+  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id, owned.name AS owner_name,
       k.label_id AS classification_label_id, automatic.base_label_id AS classification_floor_id, f.user_id IS NOT NULL AS favorite
-      FROM boards b JOIN board_members m ON b.id = m.board_id
+      FROM boards b JOIN board_members m ON b.id = m.board_id JOIN users owned ON owned.id = b.owner_id
       LEFT JOIN board_details d ON d.board_id = b.id
       LEFT JOIN board_appearance a ON a.board_id = b.id
       LEFT JOIN board_covers c ON c.board_id = b.id
@@ -3196,7 +3196,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
       // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
       const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
-      return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
+      return { ...boardSummary(row, label), favorite: Boolean(row.favorite), ownerName: row.owner_name,
         ...(author && { lastEditor: { id: author.id, name: author.name } }) };
     });
   }
@@ -7670,10 +7670,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
-    searchLibrary(userId, query, principal) {
+    searchLibrary(userId, query, principal, filter) {
       const shown = results => uncovered(userId, results);
-      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown, filter);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown, filter), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {

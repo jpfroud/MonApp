@@ -3007,6 +3007,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const approach = useCloseUp(edit?.object.id, {
     target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
   });
+  const writtenId = edit?.object.id;
+  // Une saisie ouverte au bord, ou en partie sous un volet, se montre : sinon on écrirait à l’aveugle.
+  useEffect(() => {
+    const object = writtenId ? objectsById.current.get(writtenId) : undefined;
+    if (!object || lineObject(object) || !initialViewEstablished.current) return;
+    const box = enclosingObjectBounds([object], objectsById.current);
+    if (!box) return;
+    const shown = shownArea();
+    // Plus grand que la vue, l’objet n’y tiendrait pas : on n’en demande qu’une bonne part.
+    revealBox({ x: box.x, y: box.y, w: box.width, h: box.height }, box.width <= shown.w && box.height <= shown.h);
+  }, [writtenId]);
 
   function makeImage(url: string) {
     return EMBEDDED_IMAGE.test(url) ? images.get(url, () => requestDraw()) : undefined;
@@ -8323,6 +8334,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const permissions = current.current.notePermissions;
     if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
+    // Un bloc de texte vidé ne laisserait qu’un objet invisible : il part, sauf si quelqu’un d’autre vient d’y écrire.
+    const emptied = save && object.type === 'text' && !value.trim() && current.current.canEdit && Boolean(current.current.onTextEmptied)
+      && (objectsById.current.get(object.id)?.text ?? '') === (object.text ?? '');
     if (save && rich && sameScope) {
       if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {
@@ -8335,7 +8349,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const needsRich = Boolean(afterSave || format || session.expectedFormat || current.current.richTextFormats?.has(object.id)
         // Sans mise en forme, le texte attend dans la file commune, qui survit à une coupure et ne l’envoie jamais sous deux numéros.
         || (shape || current.current.placePrivateNote) && current.current.ownWrites?.awaits(object.id));
-      if (richDraftChanged(active, rich) && needsRich) {
+      if (richDraftChanged(active, rich) && needsRich && !emptied) {
         const task = shape ? new AbortController() : undefined;
         if (task) shapeRichTextSave.current = task;
         updateRichEdit({ saving: true, error: undefined });
@@ -8372,7 +8386,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     updateEdit(null);
     requestDraw();
     if (!sameScope || !save) return;
-    if (fieldText(object) === value) { afterSave?.(); return; }
+    if (fieldText(object) === value && !emptied) { afterSave?.(); return; }
     const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     let waited = false;
     /** Ce qui ne peut pas s’enregistrer revient toujours à son auteur, par le brouillon de la page ou par la fenêtre du tableau. */
@@ -8399,6 +8413,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           return;
         }
       }
+      if (emptied && current.current.onTextEmptied?.(object.id)) { afterSave?.(); return; }
+      if (fieldText(object) === value) { afterSave?.(); return; }
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
       if (accepted === false) {
         giveBack('unable');

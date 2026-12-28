@@ -90,6 +90,8 @@ export interface BoardSummary {
   background?: BoardBackground;
   role: Role;
   ownerId: string;
+  /** Donné par la liste de l’accueil. */
+  ownerName?: string;
   createdAt: string;
   updatedAt: string;
   thumbnailColor?: string;
@@ -1078,6 +1080,8 @@ export interface CanvasProps {
   /** Boutons autour des nœuds de carte mentale. Absent : aucun. */
   mindMapTools?: MindMapToolsControl;
   onDeleteSelection?: () => void;
+  /** Un bloc de texte quitté vide : la page le retire. `false` : elle ne le peut pas, il reste. */
+  onTextEmptied?: (id: string) => boolean;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
   /** Double-clic sur une image sans lien : elle s’ouvre en grand, en lecture aussi. */

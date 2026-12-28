@@ -31,7 +31,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('La flèche à côté propose « Nouveau salon » et « Importer ». Un premier salon demande de créer d’abord une organisation.'),
         ] },
         { title: t('Retrouver'), lines: [
-          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.'),
+          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.'),
           t('« Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».'),
         ] },
         { title: t('Ranger'), lines: [
@@ -45,7 +45,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration de l’espace », « Membres », « Rejoindre l’espace ».'),
         ] },
         { title: t('Archiver ou quitter'), lines: [
-          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.'),
+          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.'),
           t('« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.'),
           t('Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.'),
         ] },
@@ -541,6 +541,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.'),
           t('Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».'),
           t('Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».'),
+          t('Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.'),
         ] },
         { title: t('Les droits'), lines: [
           t('Le propriétaire modifie, anime et gère les accès.'),

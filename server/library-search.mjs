@@ -2,7 +2,7 @@ import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { boardChartText, decodeBoardChart } from './board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from './board-document.mjs';
 import { prefixOf } from './former-name.mjs';
-import { invalid, requiredText, RequestError } from './validation.mjs';
+import { identifier, invalid, requiredText, RequestError } from './validation.mjs';
 
 const schemaVersion = 7;
 const resultLimit = 30;
@@ -72,6 +72,12 @@ function objectText(object) {
     // The board displays malformed legacy cells as plain text.
   }
   return text;
+}
+
+/** Ce que la page des résultats resserre : `space`, un espace de travail ou '' pour ce qui n’en a pas ; `owner`, une personne ; `except`, toutes les autres. */
+export function searchFilter({ space, owner, except }) {
+  return { ...(space !== undefined && { space: space === '' ? '' : identifier(space) }),
+    ...(owner !== undefined && { owner: identifier(owner) }), ...(except !== undefined && { except: identifier(except) }) };
 }
 
 export function searchTerms(query) {
@@ -213,9 +219,23 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     objectsInBoard: `${visibleObjects} AND o.board_id = ?`,
     comments: visibleComments,
     commentsInBoard: `${visibleComments} AND c.board_id = ?`,
-    search: searchQuery(),
-    ...(ssoScoped && { ssoSearch: searchQuery(` AND ${organizationSsoBoardVisibility('b.id', '?')}`) }),
   }).map(([key, sql]) => [key, db.prepare(sql)]));
+
+  const placed = 'EXISTS (SELECT 1 FROM organization_boards place WHERE place.board_id = b.id';
+  const searches = new Map();
+  /** Une requête par forme de filtre, préparée à son premier usage. */
+  function searchWith(filter, scoped) {
+    const { space, owner, except } = filter;
+    const key = [scoped, space && 'space', space === '' && 'none', owner && 'owner', except && 'except'].join();
+    if (!searches.has(key)) searches.set(key, db.prepare(searchQuery([
+      scoped && ` AND ${organizationSsoBoardVisibility('b.id', '?')}`,
+      space !== undefined && (space ? ` AND ${placed} AND place.organization_id = ?)` : ` AND NOT ${placed})`),
+      owner && ' AND b.owner_id = ?', except && ' AND b.owner_id <> ?',
+    ].filter(Boolean).join(''))));
+    return searches.get(key);
+  }
+  if (ssoScoped) searchWith({}, true);
+  searchWith({}, false);
 
   function setDocument(boardId, kind, sourceId, value) {
     const text = normalizedDocumentText(value);
@@ -352,13 +372,15 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    search(userId, query, allowedOrganizations = null, shown = results => results) {
+    search(userId, query, allowedOrganizations = null, shown = results => results, filter = {}) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
       const expression = matchExpression(terms);
       const account = { userId };
-      const read = limit => allowedOrganizations === null ? statement.search.all(account, expression, limit)
-        : statement.ssoSearch.all(account, expression, allowedOrganizations, limit);
+      const scoped = allowedOrganizations !== null;
+      const search = searchWith(filter, scoped);
+      const values = [...(scoped ? [allowedOrganizations] : []), ...[filter.space, filter.owner, filter.except].filter(Boolean)];
+      const read = limit => search.all(account, expression, ...values, limit);
       const keep = found => {
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
         return found.filter(row => kept.has(row));

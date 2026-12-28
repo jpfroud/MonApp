@@ -29,8 +29,9 @@ export function archiveQuery(params) {
   const rawLimit = params.get('limit');
   const limit = rawLimit === null ? defaultPageSize : Number(rawLimit);
   if (rawLimit !== null && (!/^\d{1,2}$/.test(rawLimit) || limit < 1 || limit > maxPageSize)) throw invalidPagination();
+  const room = params.has('room') && { spaceId: identifier(params.get('room')) };
   const rawCursor = params.get('cursor');
-  if (rawCursor === null) return { limit, cursor: null };
+  if (rawCursor === null) return { limit, cursor: null, ...room };
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(rawCursor)) throw invalidPagination();
   try {
     const decoded = JSON.parse(Buffer.from(rawCursor, 'base64url').toString('utf8'));
@@ -39,7 +40,7 @@ export function archiveQuery(params) {
     if (!Number.isSafeInteger(archivedAt) || archivedAt < 0) throw invalidPagination();
     const cursor = { archived_at: archivedAt, board_id: identifier(boardId) };
     if (encodeArchiveCursor(cursor) !== rawCursor) throw invalidPagination();
-    return { limit, cursor };
+    return { limit, cursor, ...room };
   } catch {
     throw invalidPagination();
   }
@@ -57,20 +58,23 @@ export function createBoardArchive(db, transaction, now, ssoVisibilityFor, retur
     newest: db.prepare(`SELECT a.board_id, b.name, a.archived_at ${visible}${predicate} ${order}`),
     older: db.prepare(`SELECT a.board_id, b.name, a.archived_at ${visible}${predicate} AND (a.archived_at, a.board_id) < (?, ?) ${order}`),
   });
-  const unscopedPage = preparePage();
-  const ssoPage = ssoVisibilityFor ? preparePage(` AND ${organizationSsoOrganizationVisibility('o.organization_id', '?')}`) : null;
+  const inRoom = ' AND o.space_id = ?';
+  const unscopedPage = { all: preparePage(), room: preparePage(inRoom) };
+  const visibility = ` AND ${organizationSsoOrganizationVisibility('o.organization_id', '?')}`;
+  const ssoPage = ssoVisibilityFor ? { all: preparePage(visibility), room: preparePage(visibility + inRoom) } : null;
   const recoverable = db.prepare(`SELECT a.board_id, b.name, a.archived_at, o.organization_id ${visible} AND a.board_id = ?`);
   const insert = db.prepare('INSERT INTO board_archive_dates (board_id, owner_id, archived_at) VALUES (?, ?, ?)');
   const remove = db.prepare('DELETE FROM board_archive_dates WHERE board_id = ?');
 
   return {
-    list(userId, { limit, cursor }, principal) {
+    /** `spaceId` : seulement les tableaux archivés depuis ce salon. */
+    list(userId, { limit, cursor, spaceId }, principal) {
       return transaction(() => {
         const time = now();
         const cutoff = time - archiveRecoveryWindow;
         const scope = ssoVisibilityFor?.(userId, principal);
-        const queries = scope == null ? unscopedPage : ssoPage;
-        const parameters = scope == null ? [userId, cutoff, time] : [userId, cutoff, time, scope];
+        const queries = (scope == null ? unscopedPage : ssoPage)[spaceId ? 'room' : 'all'];
+        const parameters = [userId, cutoff, time, ...(scope == null ? [] : [scope]), ...(spaceId ? [spaceId] : [])];
         const rows = cursor === null ? queries.newest.all(...parameters, limit + 1)
           : queries.older.all(...parameters, cursor.archived_at, cursor.board_id, limit + 1);
         const page = rows.slice(0, limit);

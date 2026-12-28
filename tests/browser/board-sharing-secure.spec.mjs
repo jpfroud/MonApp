@@ -404,8 +404,21 @@ test('one link for everyone: someone who has access enters with their account, a
     await expect(member).toHaveURL(`${origin}/?board=${boardId}`);
     await outsider.goto(link);
     await expect(button(outsider, 'Entrer en visiteur')).toBeVisible();
-    await expect(outsider.getByRole('link', { name: 'Entrer avec mon compte', exact: true })).toHaveAttribute('href', `/?board=${boardId}`);
+    // Ce compte n’a pas d’accès : la page le dit, propose son nom en visiteur, et de demander un accès (K4).
+    await expect(outsider.getByRole('link', { name: 'Entrer avec mon compte', exact: true })).toHaveCount(0);
+    await expect(outsider.getByLabel('Votre nom (facultatif)')).toHaveValue('Max Dehors');
+    const ask = outsider.getByRole('link', { name: 'demandez un accès', exact: true });
+    await expect(ask).toHaveAttribute('href', `/?board=${boardId}`);
     expect((await outsider.request.get(`/api/boards/${boardId}`)).status()).toBe(404);
+    // Revenir en arrière retrouve le lien, qui marche encore (K73).
+    await ask.click();
+    await expect(outsider.getByRole('heading', { name: 'Demander un accès', exact: true })).toBeVisible();
+    await outsider.goBack();
+    await button(outsider, 'Entrer en visiteur').click();
+    await expect(outsider.getByText('En direct', { exact: true })).toBeAttached();
+    // Rechargée, la visite reste ouverte : le lien gardé pour le retour n’y revient pas.
+    await outsider.reload();
+    await expect(outsider.getByText('En direct', { exact: true })).toBeAttached();
 
     // L’accès général couvre ce compte : il rejoint le tableau s’il le demande, et on le lui dit.
     await dialog.getByRole('combobox', { name: 'Accès général', exact: true }).selectOption({ label: 'Toute personne ayant un compte' });

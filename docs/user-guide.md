@@ -33,7 +33,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Find**
 
-- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments.
+- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments; you can narrow the results to one workspace or one owner.
 - “Recent” shows the boards opened in this browser. A board’s star keeps it in “Favorites”.
 
 **Arrange**
@@ -50,7 +50,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Archive or leave**
 
-- An archived board disappears for everyone and waits 90 days in “Archived boards”. Once restored, it’s private again.
+- An archived board disappears for everyone and waits 90 days in “Archived boards”, or under “Archived” in its room. Outside a room, it’s private again once restored.
 - “Leave board”, in the … menu, removes you from a board shared with you. Your objects stay on it. To come back, you’ll need to be given access again.
 - Access that comes from a room or a group can’t be left this way: Canevif then tells you who to ask to remove it.
 
@@ -595,6 +595,7 @@ Give each person the access they need.
 - People who are covered come in right away and join the list. Others can ask you for access: the request appears in “Share” and in “Activity”, where you accept or decline it. In “Share”, click the line that counts who has access to see requests and change each person’s access level.
 - Going back to “Restricted” closes the door without removing people who are already in. To remove someone and keep them from coming back, choose “Remove and go back to Restricted”.
 - If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- A read-only link shows “Request to edit” at the top of the board: the request goes from your Canevif account to the owner.
 
 **Access levels**
 

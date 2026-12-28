@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { cleanVisitorName, visitorName, visitorNameLimit, VisitorAvatar, type VisitorIdentity } from './identity';
+import type { VisitorAccount } from './member-entry';
 import type { VisitClosure, VisitorVisit } from './use-visitor-visit';
 import { t } from '../i18n/text.ts';
 import { LanguageMenu } from '../i18n/LanguageChoice';
@@ -26,16 +27,16 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
   /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
   signIn: string;
   /** Compte ouvert dans ce navigateur, sans accès au tableau. */
-  account: string | null;
+  account: VisitorAccount | null;
   identity: VisitorIdentity;
   rename: (name: string) => void;
-  /** Garde le lien et le nom déjà saisi quand la page change de langue. */
+  /** Garde le lien et le nom déjà saisi quand la page change de langue ou s’ouvre sur le compte. */
   keepLink: (name: string) => void;
   /** Textes que la visite n’a pas pu enregistrer. */
   children?: ReactNode;
 }) {
   const { token, state, closure, busy, failure, needsPassphrase } = visit;
-  const [name, setName] = useState(identity.name);
+  const [name, setName] = useState(identity.name || cleanVisitorName(account?.name ?? ''));
   const passphraseField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const clear = () => { if (passphraseField.current) passphraseField.current.value = ''; };
@@ -56,6 +57,8 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
     void visit.redeem(passphrase);
   }
 
+  /** L’adresse n’a plus le lien : gardé avec cette page, « Précédent » le retrouve au lieu d’annoncer un lien expiré. */
+  const accountLink = (text: ReactNode) => <a href={signIn} onClick={() => keepLink(cleanVisitorName(name))}>{text}</a>;
   const alert = failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>;
   if (token) return <Card>
     <h1>{t('Ouvrir un tableau partagé')}</h1>
@@ -76,8 +79,9 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
     </form>
     {alert}
     {children}
-    <p className="visitor-account">{account ? <>{rich('Connecté : {account}. <link>Entrer avec mon compte</link>. Votre nom sera visible des membres du tableau.', { account, link: text => <a href={signIn}>{text}</a> })}</>
-      : <>{rich('Vous avez un compte Canevif ? <link>Se connecter</link>', { link: text => <a href={signIn}>{text}</a> })}</>}</p>
+    <p className="visitor-account">{account?.covered ? <>{rich('Connecté : {account}. <link>Entrer avec mon compte</link>. Votre nom sera visible des membres du tableau.', { account: account.name, link: accountLink })}</>
+      : account ? <>{rich('Connecté : {account}. Ce compte n’a pas accès au tableau : entrez en visiteur, ou <link>demandez un accès</link>.', { account: account.name, link: accountLink })}</>
+        : <>{rich('Vous avez un compte Canevif ? <link>Se connecter</link>', { link: accountLink })}</>}</p>
     <LanguageMenu keep={() => keepLink(cleanVisitorName(name))}/>
   </Card>;
   return <Card>
