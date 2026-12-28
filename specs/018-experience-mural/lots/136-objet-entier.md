@@ -121,6 +121,20 @@ Un second agent a relu ce changement : aucun bloquant, un important, corrigé. U
 
 Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir » en mode privé ; une coupe en attente garde l’ancien texte si quelqu’un le récrit au même instant ; pendant une mise à jour pod par pod, l’annulation d’un dépôt dans un planificateur peut être refusée par un pod en 1.0.5.
 
+## Contrôles
+
+| Contrôle | Résultat |
+|---|---|
+| Suite produit entière, avant la fusion du lot 119 | 4 275 essais : 4 211 verts, 58 sautés, 5 écarts attendus, 1 rouge (`pods`), vert rejoué hors de la suite |
+| Essais serveur touchés, `desks` et `pods`, après cette fusion | 208 : 199 verts, 8 sautés, 1 écart attendu |
+| Huit parcours du lot, trois moteurs, après cette fusion | 74 sur 74 sous chacun |
+| Banc « annuler sans cesse », graines neuves, Chromium | 13601 à 13608 : aucun défaut. 13611 à 13618 : un défaut, graine 13612, voir dessous |
+| Écrans à 1440 et 390 px | Non regardés |
+
+**Défaut du banc, graine 13612** : un visiteur ouvre un post-it que quelqu’un vient de supprimer. Si la suppression arrive avant sa première lettre, le champ se ferme et les lettres suivantes tombent dans le vide. **Antérieur à ce lot** : joué en alternance six fois de chaque côté, il sort deux fois sans le lot et une fois avec. Pas corrigé ici.
+
+**Effet du lot 117, vu ici** : juste après avoir validé un recadrage au clavier, `Suppr` ne fait rien, tant qu’on n’a pas cliqué ou pressé une autre touche. C’est sa règle (`keep-focus.ts`) ; signalé au pilotage.
+
 ## Décisions prises en autonomie
 
 - **Qui rattache** : une étape, une vue partagée ou un lien ne revient que par la personne qui a supprimé, ou par quelqu’un qui pourrait le refaire. Autre choix : tout rendre à tous. Retour en arrière : `own` dans `whole-return.mjs`.
