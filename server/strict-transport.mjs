@@ -22,6 +22,7 @@ export function strictTransportSecurity(env) {
   const { protocol, hostname } = new URL(env.CANEVIF_PUBLIC_ORIGIN);
   const name = hostname.replace(/^\[|\]$|\.$/gu, '');
   const ownCertificate = env.CANEVIF_HTTPS === '1' && !env.CANEVIF_HTTPS_CERT_FILE;
-  if (protocol !== 'https:' || ownCertificate || isIP(name) || localName.test(name)) return null;
+  if (protocol !== 'https:' || ownCertificate) return null;
+  if (seconds && (isIP(name) || localName.test(name))) return null;
   return `max-age=${seconds}`;
 }

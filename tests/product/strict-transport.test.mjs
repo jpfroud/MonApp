@@ -17,7 +17,8 @@ test('strict transport follows a public https address with a trusted certificate
     { CANEVIF_PUBLIC_ORIGIN: 'https://localhost:8443' }, { CANEVIF_PUBLIC_ORIGIN: 'https://192.0.2.4' }, { CANEVIF_PUBLIC_ORIGIN: 'https://[::1]' }]) assert.equal(strictTransportSecurity(env), null);
   assert.equal(strictTransportSecurity({ ...site, CANEVIF_HSTS_SECONDS: '0' }), 'max-age=0', 'éteindre, c’est aussi faire oublier');
   for (const name of ['localhost', 'canevif.localhost', 'poste', 'poste.', 'poste.local', 'serveur.lan', 'nas.home.arpa', 'app.internal', '127.0.0.1', '192.168.1.20', '[fd00::1]']) {
-    for (const seconds of [undefined, '0', '60']) assert.equal(strictTransportSecurity({ CANEVIF_PUBLIC_ORIGIN: `https://${name}:8443`, CANEVIF_HSTS_SECONDS: seconds }), null, name);
+    const rule = seconds => strictTransportSecurity({ CANEVIF_PUBLIC_ORIGIN: `https://${name}:8443`, CANEVIF_HSTS_SECONDS: seconds });
+    assert.deepEqual([rule(), rule('60'), rule('0')], [null, null, 'max-age=0'], name);
   }
   for (const value of ['-1', '1.5', 'un an', '99999999']) assert.throws(() => strictTransportSecurity({ ...site, CANEVIF_HSTS_SECONDS: value }), /CANEVIF_HSTS_SECONDS/u);
 });

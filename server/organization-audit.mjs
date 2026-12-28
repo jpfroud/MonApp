@@ -222,8 +222,8 @@ const selectedEvents = floorSql => `${events}
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
 export function createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso = () => {} }) {
-  // La moitié de la réserve au plus : une journée ne doit pas la vider.
-  const accessGrantsPerDay = sharedLimit('CANEVIF_ACCESS_GRANTS_PER_DAY', standardAccessGrants, auditRetention / 2);
+  // Trois parts données, puis autant de retraits, tiennent dans la réserve : une journée ne doit pas la vider.
+  const accessGrantsPerDay = sharedLimit('CANEVIF_ACCESS_GRANTS_PER_DAY', standardAccessGrants, 1_600);
   const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: auditReserveTypes });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -238,6 +238,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
       WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.role IS NOT NULL
+        AND (a.previous_role IS NULL OR a.role = 'editor' AND a.previous_role <> 'editor' OR a.role = 'commenter' AND a.previous_role = 'viewer')
         AND a.type IN ('space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.join.accepted')`,
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit

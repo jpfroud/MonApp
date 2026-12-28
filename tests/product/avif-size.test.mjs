@@ -76,6 +76,11 @@ test('a picture made of endless boxes is judged at once', () => {
     judge([...box('ftyp', [...Buffer.from('avif')], u32(0)), ...box('meta', u32(0), box('iinf', u32(0), u16(4_000), infos),
       box('iloc', u32(0), [0x44, 0], u16(40_000), entries(same).slice(0, 640_000)))]);
   }
+  // Une longue liste de tuiles, puis des milliers d’ajouts vides à la même image.
+  const link = tiles => box('dimg', u16(1), u16(tiles.length), tiles.flatMap(u16));
+  const long = link(Array(50_000).fill(2));
+  const empty = Buffer.from(link([]));
+  assert.equal(judge([...box('ftyp', [...Buffer.from('avif')], u32(0)), ...box('meta', u32(0), box('iref', u32(0), long, [...Buffer.concat(Array(23_000).fill(empty))]))]), true);
   assert.ok(spent < 1500);
 });
 

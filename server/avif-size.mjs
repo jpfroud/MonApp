@@ -173,9 +173,10 @@ export function avifPixels(bytes, text) {
         for (const { type, body, end } of boxes(view, text, box.body + 4, box.end)) {
           step();
           if (type !== 'dimg' || body + wide + 2 > end) continue;
+          if (parts.has(id(body))) throw new RangeError('AVIF aux tuiles répétées.');
           const listed = [];
           for (let at = body + wide + 2; at + wide <= end; at += wide) { step(); listed.push(id(at)); }
-          parts.set(id(body), [...parts.get(id(body)) ?? [], ...listed]);
+          parts.set(id(body), listed);
         }
       } else if (box.type === 'iinf') {
         for (const { type, body, end } of boxes(view, text, box.body + (bytes[box.body] ? 8 : 6), box.end)) {
