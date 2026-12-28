@@ -38,9 +38,12 @@ Sur PostgreSQL, 78 pages de visiteurs ouvertes, 60 post-it, plus long arrêt du 
 
 Aucun défaut bloquant. Un important, corrigé et couvert par un essai qui échouait avant : à plusieurs pods, la réponse à une visite quittée ou remplacée attend de nouveau que chaque pod ait coupé ses pages (`tests/postgres/service/pod-visits.test.mjs`). Cinq mineurs, corrigés aussi : ordre entre le public et la personne qui anime, vote puis départ, fin du lien et pile d’annulation signalées aussitôt, files bornées. Les deux du milieu ont un essai (`tests/product/visitor-live-projection.test.mjs`) ; l’ordre et les bornes n’en ont pas encore.
 
-## Contrôles
+## Contrôles, sur la 1.0.3 publiée
 
-`pnpm check`, textes, `availability` et les suites visiteurs, activités, présentation, manche privée, jetons, postes et pods touchées, sur PostgreSQL. L’épreuve à plusieurs pods `pod-trials` a échoué une fois jouée avec les autres, puis réussi seule. `access-matrix` échoue sur « chaque route écrite » avec ou sans ce lot : une adresse de `server/index.mjs` manque à sa table. Parcours navigateur et suite entière non rejoués.
+- `pnpm check`, compilation, textes, détection de secrets.
+- **Suite produit entière sur PostgreSQL** : 4 035 essais, 3 971 réussis, 58 ignorés, 6 échecs dont 5 écarts attendus du pont. Le sixième, « version suivante avec une étape de schéma » de `pod-trials`, a mesuré une attente de 15,8 s pendant la mise à jour du deuxième pod. Il réussit seul, et trois fois sur trois sous une charge comparable, avec le lot comme sans lui (1,2 s au plus). Sa cause n’est pas établie.
+- L’autre épreuve de `pod-trials` échoue trois fois sur trois sous cette charge, avec le lot comme sans lui ; elle a réussi dans la suite entière et seule.
+- **Visiteurs, votes, activités, quiz et sous-groupes, 38 fichiers** : Chromium 246 et Firefox 245 sans échec ; WebKit 242, 3 échecs dans `languages-visitors` et `visitor-note-comments`. Rejoués seuls sous WebKit, ces deux fichiers passent, 13 sur 13.
 
 ## Reste
 
