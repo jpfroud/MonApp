@@ -16802,7 +16802,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     selection?: true;
     /** Partie cadrée : `area` coupe le dessin, et un SVG laisse les objets du dehors. */
     framed?: true;
+    /** Où relire ce qu’un objet montre d’un autre, si ce n’est pas dans tout le tableau. */
+    reference?: BoardObject[];
   };
+  /** Le tableau sans les cartes que le plan masque : leurs doubles ne sortent alors pas plus remplis qu’à l’écran. */
+  const shownReference = () => coveredSteps.hidden.size ? objects.filter(object => object.type !== 'card' || !coveredSteps.hidden.has(object.id)) : objects;
 
   function exportOutput(subject: ExportSubject) {
     if (subject.framed && !subject.objects.length) throw new Error(t('Aucun objet visible à exporter.'));
@@ -16882,7 +16886,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const render = (maxSide: number) => {
         high?.signal.throwIfAborted();
         drawn = maxSide;
-        return canvasModule.renderBoardImage(subject.objects, scene.richTextFormats, objects, subject.area,
+        return canvasModule.renderBoardImage(subject.objects, scene.richTextFormats, subject.reference ?? objects, subject.area,
           output.textBackgroundsFor(subject.objects, subject.area), tagColors, { scale, ...exportLook(fill), lanes: canvasPlacement.current?.shownLanes() }, maxSide);
       };
       const image = await (high ? largestImage(render, fullPictureSides()) : render(side));
@@ -16904,7 +16908,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (selection.length) area = bounded.area;
     }
     if (!selection.length) throw new Error(t('Aucun objet visible à exporter.'));
-    return { objects: selection, area, suffix: '-selection', selection: true };
+    return { objects: selection, area, suffix: '-selection', selection: true, reference: shownReference() };
   }
 
   async function exportSelectionImage(ids: readonly string[], format: 'png' | 'svg') {
@@ -16922,8 +16926,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const textBackgrounds = output.textBackgroundsFor(frameObjects, area);
       const image = format === 'svg'
         ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects,
-          { area, referenceScene: objects, textBackgrounds, tagColors, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats)
-        : (await renderBoardPage(frameObjects, area, objects, scene.richTextFormats, textBackgrounds)).image;
+          { area, referenceScene: shownReference(), textBackgrounds, tagColors, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats)
+        : (await renderBoardPage(frameObjects, area, shownReference(), scene.richTextFormats, textBackgrounds)).image;
       const title = Array.from(frame.text?.trim() || t('Zone')).slice(0, 100).join('');
       output.download(image, `${title}.${format}`);
     } catch (error) { setNotice(errorText(error)); }
@@ -16937,7 +16941,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const visible = subject.framed && area ? canvasModule.visibleInArea(area, objects, canvasPlacement.current?.shownLanes()) : undefined;
       const textBackgrounds = output.textBackgroundsFor(content, area);
       const { renderRichBoardSvg } = await import('./board-svg');
-      output.download(await renderRichBoardSvg(content, { area, referenceScene: objects, textBackgrounds, tagColors, visible, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats), 'svg');
+      output.download(await renderRichBoardSvg(content, { area, referenceScene: subject.reference ?? objects, textBackgrounds, tagColors, visible, lanes: canvasPlacement.current?.shownLanes() }, scene.richTextFormats), 'svg');
       if (!subject.selection) reportExport();
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -17075,7 +17079,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side, look);
       if (!byFrame) {
         const { objects: content, area = canvasModule.boardExportArea(content, objects, canvasPlacement.current?.shownLanes()) } = subject;
-        const pdf = await module.renderBoardPdf(content, area, renderPage, work.progress, objects);
+        const pdf = await module.renderBoardPdf(content, area, renderPage, work.progress, subject.reference ?? objects);
         work.signal.throwIfAborted();
         output.download(pdf, 'pdf');
         if (!subject.selection) reportExport();
@@ -17111,7 +17115,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(withoutCovered(objects, coveredSteps.hidden), frames, (page, area, referenceScene, side) => {
         return renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side, look);
-      }, work.progress, objects);
+      }, work.progress, shownReference());
       work.signal.throwIfAborted();
       output.download(pdf, 'pdf');
       const laidOver = objectsLaidOver(objects, frames).length;
@@ -17216,7 +17220,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         requireExportAccess(epoch);
         if (index) setExportProgress({ label, percent: Math.round(100 * index / areas.length) });
         const area = frame ?? subject.area;
-        const render = (side?: number) => renderBoardPage(exportObjects, area, objects, formats, output.textBackgroundsFor(exportObjects, area), side, look);
+        const render = (side?: number) => renderBoardPage(exportObjects, area, subject.reference ?? objects, formats, output.textBackgroundsFor(exportObjects, area), side, look);
         const rendered = await (frame ? render() : largestImage(render));
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error(t('Les images dépassent la taille disponible pour cet export PowerPoint.'));
@@ -22363,7 +22367,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content === 'part' && exportArea) {
         // Le cadre se trace sur ce que l’écran montre : ni étape masquée, ni branche repliée, ni objet transparent.
         const shown = withoutCovered(unfoldedView.objects, coveredSteps.hidden).filter(object => object.opacity !== 0);
-        subject = { objects: shown, area: exportArea, suffix: '-partie', framed: true };
+        subject = { objects: shown, area: exportArea, suffix: '-partie', framed: true, reference: shownReference() };
       }
     } catch (error) { return setNotice(errorText(error)); }
     if (format === 'csv') {
