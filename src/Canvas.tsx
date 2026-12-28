@@ -8212,7 +8212,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function leaveEditing() {
     const { canEdit, writingReturns, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
-    if (active?.rich?.conflicted) return stopEditing(false);
+    if (active?.rich?.conflicted) return dropConflicted(active);
     // L’écriture revient dans un instant : la personne quitte le champ, et son texte part à ce moment-là.
     if (!canEdit && writingReturns && !onDraftKept && active && (active.rich ? richDraftChanged(active, active.rich) : active.value !== (active.object.text ?? ''))) {
       surface.current?.focus({ preventScroll: true });
@@ -8221,6 +8221,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
     if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value, active.object);
     stopEditing(canEdit || !active?.rich, { explicit: true });
+  }
+
+  /** Ferme un brouillon refusé, par un geste ailleurs, Échap ou son bouton : il revient à son auteur. */
+  function dropConflicted(active: Edit) {
+    keepDraft(active);
+    stopEditing(false);
   }
 
   /** Le champ va se fermer sans pouvoir s’enregistrer : la personne retrouve ce qu’elle a tapé. */
@@ -8281,17 +8287,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
     if (save && rich?.conflicted) {
-      // Un geste ailleurs ferme ce brouillon refusé : la personne ne l’a pas abandonné, il lui revient. Échap et « Fermer le brouillon » passent à côté.
-      if (explicit && !afterSave) {
-        keepDraft(active);
-        stopEditing(false);
-      }
+      if (explicit && !afterSave) dropConflicted(active);
       return;
     }
     const permissions = current.current.notePermissions;
     if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
     if (save && rich && sameScope) {
-      if (rich.needsExplicitSave && !explicit) return;
+      if (rich.needsExplicitSave && !explicit && !current.current.holdRichText) return;
       if (richComposition.current) {
         richComposition.current.saveOnEnd = true;
         return;
@@ -8299,7 +8301,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (rich.saving || !current.current.canEdit) return;
       const { session, format } = rich;
       const shape = isRichShapeEdit(active);
-      const needsRich = Boolean(afterSave || format || session.expectedFormat || current.current.richTextFormats?.has(object.id)
+      const formatted = Boolean(format || session.expectedFormat || current.current.richTextFormats?.has(object.id));
+      if (formatted && richDraftChanged(active, rich)
+        && current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format })) {
+        clearRichComposition();
+        beforeTextInput.current = null;
+        richInputSelection.current = null;
+        updateEdit(null);
+        requestDraw();
+        current.current.onTextFinished?.();
+        afterSave?.();
+        return;
+      }
+      if (rich.needsExplicitSave && !explicit) return;
+      const needsRich = Boolean(afterSave && current.current.online !== false || formatted
         // Sans mise en forme, le texte attend dans la file commune, qui survit à une coupure et ne l’envoie jamais sous deux numéros.
         || (shape || current.current.placePrivateNote) && current.current.ownWrites?.awaits(object.id));
       if (richDraftChanged(active, rich) && needsRich) {
@@ -8325,7 +8340,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               error: shape ? t('Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.')
                 : object.type === 'text' ? t('La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.')
                 : t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') });
-            else updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
+            else {
+              updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
+              // La liaison vient de tomber : le texte l’attend sans retenir la personne ici.
+              if (current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format })) flushSync(() => {
+                stopEditing(false);
+                current.current.onTextFinished?.();
+                afterSave?.();
+              });
+            }
           }
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task?.signal))
@@ -8370,7 +8393,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (accepted === false) {
         giveBack('unable');
       // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
-      } else current.current.onTextFinished?.();
+      } else {
+        current.current.onTextFinished?.();
+        afterSave?.();
+      }
     }, () => ({ changes: new Map([[object.id, patch]]), ghosts: [] }));
     waited = true;
   }
@@ -11587,7 +11613,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     objectId: edit.object.id, target: textTarget,
     focus: () => editor.current?.focus({ preventScroll: true }),
     commit: () => {
-      // Seuls « Fermer le brouillon » et Échap abandonnent un brouillon en conflit.
+      // Seuls « Fermer le brouillon » et Échap ferment un brouillon en conflit.
       if (editing.current?.rich?.conflicted) return;
       restoreSurfaceFocus.current = true;
       stopEditing(true, { explicit: true });
@@ -12142,7 +12168,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             onChange={format => updateRichEdit({ format, error: undefined })}
             onContinue={stickySequence ? () => { void saveAndContinueSticky(); } : undefined}
             continueDisabled={!edit.value.trim()}
-            onFinish={() => editing.current?.rich?.conflicted ? stopEditing(false) : stopEditing(true, { explicit: true })}/>
+            onFinish={() => stopEditing(true, { explicit: true })}/>
           {edit.rich.error && <span className="sr-only" role="status">{edit.rich.error}</span>}
         </div>}
       </>}

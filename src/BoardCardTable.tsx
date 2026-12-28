@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { cardFields, cardPriorityLabels, cardStatuses, cardStatusLabels, type CardTableEdit } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
 import { cardTableCsv, cardTablePage, cardTableTitle, projectCardTable, type CardTableOptions, type CardTableStats } from './card-table';
@@ -7,6 +7,8 @@ import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { CardAssigneePicker } from './Kanban';
 import type { BoardObject, Member } from './model';
 import './card-table.css';
+import { useUnsavedWriting } from './unsaved-writing';
+import { cutFromPaste, cutPasteNotice } from './pasted-length';
 import { locale, plural, t, tc } from './i18n/text.ts';
 
 type Field = CardTableEdit['field'];
@@ -77,6 +79,10 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
   const authoritative = active && draft ? valueOf(active, draft.field) : null;
   const canChange = canEdit && !!active && !active.locked;
   const dirty = !!draft && draft.value !== String(draft.expected ?? '');
+  // Le titre d’une carte à créer compte aussi : la fenêtre demande avant de jeter l’un ou l’autre.
+  const writing = useUnsavedWriting([dirty ? draft.value : '', createTitle ?? ''].filter(text => text.trim()).join('\n\n'));
+  const gone = !!draft && !active;
+  useLayoutEffect(() => { if (gone) writing.giveBack(); }, [gone, writing]);
   const stale = !!draft && !!active && !pending && draft.expected !== authoritative;
   const assignmentCard = assignment ? objects.find(card => card.id === assignment.cardId && isPlanningCard(card)) : undefined;
   useLayoutEffect(() => { if (draft) editHeading.current?.focus(); }, [draft?.id, draft?.field]);
@@ -95,6 +101,12 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
   function changeOptions(patch: Partial<CardTableOptions>) {
     setOptions(previous => ({ ...previous, ...patch }));
     setPage(1);
+  }
+
+  /** Le navigateur coupe un collage à la limite du champ sans rien dire. Le message suit la frappe que ce collage produit. */
+  function tellCut({ currentTarget, clipboardData }: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>, limit: number) {
+    const cut = currentTarget.readOnly ? 0 : cutFromPaste(currentTarget, clipboardData.getData('text/plain'), limit);
+    if (cut) window.setTimeout(() => setFailure(cutPasteNotice(cut, limit)));
   }
 
   function begin(card: BoardObject, field: Field) {
@@ -223,7 +235,8 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
         onClick={() => { setCreateTitle(''); setFailure(''); }}>{t('Ajouter une carte')}</button>}
     </div>
     {canEdit && createTitle !== null && <form className="card-table-controls card-table-form" onSubmit={create}>
-      <label>{t('Titre de la nouvelle carte')}<input value={createTitle} autoFocus maxLength={200} onChange={event => setCreateTitle(event.currentTarget.value)}/></label>
+      <label>{t('Titre de la nouvelle carte')}<input value={createTitle} autoFocus maxLength={200} onChange={event => { setCreateTitle(event.currentTarget.value); setFailure(''); }}
+        onPaste={event => tellCut(event, 200)}/></label>
       <button type="button" className="button button-secondary" onClick={() => setCreateTitle(null)}>{t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={!createTitle.trim() || !addCard}>{t('Créer la carte')}</button>
       {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}
@@ -291,7 +304,8 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
         {draft.field === 'estimate' ? <input type="number" min={0} max={10000} step={1} value={draft.value} readOnly={!canChange || pending}
           onChange={event => setDraft({ ...draft, value: event.currentTarget.value })}/>
           : <textarea rows={draft.field === 'description' ? 4 : 2} value={draft.value} maxLength={draft.field === 'description' ? 4096 : 8192}
-            readOnly={!canChange || pending} onChange={event => setDraft({ ...draft, value: event.currentTarget.value })}/>}
+            readOnly={!canChange || pending} onPaste={event => tellCut(event, draft.field === 'description' ? 4096 : 8192)}
+            onChange={event => { setDraft({ ...draft, value: event.currentTarget.value }); setFailure(''); }}/>}
       </label>
       {stale && <div className="card-table-conflict" role="alert"><p>{t('Cette cellule a changé pendant votre saisie.')}</p>
         <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: authoritative, value: String(authoritative ?? '') })}>{t('Reprendre la valeur enregistrée')}</button>

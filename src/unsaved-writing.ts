@@ -52,8 +52,12 @@ export function receiveWriting(next: (text: string) => void) {
 }
 function give(entry: Entry) {
   entry.taken = true;
-  if (receive) receive(entry.text);
-  else keepWaiting([...waiting, entry.text]);
+  giveWriting(entry.text);
+}
+/** Un texte envoyé par un champ déjà fermé, puis refusé : son auteur le retrouve. */
+export function giveWriting(text: string) {
+  if (receive) receive(text);
+  else keepWaiting([...waiting, text]);
 }
 
 /** Les saisies d’une fenêtre : elle les consulte avant de se fermer. */

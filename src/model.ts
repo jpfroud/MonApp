@@ -891,6 +891,9 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  /** Sans liaison : garde ce texte et sa mise en forme jusqu’au retour. Faux s’il peut partir tout de suite. */
+  holdRichText?: (objectId: string, before: { text: string | null; format: BoardLabelTextFormat | null },
+    after: { text: string; format: BoardLabelTextFormat | null }) => boolean;
   /** Sans liaison : le suivant se pose sur l’appareil. */
   appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
@@ -1015,6 +1018,8 @@ export interface CanvasProps {
   onTextFinished?: () => void;
   /** L’écriture est fermée un instant et va se rouvrir : le champ ouvert reste ouvert, la frappe continue, rien ne part d’ici là. */
   writingReturns?: boolean;
+  /** Faux sans liaison : ce qui se pose attend sur l’appareil. */
+  online?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
   onDraftKept?: (text: string, object?: BoardObject) => void;
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */

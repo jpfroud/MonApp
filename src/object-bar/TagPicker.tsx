@@ -1,4 +1,4 @@
-import { useUnsavedWriting } from '../unsaved-writing';
+import { giveWriting, useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
 import type { BoardObject } from '../model';
@@ -169,6 +169,18 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
   const [menu, setMenu] = useState<string>();
   const [managed, setManaged] = useState<{ tag: BoardTag; removing: boolean }>();
   const returning = useRef(false);
+  /** Nom refusé que ce panneau n’a pas encore remis dans son champ. Fermé avant, avec le post-it par exemple, il le rend. */
+  const refused = useRef<{ text?: string; closed?: true }>({});
+  useEffect(() => { refused.current.text = undefined; }, [draft]);
+  useEffect(() => {
+    const own = refused.current;
+    own.closed = undefined;
+    return () => {
+      own.closed = true;
+      if (own.text) giveWriting(own.text);
+      own.text = undefined;
+    };
+  }, []);
   const press = usePressAction();
   useLayoutEffect(() => {
     open();
@@ -206,8 +218,10 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
     setDraft({ text: '' });
     // Un refus rend le nom saisi, sauf si le suivant est déjà en cours de frappe.
     apply(recolors ? { ...option.tag, color: typed.color } : option?.tag ?? typed, false, () => {
+      if (refused.current.closed) return giveWriting(typed.label);
+      refused.current.text = typed.label;
       setRecolored(undefined);
-      setDraft(current => current.text ? current : draft);
+      setDraft(current => current.text ? current : { ...draft });
     });
   }
 

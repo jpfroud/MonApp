@@ -462,6 +462,7 @@ import { ForeignChanges } from './foreign-changes';
 import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
+import { createHeldKeepers, sameHeldValue, withHeldFormats, withHeldText, type HeldText, type HeldTexts } from './typing/held-texts';
 import { PressWitnessContext } from './use-press-action';
 import { useSelectionName } from './use-selection-name';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
@@ -2767,6 +2768,7 @@ const richTextConflictNotice: Record<RichTextConflict, string> = {
   object_not_found: t('L’objet d’origine a été supprimé.'),
 };
 const emptyRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
+const noHeldTexts: HeldTexts = new Map();
 /** Refus définitifs d’une disposition : garder l’étape bloquerait toutes les précédentes. */
 const refusedLayoutCodes = new Set(['grid_area_changed', 'area_layout_unavailable', 'frame_parent_unavailable',
   'frame_hierarchy_cycle', 'frame_hierarchy_depth', 'frame_hierarchy_limit']);
@@ -3123,6 +3125,9 @@ interface SyncState {
   richCellWrite?: RichCellWrite;
   richTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
   publishedRichTextFormats: ReadonlyMap<string, BoardLabelTextFormat>;
+  /** Textes mis en forme finis sans liaison : à l’écran, ils remplacent ceux du serveur jusqu’à leur départ. */
+  heldTexts: HeldTexts;
+  publishedHeldTexts: HeldTexts;
   textBackgrounds: ReadonlyMap<string, string>;
   publishedTextBackgrounds: ReadonlyMap<string, string>;
   textBackgroundEdits: boolean;
@@ -3465,7 +3470,7 @@ function markProjectionChanged(state: SyncState, existing?: BoardObject, next?: 
 }
 
 function formatsUnpublished(state: SyncState, boardTags = projectedBoardTags(state)) {
-  return state.richTextFormats !== state.publishedRichTextFormats || boardTags !== state.publishedBoardTags
+  return state.richTextFormats !== state.publishedRichTextFormats || state.heldTexts !== state.publishedHeldTexts || boardTags !== state.publishedBoardTags
     || state.tableTextFormats !== state.publishedTableTextFormats || state.textBackgrounds !== state.publishedTextBackgrounds;
 }
 
@@ -3526,7 +3531,7 @@ function getProjectedObject(state: SyncState, id: string) {
   if (pending) for (const operation of pending.values()) {
     if (!state.awaitingCommit.has(operation.id)) object = applyObjectOperation(object, operation);
   }
-  return object;
+  return object && state.heldTexts.size ? withHeldText(state.heldTexts, object) : object;
 }
 
 /** Une écriture groupée, ou retrouvée au chargement, doit d’abord se terminer. */
@@ -3553,6 +3558,12 @@ function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
 }
 
 function projectObjects(state: SyncState) {
+  const { heldTexts } = state;
+  if (heldTexts.size) return projectPending(state).map(object => withHeldText(heldTexts, object));
+  return projectPending(state);
+}
+
+function projectPending(state: SyncState) {
   if (!state.pending.size) return Array.from(state.objects.values());
   const projection = new Map(state.objects);
   for (const operation of state.pending.values()) {
@@ -5598,7 +5609,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     noteDragCopies: false, objectDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
-    richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
+    richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts,
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
@@ -5871,6 +5882,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Un texte saisi que le tableau ne prend pas revient à son auteur. */
   /** Brouillons à effacer de l’appareil une fois leurs textes vus. */
   const forgetReturned = useRef<(() => Promise<void>)[]>([]);
+  /** Rend les textes mis en forme qui attendaient la liaison : ils ne partiront plus. */
+  const giveBackHeldTexts = useRef(() => {});
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
@@ -6173,7 +6186,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
   /** Cellules quittées pendant que l’écriture était fermée : elles s’enregistrent à sa réouverture, ou leur texte revient à son auteur. */
   const cellsToWrite = useRef<(() => void)[]>([]);
-  const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
+  const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || sync.heldTexts.size > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || writingOpen() || fileJobs.current > 0 || filesOnTheirWay.current || waitingImages.current > 0 ||
     noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
@@ -6267,10 +6280,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (projection.objects !== previous || formatsChanged || observedRevision !== sync.revision) {
       sync.publishedRichTextFormats = sync.richTextFormats;
+      sync.publishedHeldTexts = sync.heldTexts;
       sync.publishedTableTextFormats = sync.tableTextFormats;
       sync.publishedTextBackgrounds = sync.textBackgrounds;
       sync.publishedBoardTags = boardTags;
-      setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: sync.richTextFormats,
+      setScene({ ...projection, prototype: prototypeProjection.current, richTextFormats: withHeldFormats(sync.heldTexts, sync.richTextFormats),
         tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, boardTags,
         gridPreview: pendingGridLayout(sync.pending.values(), sync.objects, projection.objects), observedRevision: sync.revision });
     }
@@ -6814,6 +6828,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function giveBackPending() {
       const { texts, silent } = unsavedTexts(state);
       for (const text of texts) returnTypedText(text, unsavedTextNotice('context'));
+      giveBackHeldTexts.current();
       if (silent) tellLoss(lostChangesNotice);
     }
 
@@ -8729,7 +8744,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // Un objet retiré entre-temps n’a plus rien à perdre : il ne cache pas l’annonce des objets gardés.
             if (data.code === 'object_not_found' && performance.now() - keptObjects.at < 6000) break;
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
-              && !['object_locked', 'frame_layout_changed', 'card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? t('Une modification n’a pas pu être enregistrée.') : data.message);
+              && !['object_not_found', 'object_locked', 'frame_layout_changed', 'card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? t('Une modification n’a pas pu être enregistrée.') : data.message);
             break;
           case 'batch-error': {
             if (data.code === 'write_scope_changed') {
@@ -11808,6 +11823,83 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const submitRichText = useCallback<NonNullable<CanvasProps['submitRichText']>>((objectId, ...args) =>
     beginRichText(objectId)(objectId, ...args), [beginRichText]);
+
+  // Sans liaison, un texte mis en forme se ferme comme un autre : il attend ici, reste à l’écran, et part au retour.
+  const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, () => !organizationProofDeadline.current));
+  const heldSubmit = useRef(submitRichText);
+  heldSubmit.current = submitRichText;
+  const setHeldText = useCallback((id: string, held?: HeldText) => {
+    const texts = new Map(sync.heldTexts);
+    if (held) texts.set(id, held);
+    else texts.delete(id);
+    sync.heldTexts = texts;
+    if (held) heldKeepers.keep(id, held);
+    else heldKeepers.release(id);
+    invalidateProjection(sync);
+  }, [heldKeepers, sync]);
+  giveBackHeldTexts.current = () => {
+    for (const [id, { before, after }] of sync.heldTexts) {
+      setHeldText(id);
+      if (after.text?.trim() && after.text !== before.text) returnTypedText(after.text, unsavedTextNotice('context'));
+    }
+  };
+  const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after) => {
+    const known = sync.heldTexts.get(objectId);
+    if (canSendNow() && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
+    const text = after.text === (before.text ?? '') ? before.text : after.text;
+    setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format } });
+    if (!canSendNow()) setNotice(t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.'));
+    publishScene();
+    return true;
+  }, [publishScene, setHeldText, sync]);
+  const sendingHeld = useRef(false);
+  const sendHeldTexts = useCallback(async () => {
+    if (sendingHeld.current) return;
+    sendingHeld.current = true;
+    const attempts = new Map<string, number>();
+    try {
+      for (;;) {
+        const [entry] = sync.heldTexts;
+        if (!entry || !canSendNow()) return;
+        const [id, held] = entry;
+        if (cursorChatPrivate.current) { giveBackHeldTexts.current(); return; }
+        if (!richTextView.current.scope) return;
+        // Supprimé depuis par son auteur : ce texte part avec l’objet.
+        const removed = awaitsRemoval(sync, id);
+        const { before, after } = held;
+        const saved = removed || await heldSubmit.current(id, before.text, before.format, after.text ?? '', after.format);
+        const latest = sync.heldTexts.get(id);
+        if (!latest) continue;
+        const { text = null } = sync.objects.get(id) ?? {};
+        const confirmed = { text, format: sync.richTextFormats.get(id) ?? null };
+        if (saved === true || sync.objects.has(id) && sameHeldValue(confirmed, after)) {
+          // Repris dans le champ pendant l’envoi : la suite part de ce qui vient d’être enregistré.
+          if (latest === held) setHeldText(id);
+          else setHeldText(id, { before: confirmed, after: latest.after });
+        } else {
+          const tries = (attempts.get(id) ?? 0) + 1;
+          attempts.set(id, tries);
+          if (saved === false && !canSendNow()) return;
+          if (tries < 4 && saved === false) await new Promise(resolve => { window.setTimeout(resolve, 500); });
+          // Le texte est arrivé par une autre voie : reste sa mise en forme.
+          else if (tries < 4 && confirmed.text === latest.after.text) setHeldText(id, { before: confirmed, after: latest.after });
+          else {
+            setHeldText(id);
+            if (latest.after.text?.trim()) returnTypedText(latest.after.text, unsavedTextNotice('object'));
+          }
+        }
+        refresh();
+      }
+    } finally { sendingHeld.current = false; }
+  }, [refresh, returnTypedText, setHeldText, sync]);
+  useEffect(() => {
+    if (status !== 'live' || !canEdit) return;
+    const send = () => { if (sync.heldTexts.size) void sendHeldTexts(); };
+    send();
+    const timer = window.setInterval(send, 1000);
+    return () => window.clearInterval(timer);
+  }, [canEdit, sendHeldTexts, status, sync]);
+  useEffect(() => () => heldKeepers.close(), [heldKeepers]);
 
   const changeRichTextHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     if (!entry.richText) return;
@@ -18205,6 +18297,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       });
       return true;
     }
+    const { linkUrl } = patch;
+    // La fenêtre s’est fermée au départ de l’adresse : refusée ensuite, elle revient à son auteur.
+    if (linkUrl && Object.keys(patch).length === 1) return enqueueOperations([newOperation({ kind: 'update', objectId: selected.id, patch })], true, undefined,
+      { reject: message => { returnTypedText(linkUrl, message || t('Une modification n’a pas pu être enregistrée.')); return true; } });
     if (patch.x !== undefined || patch.y !== undefined || patch.w !== undefined || patch.h !== undefined) {
       if (isGridArea(selected)) {
         return editGridArea({ kind: 'geometry', source: selected,
@@ -21075,7 +21171,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const current = sync.objects.get(branchNode.id);
         if (!branchScope || branchScope !== sync.draftScope || !isMindMapNode(current) || current.locked || current.mindMapParentId !== branchParent.id
           || current.mindMapBranchLabel?.text !== branchNode.mindMapBranchLabel?.text) {
-          setNotice(t('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.')); return;
+          const reason = t('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.');
+          if (change.text?.trim()) returnTypedText(change.text, reason);
+          else setNotice(reason);
+          return;
         }
         const body = labelMindMapBranch(current, change, branchRevision);
         if (body) enqueue(newOperation(body));
@@ -21710,8 +21809,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const saved = enqueueOperations([newOperation({ kind: 'update', objectId: image.id,
       patch: { ...(writes && { text, ...imageCaptionPatch(false) }), ...(describes && { imageAlt }) },
       ...(writes && { expectedText: image.text ?? null }), ...(describes && { expectedImageAlt: image.imageAlt ?? null }) })], true, undefined,
-    { reject: message => setNotice(t('{message} Texte non enregistré : « {text} »', { message: message || t('La légende n’a pas pu être enregistrée.'), text: text || String(imageAlt) })) });
-    if (!saved) setNotice(t('{message} Texte non enregistré : « {text} »', { message: t('La légende n’a pas pu être enregistrée.'), text: text || String(imageAlt) }));
+    { reject: message => { giveBack(message); return true; } });
+    if (!saved) giveBack();
+
+    function giveBack(message?: string) {
+      const written = [writes && text, describes && imageAlt].filter(Boolean).join('\n');
+      if (written) returnTypedText(written, message || t('La légende n’a pas pu être enregistrée.'));
+      else setNotice(message || t('La légende n’a pas pu être enregistrée.'));
+    }
   }
 
   function reactionControl() {
@@ -22973,7 +23078,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects} foldedNodes={foldedNodes}
           searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedPick={pickLocked} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
-          writingReturns={editingOpens} tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
+          writingReturns={editingOpens} online={status === 'live'} tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
           stickyReactionCounts={stickyReactionCounts} stickyReactionLimit={stickyReactionLimit}
@@ -23008,7 +23113,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}
-          submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined}
+          submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined} holdRichText={holdRichText}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting && offered('sticky') ? appendSticky : undefined}
           appendStickyOffline={canEdit && status !== 'live' && !dialog && !presenting && offered('sticky') ? appendStickyOffline : undefined}
           onBlankFollower={forgetStickyFollower} awaitsGridFollower={awaitsGridFollower} prepareGridStickyFollower={prepareGridStickyFollower}

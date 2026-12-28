@@ -148,6 +148,7 @@
   "Ce tableau n’est pas modifiable pour l’instant.": "This board can’t be edited right now.",
   "Ce tableau porte plus de {count} objets : ses lignes et ses colonnes ne peuvent plus changer d’un seul geste.": "This table holds more than {count} objects: its rows and columns can no longer change in one go.",
   "Ce tableau vient de changer. Déposez de nouveau ce contenu.": "This table has just changed. Drop this content again.",
+  "Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.": "This text is kept on this device. It will be sent when the connection is back.",
   "Ce transfert ne conserve pas les formats de cellule. Retirez les tableaux concernés pour transférer le croquis.": "This transfer doesn’t keep cell formats. Remove the tables that use them to transfer the sketch.",
   "Centré": "Centered",
   "Certaines modifications n’ont pas été enregistrées : votre droit de modifier ce tableau a changé.": "Some changes weren’t saved: your permission to edit this board has changed.",
