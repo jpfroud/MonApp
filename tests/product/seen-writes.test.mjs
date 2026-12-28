@@ -219,13 +219,12 @@ test('un style de tableau qui a attendu n’efface pas le fond ni le type posés
 
 test('un texte de tableau renvoyé faute d’accusé est reconnu, même quand le serveur y a joint les mots', { timeout: 30_000 }, async t => {
   const words = writeTableExtras({ w: [[1, 0, textHash('Voir le guide'), [[8, 13, 3]]]] }), table = grid(words);
-  const { send, scene } = await board(t, [table], pageOf106.slice(0, 3));
+  const { writer, send, scene } = await board(t, [table], pageOf106.slice(0, 3));
   const write = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]) }, { expectedText: table.text });
   assert.equal((await send(write)).code, undefined);
-  assert.equal((await send(write)).code, undefined);
-  // Le même identifiant avec un autre texte reste refusé. La première réponse a pu arriver en double : l’état tranche.
-  const codes = [];
-  for (let turn = 0; turn < 3; turn++) codes.push((await send({ ...write, patch: { text: serializeTableText([['Tâche', 'Le'], ['Autre', '']]) } })).code);
-  assert.ok(codes.includes('operation_id_conflict'), String(codes));
+  // `send` relirait la première réponse : celle-ci doit être neuve.
+  const again = op => writer.answer({ type: 'op', op, draftScope: writer.draftScope }, message => message.opId === op.id);
+  assert.equal((await again(write)).type, 'ack');
+  assert.equal((await again({ ...write, patch: { text: serializeTableText([['Tâche', 'Le'], ['Autre', '']]) } })).code, 'operation_id_conflict');
   assert.equal((await scene()).objects.get(table.id).text, write.patch.text);
 });
