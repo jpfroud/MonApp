@@ -48,6 +48,7 @@ Demande de la session parente du même jour : les étapes masquées du plan rest
 - **Un droit perdu efface les liens donnés**, sans retour quand il est rendu. Propriétaire suspendu ou parti de l’espace : aucun éditeur n’invite.
 - **Cinq salons par jour** pour un membre qui n’administre pas l’espace : et les cinq dernières places, sur vingt, restent à l’administration.
 - **Une personne seulement invitée dans des espaces** peut encore créer le sien avec son premier salon ; le champ le dit.
+- **Vingt tableaux sortis** par personne, par espace et par jour. La ligne du départ garde l’identifiant du tableau : l’espace doit pouvoir le retrouver.
 
 ## Essais adaptés
 
@@ -55,6 +56,16 @@ Une quinzaine d’essais supposaient qu’une personne qui administre l’espace
 
 ## Relectures de sécurité
 
-Deux relectures indépendantes en lecture seule, sur les choix 1 à 3, 6, 7 et 10. La première : deux points importants et cinq mineurs. La seconde, sur les corrections : quatre mineurs. Corrigés, sauf deux, écrits en TM-063 : une personne retirée peut revenir par le lien d’un éditeur complice ; sur un tableau personnel, l’avis d’arrivée ne nomme pas l’éditeur. Le plafond ajouté ensuite pour l’un des choix 11 à 15 n’a pas été relu.
+Relectures indépendantes, en lecture seule, chacune suivie d’une relecture des corrections.
+
+- **Choix 1 à 3, 6, 7, 10** : deux points importants, cinq mineurs, puis quatre mineurs. Corrigés, sauf deux, écrits en TM-063 : une personne retirée peut revenir par le lien d’un éditeur complice ; sur un tableau personnel, l’avis d’arrivée ne nomme pas l’éditeur.
+- **Le reste, choix 14 compris** : aucun point bloquant, cinq importants, douze mineurs. Les importants sont corrigés, chacun avec son essai. @@SECONDE@@
+
+## Limites gardées
+
+- Un champ de texte encore ouvert pendant une manche anonyme manquée se valide ensuite sous le nom de son auteur (TM-067).
+- L’archive ZIP de la bibliothèque écarte les étapes masquées sans le dire (TM-059).
+- L’administration de l’espace quitté ne peut pas retenir un tableau, sauf par la classification ou la conservation (TM-097).
+- Pendant une mise à jour, une 1.0.4 encore en service n’applique aucun des contrôles nouveaux.
 
 @@CONTROLES@@
