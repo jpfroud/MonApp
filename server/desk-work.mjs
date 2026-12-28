@@ -41,6 +41,10 @@ const requests = {
   timelineMilestones: (store, boardId, userId, ...rest) => store.timelineMilestones.update(boardId, userId, ...rest),
   presenterNote: (store, boardId, userId, ...rest) => store.presenterNotes.set(boardId, userId, ...rest),
   saveFrameStage: (store, boardId, userId, ...rest) => store.frameStages.save(boardId, userId, ...rest),
+  restoreArchive: (store, boardId, userId, ...rest) => store.restoreArchivedBoard(boardId, userId, ...rest),
+  placeScene: (store, boardId, userId, ...rest) => store.scenePlacements.change(boardId, userId, ...rest),
+  revealPart: (store, boardId, userId, ...rest) => store.privateWorkshop.revealPart(boardId, userId, ...rest),
+  finishReveal: (store, boardId, userId, ...rest) => store.privateWorkshop.change(boardId, userId, ...rest),
   revealFrameStage: (store, boardId, userId, ...rest) => store.frameStages.reveal(boardId, userId, ...rest),
 };
 /** Les regroupements de post-it, par façon de regrouper. */
@@ -83,7 +87,7 @@ export const deskWork = {
     try { return askedBy(member, () => withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)))); }
     catch (error) {
       // Le bail peut manquer avant même que les droits soient lus : à qui n’en a pas, rien ne dit que ce tableau existe.
-      if (isLeaseLost(error) && !store.access(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
+      if (isLeaseLost(error) && !store.reaches(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
       throw error;
     }
   },

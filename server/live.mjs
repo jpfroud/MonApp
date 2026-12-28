@@ -114,6 +114,8 @@ const durableBufferLimit = 8 * 1024 * 1024;
 const sharedLimit = 48 * 1024 * 1024;
 /** Attente la plus longue entre deux parts d’une révélation, quand une liaison lente n’a pas fini de recevoir. */
 const revealPauseMs = 250;
+/** Une révélation en compte des dizaines de parts : à chacune, tous ses auteurs reliraient leur manche. */
+const revealNewsMs = 500;
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
 
 function rejectUpgrade(socket, status, reason) {
@@ -3265,11 +3267,27 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
     },
     /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
-    async publishRevealPart(boardId, operations, authors) {
-      const room = rooms.get(boardId);
-      if (room) broadcastRevealed(room, operations);
-      // Leurs notes ne sont plus privées : ces personnes, et elles seules, relisent ce qui leur reste.
-      for (const author of authors) for (const client of room?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
+    /** Les parts d’une révélation. Leurs notes ne sont plus privées : leurs auteurs, et eux seuls, relisent ce qui leur reste, une fois par `revealNewsMs` au plus. */
+    revealNews(boardId) {
+      const awaited = new Set();
+      let next = 0;
+      const tell = () => {
+        for (const author of awaited) for (const client of rooms.get(boardId)?.clientsByUser.get(author) ?? []) sendGroupEvent(client, '{"type":"private-workshop-changed","active":true}');
+        awaited.clear();
+        next = performance.now() + revealNewsMs;
+      };
+      return {
+        publish(operations, authors) {
+          const room = rooms.get(boardId);
+          if (room) broadcastRevealed(room, operations);
+          for (const author of authors) awaited.add(author);
+          if (performance.now() >= next) tell();
+        },
+        /** Finie, la manche s’annonce à tous ; interrompue, il reste des auteurs à prévenir. */
+        end() { if (awaited.size && rooms.get(boardId)?.privateRoundActive) tell(); },
+      };
+    },
+    async revealPause(boardId) {
       const limit = performance.now() + revealPauseMs;
       do await new Promise(resolve => setTimeout(resolve, 20));
       while (performance.now() < limit && [...rooms.get(boardId)?.clients ?? []].some(({ socket }) => socket.bufferedAmount > ephemeralBufferLimit));
