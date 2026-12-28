@@ -46,6 +46,7 @@
 
 - Essais du lot, 22 : verts sous les trois moteurs. Avant correction, rouges sous Chromium, pincements aussi sous Firefox. « Suppr n’efface pas… » était rouge avant la garde demandée par la relecture.
 - Suite Chromium entière (603 fichiers) sur la construction d’avant la relecture : 3 203 passés, 6 échecs. Trois effets de bord du lot, corrigés : Commentaires ouvert par un menu, palette sur un écran très bas, et une frappe perdue hors ligne au passage par Tab d’un post-it au suivant. La suite entière n’a pas été rejouée après ; onze fichiers touchés l’ont été, 86 essais verts sous chaque moteur.
+- Après fusion de `5a4adbef` : suite produit, 4 041 passés et les 5 écarts attendus du pont ; essais du lot et `unsaved-writing`, 51 verts sous chaque moteur.
 - 5 000 objets, zoom et glisser, deux passes avant et après : mêmes durées par image (zoom 17,4 à 19,6 ms, glisser 16,7 à 16,9 ms).
 - Relecture par `enterprise-reviewer` : aucun bloquant, trois importants et deux mineurs corrigés. Ces corrections n’ont pas été relues.
 - Regardés : réglages et icônes à 740 × 300, 390, 768 et 1440 px ; bandeau d’outil à 1024 et 1440 px. Les autres changements de style n’ont pas été regardés.
