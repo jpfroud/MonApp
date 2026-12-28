@@ -442,6 +442,34 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
   });
 }
 
+test('un texte refusé pendant que j’écris ailleurs : la fenêtre attend la fin de ma phrase', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, at, id, noted, receipts } = await openBoard(page, member);
+    await guest.goto('/');
+    const editor = page.locator('.canevif-canvas__editor');
+    receipts.hold();
+    await writeAs(guest, id, { kind: 'delete', objectId: apart.id });
+    await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('Refusé');
+    await page.mouse.click(...at(0, 300));
+    await expect.poll(() => receipts.waiting('error')).toBe(1);
+    await page.mouse.dblclick(...at(-240, 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Ma phrase');
+    receipts.resume();
+    await page.keyboard.type(' toute la suite', { delay: 90 });
+    const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(/Refusé/u);
+    await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect.poll(() => noted('Ma phrase toute la suite')).toBeTruthy();
+  } finally { await peer.close(); }
+});
+
 test('annuler une suppression rend aussi ce que la même personne venait de changer dans un autre onglet', async ({ page }) => {
   const { apart, canvas, id, noted, pick, receipts } = await openBoard(page);
   const other = await page.context().newPage();
