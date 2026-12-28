@@ -146,8 +146,9 @@ export async function bench({ first, out, names, objects, archive, env = {}, opt
       // WebKit nomme ainsi une lecture coupée parce que la page change d’adresse ; à la même origine, aucun contrôle d’accès ne peut la refuser.
       const cut = message => engine === 'webkit' && message.startsWith(`${base.replace(/^https?:\//u, '')}/api/`) && message.endsWith(' due to access control checks.');
       page.on('pageerror', error => { if (!cut(error.message)) errors.push(error.message); });
-      const registered = await page.request.post('/api/auth/register', { data: { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } });
-      people.push({ page, errors, user: (await registered.json()).user });
+      const account = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
+      const registered = await page.request.post('/api/auth/register', { data: { name, ...account } });
+      people.push({ page, errors, account, user: (await registered.json()).user });
       await page.goto('/api/health');
     }
     const [owner, ...members] = people;
