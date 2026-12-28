@@ -25,3 +25,12 @@ test('une zone écartée de la présentation ne revient pas par le plan, et un p
   assert.equal(planPages([a, b, c, ...notes], [a, b, c], steps, { limit: 40 }).length, 33);
   assert.deepEqual(planPages([a, b, c, ...notes], [a, b, c], steps, { limit: 30 }).map(({ id }) => id), ['b', 'a', 'c']);
 });
+
+test('ce qui est rangé dans une zone écartée ne sort pas non plus, et un plan sans zone garde toutes ses étapes', () => {
+  const inside = zone('b1', 520, { w: 100, h: 100, frameParentId: 'b' });
+  const deep = { ...note, id: 'profond', x: 530, frameParentId: 'b1' };
+  assert.deepEqual(planPages([a, b, inside, deep, note], [a], ['b1', 'profond', 'note', 'a'].map(id => ({ id }))).map(({ id }) => id), ['note', 'a']);
+  assert.deepEqual(planPages([a, b, inside, deep], [a, b], ['b1', 'a'].map(id => ({ id }))).map(({ id }) => id), ['b1', 'a', 'b']);
+  const notes = Array.from({ length: 31 }, (_, index) => ({ ...note, id: `n${index}` }));
+  assert.equal(planPages(notes, [], notes, { limit: 30 }).length, 31, 'la limite se dit, au lieu d’un tableau sans zone');
+});

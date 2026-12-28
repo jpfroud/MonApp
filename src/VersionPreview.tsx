@@ -407,7 +407,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   if (error) return <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Réessayer')}</button></p>;
   if (!preview) return <p className="dialog-subtitle" role="status">{t('Chargement de la version…')}</p>;
   const { version, objects } = preview;
-  const timelineMilestones = versionId !== undefined && version.kind !== 'automatic' ? preview.timelineMilestones : undefined;
+  const timelineMilestones = versionId !== undefined ? preview.timelineMilestones : undefined;
   const surface = preview.background ?? preview.presentation?.background;
   const background = isBoardBackground(surface) ? surface : undefined;
   const index = playback?.index ?? -1;

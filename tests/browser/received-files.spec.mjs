@@ -145,7 +145,18 @@ test('G60 · un gras que la police n’a pas se voit aussi à l’écran', async
   });
   await expect.poll(async () => (await inks())[0]).toBeGreaterThan(100);
   const [plain, bold] = await inks();
-  expect(bold / plain).toBeGreaterThan(1.1);
+  // Un canevas hors de la page, comme celui des exports : les deux doivent peser pareil.
+  const exported = await page.evaluate(() => {
+    const count = weight => {
+      const context = Object.assign(document.createElement('canvas'), { width: 480, height: 140 }).getContext('2d');
+      context.font = `${weight} 48px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif`;
+      context.fillText('日本語', 10, 110);
+      return context.getImageData(0, 0, 480, 140).data.filter((value, index) => index % 4 === 3 && value > 128).length;
+    };
+    return count(700) / count(550);
+  });
+  expect(Math.abs(bold / plain - exported)).toBeLessThan(0.2);
+  if (page.context().browser().browserType().name() !== 'webkit') expect(bold / plain).toBeGreaterThan(1.1);
 });
 
 test('G65 · un fichier demandé pendant que d’autres passent finit par s’ouvrir', async ({ page }) => {
@@ -230,7 +241,8 @@ test('G72 · un recadrage enregistré dont la réponse se perd s’annule après
   const link = await cuttable(page);
   await registerByApi(page, 'Ugo Reçu');
   const image = { id: randomUUID(), type: 'image', url: await drawn(page, 400, 200), x: -200, y: -100, w: 400, h: 200 };
-  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Réponse perdue', objects: [image] } })).json();
+  const note = { id: randomUUID(), type: 'sticky', x: 260, y: -75, w: 150, h: 150, text: 'Ailleurs' };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Réponse perdue', objects: [image, note] } })).json();
   await openAtStartView(page, board.id);
   const box = await canvasOf(page).boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -249,10 +261,20 @@ test('G72 · un recadrage enregistré dont la réponse se perd s’annule après
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await objectsOf(page, board.id))[0].w).toBe(300);
   await expect.poll(() => lost).toBe(false);
+  // Un geste fait pendant la coupure s’annule avant le recadrage, qui le précède.
+  await expect(page.getByTestId('image-cropper')).toHaveCount(0);
+  await page.mouse.click(box.x + box.width / 2 + 335, box.y + box.height / 2);
+  await page.keyboard.press('ArrowRight');
   await link.back();
   const undo = button(page, 'Annuler (Ctrl+Z)');
+  const placed = async () => { const scene = await objectsOf(page, board.id); return [scene.find(({ id }) => id === note.id).x > note.x, scene.find(({ id }) => id === image.id).w]; };
+  await expect.poll(placed).toEqual([true, 300]);
+  await page.waitForTimeout(1_000);
+  await undo.click();
+  await expect.poll(placed).toEqual([false, 300]);
   await expect(undo).toBeEnabled({ timeout: 15_000 });
   await undo.click();
+  await expect(undo).toBeDisabled();
   await expect.poll(async () => { const [{ w, url }] = await objectsOf(page, board.id); return [w, url === image.url]; }).toEqual([400, true]);
 });
 

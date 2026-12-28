@@ -149,11 +149,11 @@ function isHidden(element: Element, p: string) {
   return ['1', 'true'].includes(child(heading ?? null, p, 'cNvPr')?.getAttribute('hidden') ?? '');
 }
 
-/** Rien pour une diapositive masquée. */
 /** Un graphique natif : la diapositive n’en porte que l’adresse, ses chiffres sont dans un classeur qui n’est jamais ouvert. */
-const isChart = (shape: Element) => shape.localName === 'graphicFrame'
-  && [...shape.getElementsByTagName('*')].some(node => node.localName === 'graphicData' && /\/drawingml\/(?:2006\/)?chart$/u.test(node.getAttribute('uri') ?? ''));
+const isChart = (shape: Element) => ['graphicFrame', 'grpSp', 'AlternateContent'].includes(shape.localName)
+  && [...shape.getElementsByTagName('*')].some(node => node.localName === 'graphicData' && /\/drawingml\/(?:2006\/)?chart$|\/drawing\/2014\/chartex$/u.test(node.getAttribute('uri') ?? ''));
 
+/** Rien pour une diapositive masquée. */
 function parseSlide(part: string, archive: Archive, edition: Edition, width: number, height: number, index: number) {
   const { presentation: p } = edition;
   if (archive.contentType(part) !== slideType) invalid();

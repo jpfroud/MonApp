@@ -47,6 +47,7 @@ export default function ObjectDestination({ url, editable, locked = false, updat
     if (!locked || editable || !draft) return;
     writing.giveBack();
     setDraft(null);
+    setError('');
   }, [draft, editable, locked, writing]);
 
   function save(event: FormEvent<HTMLFormElement>) {

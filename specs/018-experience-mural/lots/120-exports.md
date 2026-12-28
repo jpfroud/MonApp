@@ -50,12 +50,16 @@ Chaque essai de `received-files` et celui de G25 ont été joués sur `7b15e130`
 
 ## Relecture
 
-Un agent neuf, droits et compatibilité compris : aucun bloquant. Trois importants corrigés : un plan de plus de trente étapes faisait refuser l’export (il laisse la place aux zones, et l’avis dit ce qui manque) ; une zone écartée de la présentation revenait par le plan ; la fenêtre des fichiers coupait encore à 25 s. Corrigés aussi : titre d’un document sur sa page, jalons dans l’aperçu d’une version automatique. **Ces corrections n’ont pas été relues.**
+Un agent neuf, droits et compatibilité compris : aucun bloquant. Trois importants corrigés : un plan de plus de trente étapes faisait refuser l’export (il laisse la place aux zones, et l’avis dit ce qui manque) ; une zone écartée de la présentation revenait par le plan ; la fenêtre des fichiers coupait encore à 25 s. Corrigés aussi : titre d’un document sur sa page, jalons dans l’aperçu d’une version automatique. 
+
+Seconde relecture, agent neuf, limitée aux dernières corrections : aucun bloquant. Trois importants corrigés : un recadrage dont la réponse s’est perdue garde son rang dans l’historique et ne se redemande qu’une fois ; ce qui est rangé dans une zone écartée ne sort pas par le plan. Quatrième, laissé au lot 124 : le serveur coupe encore à 20 s, la page attend 120 s. Mineurs corrigés : plan trop long sans zone, jalons montrés dans l’aperçu d’une version automatique, erreur effacée au verrou, graphiques récents ou groupés comptés. **Ces derniers correctifs n’ont pas été relus.**
+
+G60 : sous WebKit, le canevas de l’écran et celui de l’export s’accordaient déjà ; le défaut n’existait que sous Chromium et Firefox.
 
 ## Contrôles
 
 - Suite produit entière, avant les dernières corrections : 4 116 essais, 4 048 verts, 58 ignorés, 11 rouges dont 5 attendus. Deux venaient du lot, corrigés et rejoués. `pods` et `pod-trials` tournaient pendant d’autres travaux ; `pods` rejoué seul est vert, sauf une fois sur huit ; **`pod-trials` n’est pas rejoué**.
-- **Défaut d’avant le lot, à traiter ailleurs** : `long-gestures`, « a source withdrawn meanwhile is not sent », échoue environ une fois sur trente sur `7b15e130` aussi : une personne retirée pendant la lecture d’une copie liée peut encore en recevoir le contenu, ou l’essai se croise. Cause non cherchée.
+- **Défaut d’avant le lot, à traiter ailleurs** : `long-gestures`, « a source withdrawn meanwhile is not sent », échoue environ une fois sur trente sur `7b15e130` aussi : une personne retirée pendant la lecture d’une copie liée peut encore en recevoir le contenu, ou l’essai se croise. Le lot 110 a trouvé une course dans l’essai ; reste à confirmer que c’est la même.
 - `languages-files:60` échouait déjà sur `7b15e130`.
 - Navigateur : 25 fichiers sous Chromium ; `faithful-files`, `canvas-image-crop`, `board-visio-export` et `presentation-sequence` sous les trois moteurs.
 

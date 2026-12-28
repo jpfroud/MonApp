@@ -30,12 +30,19 @@ export function planPages(objects: readonly BoardObject[], frames: readonly Boar
       x: box.x - margin, y: box.y - margin, w: box.w + 2 * margin, h: box.h + 2 * margin }];
   };
   const kept = new Set(frames.map(({ id }) => id));
+  /** Vrai pour une zone principale écartée, et pour tout ce qu’elle contient. */
+  const setAside = (object: BoardObject) => {
+    let root = object;
+    // Une zone ne s’imbrique pas au-delà de douze niveaux ; la marge arrête une boucle dans des données abîmées.
+    for (let level = 0; root.frameParentId != null && byId.has(root.frameParentId) && level < 64; level += 1) root = byId.get(root.frameParentId)!;
+    return root.type === 'frame' && !kept.has(root.id);
+  };
   const planned = steps.flatMap(({ id, title }) => {
     const object = byId.get(id);
-    return !object || object.type === 'frame' && object.frameParentId == null && !kept.has(id) ? [] : page(object, title);
+    return !object || setAside(object) ? [] : page(object, title);
   });
   const pages = [...planned, ...[...waiting.values()].flatMap(frame => page(frame))];
-  return pages.length > limit ? pages.filter(({ id }) => kept.has(id)) : pages;
+  return pages.length > limit && kept.size ? pages.filter(({ id }) => kept.has(id)) : pages;
 }
 
 /** Rang de chaque zone dans le plan ; celles qui n’y sont pas suivent, dans leur ordre. */

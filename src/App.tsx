@@ -12537,7 +12537,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const imageCropFlight = useRef<AbortController | undefined>(undefined);
   const imageCropAttempt = useRef<{ key: string; scope: string; id: string; command: ImageCropCommand;
     /** Image dont le recadrage est parti sans que sa réponse arrive : la coupure a fermé le recadreur. */
-    unanswered?: string } | undefined>(undefined);
+    unanswered?: { objectId: string; order: number } } | undefined>(undefined);
   const imageCropScope = canEdit && canReplicateContent && imageCropSupported && workshopImagesAllowed && status === 'live' && sync.ready && sync.writeAllowed
     && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !privateRoundActive && !breakoutSession
     && !navigationFrame && !prototypeLink
@@ -12613,22 +12613,31 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [authorizeImageCrop, imageCropHeaders, imageCropPath]);
 
   /** Un recadrage enregistré, et son étape d’historique. */
-  const recordImageCrop = useCallback(async (lease: ImageCropLease, objectId: string, command: ImageCropCommand, key: string) => {
-    const order = ++sync.historyOrder;
-    const receipt = await writeImageCrop(lease, objectId, command, key);
+  const recordImageCrop = useCallback(async (lease: ImageCropLease, objectId: string, command: ImageCropCommand, key: string,
+    /** Rang du geste, quand sa réponse s’est perdue : ce qui a été fait depuis s’annule avant lui. */
+    order = ++sync.historyOrder) => {
+    let receipt: ImageCropReceipt;
+    try { receipt = await writeImageCrop(lease, objectId, command, key); }
+    catch (error) {
+      if (imageCropAttempt.current && !authorizeImageCrop(lease)) imageCropAttempt.current.unanswered = { objectId, order };
+      throw error;
+    }
     const entry: HistoryEntry = { order, afterRevision: receipt.revision, atomic: false, undo: [], redo: [],
       imageCrop: { draftScope: lease.scope, requestId: receipt.requestId, objectId } };
     setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
     if (sync.historyOrder === order) setRedoHistory([]);
-  }, [sync, writeImageCrop]);
+  }, [authorizeImageCrop, sync, writeImageCrop]);
   // Au retour de la liaison, la même demande rend le reçu perdu : sans lui, « Annuler » ignorerait un recadrage déjà fait.
   useEffect(() => {
     const attempt = imageCropAttempt.current;
-    const objectId = attempt?.unanswered;
-    if (!attempt || !objectId || !imageCropScope) return;
+    const lost = attempt?.unanswered;
+    if (!attempt || !lost || !imageCropScope) return;
     if (attempt.scope !== imageCropScope) { imageCropAttempt.current = undefined; return; }
     const lease = captureImageCropLease();
-    if (lease) void recordImageCrop(lease, objectId, attempt.command, attempt.key).catch(error => { if (authorizeImageCrop(lease)) setNotice(errorText(error)); });
+    if (!lease) return;
+    // Une seule fois : plus tard, la personne ne s’attendrait plus à voir ce recadrage arriver.
+    attempt.unanswered = undefined;
+    void recordImageCrop(lease, lost.objectId, attempt.command, attempt.key, lost.order).catch(error => { if (authorizeImageCrop(lease)) setNotice(errorText(error)); });
   }, [authorizeImageCrop, captureImageCropLease, imageCropScope, recordImageCrop]);
 
   const changeImageCropHistory = useCallback(async (entry: HistoryEntry, action: 'undo' | 'redo') => {
@@ -20231,13 +20240,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       proof = fresh.proof;
     }
-    try {
-      await recordImageCrop(target.lease, target.object.id, { proof, crop, outputUrl },
-        JSON.stringify([target.object.id, proof, crop.left, crop.top, crop.width, crop.height]));
-    } catch (error) {
-      if (imageCropAttempt.current && !authorizeImageCrop(target.lease)) imageCropAttempt.current.unanswered = target.object.id;
-      throw error;
-    }
+    await recordImageCrop(target.lease, target.object.id, { proof, crop, outputUrl },
+      JSON.stringify([target.object.id, proof, crop.left, crop.top, crop.width, crop.height]));
   }
 
   // Le rognage lit l’objet confirmé : les écritures de la personne doivent y être d’abord.
