@@ -30,8 +30,7 @@ import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueI
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
 import { reads, visits } from './asker.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionCookieName, sessionQuery } from './auth.mjs';
-import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
-import { boardTagsInput } from './board-tags.mjs';
+import { boardAppearanceInput } from './board-appearance.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
 import { boardSettingsInput } from './board-settings.mjs';
 import { archiveQuery } from './board-archive.mjs';
@@ -44,13 +43,14 @@ import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAt
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
-import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
-import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
-import { muralBoardBodyLimit, muralBoardInput, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
+import { boardBatchImportBodyLimit } from './board-batch-import-plan.mjs';
+import { nativeArchiveCellFormats, nativeArchiveShapeLabels, requireImportAccount } from './board-import-input.mjs';
+import { createBoardCreations } from './board-creations.mjs';
+import { muralBoardBodyLimit, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { areaLayoutInput } from './area-layout-command.mjs';
 import { gridAreaPlanInput, gridAreaRequestLimit } from './grid-area-command.mjs';
-import { boardDetailsInput, boardUpdateInput } from './board-details.mjs';
+import { boardUpdateInput } from './board-details.mjs';
 import { boardReadChangesQuery, boardReadGrantInput, boardReadPageQuery, delegatedBoardBearer } from './board-read-grants.mjs';
 import { boardNoteGrantInput, delegatedNoteBearer, delegatedNoteChange, delegatedNoteInput } from './board-note-grants.mjs';
 import { boardCoverBodyLimit, decodeBoardCoverBase64 } from './board-covers.mjs';
@@ -99,7 +99,7 @@ import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
-import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
+import { presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
 import { presentationOutlineInput } from './presentation-outline.mjs';
 import { outlineCoverInput } from './outline-covers.mjs';
 import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructionTarget } from './presentation-outline-instructions.mjs';
@@ -114,7 +114,7 @@ import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } 
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
-import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
+import { timelineMilestoneBodyLimit, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createPodEcho } from './pod-echo.mjs';
 import { createVisitPlaces } from './visit-places.mjs';
@@ -127,7 +127,6 @@ import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
 import { configuredDatabase, databaseLinkLost, databaseTaken, isLeaseLost, openShared } from './database.mjs';
 import { createStore } from './store.mjs';
-import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
@@ -311,36 +310,11 @@ async function readJson(request, optional = false, maximum = bodyLimit, transfer
   try { return requireRecord(JSON.parse(Buffer.concat(chunks, length).toString('utf8'))); } catch { throw invalid('Données JSON invalides.'); }
 }
 
-function requireImportAccount(request, userId) {
-  const pins = request.headersDistinct['x-canevif-account'];
-  if (pins?.length !== 1 || pins[0] !== userId) {
-    throw new RequestError(403, 'board_import_account_changed', 'Le compte actif a changé. Rouvrez la bibliothèque pour importer.');
-  }
-}
-
-function nativeArchiveShapeLabels(request, richArchive) {
-  const support = request.headersDistinct['x-canevif-native-archive-shape-labels'];
-  if (!support) return false;
-  if (!richArchive || support.length !== 1 || support[0] !== '1') {
-    throw invalid('Les libellés de forme enrichis exigent une archive native de version 2 ou 3.');
-  }
-  return true;
-}
-
 /** Une page d’avant refuserait un format surligné : seule celle qui l’annonce le reçoit. */
 const readsHighlights = request => {
   const support = request.headersDistinct['x-canevif-text-highlights'];
   return support?.length === 1 && support[0] === '1';
 };
-
-function nativeArchiveCellFormats(request, richArchive) {
-  const support = request.headersDistinct['x-canevif-native-archive-cell-formats'];
-  if (!support) return false;
-  if (!richArchive || support.length !== 1 || support[0] !== '1') {
-    throw invalid('Les formats enrichis des cellules exigent une archive native de version 2 ou 3.');
-  }
-  return true;
-}
 
 function libraryPrincipal(request, user, hash) {
   const principal = organizationMemberPrincipal(request, user, hash);
@@ -592,6 +566,7 @@ export function createCanevifServer({
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
+  const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
@@ -803,7 +778,7 @@ export function createCanevifServer({
       try { check(true); } catch (error) { lifetime.abort(error); }
     }, 1000).unref();
     try {
-      const result = await transcriber.transcribe(() => check(false).bytes, file.mediaType, lifetime.signal, () => check(true));
+      const result = await transcriber.transcribe(() => check(false).bytes, file.mediaType, lifetime.signal, () => check(true), userId);
       lifetime.signal.throwIfAborted();
       check(true);
       return json(response, 200, result);
@@ -1493,9 +1468,11 @@ export function createCanevifServer({
           return json(response, 200, importer.plan(organizationId, principal, murals));
         }
         if (target === 'boards') {
-          const input = muralBoardInput(await readJson(request, false, muralBoardBodyLimit));
-          requirePrincipalSession(request, principal);
-          const { created, already } = importer.importOne(organizationId, principal, input);
+          const { created, already } = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
+            const bytes = await readJson(request, false, muralBoardBodyLimit, true);
+            requirePrincipalSession(request, principal);
+            return create('importMural', [organizationId, principal, bytes]);
+          });
           return json(response, created ? 201 : 200, { created, already });
         }
         if (target === 'undo') {
@@ -1970,45 +1947,25 @@ export function createCanevifServer({
       return json(response, 200, { board });
     }
     if (path === '/api/boards/import' && method === 'POST') {
-      const input = await readJson(request, false, 16 * 1024 * 1024);
-      auth.requireSession(request);
-      const richScene = nativeRichTextImportScene(input);
-      const shapeLabels = nativeArchiveShapeLabels(request, Boolean(richScene));
-      const cellFormats = nativeArchiveCellFormats(request, Boolean(richScene));
-      const scene = richScene ?? input;
-      const { name, importId } = input;
-      const { objects, presentationSequence, background, timelineMilestones } = scene;
-      const requestId = importId === undefined ? undefined : identifier(importId);
-      if (requestId || richScene) requireImportAccount(request, user.id);
-      if (richScene && Object.hasOwn(richScene, 'tableTextFormats') && !cellFormats) {
-        throw invalid('Confirmez la prise en charge des formats enrichis des cellules pour importer cette archive.');
-      }
-      const details = boardDetailsInput(scene);
-      const normalized = normalizeImportedObjects(objects);
-      let tableFields;
-      try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
-      catch (error) { throw invalid(error.spoken ?? error.message); }
-      const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
-      const board = store.importBoard(user.id, nameText(name, 'Le nom du tableau', 120), normalized, {
-        details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
-        ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
-        ...(tableFields && { tableFields }),
-        ...(richScene && { textFormats: richScene.textFormats }),
-        ...(richScene && Object.hasOwn(richScene, 'tableTextFormats') && { tableTextFormats: richScene.tableTextFormats }),
-        ...(shapeLabels && { shapeLabels }),
-        ...(input.version === 3 && { gridAreas: scene.gridAreas }),
-        ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
-      }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
+      const board = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
+        const bytes = await readJson(request, false, 16 * 1024 * 1024, true);
+        auth.requireSession(request);
+        const { headersDistinct } = request;
+        return create('importBoard', [bytes, {
+          account: headersDistinct['x-canevif-account'], shapeLabels: headersDistinct['x-canevif-native-archive-shape-labels'],
+          cellFormats: headersDistinct['x-canevif-native-archive-cell-formats'],
+        }, organizationMemberPrincipal(request, user, hash)]);
+      });
       return json(response, 201, { board });
     }
     if (path === '/api/boards/import-batch' && method === 'DELETE') {
-      requireImportAccount(request, user.id);
+      requireImportAccount(request.headersDistinct['x-canevif-account'], user.id);
       const { importId } = await readJson(request);
       const abandoned = store.abandonBoardBatchImport(user.id, hash, identifier(importId));
       return json(response, 200, { abandoned });
     }
     if (path === '/api/boards/import-batch' && method === 'POST') {
-      requireImportAccount(request, user.id);
+      requireImportAccount(request.headersDistinct['x-canevif-account'], user.id);
       const lifetime = new AbortController();
       const signal = AbortSignal.any([lifetime.signal, batchImportLifetime.signal]);
       const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
@@ -2021,10 +1978,10 @@ export function createCanevifServer({
         checkConnection();
         const bytes = await readJson(request, false, boardBatchImportBodyLimit, true);
         checkConnection();
-        requireImportAccount(request, auth.requireSession(request).user.id);
+        requireImportAccount(request.headersDistinct['x-canevif-account'], auth.requireSession(request).user.id);
         const plan = await batchImportExecutor.prepare(bytes, { signal });
         checkConnection();
-        requireImportAccount(request, user.id);
+        requireImportAccount(request.headersDistinct['x-canevif-account'], user.id);
         const boards = await store.importStagedBoardBatch(user.id, hash, plan, {
           signal, checkConnection, principal: organizationMemberPrincipal(request, user, hash),
         });
@@ -2198,8 +2155,8 @@ export function createCanevifServer({
           throw invalid('La version demandée de l’archive native est inconnue.');
         }
         const version = versions ? Number(versions[0]) : 1;
-        const shapeLabels = nativeArchiveShapeLabels(request, version >= 2);
-        const cellFormats = nativeArchiveCellFormats(request, version >= 2);
+        const shapeLabels = nativeArchiveShapeLabels(request.headersDistinct['x-canevif-native-archive-shape-labels'], version >= 2);
+        const cellFormats = nativeArchiveCellFormats(request.headersDistinct['x-canevif-native-archive-cell-formats'], version >= 2);
         const links = request.headersDistinct['x-canevif-native-archive-links'];
         if (links && (version < 2 || links.length !== 1 || links[0] !== '1')) {
           throw invalid('L’export des liens de sélection exige une archive native de version 2 ou 3.');
@@ -3000,11 +2957,13 @@ export function createCanevifServer({
           return json(response, 200, { revision });
         }
         if (method === 'POST') {
-          const { name } = await readJson(request, Boolean(itemId));
+          const { name, requestId } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
             const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
-            return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
+            return json(response, 201, {
+              board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal, requestId === undefined ? undefined : identifier(requestId)], boardId)),
+            });
           }
           const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
           live.publishVersionsChanged(boardId);
@@ -3078,12 +3037,13 @@ export function createCanevifServer({
       }
       case 'duplicate':
         if (method === 'POST' && !itemId) {
-          const { name, spaceId } = await readJson(request, true);
+          const { name, spaceId, requestId } = await readJson(request, true);
           auth.requireSession(request);
           const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
-          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
+          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin, requestId: requestId === undefined ? undefined : identifier(requestId) };
+          const principal = organizationMemberPrincipal(request, user, hash);
           return json(response, 201, {
-            board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),
+            board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('duplicateBoard', [boardId, copyName, principal, placement], boardId)),
           });
         }
         break;
@@ -4097,6 +4057,7 @@ export function createCanevifServer({
       live.close();
       podRights?.close();
       lastingAnswers?.close();
+      creating.close();
       const deskShutdown = desks.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();

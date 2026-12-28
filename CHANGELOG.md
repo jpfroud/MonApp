@@ -2,6 +2,14 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · en préparation
+
+### Corrigé
+
+- **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.
+- **Copie relancée après une coupure** : elle rend celle qui est déjà faite, au lieu d’en créer une deuxième.
+- **Import par lot, mots clés et transcription** : chaque compte a son tour ; un compte très actif ne prend plus toutes les places.
+
 ## 1.0.4 · 28 décembre 2026
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
