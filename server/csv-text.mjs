@@ -4,7 +4,7 @@
  * le morceau qui suit est protégé de la même façon.
  */
 const start = /^(?='*(?:[\t\r\n]|(?:(?![\t\r\n])[\s\u0000-\u001F\u007F\u200B\uFEFF])*[=+\-@＝＋－＠]))/u;
-const piece = /(?<=[,;\t\r\n])(?='*(?:(?![\t\r\n])[\s"\u0000-\u001F\u007F\u200B\uFEFF])*[=+\-@＝＋－＠])(?!- \p{L}[\p{L}\p{N} .’?%-]*(?:[,;\t\r\n]|$))/gu;
+const piece = /(?<=[,;\t\r\n])(?='*(?:(?![\t\r\n])[\s"\u0000-\u001F\u007F\u200B\uFEFF])*[=+\-@＝＋－＠])(?!- (?!\p{L}{1,3}\d)\p{L}[\p{L}\p{N} .’?%-]*(?:[,;\t\r\n]|$))/gu;
 /** Les mêmes endroits, une fois l’apostrophe posée. */
 const protectedStart = /^'(?='*(?:[\t\r\n]|(?:(?![\t\r\n])[\s\u0000-\u001F\u007F\u200B\uFEFF])*[=+\-@＝＋－＠]))/u;
 const protectedPiece = /(?<=[,;\t\r\n])'(?='*(?:(?![\t\r\n])[\s"\u0000-\u001F\u007F\u200B\uFEFF])*[=+\-@＝＋－＠])/gu;

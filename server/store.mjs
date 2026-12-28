@@ -5399,13 +5399,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     requireSso(source);
     const content = syncedCopyContent(original.payload);
-    if (!content) throw unavailableSyncSource(404);
+    if (!content || link && presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
     return { source, scope, sourceObjectId, generation: original.created_revision, content, anchor, original };
   }
 
   function syncedTable(board, userId, objectId, requireSso) {
     const { source, sourceObjectId, generation, content, anchor, original, scope } = readableSyncedOriginal(board, userId, objectId, requireSso, true);
-    if (content.type !== 'table' || presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
+    if (content.type !== 'table') throw unavailableSyncSource(404);
     const locked = Boolean(JSON.parse(anchor.payload).locked || JSON.parse(original.payload).locked);
     const table = {
       text: content.text ?? null,
@@ -7571,8 +7571,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     boardRetention,
     searchLibrary(userId, query, principal) {
-      if (!organizationSsoGate) return uncovered(userId, librarySearch.search(userId, query));
-      return transaction(() => uncovered(userId, librarySearch.search(userId, query, ssoVisibilityFor(userId, principal))), 'DEFERRED');
+      const shown = results => uncovered(userId, results);
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {

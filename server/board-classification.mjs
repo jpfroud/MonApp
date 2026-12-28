@@ -432,12 +432,18 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       if ((baseId !== null && baseRank < 0) || (suggestedId !== null && suggestedRank < 0)) throw unavailableLabel();
       const next = suggestedRank > baseRank ? suggestedId : baseId;
       const automatic = next !== baseId;
+      let floorId = baseId;
       if (next === classification.labelId && automatic === Boolean(classification.automatic)) return { changed: false };
       // Une analyse ne rouvre jamais la copie : ni un texte modifié, ni un réglage de la détection. Le propriétaire lève la restriction.
       const restricts = id => classification.labels.some(label => label.id === id && label.restrictReplication === true);
-      if (labelFor(classification)?.restrictReplication && !restricts(next) && !restricts(baseId)) return { changed: false };
+      if (labelFor(classification)?.restrictReplication && !restricts(next) && !restricts(baseId)) {
+        const currentId = classification.labelId;
+        if (!automatic || classification.labels.findIndex(label => label.id === next) <= classification.labels.findIndex(label => label.id === currentId)) return { changed: false };
+        // Un niveau plus élevé, mais plus permissif, s’affiche ; l’ancien reste dessous, avec sa restriction.
+        floorId = currentId;
+      }
       writeAssignment(boardId, organizationId, configured, classificationVersion, next);
-      if (automatic) keepFloor.run(boardId, organizationId, baseId);
+      if (automatic) keepFloor.run(boardId, organizationId, floorId);
       else clearFloor.run(boardId, organizationId);
       const updated = boardState(boardId, organizationId).classification;
       return { changed: true, classification: updated, label: labelFor(updated), previous: labelFor(classification) };

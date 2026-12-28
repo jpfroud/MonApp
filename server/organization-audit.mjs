@@ -79,9 +79,11 @@ const departuresPerDay = 5;
 /** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
 const roomTextEvents = ['space.renamed', 'space.described'];
 /** Qui a donné quel accès : à part, aucun réglage répété ne chasse ces lignes, et leur propre répétition est comptée. */
-const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked'];
+const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
 /** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */
 const accessGrantsPerDay = 1_000;
+/** Pour tous sauf le propriétaire, au-delà de ce que chacun garde. */
+const accessGrantsPerDayTogether = 3_000;
 /** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
 const transferEvents = ['board.ownership.transferred'];
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && ![...responsibilityEvents, ...accessEvents].includes(type) && !roomTextEvents.includes(type));
@@ -227,8 +229,11 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
       WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')}) AND a.subject_id IS NOT a.actor_id`,
-    recentAccess: `SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND actor_id = ? AND created_at > ?
-      AND type IN (${accessEvents.map(type => `'${type}'`).join(', ')})`,
+    recentAccess: `SELECT coalesce(sum(a.actor_id = @actorId), 0) AS own, coalesce(sum(m.role IS NOT 'owner'), 0) AS together,
+        EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
+      FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
+      WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.role IS NOT NULL
+        AND a.type IN ('space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.join.accepted')`,
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
@@ -337,7 +342,8 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     /** Comme `admitReversible`, pour un accès donné. Retirer un accès ne se refuse jamais : chaque retrait suppose un accès donné, compté. */
     admitAccess(organizationId, actorId) {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      if (statement.recentAccess.get(organizationId, actorId, since).count >= accessGrantsPerDay) {
+      const { own, together, owner } = statement.recentAccess.get({ organizationId, actorId, since });
+      if (own >= accessGrantsPerDay || !owner && own >= ownReserve && together >= accessGrantsPerDayTogether) {
         throw new RequestError(429, 'administration_rate_limited', 'Trop de rôles ou d’accès ont changé aujourd’hui dans cet espace. Réessayez demain.');
       }
     },

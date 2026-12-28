@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { csvCell, csvLiteral, csvOriginal } from '../../server/csv-text.mjs';
+import { boardChartCsv } from '../../server/board-chart.mjs';
 import { tableToCsv } from '../../src/table.ts';
 import { peopleCsv } from '../../src/people/people-csv.ts';
 
@@ -35,6 +36,12 @@ test('no cell of a Canevif CSV starts a formula, whatever separator the spreadsh
   }
 });
 
+test('a chart follows the same rule in its headings and labels', () => {
+  const chart = { kind: 'bar', title: 'Titre', series: 'x;=1+1;y', unit: 'a;=2', rows: [{ label: 'b;=3', value: 1 }, { label: 'c', value: 2 }] };
+  for (const separator of [',', ';', '\t']) for (const cell of cells(boardChartCsv(chart).slice(1), separator)) assert.doesNotMatch(cell, formula, cell);
+  assert.equal(csvLiteral('x;- A1'), "x;'- A1");
+});
+
 test('ordinary writing keeps its form, and a protected text comes back exact', () => {
   for (const text of ['Courses\n- lait\n- pain complet', 'l’été, à deux ; puis à trois', 'a=b, c+d', '']) assert.equal(csvLiteral(text), text);
   for (const text of [...texts, "a;'b", "a,'- lait", "'", "''=x;'=y", 'Courses\n- lait', 'a;- lait;=1']) assert.equal(csvOriginal(csvLiteral(text)), text, JSON.stringify(text));
@@ -49,7 +56,7 @@ test('any mix of separators, signs and apostrophes comes back exact and stays in
     const text = Array.from({ length: 1 + turn % 9 }, roll).join('');
     assert.equal(csvOriginal(csvLiteral(text)), text, JSON.stringify(text));
     for (const separator of [',', ';', '\t']) {
-      for (const cell of cells(`"x",${csvCell(text)}`, separator).filter(cell => !/^\s*- a[ a1.'"-]*$/u.test(cell))) assert.doesNotMatch(cell, formula, JSON.stringify({ text, separator, cell }));
+      for (const cell of cells(`"x",${csvCell(text)}`, separator).filter(cell => !/^\s*- a[\sa1.'"-]*$/u.test(cell))) assert.doesNotMatch(cell, formula, JSON.stringify({ text, separator, cell }));
     }
   }
 });

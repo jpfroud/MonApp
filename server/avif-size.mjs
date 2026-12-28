@@ -4,6 +4,10 @@
  * propre à Node : la page l’emploie aussi.
  */
 const children = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'iprp', 'ipco']);
+/** Un en-tête de séquence se lit bit par bit, jusqu’à deux mille. */
+const sequenceCost = 40;
+/** Une photo assemblée déborde un peu de ses tuiles ; au-delà, elle ment sur sa taille. */
+const tileMargin = 1.5;
 /** Boîtes, extraits et unités lus : de quoi parcourir toute image permise, pas de quoi occuper le serveur. */
 const stepLimit = 400_000;
 
@@ -63,7 +67,8 @@ function streamPixels(bytes, from, to, step) {
   for (let at = from; at < to;) {
     step();
     const header = bytes[at];
-    if (header & 0x80) break;
+    // Un décodeur tolérant lirait la suite : ce qui ne se suit pas pas à pas se refuse.
+    if (header & 0x80) return Infinity;
     at += header & 4 ? 2 : 1;
     let size = to - at;
     if (header & 2) {
@@ -74,7 +79,9 @@ function streamPixels(bytes, from, to, step) {
         if (!(byte & 0x80)) break;
       }
     }
-    const end = Math.min(to, at + size);
+    const end = at + size;
+    if (end > to) return Infinity;
+    if ((header >> 3 & 15) === 1) step(sequenceCost);
     if ((header >> 3 & 15) === 1) largest = Math.max(largest, sequencePixels(bytes, at, end));
     at = end;
   }
@@ -85,7 +92,7 @@ export function avifPixels(bytes, text) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   let largest = 0;
   let steps = 0;
-  const step = () => { steps += 1; if (steps > stepLimit) throw new RangeError('AVIF trop complexe.'); };
+  const step = (cost = 1) => { steps += cost; if (steps > stepLimit) throw new RangeError('AVIF trop complexe.'); };
   const area = (width, height) => { largest = Math.max(largest, width * height); };
   const stream = (from, to, source = bytes) => { const pixels = streamPixels(source, from, Math.min(to, source.length), step); area(pixels, 1); return pixels; };
   /** Une image codée dont le flux ne dit pas la taille ne s’affiche pas : mieux vaut la refuser que la croire. */
@@ -106,6 +113,10 @@ export function avifPixels(bytes, text) {
 
   function readItems(from, to) {
     const items = new Map();
+    const seen = new Set();
+    let tiles = 1;
+    let tile = 0;
+    let copied = 0;
     let inside = 0;
     let places = null;
     for (const box of boxes(view, text, from + 4, to)) {
@@ -129,7 +140,10 @@ export function avifPixels(bytes, text) {
     const number = size => { let value = 0; for (let index = 0; index < size; index += 1) value = value * 256 + (bytes[at + index] ?? 0); at += size; return value; };
     const count = number(version === 2 ? 4 : 2);
     for (let item = 0; item < count && at < places.end; item += 1) {
-      const type = items.get(number(version === 2 ? 4 : 2));
+      const id = number(version === 2 ? 4 : 2);
+      if (seen.has(id)) throw new RangeError('AVIF aux éléments répétés.');
+      seen.add(id);
+      const type = items.get(id);
       const method = version ? number(2) & 15 : 0;
       number(2);
       const base = number(sizes[2]);
@@ -148,18 +162,25 @@ export function avifPixels(bytes, text) {
       if (type !== 'av01' && type !== 'grid') continue;
       let data = pieces[0] ?? new Uint8Array(0);
       if (pieces.length > 1) {
+        copied += total;
+        if (copied > 2 * bytes.length) throw new RangeError('AVIF aux extraits superposés.');
         data = new Uint8Array(total);
         let filled = 0;
         for (const piece of pieces) { data.set(piece, filled); filled += piece.length; }
       }
       if (method > 1) coded(0);
-      else if (type === 'av01') coded(stream(0, data.length, data));
-      else {
+      else if (type === 'av01') {
+        const pixels = stream(0, data.length, data);
+        coded(pixels);
+        tile = Math.max(tile, pixels);
+      } else {
+        tiles = Math.max(tiles, (data[2] + 1) * (data[3] + 1));
         const size = new DataView(data.buffer, data.byteOffset, data.length);
         if (data[1] & 1) area(size.getUint32(4), size.getUint32(8));
         else area(size.getUint16(4), size.getUint16(6));
       }
     }
+    area(tiles * tile / tileMargin, 1);
   }
 
   function readTrack(parts) {

@@ -16349,7 +16349,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const y = Math.max(limits.y, Math.min(...visible.map(({ bounds: box }) => box.y)) - padding);
     const right = Math.min(limits.x + limits.w, Math.max(...visible.map(({ bounds: box }) => box.x + box.w)) + padding);
     const bottom = Math.min(limits.y + limits.h, Math.max(...visible.map(({ bounds: box }) => box.y + box.h)) + padding);
-    return { objects: visible.map(({ object }) => object), area: { x, y, w: right - x, h: bottom - y },
+    return { objects: visible.map(({ object }) => object), area: visible.length ? { x, y, w: right - x, h: bottom - y } : undefined,
       cut: placed.some(({ bounds: box }) => box.x < limits.x || box.y < limits.y || box.x + box.w > limits.x + limits.w || box.y + box.h > limits.y + limits.h) };
   }
 
@@ -16643,7 +16643,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setExportingPptx(true);
     const label = t('Préparation de la présentation PowerPoint');
     setExportProgress({ label });
-    const exportObjects = subject.objects;
+    // Une diapositive par zone montre chaque zone entière, comme le PDF par zones.
+    const exportObjects = byFrame ? objects : subject.objects;
     const formats = scene.richTextFormats;
     try {
       const epoch = requireExportAccess();

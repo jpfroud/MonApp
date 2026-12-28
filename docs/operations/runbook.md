@@ -305,6 +305,7 @@ Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Config
 |---|---|
 | `CANEVIF_HTTPS=1` | HTTPS sur le port habituel, TLS 1.2 au moins. Demande `CANEVIF_PUBLIC_ORIGIN` et `CANEVIF_SECURE_COOKIES=1` |
 | `CANEVIF_HTTPS_CERT_FILE` et `CANEVIF_HTTPS_KEY_FILE` | Votre certificat, avec sa chaîne, et sa clé sans mot de passe, au format PEM. Ils vont ensemble |
+| `CANEVIF_HSTS_SECONDS` | Durée pendant laquelle un navigateur refuse de revenir en clair à cette adresse : 2592000 (30 jours) au départ, 0 pour ne rien envoyer. L’en-tête part dès que `CANEVIF_PUBLIC_ORIGIN` est en https, derrière un relais aussi. Jamais avec le certificat que Canevif fabrique, ni pour une adresse IP. Il vaut pour tous les ports de ce nom de machine |
 
 - Sans certificat fourni, Canevif en fabrique un pour le nom de l’adresse publique. Il vaut un an environ et se renouvelle seul 30 jours avant sa fin ; le navigateur avertit alors de nouveau. Clé et certificat sont dans un seul fichier du volume, `https.pem`, que seul le compte de Canevif peut lire. Le supprimer en fait fabriquer un autre au démarrage.
 - Un certificat fourni est relu dans les six heures après son remplacement. S’il ne convient pas, l’ancien continue et le journal le dit ; au démarrage, Canevif s’arrête. Dans ses 30 derniers jours, le journal donne sa date de fin.

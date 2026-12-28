@@ -1,3 +1,4 @@
+import { csvCell } from './csv-text.mjs';
 import { prefixOf, writtenPrefix } from './former-name.mjs';
 import { named, phrase, spokenError } from './phrase.mjs';
 
@@ -6,7 +7,6 @@ const chartKeys = ['kind', 'title', 'series', 'unit', 'rows'];
 const rowKeys = ['label', 'value'];
 const decimal = /^[+-]?(?:\d+(?:[.,]\d{1,6})?|[.,]\d{1,6})$/u;
 const nonPortableText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff\ufffe\uffff]/u;
-const spreadsheetFormula = /^[\s\u0000-\u001f\u007f\u200b\ufeff]*[=+\-@＝＋－＠]|^[\t\r\n]/u;
 
 export const boardChartLimits = Object.freeze({ title: 160, series: 80, unit: 24, label: 80, rows: 23, encoded: 8192 });
 
@@ -82,15 +82,10 @@ export function boardChartText(chart) {
   return [chart.title, chart.series, chart.unit, ...chart.rows.map(row => row.label)].filter(Boolean).join('\n');
 }
 
-function csvText(value) {
-  const literal = spreadsheetFormula.test(value) ? `'${value}` : value;
-  return `"${literal.replaceAll('"', '""')}"`;
-}
-
 export function boardChartCsv(chart, { category = 'Catégorie', value = 'Valeur' } = {}) {
   const { series, unit, rows } = normalizeChart(chart);
   const seriesLabel = series.trim() ? series : value;
   const valueHeading = unit.trim() ? `${seriesLabel} (${unit})` : seriesLabel;
-  const lines = [`${csvText(category)},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
+  const lines = [`${csvCell(category)},${csvCell(valueHeading)}`, ...rows.map(row => `${csvCell(row.label)},${row.value}`)];
   return `\ufeff${lines.join('\r\n')}\r\n`;
 }

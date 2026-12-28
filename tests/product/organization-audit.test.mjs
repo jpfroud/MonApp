@@ -160,7 +160,9 @@ test('who gave which access stays readable, whatever setting is repeated, and gi
   assert.equal((await call(admin, `${path}/invites`, 'POST')).status, 201);
   assert.equal(await readable('organization.invite.redeemed'), invited);
 
-  fill('space.member.role_changed', 1_000, new Date().toISOString());
+  fill('space.member.role_changed', 1_010, new Date().toISOString());
+  assert.equal((await call(admin, `${path}/invites`, 'POST')).status, 201, 'des retraits ne comptent pas comme des accès donnés');
+  db.prepare("UPDATE organization_audit SET role = 'viewer' WHERE type = 'space.member.role_changed'").run();
   const refused = await call(admin, `${path}/invites`, 'POST');
   assert.deepEqual([refused.status, refused.data.code], [429, 'administration_rate_limited']);
   assert.equal((await call(admin, `${roster}/${reader.id}`, 'PUT', { role: 'commenter' })).status, 429);

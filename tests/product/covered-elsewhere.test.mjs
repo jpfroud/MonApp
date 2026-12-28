@@ -64,11 +64,25 @@ test('a hidden step stays hidden in the linked copies of another board, and come
   }
   assert.ok((await words(f.editor)).includes('Énoncé'));
   await grid(f.editor, 404);
+  const elsewhere = status => f.call(f.editor, `${path}/synced-copies/${copies.step}`, { status });
+  await elsewhere(404);
 
   await f.cover('reveal', step);
   await f.cover('reveal', table);
   assert.ok((await words(f.editor)).includes('Réponse attendue'));
   await grid(f.editor, 200);
+  await elsewhere(200);
+});
+
+test('hidden matches do not crowd visible ones out of a search', async t => {
+  const area = object('frame', 'Zone', { x: 0, y: 0, w: 4000, h: 4000 });
+  const visible = object('sticky', 'Mot cherché ancien', { x: 9000 });
+  const f = await fixture(t, [visible, area, ...Array.from({ length: 40 }, (_, index) => object('sticky', `Mot cherché ${index}`, { x: 100, y: 60 * index, h: 50 }))]);
+  await f.pin(area);
+  const search = async () => (await f.call(f.editor, '/api/search', { method: 'POST', body: { query: 'cherché' } })).results.map(({ sourceId }) => sourceId);
+  assert.equal((await search()).length, 30);
+  await f.cover('hide', area);
+  assert.deepEqual(await search(), [visible.id]);
 });
 
 test('the inbox names a hidden step without its card or comment', async t => {

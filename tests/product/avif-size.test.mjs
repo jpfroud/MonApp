@@ -43,6 +43,12 @@ test('an assembled picture counts its output size, and one whose stream cannot b
   assert.equal(refused(picture('grid', [0, 0, 1, 1, ...u16(8000), ...u16(8000)])), true);
   assert.equal(refused(picture('grid', [0, 1, 1, 1, ...u32(8000), ...u32(8000)])), true);
   assert.equal(refused(picture('av01', [0x12, 0])), true);
+  // Une unité au bit interdit, ou plus longue que le flux, ne cache pas la suite.
+  const honest = read('small');
+  const sequence = [...honest.subarray(honest.indexOf(Buffer.from([0x12, 0, 0x0a])) + 2)];
+  assert.equal(refused(picture('av01', sequence)), false);
+  assert.equal(refused(picture('av01', [...sequence, 0x8a, 1, 0])), true);
+  assert.equal(refused(picture('av01', [...sequence, 0x0a, 0x7f, 0])), true);
   assert.equal(refused(picture('av01', [0x0a, 1, 0])), true);
   assert.equal(refused(picture('av01', [0x12, 0], 2)), true);
 });
@@ -56,5 +62,25 @@ test('a picture made of endless boxes is judged at once', () => {
   const same = read('largeMoving');
   for (let at = same.indexOf('stsz'); at >= 0; at = same.indexOf('stsz', at + 4)) { same.writeUInt32BE(1, at + 8); same.writeUInt32BE(0xffffffff, at + 12); }
   refused(same);
+  // Mille éléments, chacun fait de deux moitiés du fichier : tout recopier occuperait le serveur.
+  const entries = same => Array.from({ length: 40_000 }, (_, index) => [...u16(same ? 1 : index % 65_000 + 1), ...u16(0), ...u16(2), ...u32(0), ...u32(350_000), ...u32(350_000), ...u32(350_000)]).flat();
+  for (const same of [true, false]) {
+    const infos = Array.from({ length: 4_000 }, (_, index) => box('infe', [2, 0, 0, 0], u16(index + 1), u16(0), [...Buffer.from('av01')], [0])).flat();
+    refused([...box('ftyp', [...Buffer.from('avif')], u32(0)), ...box('meta', u32(0), box('iinf', u32(0), u16(4_000), infos),
+      box('iloc', u32(0), [0x44, 0], u16(40_000), entries(same).slice(0, 640_000)))]);
+  }
   assert.ok(performance.now() - started < 1500);
+});
+
+test('the tiles of an assembled picture add up', () => {
+  const assembled = (rows, columns, width, height) => {
+    const tile = [...read('small').subarray(read('small').indexOf(Buffer.from([0x12, 0, 0x0a])))];
+    const grid = [0, 0, rows - 1, columns - 1, ...u16(width), ...u16(height)];
+    const info = (id, type) => box('infe', [2, 0, 0, 0], u16(id), u16(0), [...Buffer.from(type)], [0]);
+    const place = (id, from, length) => [...u16(id), ...u16(1), ...u16(0), ...u16(1), ...u32(from), ...u32(length)];
+    return [...box('ftyp', [...Buffer.from('avif')], u32(0)), ...box('meta', u32(0), box('iinf', u32(0), u16(2), info(1, 'grid'), info(2, 'av01')),
+      box('iloc', [1, 0, 0, 0, 0x44, 0], u16(2), place(1, 0, grid.length), place(2, grid.length, tile.length)), box('idat', grid, tile))];
+  };
+  assert.equal(refused(assembled(2, 2, 240, 160)), false);
+  assert.equal(refused(assembled(100, 100, 240, 160)), true, '10 000 tuiles de 9 600 pixels');
 });
