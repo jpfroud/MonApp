@@ -49,7 +49,7 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs.
 | CSV sans titres, à virgules, avec un point-virgule par ligne : colonnes mal coupées | Non | `table-csv` |
 | Grande copie pendant que la vue ou les limites changent : objets d’avant, cadre d’après | Pas pour la vue ni les limites, que la 1.0.4 ne copiait pas | `long-gestures` |
 
-Laissé : une photo JPEG entière, mais sans sa marque de fin, est refusée comme incomplète. La 1.0.4 l’acceptait. Aucun appareil courant n’en produit à notre connaissance ; la fenêtre dit pourquoi.
+Laissé : une photo JPEG entière, mais sans sa marque de fin, est refusée comme incomplète. La 1.0.4 l’acceptait. La fenêtre dit pourquoi.
 
 ## Rouges de CI, causes établies
 
