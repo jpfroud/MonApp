@@ -21,3 +21,45 @@
 
 - `grid-history-together:113` comptait deux messages reçus. Le changement de l’autre personne en donne déjà deux : la page reprenait parfois avant d’avoir annulé. L’essai attend maintenant le refus.
 - `late-private-writing:135`, revu rouge une fois sur dix-neuf : la manche se fermait avant l’enregistrement de la note privée. Le texte n’était pas perdu, la page proposait « Copier le texte ». L’essai attend maintenant la note.
+
+### Relectures
+
+Deux agents neufs. Le premier, sur le lot 112 : deux blocages et trois importants, tous corrigés (tableau ci-dessus). Le second, sur ces corrections : quatre importants et un conseil, corrigés.
+
+| Constat de la seconde relecture | Essai |
+|---|---|
+| Deux post-it agrandis, un supprimé : la taille de l’autre était refusée | `undo-left-alone`, rouge avant |
+| « Même largeur » sur quatre images, une supprimée : toute l’étape se perdait | `undo-left-alone`, rouge avant pour deux cas sur trois |
+| Copie en gras avec un fond : « Rétablir » ne rendait plus le fond | `text-background-copy`, rouge avant |
+| Déplacement sous un verrou d’animation, un des deux objets supprimé | **Sans essai** |
+| Style collé sur deux post-it, un supprimé : bordure trop sombre | **Sans essai** |
+
+**Ces cinq corrections n’ont pas été relues à leur tour.**
+
+### Contrôles
+
+- **Vingt graines neuves**, 12601 à 12620, trois membres et un visiteur, deux pods, pannes : aucun défaut. Jouées sur le code **d’avant** ces corrections.
+- **Trois moteurs**, 14 fichiers, après fusion avec `0a0de2e4` : tous verts.
+- **Chromium, 243 fichiers** qui annulent ou rétablissent, avant la seconde relecture : 1 841 verts, 5 rouges, 1 ignoré. Quatre sont corrigés et rejoués verts.
+- Le cinquième, `canvas-context-menu:194`, échoue aussi sur `117984b3` : « Grouper » est proposé avec une forme tournée. Cause pas cherchée plus loin.
+- **Gestes au hasard**, 4413 à 4430, 30 objets, 60 gestes : 4413 verte. 4423 montre une image différente après rechargement, au zoom 0,05 ; pas cherchée.
+<!-- SUITE -->
+
+## Décisions prises en autonomie
+
+- **Étape réduite à un objet** : elle part seule. La retirer aurait perdu l’annulation de l’objet qui reste. Retour en arrière : `withoutRemoved` sans `loneStep`.
+- **Hauteur d’un texte** : elle ne compte plus dans la garde d’un déplacement, même si une autre personne a écrit le texte. Sa place compte toujours.
+- **Geste impossible à rétablir** : sa suite automatique quitte aussi l’historique.
+
+## Reprise : partie B, rien n’est commencé
+
+Les constats ont été relus dans les sessions d’enquête. Aucun n’a été reproduit sur la tête actuelle.
+
+- **Racine commune.** Point d’entrée : `writeSceneOperation` (`server/store.mjs`), juste après `restoreObject`, à côté de ce qui rattache déjà les colonnes d’un tableau. Piste : tenir pour un vrai retour un objet dont le contenu est celui que `board_object_preimages` garde, comme `returningTextFormat`. L’essai de TM-029 recrée le même identifiant avec un **autre** texte : il devrait rester vert. Sans la copie gardée (30 minutes), rien ne se rattache.
+  - Semblent possibles sans schéma : G56 (fond de texte), G77 (vues de tableau), étape du plan de C6 et E28, notes du présentateur de G47 (`board_presenter_note_cuts` existe). À vérifier.
+  - G39 et G43 : relecture de sécurité obligatoire, droits revérifiés.
+  - G24 et G29 (original d’une image recadrée), consigne de C6, E28 et G47 : un déclencheur efface la donnée à la suppression. **Demande un changement de schéma**, à proposer au pilotage avec le retour à la 1.0.4.
+- **G76** : l’effacement des suggestions est voulu et figé par un essai ; seul le silence est un défaut.
+- **G53** : comparer l’état réel de l’image, pas le seul numéro.
+- **Planificateur** : C13 et C52 ont la même cause (`server/store.mjs`, place demandée comparée à la place rangée). C33, C45, C8.
+- **Reste** : A50, C47, C79, B35, G52, B24, B42, B51, C53, A68 pour « Changer de type » et « Tout remplacer », nœud de carte mentale déplacé puis rangé par quelqu’un, traits et images refusés hors ligne à rendre à copier.
