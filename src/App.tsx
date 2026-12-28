@@ -10174,8 +10174,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Vue d’avant la présentation, rendue à sa fin. */
   const viewBeforePresenting = useRef<BoardView>(undefined);
+  /** « La présentation est terminée » attend un instant ; une autre qui commence le retire. */
+  const endNotice = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(endNotice.current), []);
   const enterPresentation = useCallback((sessionId: string | null, inCanvas = false) => {
     if (breakoutNavigation.current || coverPickingRef.current) return;
+    window.clearTimeout(endNotice.current);
     if (!inCanvas && !diagramPresentation.current.local) viewBeforePresenting.current = { ...viewCenter.current };
     resumeNavigation();
     // Une présentation remplace aussi une vue que quelqu’un guide.
@@ -10891,7 +10895,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       leavePresentation();
       // Finie par une manche privée, le mode privé le dit déjà.
       // Le serveur annonce la fin juste avant la manche.
-      window.setTimeout(() => { if (!cursorChatPrivate.current) setNotice(t('La présentation est terminée.')); }, 250);
+      window.clearTimeout(endNotice.current);
+      endNotice.current = window.setTimeout(() => { if (!cursorChatPrivate.current) setNotice(t('La présentation est terminée.')); }, 250);
       return;
     }
     if (sharedPresentation?.canControl && sharingIntent.current === 'left') {

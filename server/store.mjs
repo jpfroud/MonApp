@@ -5567,7 +5567,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
-    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain,
+    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain, covers: presentationOutline.covers,
     privateRoundActive: privateWorkshop.isActive });
   const visitorPresentation = createVisitorPresentation({ transaction: activityTransaction, authorize: visitorLinks.votingBoard, requireTurn: voting.requireVisitorTurn,
     breakoutActive: visitorBreakoutActive, outline: presentationOutline, sequences: presentationSequences });

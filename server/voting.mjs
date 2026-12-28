@@ -79,7 +79,7 @@ function visitorVoter(id, sessionHash) {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, authorizeVisitorReader, curtain = () => null, privateRoundActive, recordDeletion = () => {} }) {
+export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, authorizeVisitorReader, curtain = () => null, covers = () => [], privateRoundActive, recordDeletion = () => {} }) {
   const columns = 'id, prompt, settings, opened_at, closed_at, results';
   const voting = "AND json_type(settings, '$.voting') = 'object'";
   const newest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
@@ -97,6 +97,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
   const close = db.prepare('UPDATE board_activities SET closed_at = ?, results = ? WHERE board_id = ? AND id = ? AND closed_at IS NULL');
   const rewrite = db.prepare('UPDATE board_activities SET results = ? WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL');
   const everyClosed = db.prepare(`SELECT id, results ${closedSessions}`);
+  const closedNaming = db.prepare(`SELECT id, results ${closedSessions} AND instr(results, ?) > 0`);
   const remove = db.prepare('DELETE FROM board_activities WHERE board_id = ? AND id = ?');
   // Chaque relecture vérifie les objets d’un bulletin : le contenu d’une image n’a pas à être chargé pour cela.
   const objectById = db.prepare("SELECT id, json_extract(payload, '$.type') AS type FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0");
@@ -318,15 +319,16 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
    * étapes masquées cachent encore le perd, car supprimer une étape découvrirait aussi ce qu’elle porte. Un objet qui reste garde son texte sur le tableau.
    */
   function concealBeforeRemoval(boardId, removedId) {
-    const closed = everyClosed.all(boardId);
-    const hides = closed.length ? curtain(boardId) : null;
+    const hides = curtain(boardId);
     if (!hides?.(removedId)) return;
-    for (const row of closed) {
+    // Seule une étape en découvre d’autres en partant ; sinon, les votes qui nomment cet objet suffisent.
+    const step = covers(boardId).some(({ id }) => id === removedId);
+    for (const row of step ? everyClosed.all(boardId) : closedNaming.all(boardId, JSON.stringify(removedId))) {
       const results = readResults(row);
       let changed = false;
       for (const entry of results?.entries ?? []) {
         // Déjà supprimé, un objet n’est plus derrière aucune étape : son texte était lisible à ce moment, ou il a déjà été retiré.
-        if (entry.label === concealed || !objectById.get(boardId, entry.objectId) || !hides(entry.objectId)) continue;
+        if (entry.label === concealed || !step && entry.objectId !== removedId || !objectById.get(boardId, entry.objectId) || !hides(entry.objectId)) continue;
         entry.label = concealed;
         changed = true;
       }

@@ -26,17 +26,19 @@
 | E16, E18, E40, E41 | Un motif juste par fermeture de visite, lu par les lecteurs d’écran. |
 | E17, E21, E37 | Lien prolongé : visites prolongées ; minuteur et texte rendu hors des bandes. |
 | E20, E24, E34, E35, K8, K9, K35 | Émoji composé dans un nom ; clavier rendu au tableau ; noms de groupes entiers et sans étape masquée ; laser depuis un bouton ; verrou d’animation expliqué ; libellé « Bibliothèque de contenu et modèles ». |
+| Vote clos | Un objet caché puis supprimé devient « Contenu masqué » dans tous les votes clos, pour membre et visiteur, dans les deux ordres de suppression. |
 | E28 | En partie : un message prévient que l’étape et sa consigne partent, si le plan est déjà lu sur la page. |
 
 ## Relectures
 
 Deux agents neufs en lecture seule, produit et sécurité. Corrigés : texte d’une étape masquée gardé par le vote et montré une fois l’objet supprimé, limite de sept jours d’une visite, signal d’activité rejoué, quiz non signalé, vue retenue sur l’ancienne liaison, types de vote oubliés d’une portée à l’autre, motif d’échéance.
 
-## Contrôles
+## Preuves
 
-- `pnpm build` et contrôle des textes : verts. Branche fusionnée en local (`6251081a`).
-- Produit : les 671 fichiers joués une fois avant les dernières corrections. Cinq échecs, les cinq écarts attendus de PostgreSQL, présents aussi sur la tête d’origine ; les autres sont corrigés et rejoués. Après la fusion, seuls dix fichiers touchés sont rejoués : 103 essais verts, 1 ignoré.
-- Navigateur : 21 fichiers de l’animation puis 137 autres sous Chromium, 16 sous Firefox et WebKit ; tous les échecs corrigés ou rejoués au vert.
+- **Un essai par point.** `workshop-details`, `workshop-interruptions` et `visitor-workshop` (parcours), `workshop-interruptions`, `voting`, `voting-visitors`, `follow-control` et `visitor-links` (produit). Chacun joué sur la version d’avant le lot : tous rouges, chacun sur le point qu’il nomme. K34 et K42 sont tenus par `presentation-bar` et `voting`.
+- Les corrections venues des relectures n’existaient pas avant le lot : leur garde a été retirée une à une, l’essai devient rouge (signal du quiz, limite de sept jours, message pendant une manche, hauteur bornée).
+- **Trouvé ainsi** : E11 et D48 ne marchaient pas pendant une vraie coupure ; réparés. Retiré faute d’essai : l’oubli d’un vote fini après « Masquer les votes ».
+- **E30, D27** : `tests/postgres/service/page-cut.test.mjs`, page qui présente reliée par un second pod ; retour par l’autre pod, mise à jour du pod de la présentation pendant l’absence, fin au bout de trente secondes sans retour. Rouge sans le code 4006.
 
 ## Décisions prises en autonomie
 
@@ -52,9 +54,9 @@ Deux agents neufs en lecture seule, produit et sécurité. Corrigés : texte d�
 
 ## Reste
 
-- E28 : rendre l’étape et la consigne. Des déclencheurs de la base les effacent ; il faut un accord sur le schéma. Les deux essais restent inchangés.
+- E28 : rendre l’étape et la consigne. Des déclencheurs de la base les effacent ; le schéma ne change pas pour l’instant (pilotage, 28 décembre 2026). Les deux essais restent inchangés.
+- E16 et E40 en entier : un cookie par lien, un champ pour la nouvelle phrase.
 - E66 (lettre perdue sur processeur ralenti), E62 (champ d’apparence ouverte sur un post-it verrouillé), E63 (outil Main armé après le passage en lecture) : pas joués.
 - E55, E56 : téléphone couché et clavier d’un vrai téléphone.
 - K10 (ajouter plusieurs objets au plan en un geste), K30 (couper les réactions pour tous).
-- Vote clos, puis étape masquée, puis objet supprimé : le texte gardé avant le masquage reste lisible des membres. Le neutraliser demande de réécrire un résultat clos.
-- E39 n’a pas été rejoué.
+- E39 et E57 : pas rejoués.

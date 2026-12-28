@@ -356,3 +356,32 @@ scenario('à la révélation, la frappe commencée dans une note encore vide rev
   await expect(f.member.getByText(/^Texte non confirmé/u)).toBeVisible();
   expect((await f.get(f.host)).objects.filter(({ text }) => /avis/u.test(text ?? ''))).toEqual([]);
 });
+
+test('résultats ouverts : le texte d’un objet masqué ne reparaît pas quand on le supprime', async ({ browser, baseURL }) => {
+  const [secret, known] = [object('sticky', 'Le lauréat', -300), object('sticky', 'Budget', 200)];
+  const f = await room(browser, baseURL, [secret, known], { steps: [secret] });
+  try {
+    const id = await f.startVote();
+    expect((await f.post(f.host, 'voting', { action: 'vote', id, expectedVersion: 0, votes: [secret.id, known.id] })).status()).toBe(200);
+    await button(f.member, 'Plus tard').click();
+    await f.closeVote(id);
+    const results = f.member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+    await expect(results).toContainText('Le lauréat');
+    await f.plan.cover('hide', secret);
+    await expect(results).toContainText('Contenu masqué');
+    await expect(results).not.toContainText('Le lauréat');
+    await f.member.evaluate(() => new MutationObserver(() => { if (document.body.textContent.includes('Le lauréat')) document.documentElement.dataset.leaked = 'oui'; })
+      .observe(document.body, { childList: true, subtree: true, characterData: true }));
+    await f.host.evaluate(({ board, objectId }) => new Promise(resolve => {
+      const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${board}/live`);
+      socket.onmessage = ({ data }) => {
+        const { type, draftScope } = JSON.parse(data);
+        if (type === 'snapshot') { socket.send(JSON.stringify({ type: 'op', draftScope, op: { id: crypto.randomUUID(), kind: 'delete', objectId } })); setTimeout(resolve, 300); }
+      };
+    }), { board: f.board, objectId: secret.id });
+    await expect.poll(async () => (await f.get(f.host)).objects.length).toBe(1);
+    await expect(results).toContainText('Objet supprimé');
+    await expect(f.member.locator('html')).not.toHaveAttribute('data-leaked', 'oui');
+    await expect(results).not.toContainText('Le lauréat');
+  } finally { await Promise.all(f.contexts.map(context => context.close())); }
+});

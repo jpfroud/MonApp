@@ -2,6 +2,25 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · à venir
+
+### Corrigé
+
+- **Présentation** : une coupure brève ne l’arrête plus pour tout le monde, la place attend trente secondes. Échap ferme d’abord les notes. Sa fin se dit aux membres, et chacun retrouve sa vue d’avant. Qui ne l’a pas rejointe range et supprime de nouveau dans les zones. La bande d’un vote ne cache plus le titre présenté.
+- **Vote** : une voix posée sur un objet masqué ensuite se reprend. Un texte privé à reprendre ne cache plus le vote suivant. Le réglage en cours reste si le rôle d’animation est retiré. Le texte d’une étape masquée ou d’une copie liée n’apparaît jamais dans les résultats, même une fois l’objet supprimé.
+- **Activités** : les choix d’un sondage à plusieurs réponses se lisent, et les longues réponses posées en grille ne sont plus coupées.
+- **Minuteur** : il continue pendant une coupure, et changer le son n’efface plus « Temps écoulé ».
+- **Mode privé** : un collage trop long dit ce qui a été coupé. Supprimer une note depuis un autre onglet, ou révéler pendant une saisie, rend le texte commencé. Un tracé interrompu par un droit retiré se dit.
+- **Liens visiteurs** : prolonger un lien prolonge les visites ouvertes, sept jours au plus après sa création. Une visite fermée dit pourquoi. Le minuteur ne passe plus sous la bande du vote.
+- **`H` maintenu** donne le laser même depuis un bouton de la barre.
+
+### Changé
+
+- **Activité ouverte** : un bandeau « Répondre » l’annonce à chacun.
+- **Mode privé** : « Tout révéler » devient « Terminer », à droite, comme pour un vote. Qui le lance en lit aussi l’explication.
+- **Vote** : les types d’objets se choisissent aussi pour une sélection ou une partie du tableau. Supprimer un vote demande une confirmation claire.
+- **Présentation** : le plein écran revient dans la barre.
+
 ## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.

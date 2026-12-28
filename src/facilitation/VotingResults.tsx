@@ -30,7 +30,7 @@ function Picture({ id, draw }: { id: string; draw: (objectId: string) => Promise
 }
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, covered, linked, shownText, picture, removing, close, show, locate, remove }: {
+export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, covered: coveredNow, linked, shownText, picture, removing, close, show, locate, remove }: {
   access: VotingAccess;
   /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
   changes: number;
@@ -54,6 +54,7 @@ export default function VotingResults({ access, changes, initialId, canManage, t
   shownText?: (id: string) => string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const veiled = useRef(new Set<string>());
   const [sessions, setSessions] = useState<VotingSummary[]>();
   const [selected, setSelected] = useState(initialId);
   const [results, setResults] = useState<Results>();
@@ -116,6 +117,9 @@ export default function VotingResults({ access, changes, initialId, canManage, t
 
   const entries = results?.entries ? ranked(results.entries).map(entry => textOf ? { ...entry, label: exists(entry.objectId) ? textOf(entry.objectId) || t('Objet sans texte') : '' } : entry) : [];
   // Une étape masquée garde son secret ici comme sur le tableau, et dans l’export.
+  // Vu masqué pendant que cette page est ouverte puis supprimé, un objet n’a plus d’étape : son texte, déjà reçu, reste caché.
+  for (const { objectId } of entries) if (coveredNow?.(objectId)) veiled.current.add(objectId); else if (exists(objectId)) veiled.current.delete(objectId);
+  const covered = coveredNow && ((id: string) => veiled.current.has(id));
   const shownEntries = entries.map(entry => covered?.(entry.objectId) ? { ...entry, label: t('Contenu masqué') } : linked?.(entry.objectId) ? { ...entry, label: t('Contenu d’un autre tableau, non gardé par le vote') }
     : entry.label === 'Contenu masqué' && shownText && exists(entry.objectId) ? { ...entry, label: shownText(entry.objectId) || t('Objet sans texte') } : entry); // hors traduction : valeur enregistrée
   const highest = entries[0]?.count ?? 1;
