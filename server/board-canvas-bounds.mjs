@@ -76,8 +76,17 @@ export function createBoardCanvasBounds(db, { transaction, requireBoard, require
       ? placed(row.width, row.height, center.x, center.y) : placed(row.width, row.height) };
   }
 
+  function write(boardId, version, bounds) {
+    save.run(boardId, version, bounds?.width ?? null, bounds?.height ?? null);
+    if (bounds?.x !== undefined) saveCenter.run(boardId, canvasCenterRow, JSON.stringify({ version, x: bounds.x, y: bounds.y }));
+  }
+
   return {
     read,
+    copy(sourceId, targetId) {
+      const { bounds } = read(sourceId);
+      if (bounds) write(targetId, 1, bounds);
+    },
     get(boardId, userId, principal) {
       return transaction(() => {
         requireBoard(boardId, userId, undefined, principal);
@@ -92,8 +101,7 @@ export function createBoardCanvasBounds(db, { transaction, requireBoard, require
         if (current.version !== expectedVersion) throw new RequestError(409, 'board_canvas_bounds_changed', 'Les dimensions du canevas ont changé. Relisez le réglage avant d’enregistrer.');
         if (['width', 'height', 'x', 'y'].every(field => bounds?.[field] === current.bounds?.[field])) return { state: current, changed: false };
         const version = current.version + 1;
-        save.run(boardId, version, bounds?.width ?? null, bounds?.height ?? null);
-        if (bounds?.x !== undefined) saveCenter.run(boardId, canvasCenterRow, JSON.stringify({ version, x: bounds.x, y: bounds.y }));
+        write(boardId, version, bounds);
         return { state: { version, bounds }, changed: true };
       });
     },

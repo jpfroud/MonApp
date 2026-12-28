@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { boardBackgroundInput, defaultBoardBackground } from './board-appearance.mjs';
 import { prepareActiveRichTextRows } from './board-rich-text-store.mjs';
 import { prepareActiveHighlights, versionHighlights } from './board-text-highlights.mjs';
+import { createVersionExtrasReader } from './version-extras.mjs';
 import { prepareActiveTableTextFormatRows } from './board-rich-table-cells.mjs';
 import { prepareActiveTableFields } from './board-table-fields.mjs';
 import { tableFieldLayoutWithoutFormulas, tableFormulaDefinitions } from './table-field-data.mjs';
@@ -87,6 +88,7 @@ export function createVersionTextFormatsReader(db) {
   const labels = prepareActiveRichTextRows(db);
   const cells = prepareActiveTableTextFormatRows(db);
   const marked = prepareActiveHighlights(db);
+  const readExtras = createVersionExtrasReader(db);
   return (boardId, byteBudget) => {
     const richText = captureVersionFormats(labels.iterate(boardId), byteBudget, maximumVersionRichTextBytes);
     const labelBytes = Buffer.byteLength(richText ?? '');
@@ -96,8 +98,12 @@ export function createVersionTextFormatsReader(db) {
       if (labelBytes + cellBytes + bytes > maximumVersionRichTextBytes) throw captureTooLarge();
       if (labelBytes + cellBytes + bytes > byteBudget) throw versionQuotaExceeded();
     });
-    const highlightedBytes = Buffer.byteLength(highlights ?? '');
-    return { richText, tableTextFormats, highlights, formatBytes: labelBytes + cellBytes + highlightedBytes };
+    const markedBytes = labelBytes + cellBytes + Buffer.byteLength(highlights ?? '');
+    const extras = readExtras(boardId, bytes => {
+      if (markedBytes + bytes > maximumVersionRichTextBytes) throw captureTooLarge();
+      if (markedBytes + bytes > byteBudget) throw versionQuotaExceeded();
+    });
+    return { richText, tableTextFormats, highlights, extras, formatBytes: markedBytes + Buffer.byteLength(extras ?? '') };
   };
 }
 
@@ -146,8 +152,8 @@ function createVersionSceneReader(db) {
     const tableFields = captureVersionTableFields(activeTableFields(boardId));
     const tableFieldBytes = Buffer.byteLength(tableFields ?? '');
     if (content.bytes + tableFieldBytes > byteBudget) throw versionQuotaExceeded();
-    const { richText, tableTextFormats, highlights, formatBytes } = readFormats(boardId, byteBudget - content.bytes - tableFieldBytes);
-    return { content, tableFields, richText, tableTextFormats, highlights, sidecarBytes: tableFieldBytes + formatBytes };
+    const { formatBytes, ...formats } = readFormats(boardId, byteBudget - content.bytes - tableFieldBytes);
+    return { content, tableFields, formats, sidecarBytes: tableFieldBytes + formatBytes };
   };
 }
 
@@ -170,14 +176,14 @@ export function createBoardVersionReader(db) {
     const milestones = timeline.get(boardId)?.milestones ?? '[]';
     const timelineBytes = Buffer.byteLength(milestones);
     if (timelineBytes > timelineMilestoneBodyLimit) throw unavailable();
-    const { content: captured, tableFields, richText, tableTextFormats, highlights, sidecarBytes } = readScene(boardId, byteBudget - timelineBytes);
+    const { content: captured, tableFields, formats, sidecarBytes } = readScene(boardId, byteBudget - timelineBytes);
     const remaining = byteBudget - timelineBytes - sidecarBytes;
     const liveFrames = frames.all(boardId);
     const presentation = liveFrames.length ? presentationSnapshot(liveFrames,
       JSON.parse(sequence.get(boardId)?.frames ?? '[]'), appearance.get(boardId)?.background ?? defaultBoardBackground,
       captured.objectCount) : null;
     if (presentation && captured.bytes + Buffer.byteLength(presentation) > remaining) throw versionQuotaExceeded();
-    return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...captured, presentation, milestones, tableFields, richText, tableTextFormats, highlights };
+    return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...captured, presentation, milestones, tableFields, ...formats };
   };
 }
 
@@ -189,8 +195,8 @@ export function createAutomaticBoardVersionReader(db) {
     const board = basis.get(boardId);
     if (!sameAutomaticVersionClaim(board, expected)) throw captureChanged();
     try {
-      const { content, tableFields, richText, tableTextFormats, highlights } = readScene(boardId, byteBudget);
-      return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...content, tableFields, richText, tableTextFormats, highlights };
+      const { content, tableFields, formats } = readScene(boardId, byteBudget);
+      return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...content, tableFields, ...formats };
     } catch (error) {
       if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) {
         return { revision: board.revision, oversized: true };
@@ -225,8 +231,9 @@ function validCapture(result, automatic) {
     || result.richText !== null && typeof result.richText !== 'string'
     || result.tableTextFormats !== null && typeof result.tableTextFormats !== 'string'
     || result.highlights !== null && typeof result.highlights !== 'string'
+    || result.extras !== null && typeof result.extras !== 'string'
     || Buffer.byteLength(result.richText ?? '') + Buffer.byteLength(result.tableTextFormats ?? '')
-      + Buffer.byteLength(result.highlights ?? '') > maximumVersionRichTextBytes) return false;
+      + Buffer.byteLength(result.highlights ?? '') + Buffer.byteLength(result.extras ?? '') > maximumVersionRichTextBytes) return false;
   return automatic || (result.presentation === null || (typeof result.presentation === 'string'
     && result.presentation.length <= maximumVersionPresentationBytes))
     && typeof result.milestones === 'string' && result.milestones.length <= timelineMilestoneBodyLimit;

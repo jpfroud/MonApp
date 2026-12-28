@@ -44,7 +44,7 @@ import { createTranscriber, transcriptionConfig } from './attachment-transcripti
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
-import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { nativeRichTextImportScene, normalizeNativeTextBackgrounds } from './board-native-rich-text.mjs';
 import { muralBoardBodyLimit, muralBoardInput, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { areaLayoutInput } from './area-layout-command.mjs';
@@ -812,8 +812,16 @@ export function createCanevifServer({
     response.end(answer.body);
   }
 
-  async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal) {
-    if (!versionCapture) return store.versions.save(boardId, userId, name, principal);
+  function versionRequestId(value) {
+    if (typeof value !== 'string' || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u.test(value)) throw invalid('Identifiant invalide.');
+    return value;
+  }
+
+  async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal, requestId) {
+    // La réponse d’une première demande a pu se perdre : la même demande rend la version déjà faite.
+    const earlier = requestId && store.versions.earlier(boardId, userId, requestId, principal);
+    if (earlier) return earlier;
+    if (!versionCapture) return store.versions.save(boardId, userId, name, principal, requestId);
     const { anchor, byteBudget } = store.versions.prepareNamedCapture(boardId, userId, sessionHash, principal);
     const lifetime = new AbortController();
     const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
@@ -822,7 +830,7 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal);
+      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal, requestId);
     } finally {
       response.off('close', disconnected);
     }
@@ -1995,6 +2003,7 @@ export function createCanevifServer({
         ...(shapeLabels && { shapeLabels }),
         ...(input.version === 3 && { gridAreas: scene.gridAreas }),
         ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
+        ...(richScene?.textBackgrounds !== undefined && { textBackgrounds: normalizeNativeTextBackgrounds(richScene.textBackgrounds, normalized) }),
       }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
       return json(response, 201, { board });
     }
@@ -2980,7 +2989,8 @@ export function createCanevifServer({
           if (textFormats) requirePrincipalSession(request, principal);
           await signedIn(heavyReads.take(user.id));
           return sendWritten(response, await readBoard('version', reader, { boardId, versionId: segment(itemId), principal,
-            options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) } }));
+            options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request),
+              textBackgrounds: request.headersDistinct['x-canevif-version-text-backgrounds']?.[0] === '1' } }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -3008,13 +3018,14 @@ export function createCanevifServer({
           return json(response, 200, { revision });
         }
         if (method === 'POST') {
-          const { name } = await readJson(request, Boolean(itemId));
+          const { name, requestId } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
             const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
           }
-          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
+          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal,
+            requestId === undefined ? undefined : versionRequestId(requestId));
           live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }
@@ -3086,10 +3097,11 @@ export function createCanevifServer({
       }
       case 'duplicate':
         if (method === 'POST' && !itemId) {
-          const { name, spaceId } = await readJson(request, true);
+          const { name, spaceId, requestId } = await readJson(request, true);
           auth.requireSession(request);
           const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
-          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
+          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin,
+            ...(requestId !== undefined && { requestId: identifier(requestId) }) };
           return json(response, 201, {
             board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),
           });

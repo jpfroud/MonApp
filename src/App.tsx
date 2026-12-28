@@ -474,7 +474,7 @@ import { keepSavedHighlights } from './text-highlight';
 import { hasRichTextHighlights, richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
-import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
+import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats, normalizeNativeTextBackgrounds } from '../server/board-native-rich-text.mjs';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
@@ -2532,7 +2532,8 @@ function readBoardImport(input: unknown) {
   const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects, { shapeLabels: true });
   const tableTextFormats = Object.hasOwn(richScene, 'tableTextFormats')
     ? normalizeNativeTableTextFormats(richScene.tableTextFormats, objects, tableFields) : [];
-  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }),
+  const textBackgrounds = richScene.textBackgrounds === undefined ? [] : normalizeNativeTextBackgrounds(richScene.textBackgrounds, objects);
+  const archiveScene = { ...contents, textFormats, ...(tableTextFormats.length && { tableTextFormats }), ...(textBackgrounds.length && { textBackgrounds }),
     ...(richScene.revision !== undefined && { revision: richScene.revision }) };
   if (input.version === 3) {
     const gridAreas = normalizeNativeGridAreas(richScene.gridAreas, objects);
@@ -13591,7 +13592,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!noteDrag && !gridAreas?.length) newObjects = placeInAreas(newObjects);
     const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
     const { origin } = commands;
-    const paint = () => { if (textBackgrounds?.size) void carryTextBackgrounds(newObjects, new Map(newObjects.flatMap(({ id }) => { const color = textBackgrounds.get(sources?.get(id) ?? ''); return color ? [[id, color] as const] : []; })), created); };
+    const paint = () => { if (textBackgrounds?.size) void carryTextBackgrounds(newObjects, new Map(newObjects.flatMap(({ id }) => { const color = textBackgrounds.get(sources?.get(id) ?? id); return color ? [[id, color] as const] : []; })), created); };
     let created = 0;
     const selectCreatedObjects = () => {
       if (selectResult(wholePlanners(newObjects), origin)) setTool('select');
@@ -16237,7 +16238,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         online ? readMilestones(signal) : knownMilestones.current,
         online && (version || sync.nativeTableFieldArchive)
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown;
-            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown } & PortableTableFieldArchive>(
+            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown; textBackgrounds?: unknown } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
             { 'X-Canevif-Account': user.id, ...(version && { 'X-Canevif-Native-Archive-Version': String(version) }),
               ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-Canevif-Native-Archive-Links': '1' }),
@@ -16273,6 +16274,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const stickyTags = !archiveScene ? scene.boardTags ?? [] : archiveScene.stickyTags === undefined ? [] : boardTagList(archiveScene.stickyTags);
       if (!stickyTags) throw new Error(t('Le serveur n’a pas confirmé les étiquettes du tableau. Relancez l’export après reconnexion.'));
+      // Un serveur d’avant ne rend pas ces fonds : ceux que la page affiche les remplacent.
+      const textBackgrounds = archiveScene?.textBackgrounds !== undefined ? normalizeNativeTextBackgrounds(archiveScene.textBackgrounds, archiveScene.objects)
+        : (archiveScene?.objects ?? objects).flatMap(({ id, type }) => { const color = type === 'text' && sync.textBackgrounds.get(id); return color ? [{ objectId: id, color }] : []; });
       const frames = archiveScene?.objects.filter(object => object.type === 'frame') ?? presentationFrames;
       const order = projectPresentationFrames(frames, current).map(({ frame, omitted }) => ({ id: frame.id, omitted }));
       const customized = order.some((entry, index) => entry.omitted || entry.id !== frames[index].id);
@@ -16286,9 +16290,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
         ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
         ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }) };
-      const richContents = { ...archiveContents, textFormats, ...(tableTextFormats.length && { tableTextFormats }) };
-      // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes.
-      const rich = Boolean(gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length);
+      const richContents = { ...archiveContents, textFormats, ...(tableTextFormats.length && { tableTextFormats }), ...(textBackgrounds.length && { textBackgrounds }) };
+      // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes ni ses fonds de texte.
+      const rich = Boolean(gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length || textBackgrounds.length);
       const archive = gridAreas.length
         ? { format: nativeBoardFormat, version: 3, name: board.name, scene: { ...richContents, gridAreas } }
         : rich ? { format: nativeBoardFormat, version: 2, name: board.name, scene: richContents }
@@ -19199,13 +19203,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   };
 
   /** Objets repris d’une version, posés comme une copie : de nouveaux objets, détachés de ceux du tableau. */
-  function placeRecovered({ scene, w, h, losses }: RecoveredScene, position: PlacementPointer | undefined, commit: boolean,
+  function placeRecovered({ scene, textBackgrounds, w, h, losses }: RecoveredScene, position: PlacementPointer | undefined, commit: boolean,
     waiting = recoveredSceneRef, placed: (objects: readonly BoardObject[]) => void = () => setRecoveredScene(undefined)) {
     return canvasPlacement.current?.place({ w, h, refusal: t('Déposez les objets récupérés à l’intérieur du canevas.'), create: origin => {
       const copy = copyClipboardScene(scene, { x: origin.x + w / 2, y: origin.y + h / 2 }, { shapeLabels: supportsShapeLabels(sync) });
       return afterHeld(() => {
         // Une pose en file ne part ni deux fois, ni après un abandon.
-        if (waiting.current?.scene !== scene || !createObjectsNow(copy.objects, copy.textFormats, copy.gridAreas)) return false;
+        if (waiting.current?.scene !== scene || !createObjectsNow(copy.objects, copy.textFormats, copy.gridAreas, undefined, undefined, undefined, undefined, undefined,
+          new Map(copy.objects.flatMap(({ id }) => { const color = textBackgrounds?.get(copy.sources.get(id) ?? ''); return color ? [[id, color] as const] : []; })))) return false;
         waiting.current = undefined;
         placed(copy.objects);
         requestAnimationFrame(focusBoardSurface);
@@ -24617,6 +24622,7 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [name, setName] = useState(() => version ? t('{name} (copie)', { name: datedVersionName(version).slice(0, 112).trimEnd() }) : '');
+  const attempt = useRef({ name: '', requestId: '' });
   const input = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -24630,7 +24636,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
         const { board } = await request<{ board: BoardSummary }>(`${path}/${encodeURIComponent(version.id)}`, 'POST', { name: name.trim() });
         openBoard(board.id);
       } else {
-        await request(path, 'POST', { name: name.trim() });
+        // Un nouvel essai après une réponse perdue ne fait pas une seconde version.
+        if (attempt.current.name !== name.trim()) attempt.current = { name: name.trim(), requestId: crypto.randomUUID() };
+        await request(path, 'POST', attempt.current);
         onSaved();
       }
     } catch (failure) { setError(errorText(failure)); setBusy(false); }
@@ -24640,6 +24648,7 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
     <p className="dialog-subtitle">{version ? t('La version « {name} » sera ouverte dans un nouveau tableau privé.', { name: datedVersionName(version) }) : t('Donnez un nom à l’état actuel du tableau pour pouvoir le retrouver dans l’historique.')}</p>
     <form className="stack-form" onSubmit={submit}>
       <label>{version ? t('Nom de la copie') : t('Nom de la version')}<input ref={input} value={name} onChange={event => setName(event.target.value)} maxLength={120} required disabled={busy}/></label>
+      {version && <p className="field-hint">{t('Les fichiers joints et les vidéos ne sont pas gardés dans une version : leur place reste, vide.')}</p>}
       {!ready && <p className="field-hint" role="status">{t('Attente de la synchronisation du tableau.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button><button className="button button-primary" disabled={!ready || !name.trim() || busy}>{version ? t('Créer la copie privée') : t('Enregistrer la version')}</button></div>
