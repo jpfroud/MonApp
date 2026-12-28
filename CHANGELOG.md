@@ -10,7 +10,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 **Dessins et textes perdus**
 
-- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.

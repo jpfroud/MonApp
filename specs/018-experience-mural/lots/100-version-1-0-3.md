@@ -118,6 +118,8 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Deux intermittents signalés par les lots 101 et 102, causes établies.** `undo-keeps-others`, « agrandi », WebKit : la copie était enregistrée, mais sa réponse s’était perdue dans la coupure ; la page ne voyait pas que quelqu’un l’avait changée, et l’annulation la retirait. Corrigé dans la page, avec un essai qui échoue à chaque fois sans la correction ; 42 sur 42 sous WebKit. `unasked-close`, lettre tenue, Firefox : l’agrandissement de X s’affiche puis disparaît dès les premières millisecondes, déjà sur `f9c0c06d` (5 fois sur 12). Rien ne se perd ; pour la version suivante. L’essai juge la même règle avec C, le connecteur : 25 sur 25.
 
+**Bancs de nuit sur `48da994b`.** À plusieurs, annuler et rétablir sans cesse : 2301 à 2306 ; ordinaire : 2311 à 2316 ; 0 défaut. À deux au hasard, 4201 à 4212 : un rouge, **4201**, dû au banc, qui lisait l’historique pendant que la page enregistrait encore ; il attend maintenant. Croquis, 51 à 56 : un vrai défaut, **54**. Le post-it change à l’instant où le doigt se lève : le trait en cours était jeté. Corrigé, essai `sketch-kept` rouge sans la correction, vert sous trois moteurs ; 54 rejouée huit fois, verte.
+
 **Correctif du lot 103** : image ou CSV préparés pendant une manche et prêts après elle, gardés pour leur auteur (`private-objects`).
 
 **Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
