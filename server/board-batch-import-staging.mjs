@@ -8,6 +8,8 @@ const stageQuietMs = 60 * 1000;
 /** Créer un tableau rempli ne se reprend pas : ce qu’un arrêt a laissé se retire vite. « / » : aucune demande ne peut porter ce nom. */
 const creationLifetimeMs = 2 * 60 * 1000;
 const creationPrefix = 'creation/';
+/** Ajouté à l’échéance d’une création : la version d’avant ne la voit jamais échue. Elle ne saurait pas retirer un index ni une mise en forme. */
+const creationEra = 1e15;
 export const maximumImportStages = 4;
 export const importStagingBusy = () => new RequestError(503, 'board_import_staging_busy',
   'Plusieurs imports sont déjà préparés. Réessayez dans un instant.');
@@ -54,8 +56,9 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
   const advance = db.prepare(`UPDATE board_batch_import_stage_boards SET written = ?
     WHERE stage_id = ? AND ordinal = ? AND written = ?`);
   const touch = db.prepare('UPDATE board_batch_import_stages SET expires_at = ? WHERE id = ? AND retiring = 0');
-  const oldest = db.prepare(`SELECT * FROM board_batch_import_stages WHERE retiring = 1 OR expires_at <= ?
-    ORDER BY retiring DESC, expires_at, id LIMIT 1`);
+  const oldest = db.prepare(`SELECT * FROM board_batch_import_stages WHERE (retiring = 1 OR expires_at <= ?1 OR (request_id LIKE '${creationPrefix}%' AND expires_at <= ?1 + ${creationEra}))
+    ORDER BY retiring DESC, expires_at, id LIMIT 1 OFFSET ?2`);
+  const forsake = db.prepare(`UPDATE board_batch_import_stages SET expires_at = ${creationEra} WHERE id = ?`);
   const retire = db.prepare('UPDATE board_batch_import_stages SET retiring = 1 WHERE id = ? AND retiring = 0');
   const objectSizes = db.prepare(`SELECT id, octet_length(payload) AS bytes FROM board_objects
     WHERE board_id = ? ORDER BY id LIMIT ?`);
@@ -85,20 +88,21 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
     },
     /** `boardId` se remplit par parts avant de paraître ; une seule création à la fois et par pod (board-creations.mjs). */
     openCreation(id, userId, boardId, objectCount) {
-      create.run(id, userId, `${creationPrefix}${id}`, '', null, now() + creationLifetimeMs);
+      create.run(id, userId, `${creationPrefix}${id}`, '', null, creationEra + now() + creationLifetimeMs);
       stageBoard.run(id, 0, boardId, objectCount);
     },
     /** Vrai si la création est toujours là, avec tout son contenu ; elle cesse alors d’être en préparation. */
     finishCreation(id) {
       const stage = byId.get(id);
-      if (!stage || stage.retiring || stage.expires_at <= now() || !rows(stage).every(board => this.complete(board))) return false;
+      if (!stage || stage.expires_at <= creationEra + now() || !rows(stage).every(board => this.complete(board))) return false;
       finish.run(id);
       return true;
     },
     advanceCreation(id, from, next) {
-      if (advance.run(next, id, 0, from).changes !== 1) throw new Error('Creation checkpoint changed');
+      if (advance.run(next, id, 0, from).changes !== 1) throw importStagingBusy();
+      touch.run(creationEra + now() + creationLifetimeMs, id);
     },
-    retire: id => retire.run(id),
+    forsake: id => forsake.run(id),
     abandon(userId, requestId) {
       const stage = lookup.get(userId, requestId);
       return Boolean(stage && retire.run(stage.id).changes);
@@ -119,11 +123,12 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
     },
     complete(board) { return board.written === board.object_count && countObjects.get(board.board_id).total === board.object_count; },
     finish(stageId) { finish.run(stageId); },
-    hasExpired() { return Boolean(oldest.get(now())); },
-    prune() {
-      const stage = oldest.get(now());
+    hasExpired(skip = 0) { return Boolean(oldest.get(now(), skip)); },
+    /** `skip` : préparations déjà tentées sans succès, qui ne retiennent pas les suivantes. */
+    prune(skip = 0) {
+      const stage = oldest.get(now(), skip);
       if (!stage) return false;
-      retire.run(stage.id);
+      if (!stage.request_id.startsWith(creationPrefix)) retire.run(stage.id);
       const [board] = rows(stage);
       if (board) {
         const objects = objectSizes.all(board.board_id, importedObjectChunkSize);

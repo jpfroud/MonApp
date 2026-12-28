@@ -220,6 +220,11 @@ test('a copy stopped midway, or whose right is withdrawn midway, never appears a
   await query(f.base, 'DROP TRIGGER sortie ON board_batch_import_stage_boards');
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 0'))[0].n, before);
   assert.ok((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2'))[0].n, 'mise en forme comprise');
-  await query(f.base, 'UPDATE board_batch_import_stages SET expires_at = 0');
+  // Une préparation abîmée, la plus ancienne, ne retient pas le ménage des autres ; la version d’avant n’en voit aucune d’échue.
+  assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_batch_import_stages WHERE retiring = 1 OR expires_at < 1e14'))[0].n, 0);
+  const broken = randomUUID();
+  await query(f.base, `INSERT INTO board_batch_import_stages (id, user_id, request_id, request_digest, expires_at) VALUES ($1, $2, 'creation/abimee', '', 0)`, [broken, f.owner.id]);
+  await query(f.base, 'INSERT INTO board_batch_import_stage_boards (stage_id, ordinal, board_id, object_count) VALUES ($1, 0, $2, 1)', [broken, id]);
+  await query(f.base, 'UPDATE board_batch_import_stages SET expires_at = 0'); // L’échéance de deux minutes, passée.
   await until(async () => !(await query(f.base, 'SELECT id FROM boards WHERE archived = 2')).length, 45_000);
 });

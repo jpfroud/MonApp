@@ -1441,7 +1441,7 @@ export function createCanevifServer({
           return json(response, 200, importer.plan(organizationId, principal, murals));
         }
         if (target === 'boards') {
-          const { created, already } = await creating({ userId: user.id, sessionHash: hash }, async create => {
+          const { created, already } = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
             const bytes = await readJson(request, false, muralBoardBodyLimit, true);
             requirePrincipalSession(request, principal);
             return create('importMural', [organizationId, principal, bytes]);
@@ -1920,7 +1920,7 @@ export function createCanevifServer({
       return json(response, 200, { board });
     }
     if (path === '/api/boards/import' && method === 'POST') {
-      const board = await creating({ userId: user.id, sessionHash: hash }, async create => {
+      const board = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
         const bytes = await readJson(request, false, 16 * 1024 * 1024, true);
         auth.requireSession(request);
         const { headersDistinct } = request;
@@ -2946,7 +2946,7 @@ export function createCanevifServer({
           if (itemId) {
             const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, {
-              board: await creating({ userId: user.id, sessionHash: hash }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal], boardId)),
+              board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal], boardId)),
             });
           }
           const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
@@ -3027,7 +3027,7 @@ export function createCanevifServer({
           const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
           const principal = organizationMemberPrincipal(request, user, hash);
           return json(response, 201, {
-            board: await creating({ userId: user.id, sessionHash: hash }, create => create('duplicateBoard', [boardId, copyName, principal, placement], boardId)),
+            board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('duplicateBoard', [boardId, copyName, principal, placement], boardId)),
           });
         }
         break;

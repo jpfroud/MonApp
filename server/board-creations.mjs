@@ -11,10 +11,14 @@ import { RequestError } from './validation.mjs';
 
 /** Demandes d’un compte en route, corps compris : au-delà, leurs contenus rempliraient la mémoire. */
 const mostOpen = 4;
+/** Corps gardés en mémoire pour ce pod, tous comptes réunis. */
+const mostBytes = 160 * 1024 * 1024;
+const largestBody = 16 * 1024 * 1024;
 const busy = () => Object.assign(new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), { retryAfter: 2 });
 
 export function createBoardCreations({ desks, lead, told = error => error }) {
   const lines = new Map(); // Compte → { open, jobs } ; l’ordre des comptes est celui des tours.
+  let held = 0;
   let active; // Le compte servi.
 
   function next() {
@@ -37,19 +41,29 @@ export function createBoardCreations({ desks, lead, told = error => error }) {
 
   /**
    * Prend une place avant même de lire le corps de la demande. `work(create)` ; `create(name, args, boardId)` rend la réponse du poste.
+   * `demand` : { request, response } ; une page partie retire son travail s’il attend encore, et un corps sans taille compte pour le plus grand.
    * `boardId` : le tableau dont on part ; la copie passe derrière les gestes qu’il a déjà reçus.
    */
-  return async function creating(member, work) {
+  return async function creating(member, { request, response }, work) {
     const { userId } = member;
     const line = lines.get(userId) ?? { open: 0, jobs: [] };
-    if (line.open >= mostOpen) throw busy();
+    const weight = Math.min(largestBody, Number(request?.headers['content-length'] ?? largestBody));
+    if (line.open >= mostOpen || held + weight > mostBytes) throw busy();
+    held += weight;
     line.open++;
     lines.set(userId, line);
     const language = pageLanguage();
     const create = (name, args, boardId) => {
       const { promise, resolve, reject } = Promise.withResolvers();
       const writer = asker() ?? member;
-      line.jobs.push(() => askedBy(writer, () => {
+      const gone = () => {
+        const rank = line.jobs.indexOf(job);
+        if (rank < 0) return; // Déjà parti : il va à son terme.
+        line.jobs.splice(rank, 1);
+        reject(new DOMException('La demande est terminée.', 'AbortError'));
+      };
+      const job = () => askedBy(writer, () => {
+        response?.off('close', gone);
         try {
           const start = () => desks.run('creations', 'create', [name, { ...member, language }, desks.parallel, ...args], (error, value) => {
             finished();
@@ -59,11 +73,13 @@ export function createBoardCreations({ desks, lead, told = error => error }) {
           lead(boardId);
           desks.turn(boardId, start);
         } catch (error) { finished(); reject(error); }
-      }));
-      next();
+      });
+      line.jobs.push(job);
+      response?.once('close', gone);
+      if (response?.destroyed) gone(); else next();
       return promise;
     };
     try { return await work(create); }
-    finally { if (!--line.open && !line.jobs.length && lines.get(userId) === line) lines.delete(userId); }
+    finally { held -= weight; if (!--line.open && !line.jobs.length && lines.get(userId) === line) lines.delete(userId); }
   };
 }

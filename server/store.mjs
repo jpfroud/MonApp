@@ -3483,15 +3483,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       return transaction(() => {
         const earlier = check();
-        if (earlier) { importStaging.retire(stageId); return earlier; }
+        if (earlier) { importStaging.forsake(stageId); return earlier; }
         if (!importStaging.finishCreation(stageId)) throw importStagingBusy();
         return after(boardWithObjects(userId, name, payloads, { ...options, id: boardId, prepared }));
       });
     } catch (error) {
       // Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge.
-      try { transaction(() => importStaging.retire(stageId)); } catch { /* L’échéance suffit. */ }
+      try { transaction(() => importStaging.forsake(stageId)); } catch { /* L’échéance suffit. */ }
       throw error;
     }
+  }
+
+  /** Une copie se range et se classe comme son origine : si celle-ci a changé d’espace pendant la préparation, tout est à refaire. */
+  function requireSameOrigin(organizationId, source) {
+    if ((source.organization_id ?? null) !== (organizationId ?? null)) throw new RequestError(409, 'board_copy_source_moved', 'Ce tableau vient de changer d’espace. Relancez la copie.');
   }
 
   /** `prepared` : ce que `boardContent` a rendu, déjà enregistré dans le tableau caché `id`. */
@@ -7365,7 +7370,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
-      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard,
+      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin,
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
       readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
       readPresentation(boardId, snapshot) {
@@ -7663,7 +7668,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     pruneExpiredBoardBatchImports() {
-      return importStaging.hasExpired() && transaction(() => importStaging.prune());
+      for (let skip = 0, failure; ; skip++) {
+        if (!importStaging.hasExpired(skip)) { if (failure) throw failure; return false; }
+        try { return transaction(() => importStaging.prune(skip)); } catch (error) { failure = error; }
+      }
     },
     access,
     canFacilitate: facilitates,
@@ -8562,8 +8570,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         return { source, copyName, placement };
       };
+      let startedIn;
       return createFilledBoard({ check() { authorized(); }, content() {
         const { source, copyName, placement } = authorized();
+        startedIn = source.organization_id;
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
@@ -8585,7 +8595,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
-        authorized();
+        requireSameOrigin(startedIn, authorized().source);
         return copy;
       } }, parts);
     },

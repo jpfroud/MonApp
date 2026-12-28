@@ -155,6 +155,15 @@ L’écran dit seulement que la connexion n’a pas pu être confirmée, et donn
 3. **Si elle refuse de démarrer** parce qu’une étape de schéma lui est inconnue, reprendre la version récente, ou [restaurer la sauvegarde](postgresql.md#sauvegarder-et-restaurer) faite avant la mise à jour. Ce qui a été écrit depuis se perd alors : le dire aux personnes avant.
 4. Vérifier un tableau, les droits et une écriture avant de rouvrir l’accès.
 
+De la 1.0.5 vers une version plus ancienne, un import par lot resté inachevé garde des lignes de recherche que l’ancienne version ne sait pas retirer. Une fois la 1.0.5 arrêtée partout, avant ou après le démarrage de l’ancienne, les effacer dans PostgreSQL ; aucun tableau visible n’est touché :
+
+```sql
+BEGIN;
+DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents WHERE board_id IN (SELECT board_id FROM board_batch_import_stage_boards));
+DELETE FROM library_search_documents WHERE board_id IN (SELECT board_id FROM board_batch_import_stage_boards);
+COMMIT;
+```
+
 Une version d’avant PostgreSQL ne lit pas cette base : elle ne retrouve que son ancien fichier SQLite, tel qu’il était.
 
 ## Connexion d’organisation OpenID Connect

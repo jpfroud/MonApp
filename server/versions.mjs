@@ -175,7 +175,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -445,8 +445,10 @@ export function createVersions(db, {
         const source = requireBoard(boardId, userId, isOwner, principal);
         return { source, version: versionForBoard(boardId, versionId) };
       };
+      let startedIn;
       return createFilledBoard({ check() { authorized(); }, content() {
         const { source, version } = authorized();
+        startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
         const payloads = objects.map(object => JSON.stringify(object));
@@ -461,6 +463,7 @@ export function createVersions(db, {
         }];
       }, after(board) {
         const { source, version } = authorized();
+        requireSameOrigin(startedIn, source);
         if (version.kind === 'automatic') {
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
         } else {

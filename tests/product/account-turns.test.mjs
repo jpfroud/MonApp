@@ -1,5 +1,6 @@
 /** Un compte n’occupe qu’une place des travaux partagés : les autres gardent la leur. */
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { createBoardBatchImportExecutor } from '../../server/board-batch-import-executor.mjs';
 import { createBoardCreations } from '../../server/board-creations.mjs';
@@ -19,14 +20,15 @@ test('one account holds one import preparation, and others still get theirs', as
   assert.equal((await prepare('ana')).requestId, 'import-ana', 'la place se rend');
 });
 
-test('one account holds one keyword analysis, and others still get theirs', async t => {
+test('one account holds two keyword analyses, and others still get theirs', async t => {
   const executor = createNoteKeywordExecutor();
   t.after(() => executor.close());
   const notes = ['budget voyage', 'budget train'].map((text, n) => ({ id: `n${n}`, type: 'sticky', x: n * 200, y: 0, w: 160, h: 160, text, color: '#fff2a8' }));
   const plan = account => executor.plan(notes, { requestId: `demande-${account}` }, { account });
   const first = plan('ana');
+  const again = plan('ana');
   await assert.rejects(plan('ana'), busy('note_keyword_cluster_busy'));
-  for (const answer of await Promise.all([first, ...['ben', 'chloe', 'dina', 'elie'].map(plan)])) assert.ok(answer.groups.length);
+  for (const answer of await Promise.all([first, again, ...['ben', 'chloe', 'dina', 'elie'].map(plan)])) assert.ok(answer.groups.length);
   assert.ok((await plan('ana')).groups.length, 'la place se rend');
 });
 
@@ -39,11 +41,24 @@ test('creations are played one at a time, account by account, behind the gesture
     run(_line, _work, [, member], done, kind) { assert.equal(kind, 'loose'); played.push(member.userId); running.push(() => done(null, member.userId)); },
   };
   const creating = createBoardCreations({ desks, lead: boardId => played.push(`gestes ${boardId}`) });
-  const ask = (userId, boardId) => creating({ userId, sessionHash: 's' }, create => create('duplicateBoard', [], boardId));
+  const page = () => ({ request: { headers: { 'content-length': '10' } }, response: new EventEmitter() });
+  const ask = (userId, boardId, demand = page()) => creating({ userId, sessionHash: 's' }, demand, create => create('duplicateBoard', [], boardId));
   const asked = [ask('ana'), ask('ana'), ask('ana'), ask('ana'), ask('ben', 'tableau')];
   await assert.rejects(ask('ana'), { status: 429 });
   while (running.length) { assert.equal(running.length, 1); running.shift()(); }
   await Promise.all(asked);
   assert.deepEqual(played, ['ana', 'gestes tableau', 'tour tableau', 'ben', 'ana', 'ana', 'ana']);
-  assert.equal(await Promise.race([ask('ana'), Promise.resolve('attend')]), 'attend');
+  // Une page partie retire ce qui attend encore ; ce qui est commencé va à son terme.
+  const [started, waiting] = [page(), page()];
+  const first = ask('ana', undefined, started);
+  const second = ask('ben', undefined, waiting);
+  for (const { response } of [started, waiting]) response.emit('close');
+  await assert.rejects(second, { name: 'AbortError' });
+  running.shift()();
+  assert.equal(await first, 'ana');
+  assert.equal(running.length, 0);
+  const heavy = () => ({ request: { headers: {} }, response: new EventEmitter() });
+  const held = Array.from({ length: 10 }, (_, n) => ask(`p${n}`, undefined, heavy()));
+  await assert.rejects(ask('zoe', undefined, heavy()), { status: 429 });
+  for (const wait of held) { running.shift()(); await wait; }
 });
