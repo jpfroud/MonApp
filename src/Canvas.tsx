@@ -467,8 +467,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
- // hors traduction : mesure de la police
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
@@ -1108,8 +1107,7 @@ function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, 
 function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj'));
- // hors traduction : mesure de la police
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
   return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
     let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
