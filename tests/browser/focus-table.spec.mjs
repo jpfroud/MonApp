@@ -78,12 +78,13 @@ const cases = {
   'H104 minuteur mis en pause': { async act(page) { const card = await timer(page); await press(page, button(card, 'Mettre en pause')); return card; } },
   'H104 minuteur repris': { async act(page) { const card = await timer(page); await button(card, 'Mettre en pause').click(); await press(page, button(card, 'Reprendre')); return card; } },
   'H104 minuteur arrêté': { async act(page) { const card = await timer(page); await press(page, button(card, 'Arrêter le minuteur')); } },
-  'H105 tout révéler': { async act(page) {
+  'H105 mode privé terminé': { async act(page) {
+    const bar = page.getByRole('region', { name: 'Mode privé en cours', exact: true });
     await openFacilitation(page, 'Mode privé');
     await button(page, 'Lancer le mode privé').click();
-    await button(page, 'Tout révéler').click();
-    await press(page, button(dialog(page, 'Tout révéler ?'), 'Révéler'));
-    await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
+    await button(bar, 'Terminer').click();
+    await press(page, button(dialog(page, 'Terminer le mode privé ?'), 'Révéler'));
+    await expect(bar).toHaveCount(0);
   } },
   'H80 dernier vote depuis la liste': { objects: [{ ...shape(), type: 'sticky', text: 'Idée', w: 160, h: 160 }], async act(page) {
     await button(page, 'Animer').click();
