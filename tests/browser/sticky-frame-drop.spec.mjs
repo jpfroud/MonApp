@@ -582,7 +582,11 @@ test('a partially confirmed frame drop replays the whole lot once and adds a sin
 
   await expect.poll(() => sends.length).toBe(2);
   expect(sends.map(({ connection }) => connection)).toEqual([1, 2]);
-  expect(sends[1].message).toEqual(original);
+  // Le renvoi ajoute seulement ce que son auteur voyait.
+  const { seen, ...replayed } = sends[1].message;
+  expect(seen.writes.length).toBeGreaterThan(0);
+  expect(seen.writes.every(([id]) => original.operations.some(operation => operation.id === id))).toBe(true);
+  expect(replayed).toEqual(original);
   expect(snapshots.slice(0, 2)).toEqual([1, 2].map(connection => ({ connection, scope: original.draftScope })));
   expect(typeof original.draftScope).toBe('string');
   await expect.poll(() => replayAcks.length).toBe(2);

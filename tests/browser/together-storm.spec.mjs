@@ -2,12 +2,14 @@
  * Plusieurs pages réelles sur le même tableau, chacune avec un réseau malmené, sur plusieurs pods qui se figent, meurent et reviennent.
  * À la fin : mêmes objets partout, chaque écriture confirmée enregistrée une fois, rien d’effacé par quelqu’un qui ne l’a pas voulu. Un retour en arrière à l’écran se compte dans les remarques, sans faire échouer.
  *   STORM_SEEDS="1 2 3" STORM_TURNS=60 STORM_PODS=2 STORM_MEMBERS=2 STORM_VISITORS=1 STORM_ACCIDENTS=1 scripts/agent/browser-suite.sh together-storm
+ * STORM_AUTRE=<dossier> : un pod sur deux est celui d’une autre version, installée et construite là ; ses pages viennent avec lui.
  */
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
 import { certificates, cluster, dice, network, pageProbe, pause, query } from './storm-support.mjs';
+import { root } from '../postgres/service/support.mjs';
 import { judge, storm } from './storm-play.mjs';
 
 const number = (name, fallback) => Number(process.env[name] ?? fallback);
@@ -23,7 +25,7 @@ for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le mê
   const undo = [];
   const t = { after: work => undo.unshift(work) };
   try {
-    const server = await cluster(t, pods);
+    const server = await cluster(t, pods, {}, process.env.STORM_AUTRE ? [root, process.env.STORM_AUTRE] : undefined);
     const people = [];
     async function open(name, visitor) {
       const line = await network(t, server.pods, people.length % pods);
@@ -39,8 +41,13 @@ for (const seed of seeds) test(`graine ${seed} : tout le monde finit avec le mê
     const names = ['Anne', 'Bruno', 'Chloé', 'Denis'];
     for (let index = 0; index < members; index++) {
       const person = await open(names[index], false);
+      // Une session ouverte par la version d’avant n’est pas reprise par la suivante, en HTTPS : tout le monde s’inscrit sur le premier pod.
+      const { home } = person.line;
+      person.line.home = 0;
       person.email = await registerByApi(person.page, person.name);
       person.id = (await (await person.page.request.get('/api/auth/me')).json()).user.id;
+      person.line.cut();
+      person.line.home = home;
     }
     const [owner] = people;
     const objects = Array.from({ length: 6 }, (_, index) => ({ id: randomUUID(), type: 'sticky', x: -420 + index % 3 * 300, y: -200 + Math.floor(index / 3) * 220, w: 130, h: 130, color: '#fff1a5', text: `§n${index}` }));

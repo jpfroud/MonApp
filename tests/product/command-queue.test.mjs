@@ -47,7 +47,7 @@ function board(latency = () => 250) {
     state.redo = [];
   };
   /** Déplacer : une étape par objet, comme un groupe d’objets libres. */
-  const move = (id, step, { refused, again, known, done, pieces = 1, ...more } = {}) => {
+  const move = (id, step, { refused, again, known, done, reads, pieces = 1, ...more } = {}) => {
     state.held++;
     queue.request({ target: state.selection, ready: () => free(id), ...more, run() {
       state.held--;
@@ -65,6 +65,8 @@ function board(latency = () => 250) {
         });
       };
       for (let piece = 0; piece < pieces; piece++) attempt(again);
+      // Un rendu forcé pendant le départ relit la file, pour montrer ou non « Annuler ».
+      if (reads) void queue.acting;
     } });
   };
   /** Changer un niveau de verrou : une lecture puis plusieurs écritures, une seule étape numérotée à la fin. */
@@ -862,6 +864,23 @@ test('une commande n’attend pas l’image suivante quand l’écran peut montr
   state.fresh = true;
   queue.advance();
   assert.equal(log.at(-1), 'quatrième');
+  queue.dispose();
+});
+
+test('un rendu forcé pendant le départ d’un geste ne lui prend pas son étape : « Annuler » défait toujours le dernier', () => {
+  const { state, queue, move, undo } = board();
+  move('a', 1);
+  move('a', 10, { reads: true });
+  move('a', 100);
+  move('a', 1000);
+  // La deuxième poussée est partie, les deux suivantes attendent encore.
+  pass(300);
+  assert.deepEqual(state.log, [['a', 1], ['a', 10]]);
+  undo(); undo();
+  pass(3000);
+  assert.equal(state.places.a, 11);
+  assert.deepEqual(state.undo.map(({ step }) => step), [1, 10]);
+  assert.deepEqual(state.reports, []);
   queue.dispose();
 });
 

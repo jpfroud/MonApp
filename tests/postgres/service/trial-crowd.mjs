@@ -11,7 +11,8 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { request } from '../../product/support.mjs';
 
-const abilities = 'presentationVeil=1&presentationComments=1&presentationCommentPosting=1&followControls=1&cursorPaths=1';
+// Celles de la vraie page (src/App.tsx) : sans les trois dernières, le serveur la prend pour une page d’avant la 1.0.0 et relit la base à chaque texte.
+const abilities = 'presentationVeil=1&presentationComments=1&presentationCommentPosting=1&followControls=1&cursorPaths=1&tableViews=1&dynamicTables=1&largeTables=1';
 const at = (values, part) => values.length ? Math.round(values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * part))]) : undefined;
 /** Les patiences de la vraie page : ouvrir une liaison, attendre la réponse à une écriture (src/live-silence.ts), attendre une demande. */
 const opening = 15_000;

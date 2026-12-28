@@ -654,7 +654,7 @@ export function createCanevifServer({
   const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds', { open: true }) : null;
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds', { open: true }) : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
-  const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants');
+  const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants', { open: true });
   const limitReadTokens = createVisitorRateLimits(sharedLimits, 'board-read-tokens');
   const limitPeople = createVisitorRateLimits(sharedLimits, 'people', { reads: 120 });
   const limitPeoplePage = createVisitorRateLimits(sharedLimits, 'people-page', { reads: 120 });
@@ -667,7 +667,7 @@ export function createCanevifServer({
   const limitInvitations = createVisitorRateLimits(sharedLimits, 'invitations', { reads: 60 });
   const limitStickyReactions = createVisitorRateLimits(sharedLimits, 'sticky-reactions');
   const limitObjectActivity = createObjectActivityRateLimit();
-  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-grants') : undefined;
+  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-grants', { open: true }) : undefined;
   const limitNoteTokens = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-tokens') : undefined;
   // Un jeton inconnu ne prend rien au compte des autres : le magasin le refuse ensuite.
   const countToken = async (limit, action, grants, token, boardId) => { const id = grants.counted(token, boardId); if (id) await limit(action, id); };

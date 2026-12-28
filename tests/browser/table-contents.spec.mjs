@@ -1,4 +1,4 @@
-import { chooseCellCommand } from './support.mjs';
+import { chooseCellCommand, slowReceipts } from './support.mjs';
 import { expect, test } from '@playwright/test';
 import { areaBoard, item } from './area-board-support.mjs';
 
@@ -150,6 +150,27 @@ test('insérer, déplacer, agrandir ou supprimer une ligne garde chaque objet da
   await cellCommand(page, board, { x: -330, y: -180 }, 'Masquer la ligne');
   await expect(page.getByText('Déplacez d’abord les objets posés à cet endroit')).toBeVisible();
   expect(await places(board)).toEqual(start);
+});
+
+test('ligne supprimée avec son contenu : un post-it que quelqu’un vient de changer reste, et la ligne aussi', async ({ page, request, baseURL }) => {
+  const network = await slowReceipts(page);
+  const objects = filled().filter(({ locked }) => !locked);
+  const board = await areaBoard(page, { objects }, view);
+  const guest = await board.guest(request, baseURL);
+  const start = await places(board);
+  await page.keyboard.press('Escape');
+  await cellCommand(page, board, { x: -330, y: -180 }, 'Supprimer la ligne');
+  network.hold();
+  const high = objects.find(({ text }) => text === 'Haut');
+  await guest.change({ kind: 'update', objectId: high.id, patch: { color: '#bde9e1' } });
+  await page.getByRole('dialog', { name: 'Supprimer cette ligne ?' }).getByRole('button', { name: 'Ligne et son contenu' }).click();
+  await expect.poll(network.waiting).toBeGreaterThan(1);
+  network.resume();
+  await expect(page.getByText('Rien n’a été modifié : une partie de la sélection a changé', { exact: false })).toBeVisible();
+  // Une reprise du geste aurait le temps de partir.
+  await page.waitForTimeout(800);
+  expect(await places(board)).toEqual(start);
+  await guest.close();
 });
 
 test('dupliquer, couper et coller un tableau garni ; le supprimer seul ou avec son contenu', async ({ page }) => {

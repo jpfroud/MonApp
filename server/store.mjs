@@ -1368,7 +1368,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
-  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation), previousPayload) {
+  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation),
+    // Enregistrée par un pod de la 1.0.3, qui ignore la mise en forme jointe des cellules, puis renvoyée ici faute d’accusé : c’est la même.
+    previousPayload = operation.cellFormats === undefined ? undefined : operationSignature({ ...operation, cellFormats: undefined })) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
     if (previous && previous.payload !== payload && previous.payload !== previousPayload) {
