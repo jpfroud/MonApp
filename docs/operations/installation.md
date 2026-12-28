@@ -38,7 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
-| La 1.0.0 ou la 1.0.1 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : environ 15 secondes avec Docker, 7 à 23 à un pod. À plusieurs pods, le service continue |
+| La 1.0.0, la 1.0.1 ou la 1.0.2 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : environ 15 secondes avec Docker, 7 à 25 à un pod. À plusieurs pods, le service continue |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
 | `52b40a9` ou une version plus ancienne | Canevif **part d’une base vide**. Vos anciennes données restent entières dans l’ancienne installation, que l’on rouvre à tout moment. Pour emporter un tableau : l’exporter avant, l’importer ensuite |
@@ -392,6 +392,7 @@ Il n’est pas utile de les signaler.
 
 **Une commande surprend**
 
+- **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. *En attendant* : bouger un peu la souris sans lâcher X.
 - **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.

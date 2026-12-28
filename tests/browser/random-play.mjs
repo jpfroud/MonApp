@@ -453,6 +453,8 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     await release();
     await press('Escape');
     await settle('fin de tour');
+    // Un geste sur beaucoup d’objets s’enregistre encore, et l’annulation qui le suit attend : l’historique ne se lit qu’après.
+    for (let wait = 0; wait < 100 && !/En direct/u.test(await answer(page.locator('#connection-status').textContent(), 'fin de tour')); wait++) await page.waitForTimeout(100);
     // Des gestes annulés au hasard peuvent encore se rétablir : l’état de référence est la fin de l’historique.
     await walkHistory(redoButton, 'Control+Shift+z');
     const after = await agree(`après ${step}`);
