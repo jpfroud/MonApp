@@ -170,7 +170,7 @@ test('a concurrent write after a merged save has been dispatched is kept by the 
   expect(await readCommitted()).toEqual({ revision: revision + 2, text: encodeBoardDocument(updatedRemote) });
 
   await gate.release();
-  await expect(mine.getByRole('alert').filter({ hasText: 'Le texte d’un objet a changé.' })).toBeVisible();
+  await expect(mine.getByRole('alert').filter({ hasText: 'Le texte d’un objet vient de changer.' })).toBeVisible();
   await expect(conflict(mine)).toBeVisible();
   await expect(blockField(mine, 1)).toHaveValue(localText);
   await expect(titleField(mine)).toHaveValue(original.title);
