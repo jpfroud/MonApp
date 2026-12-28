@@ -116,6 +116,8 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Suite produit entière, en local** : 3 889 essais réussis. Les autres rouges, `note-clusters`, `note-cluster-large-receipt`, `oidc` et `pod-trials`, venaient d’une machine surchargée : verts rejoués seuls. Les cinq écarts sur des tournures propres à SQLite sont attendus et listés par la suite.
 
+**Deux intermittents signalés par les lots 101 et 102, causes établies.** `undo-keeps-others`, « agrandi », WebKit : la copie était enregistrée, mais sa réponse s’était perdue dans la coupure ; la page ne voyait pas que quelqu’un l’avait changée, et l’annulation la retirait. Corrigé dans la page, avec un essai qui échoue à chaque fois sans la correction ; 42 sur 42 sous WebKit. `unasked-close`, lettre tenue, Firefox : l’agrandissement de X s’affiche puis disparaît dès les premières millisecondes, déjà sur `f9c0c06d` (5 fois sur 12). Rien ne se perd ; pour la version suivante. L’essai juge la même règle avec C, le connecteur : 25 sur 25.
+
 **Correctif du lot 103** : image ou CSV préparés pendant une manche et prêts après elle, gardés pour leur auteur (`private-objects`).
 
 **Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.

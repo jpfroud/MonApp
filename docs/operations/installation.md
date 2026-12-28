@@ -392,6 +392,7 @@ Il n’est pas utile de les signaler.
 
 **Une commande surprend**
 
+- **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. *En attendant* : relâcher, bouger un peu la souris, puis recommencer.
 - **Mise à jour à un seul pod** : Canevif répond « 503 » jusqu’à une demi-minute, puis les pages reprennent seules. À plusieurs pods, le service continue.
 - **Animateur qui ne revient pas** : la présentation reste affichée, sans personne aux commandes, 30 secondes au plus. Pareil si on lui retire son droit pendant sa coupure.
 - **Session fermée depuis un autre appareil** : le tableau reste affiché 7 à 10 secondes. Il ne reçoit plus rien et n’accepte plus d’écriture.

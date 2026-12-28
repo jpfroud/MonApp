@@ -3985,12 +3985,14 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
-  for (const [id, before] of state.objects) {
+  // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
+  // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
+  for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
     if (!now) continue;
-    if (changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked)) state.foreign.add(id);
-    // Ce que cette page a elle-même en route a pu être enregistré sans que la réponse arrive.
-    if (changedObject(before, now, true) && !state.pendingByObject.has(id)) state.foreignContent.add(id);
+    const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
+    if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
