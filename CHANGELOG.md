@@ -2,6 +2,39 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · en préparation
+
+Installation, mise à jour et sauvegarde. PostgreSQL et la base ne changent pas.
+
+### Nouveau
+
+- **Windows, remettre une copie** : `canevif.ps1 -Restaurer`, suivi du dossier de la copie, rend vos comptes, vos tableaux et la clé des liens visiteurs. Les données d’aujourd’hui sont copiées d’abord.
+- **Linux, mise à jour et retour** : un script garde tous les réglages de Canevif en marche, sauvegarde la base et construit la nouvelle version avant d’arrêter l’ancienne. Employer la nouvelle ligne du [guide](docs/operations/installation.md#linux-avec-docker).
+- **Kubernetes sur un PC** : `-Sauvegarder` copie la base à la demande. La sauvegarde de nuit se rattrape si le PC était éteint.
+- **Base PostgreSQL de votre organisation avec plusieurs pods** : une pièce toute prête.
+
+### Corrigé
+
+**Données et copies**
+
+- **Données absentes de Docker ou du cluster** : le script le dit et demande votre accord avant de partir d’une base vide.
+- **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
+- **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
+- **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.
+
+**Installations et mises à jour bloquées**
+
+- **Windows** : la mise à jour passe même si l’image d’avant a été effacée de Docker. Un port déjà pris est annoncé avant tout changement. Une première installation coupée se reprend.
+- **Ligne à coller** : elle réemploie le dossier déjà téléchargé, ne laisse plus de dossier incomplet et s’arrête si le réseau se fige. Elle accepte un proxy avec mot de passe.
+- **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
+- **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
+
+### Amélioré
+
+- **Place sur le disque** : sous Windows avec Docker, les anciennes images partent, sauf celle du retour.
+- **Plusieurs pods** : ils se répartissent sur des nœuds différents quand c’est possible, même sans étiquette de zone.
+- **Messages** : adresse réseau impossible, clé d’IA vide, volume manquant, pod sans place et certificat expiré sont nommés.
+
 ## 1.0.3 · 28 décembre 2026
 
 Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.

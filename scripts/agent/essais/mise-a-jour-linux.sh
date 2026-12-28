@@ -31,6 +31,13 @@ bash scripts/mettre-a-jour.sh v9.0.1 > sortie 2>&1 || { cat sortie; exit 1; }
 curl -fsk --noproxy '*' "https://localhost:$port/api/ready" > /dev/null
 # Un fichier .env qui rouvrirait l’inscription : refusé par son nom. Base laissée arrêtée par une coupure : reprise.
 echo CANEVIF_PASSWORD_REGISTRATION=1 > .env; ! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'CANEVIF_PASSWORD_REGISTRATION' sortie; rm .env
+echo CANEVIF_ECOUTE=0.0.0.0 > .env; ! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'CANEVIF_ECOUTE' sortie; rm .env
+# Une seconde base créée, jamais lancée, par un remplacement coupé : elle ne démarre pas à côté de la première.
+docker create --name "$project-double" --label com.docker.compose.service=postgres --label "com.docker.compose.project=$project" --label com.docker.compose.oneoff=False "$image" node -e 0 > /dev/null
+(cd / && bash "$work/scripts/mettre-a-jour.sh") > sortie 2>&1 || { cat sortie; exit 1; }
+[ "$(docker inspect --format '{{.State.Status}}' "$project-double" 2> /dev/null || echo created)" = created ] || { echo 'ÉCHEC : la seconde base a démarré.'; exit 1; }
+docker rm -f "$project-double" > /dev/null 2>&1 || true
+[ "$(settings)" = "$before" ]
 docker stop "$project-postgres-1" > /dev/null; bash .git/canevif-mettre-a-jour.sh > sortie 2>&1 || { cat sortie; exit 1; }
 [ "$(settings)" = "$before" ] || { echo 'ÉCHEC : la reprise a changé un réglage.'; exit 1; }
 mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1 && grep -q introuvable sortie && [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml

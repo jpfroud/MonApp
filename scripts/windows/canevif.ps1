@@ -123,6 +123,15 @@ function Refuser-Port-Pris([int]$port) {
   if (@($tient | Where-Object { $_ -match "^$projet-" -or @($ancien, $ancienHttps) -contains $_ }).Count) { return }
   throw "Le port $port est déjà pris, par exemple par l'installation Kubernetes de Canevif. Rien n'a changé. Choisir un autre port : ajouter -Port $($port + 1)."
 }
+# Le volume de la base date-t-il de l'installation coupée que l'état nomme, dans ce même Docker ? Au moindre doute, non : il ne s'efface pas.
+function Base-Vierge([string]$note) {
+  $docker, $debut = $note.Split([char[]]'|', 2)
+  if (-not $docker -or -not $debut -or (Docker-Lancer @('info', '--format', '{{.ID}}') -Tolerer) -cne $docker) { return $false }
+  foreach ($nom in @($nouveauNom, $ancienNom)) { if (Conteneur-Existe "$projet-$nom-1") { return $false } }
+  $ne = [DateTimeOffset]::MinValue
+  $lu = Docker-Lancer @('volume', 'inspect', '--format', '{{.CreatedAt}}', "${projet}_postgres-data") -Tolerer
+  return [DateTimeOffset]::TryParse($lu, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$ne) -and $ne -ge [DateTimeOffset]::Parse($debut, [Globalization.CultureInfo]::InvariantCulture)
+}
 # Un Canevif répond-il ? Celui qui redémarre sans fin ne compte pas.
 function En-Service {
   if (Conteneur-Tourne $ancien) { return $true }
@@ -165,7 +174,7 @@ function Ecrire-Fichier([string]$chemin, [string]$texte) {
 }
 
 # L'état : « actuelle » et « avant » nomment un dossier d'installation, ou « ancien » pour celle d'avant PostgreSQL. « encours » : une mise à jour
-# ou un retour commencé, à reprendre s'il a été coupé ; « vierge » : la base n'a encore jamais servi ; « archive » : la copie prise avant lui, gardée jusqu'à sa fin. Écrit d'un seul geste.
+# ou un retour commencé, à reprendre s'il a été coupé ; « vierge » : le Docker et l'heure d'une base commencée ici et jamais servie ; « reglages » : le dossier dont les réglages restent à reprendre ; « archive » : la copie prise avant lui, gardée jusqu'à sa fin. Écrit d'un seul geste.
 # Dossier de la dernière installation, d'après Docker : son étiquette le nomme même si le fichier d'état est perdu.
 # Celle de PostgreSQL, qui lit ses fichiers dans ce dossier : Compose garde le conteneur de Canevif, étiquette comprise, si rien ne change pour lui.
 function Dossier-Connu {
@@ -178,7 +187,7 @@ function Dossier-Connu {
   return ''
 }
 function Lire-Etat {
-  $etat = @{ actuelle = ''; avant = ''; encours = ''; archive = ''; vierge = '' }
+  $etat = @{ actuelle = ''; avant = ''; encours = ''; archive = ''; vierge = ''; reglages = '' }
   $vu = $false
   foreach ($chemin in @($fichierEtat, "$fichierEtat.neuf")) {
     if (-not (Test-Path -LiteralPath $chemin)) { continue }
@@ -186,7 +195,7 @@ function Lire-Etat {
     try {
       $lu = [IO.File]::ReadAllText($chemin) | ConvertFrom-Json
       foreach ($cle in @('actuelle', 'avant', 'encours', 'archive')) { $etat[$cle] = "$($lu.$cle)" }
-      if ($lu.PSObject.Properties['vierge']) { $etat.vierge = "$($lu.vierge)" }
+      foreach ($cle in @('vierge', 'reglages')) { if ($lu.PSObject.Properties[$cle]) { $etat[$cle] = "$($lu.$cle)" } }
     } catch { continue }
     # L'ancien conteneur a pu être supprimé à la main : les données PostgreSQL, elles, sont toujours là.
     if ($etat.actuelle -eq 'ancien' -and -not (Conteneur-Existe $ancien)) { $etat.actuelle = $(if ($etat.avant -ne 'ancien') { $etat.avant } else { '' }); $etat.avant = '' }
@@ -304,7 +313,7 @@ function Preparer-Dossier($place) {
   return $dossier
 }
 function Ranger($etat) {
-  Get-ChildItem -LiteralPath $racine -Directory | Where-Object { $_.Name -match '-\d{8}-\d{6}-\d+$' -and @($etat.actuelle, $etat.avant, $etat.encours) -notcontains $_.Name } |
+  Get-ChildItem -LiteralPath $racine -Directory | Where-Object { $_.Name -match '-\d{8}-\d{6}-\d+$' -and @($etat.actuelle, $etat.avant, $etat.encours, $etat.reglages) -notcontains $_.Name } |
     ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Recurse -Force } catch { } }
 }
 
@@ -505,7 +514,8 @@ function Installer {
   # Après un retour à l'ancienne version, les données PostgreSQL quittées ce jour-là reprennent.
   $source = @($etat.actuelle, $etat.avant | Where-Object { $_ -and $_ -ne 'ancien' }) + @($etat.actuelle)
   $source = "$($source[0])"
-  $place = Reglages-En-Place $source
+  if ($etat.reglages -and -not (Test-Path -LiteralPath (Join-Path (Join-Path $racine $etat.reglages) 'reglages.json'))) { $etat.reglages = '' }
+  $place = Reglages-En-Place $(if ($source) { $source } else { $etat.reglages })
   # La base existe, mais ne vient pas d'une installation connue d'ici : la copier avant d'y toucher.
   $dejaLa = Volume-Existe "${projet}_postgres-data"
   $disparue = $false
@@ -571,15 +581,21 @@ function Installer {
   try { Verifier-Processeur $neuf } catch { Ranger $etat; throw }
 
   # Une première installation coupée pendant que PostgreSQL créait sa base la laisse inutilisable. Vide, et jamais servie : elle se refait.
-  if ($etat.vierge -and $dejaLa -and -not $etat.actuelle -and -not (Conteneur-Existe "$projet-$nouveauNom-1")) {
+  if ($etat.vierge -and $dejaLa -and -not $etat.actuelle -and (Base-Vierge $etat.vierge)) {
     Dire 'La première installation avait été coupée avant que la base serve : elle est refaite.'
     foreach ($reste in (Docker-Lancer @('ps', '-aq', '--filter', "volume=${projet}_postgres-data")).Split("`n")) { if ($reste) { Docker-Lancer @('rm', '-f', $reste) | Out-Null } }
     Docker-Lancer @('volume', 'rm', "${projet}_postgres-data") | Out-Null
     $dejaLa = $false
   }
-  if (-not $dejaLa) { $etat.vierge = 'oui' }
+  $etat.vierge = $(if ($dejaLa) { '' } else { "$(Docker-Lancer @('info', '--format', '{{.ID}}') -Tolerer)|$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" })
   # Accord donné : si celle-ci échoue, l'ancienne ne doit pas servir une base vide, avec son ouverture au réseau.
-  if ($disparue) { Quitter $source; $etat.actuelle = ''; $etat.avant = ''; $etat.archive = '' }
+  if ($disparue) {
+    # Celle d'avant PostgreSQL, elle, a toujours ses propres données.
+    if ($etat.actuelle -ne 'ancien') { Quitter $source; $etat.actuelle = '' }
+    $etat.avant = ''; $etat.archive = ''
+  }
+  # Inscription fermée, IA : gardées pour l'essai suivant si celui-ci échoue.
+  if ($disparue -or $etat.reglages) { $etat.reglages = $neuf }
   $etat.encours = $neuf
   Commencer $etat
   if ($etat.actuelle) { Dire 'Arrêt de la version en place…'; Quitter $etat.actuelle } else { Arreter-Ancien }
@@ -605,7 +621,7 @@ function Installer {
   # Même version relancée : garder la vraie version d'avant pour le retour.
   if ($etat.actuelle -and ($etat.actuelle -eq 'ancien' -or -not $etat.actuelle.StartsWith("$version-"))) { $etat.avant = $etat.actuelle }
   $script:archives += $etat.archive
-  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''
+  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''; $etat.reglages = ''
   Ecrire-Etat $etat
   Effacer-Archives $neuf $script:archives
   Ranger $etat
@@ -747,9 +763,10 @@ function Remettre($etat) {
   # Celle dont la version doit pouvoir relire la base : en service, ou en réserve derrière l'ancienne version.
   $base = "$(@($etat.actuelle, $etat.avant | Where-Object { $_ -and $_ -ne 'ancien' })[0])"
   if ($etat.actuelle -eq 'ancien') { Servir 'ancien' }
-  elseif ($base -and -not (Volume-Existe "${projet}_postgres-data")) {
-    Dire "Canevif reste arrêté : le volume de ses données, « ${projet}_postgres-data », n'est pas dans ce Docker, et la version d'avant s'ouvrirait sur une base vide."
-    return
+  if ($base -and -not (Volume-Existe "${projet}_postgres-data")) {
+    Dire "Le volume des données, « ${projet}_postgres-data », n'est pas dans ce Docker : aucune version n'est ouverte sur une base vide à sa place."
+    if ($etat.actuelle -ne 'ancien') { Dire 'Canevif reste arrêté.'; return }
+    $base = ''
   }
   if ($base -and ($base -eq $etat.actuelle -or $etat.archive)) {
     $agir = { if ($base -eq $etat.actuelle) { Servir $base } else { Preparer-Base $base } }

@@ -22,7 +22,7 @@ Version visée : 1.0.5. Effort `medium`. Source : les constats J1 à J80 d’une
 - Suites Windows (Docker et Kubernetes imités) sous PowerShell 7 ; surcouches Kubernetes rendues par `kubectl` ; essais serveur touchés sur un vrai PostgreSQL ; types.
 - Vrai Docker : `scripts/agent/essais/mise-a-jour-linux.sh` ; `canevif.ps1` de la 1.0.1 à cette version, image d’avant effacée, port pris, installation coupée, copie puis remise ; blocs de restauration du guide joués deux fois.
 - **Pas joué** : Windows PowerShell 5.1, Docker Desktop, OpenShift, `tests/kubernetes/api.sh` et tout vrai cluster (la CI les joue en partie), SSO réel avec le script Linux, suites entières.
-- Relecture de sécurité indépendante : un point bloquant, cinq importants, quatre mineurs ; tous corrigés. Les corrections n’ont pas été relues une seconde fois.
+- Relecture de sécurité indépendante : un point bloquant, cinq importants, quatre mineurs ; tous corrigés. Seconde relecture, limitée au bloquant et aux importants : sept autres défauts, dont deux élevés, et des messages ; tous corrigés, chacun des principaux avec son essai contraire. Ces dernières corrections n’ont été relues que par leurs essais.
 
 ## Décisions prises en autonomie
 

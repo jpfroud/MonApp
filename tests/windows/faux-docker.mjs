@@ -99,6 +99,8 @@ const old = all.ancien && [{ Image: 'sha256:ancienne', Mounts: [{ Destination: `
 const [verb] = args;
 if (verb === 'compose') compose(args.slice(1));
 else if (verb === 'version') finish('linux');
+else if (verb === 'info') finish(all.moteur ?? 'moteur-un');
+else if (verb === 'volume' && args[1] === 'inspect') finish(all.baseNee ?? new Date(Date.now() + 1000).toISOString());
 else if (verb === 'load') { const name = `canevif:${readFileSync(args.at(-1), 'utf8')}`; all.images = [...new Set([...(all.images ?? []), name])]; all.effacees = (all.effacees ?? []).filter(one => one !== name); finish('Loaded image'); }
 else if (verb === 'image' && args[1] === 'ls') finish((all.images ?? []).join('\n'));
 else if (verb === 'image' && args[1] === 'rm') { all.images = all.images.filter(name => name !== args.at(-1)); finish(); }

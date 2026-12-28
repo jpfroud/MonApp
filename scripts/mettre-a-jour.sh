@@ -26,7 +26,7 @@ main() {
     found=${value:-$(tail -n 1 <<<"$found")}
   fi
   # Une version plus ancienne n’a pas ce script : celui-ci reste, hors de l’arbre.
-  [ ! -d .git ] || [ "$0" -ef .git/canevif-mettre-a-jour.sh ] || cp "$0" .git/canevif-mettre-a-jour.sh
+  [ ! -d .git ] || [ "$self" -ef .git/canevif-mettre-a-jour.sh ] || cp "$self" .git/canevif-mettre-a-jour.sh
   label() { docker inspect --format "{{index .Config.Labels \"com.docker.compose.project$1\"}}" "$found"; }
   project=$(label '')
   local compose=(docker compose --project-name "$project" --project-directory "$folder") files=() envs=() fixed=''
@@ -58,7 +58,9 @@ main() {
   done <<<"$mounted"
 
   # La durée de garde des sauvegardes est du côté de la base.
-  local base; base=$(docker ps -aq --filter label=com.docker.compose.service=postgres --filter "label=com.docker.compose.project=$project" | head -n 1)
+  # Un remplacement coupé en laisse deux sur le même volume : celle qui tourne, sinon la plus ancienne, jamais les deux.
+  local base; base=$(docker ps -q --filter label=com.docker.compose.service=postgres --filter "label=com.docker.compose.project=$project" | tail -n 1)
+  base=${base:-$(docker ps -aq --filter label=com.docker.compose.service=postgres --filter "label=com.docker.compose.project=$project" | tail -n 1)}
   [ -z "$base" ] || keep CANEVIF_SAUVEGARDES_JOURS "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$base" | sed -n 's/^CANEVIF_SAUVEGARDES_JOURS=//p')"
 
   # Avec les fichiers de la version en place : la base ne redémarre pas pour être sauvegardée.
@@ -90,20 +92,31 @@ main() {
   export CANEVIF_IMAGE="canevif:${version//[^A-Za-z0-9_.-]/-}"
   # Les réglages en place doivent tous se retrouver, avant tout arrêt.
   settings=$("${compose[@]}" config canevif)
-  for name in "${names[@]}"; do grep -qE "^ +$name: +[^ ]" <<<"$settings" || stop "le réglage $name serait perdu. Rien n’a changé pour le Canevif en service ; sauvegarde faite."; done
+  for name in "${names[@]}"; do grep -qE "^ +$name: +[^ ]" <<<"$settings" || stop "le réglage $name serait perdu. Le Canevif en service n’a pas changé."; done
   # Une valeur que les fichiers laissent choisir doit rester la même, par exemple l’inscription fermée. Seuls les noms s’affichent.
-  value=$({ "${compose[@]}" config --format json; printf '\0'; docker inspect --format '{{json .Config.Env}}' "$found"; printf '\0'; cat "${files[@]}"; } \
+  value=$({ "${compose[@]}" config --format json; printf '\0'; docker inspect "$found" ${base:+"$base"}; printf '\0'; cat "${files[@]}"; } \
     | docker run --rm --interactive --network none --entrypoint node "$(docker inspect --format '{{.Image}}' "$found")" -e '
       const [next, now, files] = require("node:fs").readFileSync(0, "utf8").split("\0");
       const after = JSON.parse(next).services.canevif.environment, chosen = new Set([...files.matchAll(/\$\{(CANEVIF_\w+)/gu)].map(found => found[1]).concat("CANEVIF_PUBLIC_ORIGIN"));
-      for (const line of JSON.parse(now)) {
+      const [there, base] = JSON.parse(now), plan = JSON.parse(next);
+      const port = (plan.services.canevif.ports ?? []).find(one => one.target === 4173), open = there.HostConfig.PortBindings?.["4173/tcp"]?.[0];
+      const every = address => address || "0.0.0.0";
+      if (every(port?.host_ip) !== every(open?.HostIp)) console.log("CANEVIF_ECOUTE");
+      if (String(port?.published ?? "") !== String(open?.HostPort ?? "")) console.log("CANEVIF_PORT");
+      for (const [secret, name] of [["canevif-oidc", "CANEVIF_OIDC_SECRET_PATH"], ["canevif-ai-key", "CANEVIF_AI_KEY_PATH"]]) {
+        const mounted = there.Mounts.find(one => one.Destination === `/run/secrets/${secret}`);
+        if ((plan.secrets?.[secret]?.file ?? "") !== (mounted?.Source ?? "")) console.log(name);
+      }
+      const kept = base?.Config.Env.find(line => line.startsWith("CANEVIF_SAUVEGARDES_JOURS="))?.split("=")[1] ?? "";
+      if (kept !== String(plan.services.postgres.environment?.CANEVIF_SAUVEGARDES_JOURS ?? "")) console.log("CANEVIF_SAUVEGARDES_JOURS");
+      for (const line of there.Config.Env) {
         const [name, value] = [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)];
         if (chosen.has(name) && String(after[name] ?? "").replaceAll("$$", "$") !== value) console.log(name);
       }') || stop 'les réglages n’ont pas pu être comparés. Canevif sert toujours.'
-  [ -z "$value" ] || [ "${ACCEPTER:-}" = 1 ] || stop "ces réglages ne sont plus ceux du Canevif en service : $(tr '\n' ' ' <<<"$value"). Un fichier ou cette fenêtre en donne d’autres. Les corriger, ou accepter le changement : ACCEPTER=1 bash scripts/mettre-a-jour.sh"
+  [ -z "$value" ] || [ "${ACCEPTER:-}" = 1 ] || stop "ces réglages ne sont plus ceux du Canevif en service : $(tr '\n' ' ' <<<"$value"). Un fichier ou cette fenêtre en donne d’autres. Les corriger, ou accepter le changement : ACCEPTER=1 bash .git/canevif-mettre-a-jour.sh"
   echo "Construction de $CANEVIF_IMAGE. Canevif sert encore…"
   "${compose[@]}" build --quiet || stop 'la construction a échoué. Canevif sert toujours.'
-  "${compose[@]}" up --detach --no-build --wait </dev/null || stop "la nouvelle version ne démarre pas. Vos données sont en place, et la sauvegarde est faite. Lire « docker compose --project-name $project logs », ou revenir : bash .git/canevif-mettre-a-jour.sh vX.Y.Z"
+  "${compose[@]}" up --detach --no-build --wait </dev/null || stop "la nouvelle version ne démarre pas. Vos données sont en place. Lire « docker compose --project-name $project logs », ou revenir : bash .git/canevif-mettre-a-jour.sh vX.Y.Z"
   echo "Canevif ${version} est en service, avec les réglages d’avant."
 }
 main "$@"

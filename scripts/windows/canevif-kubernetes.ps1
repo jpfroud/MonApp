@@ -707,7 +707,14 @@ function Installer {
   Preparer-Dossier $nom $fichiers $choisi
   if ($enPlace) { Ecrire-Installation $nom $choisi $(if ($etat.actuelle -eq $nom) { $etat.avant } else { $etat.actuelle }) }
   # Une fenêtre fermée pendant l'installation n'a pas pu le noter, mais Kubernetes a fini seul : la base le dit.
-  if ($enPlace -and -not $etat.servi -and "0$(Compter-Ecritures (Famille-En-Place))" -match '[1-9]') { $etat.servi = 'oui' }
+  if ($enPlace -and $etat.actuelle -and -not $etat.servi) {
+    $compte = Attendre-Base (Famille-En-Place) 1
+    if ($compte -match '[1-9]') { $etat.servi = 'oui' }
+    elseif (-not $compte) {
+      Dire 'ATTENTION : la base ne répond pas. Rien ne dit si elle a déjà servi, et elle ne peut pas être sauvegardée. Si c''est une première installation coupée, continuer la termine.'
+      if ("$(Read-Host 'Taper OUI pour continuer sans sauvegarde')".Trim() -cne 'OUI') { throw 'Rien n''a été changé.' }
+    }
+  }
   # Une première installation coupée n'a encore ni base ni données : la reprendre, sans attendre une sauvegarde impossible.
   if ($enPlace -and (Donnees-Chez) -eq (Famille-En-Place) -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
   elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Les autres installations de ce PC gardent les leurs.' }

@@ -134,8 +134,14 @@ test('installation finie par Kubernetes seul, la fenêtre fermée : la suite sau
   assert.equal(state().servi, '');
   const { espaces } = cluster();
   espaces.canevif.ecrits = { 'canevif-postgres': 7 };
-  change({ espaces, refuse: `bbbbbbb-${port}` });
+  // Muette, elle ne dit pas si elle a servi : rien ne se pose sans accord.
+  change({ espaces, baseMuette: 'canevif-postgres-0' });
   await listen();
+  const silent = await install('bbbbbbb');
+  assert.equal(silent.code, 1);
+  assert.match(silent.output, /sans sauvegarde[^]*Rien n'a été changé|Rien n'a été changé/u);
+  assert.ok(!did('apply'));
+  change({ baseMuette: '', refuse: `bbbbbbb-${port}` });
   const refused = await install('bbbbbbb');
   assert.equal(refused.code, 1);
   assert.ok(did('--from=cronjob/canevif-postgres-sauvegarde'), refused.output);

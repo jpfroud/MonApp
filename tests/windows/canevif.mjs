@@ -122,6 +122,15 @@ test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé
   await succeeds('bbbbbbb', ['-Retour']);
   assert.equal(serves(), 'bbbbbbb');
   await succeeds('bbbbbbb', ['-Retour', '-Oui']);
+  // En service, avec ses propres données : la base PostgreSQL disparue, un essai manqué la laisse servir.
+  const whole = fake(), kept = join(root, 'dossier-garde');
+  cpSync(home(), kept, { recursive: true });
+  change({ base: null, volumes: {}, abimee: 'bbbbbbb' });
+  assert.equal((await play('bbbbbbb', ['-Oui'])).code, 1);
+  assert.equal(serves(), 'ancien');
+  change({ ...whole, abimee: '' });
+  rmSync(home(), { recursive: true });
+  cpSync(kept, home(), { recursive: true });
   change({ ancien: null });
   await succeeds('bbbbbbb');
   assert.deepEqual(fake().base.ecrits, ['PostgreSQL']);
@@ -311,7 +320,14 @@ test('volumes disparus, réseau ou clé d’IA faux, inscription fermée d’emb
   const refused = await fails('bbbbbbb', [], 'non\n');
   assert.match(refused, /base VIDE/u);
   assert.equal(serves(), 'aaaaaaa');
+  // Accord donné, puis échec : ni ancienne version sur la base vide, ni réglage rouvert à l’essai suivant.
+  await succeeds('aaaaaaa', ['-Inscription', 'fermee'], 'OUI\n\n');
+  change({ base: null, volumes: {}, abimee: 'bbbbbbb' });
+  await fails('bbbbbbb', [], 'OUI\n');
+  assert.equal(serves(), '');
+  change({ base: null, volumes: {}, abimee: '' });
   const said = await succeeds('bbbbbbb', [], 'OUI\n\n');
+  assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
   assert.ok(!said.includes('Copie de vos données'), said);
   assert.equal(fake().canevif.acces.ecoute, '127.0.0.1', 'une base neuve ne s’ouvre pas au réseau');
 });
@@ -370,7 +386,16 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
 test('première installation coupée pendant la création de la base : la relance la refait ; une base servie, jamais', async () => {
   change({ couperBase: true });
   assert.notEqual((await play('aaaaaaa')).code, 0);
-  assert.equal(state().vierge, 'oui');
+  assert.match(state().vierge, /^moteur-un\|/u);
+  // Un autre Docker, ou un volume plus ancien que cette installation : rien ne s’efface.
+  for (const [doubt, sure] of [[{ moteur: 'autre' }, { moteur: 'moteur-un' }], [{ baseNee: '2026-01-01T00:00:00Z' }, { baseNee: undefined }]]) {
+    const kept = readFileSync(join(home(), 'etat.json')), docker = fake();
+    change(doubt);
+    await play('aaaaaaa');
+    assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)));
+    writeFileSync(join(home(), 'etat.json'), kept);
+    change({ ...docker, ...sure });
+  }
   assert.match(await succeeds('aaaaaaa'), /elle est refaite/u);
   assert.deepEqual([serves(), state().vierge], ['aaaaaaa', '']);
   write('à garder');
