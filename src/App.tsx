@@ -5773,7 +5773,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Le vote lancé d’ici est ouvert : son réglage a fini de servir, même si la réponse tarde ou s’est perdue.
   useEffect(() => { if (voting.launched) setFacilitation(current => current?.tool === 'voting' ? undefined : current); }, [voting.launched]);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision,
-    returnObjects: objects => setHeldImages(held => holdImages(held, objects)) });
+    returnObjects: objects => setHeldImages(held => holdImages(held, objects)), boardOrder: () => sync.historyOrder });
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
   /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
   const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
@@ -5784,7 +5784,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Rideaux du plan et notes privées se posent par-dessus le canevas : la mini-carte les reçoit à part. */
   const worldObjects = useMemo(() => [...curtainObjects(coveredSteps.panels), ...privateObjects(privateLayer?.notes, privateLayer?.outlines)],
     [coveredSteps.panels, privateLayer?.notes, privateLayer?.outlines]);
-  const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote, keepsObjects: privateKeepsObjects, keepsContents: privateKeepsContents } = privateMode;
+  const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote, lastGesture: lastPrivateGesture, keepsObjects: privateKeepsObjects, keepsContents: privateKeepsContents } = privateMode;
   /** Refus d’objets qui naissent privés pendant une manche. Un post-it retiré puis rétabli avec un autre texte garde le sien, à copier. */
   const bornInRound = (code: string, operations: readonly BoardOperation[]) => code === 'sticky_private_workshop' || code === 'text_private_workshop'
     && operations.every(op => op.kind === 'create' && canBePrivate(op.object)) && operations.some(op => op.kind === 'create' && op.object.type !== 'sticky');
@@ -13514,8 +13514,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
   // `from` : étape qui vient d’en entraîner une autre. Refusée, elle est encore là et ne se relance pas.
   const again = useRef<{ undo: (from: number, gesture: number) => void; redo: (from?: HistoryEntry) => void }>({ undo: () => {}, redo: () => {} });
+  /** Où chaque annulation du mode privé a agi : « Rétablir » les reprend dans l’ordre inverse. */
+  const undoneWhere = useRef<('private' | 'board')[]>([]);
   const requestUndo = useCallback((from?: number, gesture?: number) => {
-    if (cursorChatPrivate.current && undoPrivateNote()) return;
+    // Pendant le mode privé, deux historiques : le geste le plus récent se défait le premier, où qu’il ait été fait.
+    const privately = cursorChatPrivate.current && from === undefined ? lastPrivateGesture('undo') : undefined;
+    if (privately !== undefined) {
+      const board = Math.max(...freeSteps(historySteps.current.undoHistory, sync.lockedSteps.undo, sync.revision, id => getProjectedObject(sync, id)).map(({ order }) => order), commands.acting ? sync.historyOrder : -Infinity);
+      if (privately >= board && undoPrivateNote()) { undoneWhere.current.push('private'); return; }
+    }
+    if (from === undefined) undoneWhere.current = cursorChatPrivate.current ? [...undoneWhere.current, 'board'] : [];
     const revision = historySteps.current.shownRevision();
     const aimed = (step: number) => historySteps.current.undoHistory.find(({ order }) => order === step);
     commands.request({ kind: 'undo', run: step => { 
@@ -13526,10 +13534,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (follows !== undefined && aimed(follows)) again.current.undo(step, follows);
     }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
       ready: step => historySteps.current.historyReady(aimed(step), aimed(step)?.undo ?? []) });
-  }, [commands, stepOvertaken, undoPrivateNote]);
+  }, [commands, lastPrivateGesture, stepOvertaken, sync, undoPrivateNote]);
   const performUndo = useCallback(() => requestUndo(), [requestUndo]);
   const requestRedo = useCallback((from?: HistoryEntry) => {
-    if (cursorChatPrivate.current && redoPrivateNote()) return;
+    const last = from === undefined ? undoneWhere.current.pop() : undefined;
+    if (cursorChatPrivate.current && from === undefined && (last !== 'board' || !historySteps.current.redoHistory.length) && redoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
@@ -13548,6 +13557,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
   useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
+  /** Depuis une note privée, Ctrl+Z suit le même ordre que depuis le tableau. */
+  const privateSteps = { ...privateMode, undo: () => { performUndo(); return true; }, redo: () => { performRedo(); return true; } };
 
   async function recoverHistoryObject(entry: ActivityEntry, operationId: string, together?: RecoveryBatch) {
     const draftScope = sync.draftScope;
@@ -22795,7 +22806,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               pixelWidth={imageCropSource.pixelWidth} pixelHeight={imageCropSource.pixelHeight} initialCrop={imageCropSource.crop} bar={cropBarHost} surface={boardSurface}
               onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
-            {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
+            {privateRoundActive && !presenting && <PrivateNotes mode={privateSteps} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
               paper={surfaceLook} areas={areas} occupied={() => projectObjects(sync)} limit={() => declaredCanvasBoundsRef.current} reveal={box => { if (canvasPlacement.current?.reveal(box, true)) resumeNavigation(); }}/>}
           </>}
           worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} keepDrawn={object => setHeldImages(held => holdImages(held, [object]))} carryPrivateWriting={carryPrivateWriting}

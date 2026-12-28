@@ -15,6 +15,9 @@ export const opensEmpty = (note: PrivateNote) => !note.text && (!note.object || 
 
 type Draft = { note: PrivateNote | null; version: number; dueAt: number };
 type Step = { id: string; note: PrivateNote | null };
+/** Un geste, avec tout ce qu’il a changé, et le rang du geste du tableau commun qu’il suivait. */
+type Gesture = { steps: Step[]; after: number };
+const eachStep = (gestures: Gesture[], change: (step: Step) => Step) => gestures.map(gesture => ({ ...gesture, steps: gesture.steps.map(change) }));
 type Command = Exclude<PrivateAction, { action: 'save-note' | 'delete-note' }> extends infer Action
   ? Action extends { roundId: string } ? Omit<Action, 'roundId'> : Action : never;
 
@@ -31,10 +34,12 @@ const withoutText = (note: PrivateNote) => Boolean(note.object) && !holdsContent
  * Mode privé d’un tableau. Les notes restent en dehors de la scène commune : ni l’historique,
  * ni la recherche, ni un export, ni un brouillon gardé par le navigateur ne peuvent les reprendre.
  */
-export function usePrivateMode({ boardId, accountId, enabled, active, revision, returnObjects }: {
+export function usePrivateMode({ boardId, accountId, enabled, active, revision, returnObjects, boardOrder }: {
   boardId: string; accountId: string; enabled: boolean; active: boolean; revision: number;
   /** Images, tableaux et dessins que la manche n’a pas pris : la page les garde, leur auteur décide. */
   returnObjects: (objects: BoardObject[]) => void;
+  /** Rang du dernier geste fait sur le tableau commun : un geste privé se range après lui. */
+  boardOrder: () => number;
 }) {
   const [state, setState] = useState<PrivateState | null>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
@@ -47,7 +52,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const [offline, showOffline] = useState(false);
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
   const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
-  const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
+  const order = useRef(boardOrder);
+  order.current = boardOrder;
+  const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Gesture[], redo: [] as Gesture[], pump: () => {}, refresh: () => {}, version: 0,
     writing: false, stale: false, refused: new Map<string, string>(), /** Refusées en série : chacune repart seule, pour savoir laquelle l’est vraiment. */ alone: new Set<string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point & Partial<PrivateNote>>(), typing: false, offline: false, abort: new AbortController() });
 
   /** Contenus déjà lus ou envoyés, par empreinte : l’état périodique ne donne qu’elle. */
@@ -92,7 +99,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       const note = { ...draft.note, ...place };
       // Annuler une couleur ou un texte ne doit pas ramener l’ancienne place.
       for (const way of ['undo', 'redo'] as const) {
-        current[way] = current[way].map(step => step.id === id && step.note ? { ...step, note: { ...step.note, ...place } } : step);
+        current[way] = eachStep(current[way], step => step.id === id && step.note ? { ...step, note: { ...step.note, ...place } } : step);
       }
       current.drafts.set(id, { ...draft, note });
       // Une frappe qui arriverait avant l’affichage repartirait sinon de l’ancienne place.
@@ -136,7 +143,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       if (!stored || draft?.note?.object && draft.note.object.content === undefined) continue;
       if (draft?.note) current.drafts.set(id, { ...draft, note: adopt(draft.note, stored) });
       if (before && before !== stored && id !== own) for (const way of ['undo', 'redo'] as const) {
-        current[way] = current[way].map(step => step.id === id && step.note?.object?.content === before ? { ...step, note: adopt(step.note, stored) } : step);
+        current[way] = eachStep(current[way], step => step.id === id && step.note?.object?.content === before ? { ...step, note: adopt(step.note, stored) } : step);
       }
     }
     // La manche s’est terminée avant un dernier envoi, ou avant que cette page la lise : le texte reste à copier, rien n’est publié à la place de son auteur.
@@ -290,7 +297,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
             };
             const later = current.drafts.get(id);
             if (later?.note) current.drafts.set(id, { ...later, note: stamped(later.note) });
-            for (const way of ['undo', 'redo'] as const) current[way] = current[way].map(step => step.id === id && step.note ? { ...step, note: stamped(step.note) } : step);
+            for (const way of ['undo', 'redo'] as const) current[way] = eachStep(current[way], step => step.id === id && step.note ? { ...step, note: stamped(step.note) } : step);
           }
           if (current.drafts.get(id)?.version === version) current.drafts.delete(id);
           current.alone.delete(id);
@@ -454,12 +461,14 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     publishDrafts();
     current.pump();
   }, [adopt, publishDrafts]);
-  const remember = useCallback((step: Step) => {
+  const remember = useCallback((...steps: Step[]) => {
     const { current } = work;
-    // L’écran peut montrer encore l’ancien contenu : l’annuler ne doit pas effacer celui d’un autre appareil.
-    const stored = contentOf(current.state, step.id);
-    const note = step.note && (stored && missing.current.has(stored) ? step.note : adopt(step.note, stored));
-    current.undo = [...current.undo.slice(1 - historyLimit), { ...step, note }];
+    const kept = steps.map(step => {
+      // L’écran peut montrer encore l’ancien contenu : l’annuler ne doit pas effacer celui d’un autre appareil.
+      const stored = contentOf(current.state, step.id);
+      return { ...step, note: step.note && (stored && missing.current.has(stored) ? step.note : adopt(step.note, stored)) };
+    });
+    current.undo = [...current.undo.slice(1 - historyLimit), { steps: kept, after: order.current() }];
     current.redo = [];
   }, [adopt]);
   const find = (id: string) => latest.current.find(note => note.id === id) ?? null;
@@ -486,10 +495,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     }
     if (created.some(awaitsContent)) { setError(contentAwaited); return false; }
     setError('');
-    for (const note of created) {
-      write(note.id, note);
-      remember({ id: note.id, note: null });
-    }
+    for (const note of created) write(note.id, note);
+    // Une série, un collage : un seul geste, donc une seule annulation.
+    if (created.length) remember(...created.map(({ id }) => ({ id, note: null })));
     latest.current = [...latest.current, ...created];
     return true;
   }, [remember, write]);
@@ -556,20 +564,28 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   }, [remember, write]);
   const travel = useCallback((from: 'undo' | 'redo', to: 'undo' | 'redo') => {
     const { current } = work;
-    const step = current[from].at(-1);
-    if (!step) return false;
+    const gesture = current[from].at(-1);
+    if (!gesture) return false;
     current[from] = current[from].slice(0, -1);
+    // Les pas qui restent de ce geste suivent un identifiant changé en chemin, comme ceux des autres.
+    const left = [...gesture.steps];
+    const back: Step[] = [];
+    current[to] = [...current[to], { steps: back, after: order.current() }];
+    for (let step = left.pop(); step; step = left.pop()) {
     const shown = find(step.id);
     const present = shown && adopt(shown, contentOf(current.state, step.id));
     let { id } = step;
     if (step.note && !present) {
       // Le serveur ne reprend pas l’identifiant d’une note retirée : la note rétablie en reçoit un nouveau.
       id = crypto.randomUUID();
-      const rename = (entry: Step): Step => entry.id === step.id ? { id, note: entry.note && { ...entry.note, id } } : entry;
-      current.undo = current.undo.map(rename);
-      current.redo = current.redo.map(rename);
+      const former = step.id;
+      const rename = (entry: Step): Step => entry.id === former ? { id, note: entry.note && { ...entry.note, id } } : entry;
+      const renamed = (entry: Gesture): Gesture => ({ ...entry, steps: entry.steps === back ? back : entry.steps.map(rename) });
+      current.undo = current.undo.map(renamed);
+      current.redo = current.redo.map(renamed);
+      left.splice(0, left.length, ...left.map(rename));
     }
-    current[to] = [...current[to], { id, note: present }];
+    back.push({ id, note: present });
     let { note } = step;
     const past = note?.object?.content;
     if (note && past !== undefined && present && present.object?.content !== past) {
@@ -579,8 +595,11 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     }
     write(id, note && { ...note, id });
     if (step.note) setSelectedId(id); else setSelectedId(undefined);
+    }
     return true;
   }, [adopt, write]);
+  /** Rang du geste du tableau commun que suivait le dernier geste privé de cette pile ; rien si elle est vide. */
+  const lastGesture = useCallback((pile: 'undo' | 'redo') => work.current[pile].at(-1)?.after, []);
   const undo = useCallback(() => travel('undo', 'redo'), [travel]);
   const redo = useCallback(() => travel('redo', 'undo'), [travel]);
 
@@ -637,7 +656,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   return {
     round: state?.round ?? null, permissions: state?.permissions, outlines: state?.round ? state.outlines : [], notes, busy, error, setError,
     keepsObjects: state?.objects ?? true, keepsContents: state?.contents ?? true, unsavedIds: drafts, offline, unsaved, dismissUnsaved: () => setUnsaved(nothingUnsaved), selectedId, editingId,
-    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, leaveNotice,
+    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, lastGesture, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, leaveNotice,
   };
 }
 
