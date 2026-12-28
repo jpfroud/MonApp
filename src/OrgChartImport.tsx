@@ -4,6 +4,7 @@ import type { BoardObject } from './model';
 import { orgChartCsvByteLimit, orgChartFromCsv, orgChartPreviewLabels } from './org-chart-csv';
 import { plural, t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
+import { useUnsavedWriting } from './unsaved-writing';
 
 export { boardDiagramLimit } from './mermaid-flowchart';
 
@@ -21,6 +22,7 @@ export default function OrgChartImport({ close, setImporting, insert }: Props) {
   const [phase, setPhase] = useState<'reading' | 'importing' | null>(null);
   const [error, setError] = useState('');
   const busy = useRef(false);
+  const writing = useUnsavedWriting(source);
   const alive = useRef(true);
   const url = useRef('');
   useEffect(() => {
@@ -80,9 +82,11 @@ export default function OrgChartImport({ close, setImporting, insert }: Props) {
     setImporting(true);
     setPhase('importing');
     setError('');
+    writing.done();
     try {
       await insert(preview.objects);
     } catch (failure) {
+      writing.again();
       if (alive.current) setError(failure instanceof Error ? failure.message : t('L’organigramme n’a pas pu être inséré.'));
     } finally {
       busy.current = false;
@@ -119,7 +123,7 @@ export default function OrgChartImport({ close, setImporting, insert }: Props) {
     {phase && <p className="field-hint" role="status">{phase === 'reading' ? t('Lecture du fichier…') : t('Insertion de l’organigramme…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>{t('Annuler')}</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
       <button type="button" className="button button-secondary" disabled={phase !== null || !source} onClick={showPreview}>{t('Prévisualiser')}</button>
       <button type="submit" className="button button-primary" disabled={phase !== null || !preview}>{t('Insérer l’organigramme')}</button>
     </div>

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { parseStickyBatch, stickyBatchLimits, type StickyBatchIssue } from './sticky-batch';
 import { parseStickyCellBatch, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch';
+import { useUnsavedWriting } from './unsaved-writing';
 import './sticky-batch.css';
 import { plural, t } from './i18n/text.ts';
 
@@ -48,6 +49,7 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
   const [submitError, setSubmitError] = useState('');
   const inFlight = useRef<symbol | null>(null);
   const draft = drafts[mode];
+  const writing = useUnsavedWriting([drafts.lines, drafts.cells].filter(text => text.trim()).join('\n\n'));
   const parsed = useMemo(() => mode === 'lines' ? { mode: 'lines' as const, ...parseStickyBatch(draft) }
     : { mode: 'cells' as const, ...parseStickyCellBatch(draft) }, [draft, mode]);
   const fieldError = parsed.mode === 'lines' ? parsed.issue && explainIssue(parsed.issue) : parsed.issue && explainCellIssue(parsed.issue);
@@ -78,7 +80,7 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
       if (inFlight.current === attempt) {
         inFlight.current = null;
         setPending(false);
-        if (accepted) onClose();
+        if (accepted) { writing.done(); onClose(); }
       }
     }
   }
@@ -129,7 +131,7 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
     {submitError && <p className="form-error" role="alert">{submitError}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={pending}
-        onClick={() => { if (!inFlight.current) onClose(); }}>{t('Annuler')}</button>
+        onClick={() => { if (!inFlight.current) { writing.done(); onClose(); } }}>{t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={pending || !canSubmit}>{t('Créer les post-it')}</button>
     </div>
   </form>;
