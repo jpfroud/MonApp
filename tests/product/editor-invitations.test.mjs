@@ -173,3 +173,19 @@ test('nobody enters through an editor while the owner of the board is suspended'
   f.db.prepare('DELETE FROM application_account_suspensions WHERE user_id = ?').run(f.owner.id);
   assert.equal((await f.invite(f.editor)).status, 201);
 });
+
+test('a member turned guest loses the links they gave, even once a member again', { timeout: 20_000 }, async t => {
+  const f = await fixture(t, { application: true });
+  const { organization } = (await f.call(f.owner, '/api/organizations', 'POST', { name: 'Studio' })).data;
+  for (const person of [f.editor, f.outsider]) f.db.prepare("INSERT INTO organization_members VALUES (?, ?, 'member')").run(organization.id, person.id);
+  const shared = (await f.call(f.owner, '/api/boards', 'POST', { name: 'Commun', organizationId: organization.id })).data.board;
+  const path = `/api/boards/${shared.id}`;
+  await f.call(f.owner, `${path}/share`, 'POST', { email: f.editor.email, role: 'editor' });
+  const { token } = (await f.call(f.editor, `${path}/invite`, 'POST', { role: 'viewer' })).data;
+  const turn = (role, expectedRole) => f.call(f.owner, `/api/organizations/${organization.id}/administrators/${f.editor.id}`, 'PUT', { role, expectedRole });
+  const converted = await turn('guest', 'member');
+  assert.equal(converted.status, 200, JSON.stringify(converted.data));
+  assert.equal((await f.call(f.editor, `${path}/invite`, 'POST', { role: 'viewer' })).status, 403);
+  assert.equal((await turn('member', 'guest')).status, 200);
+  assert.equal((await f.redeem(f.outsider, token)).status, 404);
+});

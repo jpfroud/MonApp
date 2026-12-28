@@ -1958,7 +1958,11 @@ export function createCanevifServer({
       const { token } = await readJson(request);
       requirePrincipalSession(request, principal);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
-      const board = store.redeemInvite(inviteDigest(token), user.id, principal);
+      await signedIn(limitInvitations('read', user.id));
+      requirePrincipalSession(request, principal);
+      let changed = true;
+      const board = store.redeemInvite(inviteDigest(token), user.id, principal, () => { changed = false; });
+      if (!changed) return json(response, 200, { board });
       live.refreshMembers(board.id);
       live.publishNotifications([store.boardOwner(board.id)], board.id);
       return json(response, 200, { board });

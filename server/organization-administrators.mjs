@@ -26,7 +26,7 @@ export function createAdministratorRegister(db, installed) {
 
 /** Nommer, retirer un administrateur ; céder l’espace, avec l’accord de la personne choisie. */
 export function createOrganizationAdministrators(db, {
-  transaction, installed, organizations, audit, accountActive, requireCurrentSession, ownerReady, now = Date.now,
+  transaction, installed, organizations, audit, accountActive, requireCurrentSession, forgetBoardLinks, ownerReady, now = Date.now,
 }) {
   const statements = new Map();
   const run = sql => {
@@ -103,7 +103,10 @@ export function createOrganizationAdministrators(db, {
           if (role === 'guest') run('INSERT INTO organization_guests (organization_id, user_id, invited_by, joined_at) VALUES (?, ?, ?, ?)')
             .run(organizationId, userId, principal.accountId, now());
           // Une invitation de membre gardée de côté lui rendrait ce rôle après un départ.
-          if (role === 'guest') organizations.revokeInvites(organizationId, userId, principal.accountId);
+          if (role === 'guest') {
+            organizations.revokeInvites(organizationId, userId, principal.accountId);
+            forgetBoardLinks(organizationId, userId);
+          }
         }
         audit.record(organizationId, { type: role === 'guest' || current === 'guest' ? 'organization.member.converted'
           : role === 'administrator' ? 'organization.administrator.added' : 'organization.administrator.removed',

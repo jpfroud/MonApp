@@ -586,7 +586,7 @@ Give each person the access they need.
 
 - In “Share”, type the name of a workspace member and choose them: they’re in right away. For anyone else, type their email address, choose an access level, then “Invite”.
 - Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The line that counts who has access then lists pending invitations and can cancel them.
-- An editor invites the same way. They see and cancel only their own invitations, which stop working if they lose that right. “Les éditeurs peuvent inviter”, in “Board settings”, reserves this for the owner.
+- An editor invites the same way. They see and cancel only their own invitations, which stop working if they lose that right. “Editors can invite people”, in “Board settings”, reserves this for the owner.
 - If you don’t know the address, use “Advanced settings”, “Invitations” tab: “Create an invitation link”.
 - To invite a team, “Choose a CSV file”, in the same place, takes a column of up to 50 addresses, with one access level for all. You see the lines set aside before you invite, then the outcome for each address.
 

@@ -20,6 +20,7 @@ export function createBoardInviters(db, { requireBoard, access, accountActive, c
   const forgetOne = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND substr(token_hash, 66) = ?');
   const forgetBoard = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND length(token_hash) > 65');
   const forgetSpace = db.prepare('DELETE FROM board_invites WHERE length(token_hash) > 65 AND board_id IN (SELECT board_id FROM organization_boards WHERE organization_id = ?)');
+  const forgetMember = db.prepare('DELETE FROM board_invites WHERE substr(token_hash, 66) = ? AND board_id IN (SELECT board_id FROM organization_boards WHERE organization_id = ?)');
   const forgetAuthor = db.prepare('DELETE FROM board_invites WHERE substr(token_hash, 66) = ?');
   const level = role => roleLevels().get(role) ?? 0;
 
@@ -54,6 +55,8 @@ export function createBoardInviters(db, { requireBoard, access, accountActive, c
     forgetOne: (boardId, authorId) => { forgetOne.run(boardId, authorId); },
     forgetBoard: boardId => { forgetBoard.run(boardId); },
     forgetSpace: organizationId => { forgetSpace.run(organizationId); },
+    /** Devenue invitée de l’espace, cette personne n’y fait plus entrer personne. */
+    forgetMember: (organizationId, authorId) => { forgetMember.run(authorId, organizationId); },
     forgetAuthor: authorId => { forgetAuthor.run(authorId); },
     /** Une invitation encore valable, ou undefined : celle d’un éditeur tombe avec son droit de la donner. */
     find(tokenHash, time) {

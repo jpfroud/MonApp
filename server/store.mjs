@@ -4290,6 +4290,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const groupMember = db.prepare('SELECT 1 FROM scim_group_members WHERE group_id = ? AND user_id = ? LIMIT 1');
   const organizationAdministrators = createOrganizationAdministrators(db, {
     transaction, installed: () => administrationInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    forgetBoardLinks: (organizationId, userId) => boardInviters.forgetMember(organizationId, userId),
     ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
   });
   const organizationFilePolicy = createOrganizationFilePolicy(db, {
@@ -8738,7 +8739,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { name: invite.name, role, member: Boolean(member) };
       }, 'DEFERRED');
     },
-    redeemInvite(tokenHash, userId, principal) {
+    /** `unchanged` est appelé quand le lien n’apporte rien à qui a déjà un accès : personne n’est à prévenir. */
+    redeemInvite(tokenHash, userId, principal, unchanged = () => {}) {
       return transaction(() => {
         const invite = boardInviters.find(tokenHash, Date.now());
         if (!invite || !organizations.canJoinBoard(invite.board_id, userId) || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
@@ -8749,7 +8751,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const member = access(invite.board_id, userId);
         const author = inviteAuthor(invite.token_hash);
         // Un éditeur fait entrer quelqu’un, il ne relève personne : le lien reste pour qui n’a pas encore d’accès.
-        if (author && member) return boardSummary(member);
+        if (author && member) { unchanged(); return boardSummary(member); }
         if (placement) {
           if (member?.role !== 'owner') {
             // Le journal nomme l’éditeur qui a donné cet accès, et la personne entrée.
