@@ -41,11 +41,11 @@ async function twoTabs(page, objects, owner = page) {
     },
     restore(view) { lines.get(view).down = false; },
     /** Ajoute ces mots à la fin de la note placée là, puis referme le champ. */
-    async add(view, words, x = 0, y = 0) {
+    async add(view, words, x = 0, y = 0, key = 'ControlOrMeta+End') {
       await view.bringToFront();
       await view.mouse.dblclick(...await at(view, x, y));
       await expect(field(view)).toBeFocused();
-      await view.keyboard.press('ControlOrMeta+End');
+      await view.keyboard.press(key);
       await view.keyboard.type(words);
       await view.mouse.click(...await at(view, 0, 330));
       await expect(field(view)).toHaveCount(0);
@@ -181,4 +181,39 @@ test('droit d’écrire retiré page ouverte : les cellules écrites dans les de
     const back = await dialog.locator('textarea').evaluateAll(fields => fields.map(({ value }) => value).join('\n'));
     expect(['En cours', 'Bloqué'].map(word => times(back, word)), back).toEqual([1, 1]);
   } finally { await context.close(); }
+});
+
+test('dernière réponse reçue pendant que la page s’en va : le texte refusé revient à la page suivante', async ({ page, context }) => {
+  const f = await twoTabs(page, [note(0, 'Bonjour à tous')]);
+  await f.cut(page);
+  await f.cut(f.other);
+  await f.add(page, 'Salut à tous', 0, 0, 'ControlOrMeta+a');
+  await f.add(f.other, 'Bonsoir à tous', 0, 0, 'ControlOrMeta+a');
+  await f.add(page, ' ce matin');
+  const later = await context.newPage();
+  let refused = false, release;
+  await later.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'error' && message.code === 'text_changed') refused = true;
+      // La réponse à la dernière écriture attend : la réunion ne peut pas encore se faire.
+      if (message.type === 'op' && message.op?.patch?.text === 'Salut à tous ce matin') release = () => socket.send(wire);
+      else socket.send(wire);
+    });
+  });
+  await page.close();
+  await f.other.close();
+  await later.goto(`/?board=${f.id}`);
+  await expect.poll(() => refused && Boolean(release)).toBe(true);
+  later.on('dialog', dialog => void dialog.accept());
+  await later.route('**/depart-lent', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.fulfill({ contentType: 'text/html', body: '<p>Ailleurs</p>' }); });
+  await later.evaluate(() => { setTimeout(() => { location.href = '/depart-lent'; }); });
+  await later.waitForTimeout(400);
+  release();
+  await expect(later.getByText('Ailleurs')).toBeVisible();
+  const next = await context.newPage();
+  await next.goto(`/?board=${f.id}`);
+  await expect(next.getByRole('dialog', { name: /^Textes? non ajoutés?$/u }).getByRole('textbox')).toHaveValue('Bonsoir à tous', { timeout: 20_000 });
+  expect(await f.texts()).toEqual(['Salut à tous ce matin']);
 });
