@@ -233,12 +233,18 @@ test('Visio serializes native conversions across readers and drops a cancelled q
     return attempt;
   }
 
+  // Le fichier se lit avant de se décoder : attendre ce départ, puis laisser à un autre le temps de partir à tort.
+  const started = async count => {
+    while (decodes.length < count) await new Promise(setImmediate);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(decodes.length, count);
+  };
   const first = read(controllers[0]);
-  assert.equal(decodes.length, 1);
+  await started(1);
   controllers[0].abort();
   const superseded = read(controllers[1]);
   const latest = read(controllers[2]);
-  assert.equal(decodes.length, 1, 'only the first native conversion has acquired the slot');
+  await started(1); // Only the first native conversion has acquired the slot.
 
   controllers[1].abort();
   await assert.rejects(superseded, { name: 'AbortError' });
@@ -246,7 +252,7 @@ test('Visio serializes native conversions across readers and drops a cancelled q
 
   decodes[0].reject(new Error('Native decode failed after cancellation'));
   await assert.rejects(first, { name: 'AbortError' });
-  assert.equal(decodes.length, 2, 'the latest reader acquires the slot after the failed conversion finishes');
+  await started(2); // The latest reader acquires the slot after the failed conversion finishes.
   decodes[1].resolve();
   assert.equal(await latest, encoded);
   assert.equal(peak, 1);

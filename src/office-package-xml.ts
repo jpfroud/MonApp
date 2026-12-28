@@ -1,3 +1,4 @@
+import { chartDataBook } from './pptx-package.ts';
 import { t } from './i18n/text.ts';
 export interface OfficePackageReader {
   paths: readonly string[];
@@ -19,6 +20,7 @@ const activeTypes = /(?:macroEnabled|vbaProject|activeX|oleObject|webExtension)/
 const activeParts = /(?:^|\/)(?:embeddings|activeX|controls|webextensions)(?:\/|$)|(?:^|\/)(?:vbaProject[^/]*\.bin|vbaData\.xml)$/iu;
 const xmlPartLimit = 512 * 1024;
 const xmlTotalLimit = 6 * 1024 * 1024;
+export const sharedPartLimit = 4 * 1024 * 1024;
 
 export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchiveOptions) {
   const activeElements = new Set(options.activeElements.map(name => name.toLowerCase()));
@@ -109,12 +111,13 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
   }
   const xml = new Map<string, Element>();
   let xmlTotal = 0;
-  function read(path: string) {
+  /** `limit` : une partie commune à tout le fichier, comme les textes d’un classeur, peut dépasser la limite des autres. */
+  function read(path: string, limit = xmlPartLimit) {
     const name = names.get(partKey(path));
     if (!name) return invalid(t('Une partie du fichier {label} est manquante.', { label: options.label }));
     const cached = xml.get(name);
     if (cached) return cached;
-    const bytes = pkg.read(name, Math.min(xmlPartLimit, xmlTotalLimit - xmlTotal));
+    const bytes = pkg.read(name, Math.min(limit, xmlTotalLimit - xmlTotal));
     if (!bytes?.length) return invalid(t('Un document XML du fichier {label} est vide ou dépasse la limite.', { label: options.label }));
     xmlTotal += bytes.length;
     const root = decodeXml(bytes);
@@ -164,6 +167,8 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
       const mode = relation.getAttribute('TargetMode');
       if (mode === 'External' && options.ignoreExternalRelationships) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
+      // Le classeur des chiffres d’un graphique : écarté à l’ouverture du paquet, jamais lu.
+      if (suffix === 'package' && chartDataBook.test(targetPath(source, target))) continue;
       if (mode && mode !== 'Internal' || activeTypes.test(suffix) || suffix === 'package' || suffix === 'control' || suffix === 'audio' || suffix === 'video') {
         activeContent();
       }

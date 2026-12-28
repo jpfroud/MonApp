@@ -489,8 +489,8 @@ test('the last editor filter names nobody during a private round, nor on a note 
     await expect(family).toHaveCount(0);
     expect(asked, 'aucune lecture des auteurs pendant la manche').toBe(before);
 
-    await button(page, 'Tout révéler').click();
-    await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+    await button(page, 'Terminer').click();
+    await button(page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
     await openBoardSearch(page);
     // Écrire dans le champ pendant la manche n’a pas effacé l’auteur choisi avant elle : son filtre reprend.

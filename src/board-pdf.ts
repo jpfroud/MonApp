@@ -16,7 +16,7 @@ type PageRenderer = (
 export type PdfProgress = (done: number, total: number) => void;
 type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
-const pageLimit = 30;
+export const pageLimit = 30;
 const imageBudgetMiB = 48;
 // La plus grande image que Mural exporte, 14 000 pixels de côté, partagée entre les pages du document.
 const documentPixels = 14_000 ** 2;
@@ -43,6 +43,13 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
   return encodeBoardPdf(frames.map(frame => ({
     area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(objects, tile, objects, side),
   })), progress);
+}
+
+/** Une page par étape du plan, puis par zone qui n’y est pas (`planPages`). */
+export async function renderPlanPdf(objects: BoardObject[], renderPage: PageRenderer, pages: readonly (PageArea & { title: string })[], progress?: PdfProgress): Promise<Blob> {
+  if (!pages.length) throw new Error(t('Aucune zone incluse dans la présentation à exporter.'));
+  if (pages.length > pageLimit) throw new Error(t('Réduisez le tableau à {pageLimit} zones pour l’export PDF.', { pageLimit }));
+  return encodeBoardPdf(pages.map(({ title, x, y, w, h }) => ({ area: { x, y, w, h }, title, render: (tile, side) => renderPage(objects, tile, objects, side) })), progress);
 }
 
 export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer,

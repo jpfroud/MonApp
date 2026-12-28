@@ -267,8 +267,8 @@ test('l’outil se désarme pendant un mode privé et un vote', async ({ page, b
       await expect(selection(view)).toHaveAttribute('aria-pressed', 'true');
       await expectNothingPlaced(view);
     }
-    await button(page, 'Tout révéler').click();
-    const reveal = page.getByRole('dialog', { name: 'Tout révéler ?' });
+    await button(page, 'Terminer').click();
+    const reveal = page.getByRole('dialog', { name: 'Terminer le mode privé ?' });
     await button(reveal, 'Révéler').click();
     for (const view of [editor, commenter]) {
       await expect(tool(view)).toBeEnabled();

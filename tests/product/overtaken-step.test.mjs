@@ -51,3 +51,18 @@ test('la place donnée par une grille n’est pas un changement de contenu', () 
   assert.equal(changedObject(frame, { ...frame, x: 9 }, true), false);
   assert.equal(changedObject(frame, { ...frame, x: 9 }), true);
 });
+
+test('une liaison posée où on la voyait, parce que son objet est parti, n’a pas été changée par quelqu’un', () => {
+  const line = { id: 'l', type: 'connector', x: 0, y: 0, w: 1, h: 1, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], fromId: 'a', toId: 'b' };
+  const settled = { ...line, x: 160, y: 40, w: 240, h: 90, points: [{ x: 0, y: 0 }, { x: 240, y: 90 }] };
+  const judge = (now, ...left) => overtakenStep([{ kind: 'delete', objectId: 'l' }], [{ kind: 'create', object: line }], id => new Map([now, ...left].map(object => [object.id, object])).get(id), () => true);
+  const [a, b] = [{ id: 'a', type: 'sticky' }, { id: 'b', type: 'sticky' }];
+  assert.equal(judge(settled, a), undefined);
+  assert.equal(judge(settled, a, b), 'changed', 'ses deux objets sont là : quelqu’un l’a déplacée');
+  assert.equal(judge({ ...settled, stroke: '#ff0000' }, a), 'changed');
+  assert.equal(judge({ ...settled, toId: null }, a), 'changed', 'détachée par quelqu’un');
+  const moved = { x: 10, y: 10, w: 1, h: 1, points: line.points };
+  const move = [{ kind: 'update', objectId: 'l', patch: moved }], back = [{ kind: 'update', objectId: 'l', patch: { x: 0, y: 0, w: 1, h: 1, points: line.points } }];
+  assert.equal(overtakenStep(back, move, id => ({ l: settled, a })[id], () => true), undefined);
+  assert.equal(overtakenStep(back, move, id => ({ l: settled, a, b })[id], () => true), 'changed');
+});

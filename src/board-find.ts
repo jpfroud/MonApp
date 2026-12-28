@@ -58,8 +58,15 @@ export function objectSearchInk(object: BoardObject, paper: BoardPaper,
 
 export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {
   if (!query.trim()) return null;
+  const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Un « é » s’écrit d’un signe ou de deux : les deux formes se valent, et « e » ne trouve pas la moitié de la seconde.
   // Une apostrophe droite trouve la typographique, et une espace trouve l’insécable ou le retour à la ligne.
-  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’ʼ]/gu, '[\'‘’ʼ]').replace(/\s+/gu, '\\s+');
+  const literal = query.normalize('NFC').replace(/\s+|\P{M}\p{M}*/gu, sign => {
+    if (/^\s+$/u.test(sign)) return '\\s+';
+    if (/^['‘’ʼ]$/u.test(sign)) return '[\'‘’ʼ]';
+    const whole = sign.normalize('NFD');
+    return whole === sign ? plain(sign) : `(?:${plain(sign)}|${plain(whole)})`;
+  }) + (/\p{L}\p{M}*$/u.test(query) ? '(?!\\p{M})' : '');
   const word = '[\\p{L}\\p{N}\\p{M}\\p{Pc}]';
   return new RegExp(wholeWord ? `(?<!${word})${literal}(?!${word})` : literal, matchCase ? 'u' : 'iu');
 }

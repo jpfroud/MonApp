@@ -21,8 +21,11 @@ const fail = text => { process.stderr.write(text); process.exit(1); };
 appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify([program, ...args])}\n`);
 
 if (program === 'docker') {
-  if (args[0] === 'context') say(cluster.docker);
+  if (args[0] === 'context' && args[1] === 'show') say('essai');
+  else if (process.env.DOCKER_CONTEXT !== 'essai') fail('docker sans contexte fixé');
+  else if (args[0] === 'context') say(cluster.docker);
   else if (args[0] === 'load') say('Loaded image');
+  else if (args[0] === 'image' && (cluster.effacees ?? []).includes(args.at(-1))) fail('No such image');
   else if (args[0] === 'image') say({ 'org.opencontainers.image.revision': cluster.commits[args.at(-1)] });
   else fail(`docker ${args.join(' ')} : non prévu`);
 } else if (args[0] === 'config') {
@@ -101,7 +104,7 @@ function renamed(place, rest) {
     return true;
   }
   if (verb === 'get' && kind === 'namespace' && name === 'canevif') { say({ metadata: { annotations: there.donnees && { 'canevif/donnees': there.donnees, ...there.essai && { 'canevif/essai': there.essai } } } }); return true; }
-  if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name } }); return true; }
+  if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name, ...there.efface === name && { deletionTimestamp: '2026-01-01T00:00:00Z' } } }); return true; }
   const running = there.bases ??= [];
   if (verb === 'get' && kind === 'pod') {
     if (name.startsWith('copie-')) say({ status: { phase: cluster.copieRatee || cluster.arretSale && name === `copie-${cluster.formerName}-postgres` ? 'Failed' : 'Succeeded' } });
@@ -123,6 +126,7 @@ function renamed(place, rest) {
   if (verb === 'delete' && kind.startsWith('deployment,') && cluster.retraitRate && running.includes(`${cluster.formerName}-postgres`)) fail('le cluster ne répond pas');
   if (verb === 'delete' && kind.startsWith('deployment,')) there.bases = running.filter(name => !new RegExp(`[(,]${name}[,)]`, 'u').test(rest.join(' ')));
   if (verb === 'get' && kind === 'statefulset') { say(running.includes(name) && { metadata: { name }, spec: { template: { spec: { securityContext: {}, containers: [{ image: 'postgres' }], volumes: [{ name: 'tmp', emptyDir: {} }, { name: 'data', persistentVolumeClaim: { claimName: there.sert ?? name } }] } } } }); return true; }
+  if (verb === 'get' && kind === 'deployment' && there.lesDeux) { say({ metadata: { name, annotations: { 'canevif/pose-par': 'canevif-kubernetes.ps1' } } }); return true; }
   if (verb === 'get' && ['deployment', 'service'].includes(kind) && pose && name !== (pose.famille ?? 'canevif')) return true;
   if (verb === 'delete' && kind.startsWith('deployment,') && pose && !new RegExp(`[(,]${pose.famille ?? 'canevif'}[,)]`, 'u').test(rest.join(' '))) return true;
   if (verb !== 'apply') return false;
@@ -215,7 +219,7 @@ function single(rest) {
       fail('refusé par le cluster');
     }
     save();
-    // Le script est tué ici, une fois la version posée et avant qu’elle serve.
-    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8'))); }
+    // Le script est tué ici, une fois la version posée et avant qu’elle serve. Net : sinon PowerShell lance encore un appel, qui réécrit l’état après l’essai.
+    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8')), 'SIGKILL'); }
   } else fail(`kubectl ${rest.join(' ')} : non prévu`);
 }

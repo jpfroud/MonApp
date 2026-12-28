@@ -63,7 +63,8 @@ export function rotatedShapeBounds(object, box = object) {
   const cos = Math.abs(Math.cos(radians));
   const sin = Math.abs(Math.sin(radians));
   const center = rotateShapePoint(object, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
-  const ellipse = box === object && (object.type === 'ellipse' || object.type === 'sticky' && object.shape === 'ellipse');
+  // La silhouette compte, pas le type d’origine : une ellipse changée en rectangle a quatre coins.
+  const ellipse = box === object && !object.figure && (object.shape === undefined ? object.type === 'ellipse' : object.shape === 'ellipse');
   const w = ellipse ? Math.hypot(box.w * cos, box.h * sin) : box.w * cos + box.h * sin;
   const h = ellipse ? Math.hypot(box.h * cos, box.w * sin) : box.h * cos + box.w * sin;
   return { x: center.x - w / 2, y: center.y - h / 2, w, h };

@@ -91,10 +91,21 @@ Il faut Docker Compose 2.24.4 ou plus récent, sur x86-64. Canevif s’ouvre sur
 | Pour | Commande |
 |---|---|
 | Installer | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
-| Mettre à jour, dans ce dossier | `docker compose exec postgres bash /outils/sauvegarder.sh && git pull && docker compose up --build --detach` |
-| Arrêter, sans perdre les données | `docker compose down`, **jamais avec `-v`** |
+| Mettre à jour, dans ce dossier, Canevif en marche | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
+| Revenir, par exemple à la 1.0.4 | `bash scripts/mettre-a-jour.sh v1.0.4` |
+| Arrêter, sans perdre les données | `docker compose stop`, puis `docker compose start` pour repartir ; **jamais `down -v`** |
 
-Revenir : `git checkout` de la version d’avant, puis la même commande `docker compose up`. Depuis `4b48470` ou `aa058e7`, lancer d’abord [le script de passage](passage-ancien-nom.md#docker). Ouvrir à d’autres postes demande HTTPS : [exploitation](runbook.md).
+**La mise à jour garde vos réglages** : connexion d’entreprise, HTTPS, IA, inscription fermée. Le script les lit sur le Canevif en marche, sauvegarde la base, construit la nouvelle version, puis remplace l’ancienne. S’il ne retrouve pas un réglage, il s’arrête sans rien changer. **Ne pas employer `docker compose up` seul** si Canevif a été démarré avec des `-f` ou des variables : il ne les reprendrait pas.
+
+Depuis `4b48470` ou `aa058e7`, lancer d’abord [le script de passage](passage-ancien-nom.md#docker). Une sauvegarde reste chaque fois dans le volume `sauvegardes` : régler `CANEVIF_SAUVEGARDES_JOURS=30` efface celles de plus de trente jours, sauf les trois dernières.
+
+**Ouvrir à d’autres postes** demande HTTPS. Canevif fabrique son certificat ; le navigateur avertit qu’il ne le connaît pas. Écrire le nom de la machine en minuscules, ou son adresse IP :
+
+```bash
+CANEVIF_HOTE=nom-du-pc CANEVIF_ECOUTE=0.0.0.0 docker compose -f compose.yaml -f compose.https.yaml up --build --detach --wait
+```
+
+`CANEVIF_PORT` change le port, 8443 sinon. Chacun peut alors créer un compte. Les autres réglages : [exploitation](runbook.md).
 
 ## Windows, avec Docker
 
@@ -114,6 +125,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 - **Vos réglages passent d’une version à l’autre** : adresse, ouverture au réseau, inscription, IA.
 - **Au premier démarrage, Canevif ne s’ouvre que sur ce PC**, même si l’ancienne version était ouverte au réseau. Le script dit comment l’ouvrir, une fois la personne qui administre désignée.
 - **Chaque mise à jour garde vos données PostgreSQL.** Une copie sort chaque fois dans `%LOCALAPPDATA%\Canevif\copies` ; le script donne le chemin. Elle contient tout, comptes et clé des liens visiteurs compris : supprimer les copies anciennes.
+- **Après un retour**, un réglage changé depuis ce dossier remet aussi cette version : le script le dit et attend `OUI`.
 - **Garder ce dossier** : il sert à changer un réglage, à refermer le réseau, à sauvegarder et à revenir.
 
 **Ne jamais supprimer les volumes Docker** `canevif-donnees`, vos données d’avant, et `canevif-app_…`, celles d’aujourd’hui. Pour ceux de l’ancien nom, [la commande prévue](passage-ancien-nom.md#effacer-ce-qui-reste-de-lancien-nom) vérifie avant d’effacer.
@@ -130,6 +142,12 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Sauvegarder
 ```
 
+**Remettre une de ces copies.** Donner son dossier, que le script a affiché. Il montre ce qui va changer et attend `OUI` ; la base d’aujourd’hui est copiée d’abord.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Restaurer "$env:LOCALAPPDATA\Canevif\copies\canevif-sauvegarde-AAAAMMJJ-HHMMSS"
+```
+
 ### Inviter depuis un autre PC du même réseau
 
 Par défaut, seul ce PC ouvre Canevif. Cette commande l’ouvre au réseau, sous le nom du PC :
@@ -138,7 +156,7 @@ Par défaut, seul ce PC ouvre Canevif. Cette commande l’ouvre au réseau, sous
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
 ```
 
-L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne.
+Un nom avec « _ » ou un accent est refusé : donner l’adresse IPv4 du PC. L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne.
 
 Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu’un d’autre pourrait créer un compte à son adresse, que Canevif ne vérifie pas.
 
@@ -301,6 +319,14 @@ Les mots de passe de la base se tirent au sort dans le cluster, à la première 
 
 **À plusieurs pods, une mise à jour ne suit pas ce bloc** : le schéma passe avant les pods. Suivre [Mettre à jour à plusieurs pods](plusieurs-pods.md#mettre-à-jour).
 
+**Pour une mise à jour, sauvegarder d’abord**, et continuer seulement si « Sauvegarde vérifiée » s’affiche :
+
+```bash
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
+oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
+  && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie"
+```
+
 ```bash
 oc apply -k kubernetes/chez-nous --dry-run=server
 oc apply -k kubernetes/chez-nous
@@ -413,7 +439,7 @@ Il n’est pas utile de les signaler.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
-- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Tout révéler**, rien ne se perd ni ne se double.
+- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Terminer**, puis **Révéler**, rien ne se perd ni ne se double.
 - **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
 - **Icône recadrée avec une version d’avant** : elle reste floue. *En attendant* : la recadrer de nouveau et valider sans rien changer. Une copie faite avec l’ancienne version reste une image.
 - **Réactions sur une vue très large** : au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. *En attendant* : zoomer.

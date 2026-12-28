@@ -67,7 +67,7 @@ test('double-click reuses only the nearby paper, with immediate editing and no c
   expect(next).toMatchObject({ type: 'sticky', shape: 'ellipse', color: source.fill, w: 160, h: 160 });
   expect(next.id).not.toBe(originals[0].id);
   for (const field of ['tags', 'fontSize', 'textColor', 'strokeWidth', 'fill']) expect(next[field]).toBeUndefined();
-  const far = await create(-320, 95, 'Autre');
+  const far = await create(340, 95, 'Autre');
   expect(far).toMatchObject({ type: 'sticky', w: 160, h: 160 });
   expect(far.shape).toBeUndefined();
   expect(far.color).not.toBe(source.fill);
@@ -100,7 +100,7 @@ test('confirmed size wins over the adjacent round paper and is not changed by pr
   const create = await open(page, board.id, 1);
   const next = await create(-20, -60, 'Suite');
   expect(next).toMatchObject({ color: source.color, shape: 'ellipse', ...size });
-  expect(await create(-350, 130, 'Autre')).toMatchObject({ color: '#fff1a5', ...size });
+  expect(await create(350, 130, 'Autre')).toMatchObject({ color: '#fff1a5', ...size });
 });
 
 test('a double-click can follow a round grid note only within its own grid', async ({ page }) => {

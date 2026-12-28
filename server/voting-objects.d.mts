@@ -9,3 +9,4 @@ export const votableKinds: readonly VotableKind[];
 export function votableKind(object: { type: string }): VotableKind | null;
 export function acceptsVote(scope: VotingScope, object: VotableObject): boolean;
 export function voteText(object: VotableObject): string;
+export function cutText(text: string, limit: number): string;

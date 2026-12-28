@@ -146,19 +146,19 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, cursors
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLButtonElement>());
-  const dimensions = useRef({ width: 0, height: 0 });
+  const dimensions = useRef({ width: 0, height: 0, left: 0 });
   const currentMessages = useRef(messages);
   currentMessages.current = messages;
 
   const drawnAt = useRef(0);
 
   const position = useCallback(({ x, y, zoom }: BoardView) => {
-    const { width, height } = dimensions.current;
+    const { width, height, left: covered } = dimensions.current;
     for (const message of currentMessages.current) {
       const bubble = elements.current.get(message.id);
       if (!bubble || !width || !height) continue;
       const place = cursors?.shown?.(message.userId, drawnAt.current)?.place ?? message;
-      const left = Math.max(6, Math.min(width - 176, (place.x - x) * zoom + width / 2 + 12));
+      const left = Math.max(covered + 6, Math.min(width - 176, (place.x - x) * zoom + width / 2 + 12));
       const top = Math.max(6, Math.min(height - 158, (place.y - y) * zoom + height / 2 + 12));
       bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
@@ -175,7 +175,11 @@ export const CursorChatLayer = memo(function CursorChatLayer({ messages, cursors
     const element = layer.current;
     if (!element) return;
     function resize() {
-      dimensions.current = { width: element!.clientWidth, height: element!.clientHeight };
+      const { clientWidth: width, clientHeight: height } = element!;
+      // Une barre d’outils debout, à gauche, cacherait la bulle ; en bas de l’écran d’un téléphone, la marge basse suffit.
+      const bar = document.querySelector('.board-toolbar')?.getBoundingClientRect(), own = element!.getBoundingClientRect();
+      const left = bar && bar.height > bar.width ? Math.max(0, bar.right - own.left) : 0;
+      dimensions.current = { width, height, left: left < width / 2 ? left : 0 };
       position(view.current);
     }
     const observer = new ResizeObserver(resize);

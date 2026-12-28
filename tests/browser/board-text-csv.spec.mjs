@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { parseTableCsv } from '../../src/table.ts';
 import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, openExport } from './support.mjs';
 
-const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes', 'Dernier éditeur'];
+const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes', 'Couleur', 'Largeur', 'Hauteur', 'Dernier éditeur'];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 
 async function readExport(view, label, filename, browserName) {
@@ -18,7 +18,8 @@ async function readExport(view, label, filename, browserName) {
   const [columns, ...rows] = parseTableCsv(csv);
   expect(columns).toEqual(headers);
   // Le nom du dernier éditeur est vérifié dans note-reading.
-  return rows.map(row => row.slice(0, -1));
+  expect(rows.every(row => Number(row.at(-3)) > 0 && Number(row.at(-2)) > 0)).toBe(true);
+  return rows.map(row => row.slice(0, 6));
 }
 
 test('board and selection CSV exports preserve text and neutralize spreadsheet formulas', async ({ browserName, page, browser, baseURL }) => {

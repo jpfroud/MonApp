@@ -62,7 +62,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   const place = space || available.some(room => room.id === wanted) ? wanted : '';
   // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
   const missing = Boolean(wanted) && rooms !== null && !place;
-  const copyName = copyOf && t('{name} (copie)', { name: copyOf.name.slice(0, 111) });
+  const copyName = copyOf && t('{name} (copie)', { name: copyOf.name.slice(0, 111).replace(/\p{Surrogate}$/u, '') });
   const noun = copyOf ? t('Dupliquer le tableau') : t('Nouveau tableau');
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -77,7 +77,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
     if (attempt.current.wanted !== JSON.stringify(wantedBoard)) attempt.current = { wanted: JSON.stringify(wantedBoard), requestId: crypto.randomUUID() };
     try {
       const { board } = await (copyOf
-        ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { name: title || copyName, spaceId: place || null },
+        ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { name: title || copyName, spaceId: place || null, requestId: attempt.current.requestId },
           AbortSignal.timeout(30_000), { 'X-Canevif-Account': accountId })
         : template ? createBoardFromTemplate(accountId, template.id, { name: title || template.name, ...(space ? { organizationId: space.id } : place && { spaceId: place }) }).then(board => ({ board }))
         : request<{ board: BoardSummary }>('/boards', 'POST', { ...wantedBoard, requestId: attempt.current.requestId },

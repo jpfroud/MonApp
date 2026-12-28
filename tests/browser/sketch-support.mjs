@@ -58,8 +58,8 @@ export async function atelier(browser, baseURL, look = {}) {
       await expect(bar(host)).toBeVisible();
     },
     async reveal() {
-      await button(host, 'Tout révéler').click();
-      await button(host.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+      await button(host, 'Terminer').click();
+      await button(host.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
       await expect(bar(host)).toHaveCount(0);
     },
     close: () => Promise.all(contexts.map(context => context.close())),

@@ -353,7 +353,7 @@ An idea in the center, and branches growing out of it.
 
 - Move an idea wherever you like: its subtopics follow. `Shift` + an arrow moves it with the keyboard.
 - On the central idea, “Horizontal layout” and “Vertical layout” arrange the whole mind map.
-- The “−” under an idea folds its branch, for you only and until your next visit. Click the number to open it again.
+- The “−” under an idea folds its branch, for you only; it stays folded on your next visit. Click the number to open it again.
 - Deleting an idea deletes its subtopics too. A single undo brings them back.
 
 See also: [Shapes](#shapes), [Arrows and links](#arrows-and-links).
@@ -773,7 +773,7 @@ Everyone adds sticky notes, text, shapes, lines, images and tables without seein
 
 **Reveal**
 
-- A facilitator clicks “Reveal all”: all the objects appear at the same time.
+- A facilitator clicks “End”, then “Reveal”: all the objects appear at the same time.
 - “Reveal mine” shows yours before the end, if the facilitator allowed it.
 
 *Who can do this: Private mode is started by a facilitator. To write in it, you need to be able to edit the board.*

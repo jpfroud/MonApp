@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from './axe.mjs';
 import { createCanevifServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { chooseBarCommand, armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
+import { chooseBarCommand, armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView, undoReady } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -584,8 +584,12 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
 
   await page.getByRole('checkbox', { name: 'Verrouiller l’objet' }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.locked).toBe(true);
-  expect((await clipboard(canvas, 'cut')).handled).toBe(false);
-  await expect(page.getByRole('status').filter({ hasText: 'Déverrouillez les objets pour couper la sélection.' })).toBeVisible();
+  // Qui anime coupe un objet verrouillé ; annuler le rend, verrou compris.
+  expect((await clipboard(canvas, 'cut')).handled).toBe(true);
+  await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
+  await undoReady(page);
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.locked).toBe(true);
 
   const visitor = await browser.newContext({ baseURL });
   try {

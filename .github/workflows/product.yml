@@ -272,9 +272,13 @@ jobs:
         env:
           POWERSHELL: ${{ matrix.shell }}
   docker-windows:
-    # canevif.ps1, de la même façon. À part : les deux suites à la suite dépassaient la durée permise.
+    # canevif.ps1, de la même façon. Chaque PowerShell à part : les deux suites l’une après l’autre dépassaient la durée permise.
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,10 +286,7 @@ jobs:
       - uses: ./.github/actions/setup-canevif
       - run: node --test tests/windows/canevif.mjs
         env:
-          POWERSHELL: powershell
-      - run: node --test tests/windows/canevif.mjs
-        env:
-          POWERSHELL: pwsh
+          POWERSHELL: ${{ matrix.shell }}
   gate:
     name: CI Success
     if: ${{ always() }}

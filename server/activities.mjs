@@ -545,7 +545,8 @@ export function createActivities(db, requireBoard, transaction, quizTiming, gues
         return state(boardId, userId, row, members);
       }, 'DEFERRED');
     },
-    change(boardId, userId, input, principal) {
+    /** `changed` : appelé si une activité s’ouvre ou se clôt vraiment ; une demande rejouée ne change rien. */
+    change(boardId, userId, input, principal, changed = () => {}) {
       return transaction(() => {
         requireBoard(boardId, userId, input.action === 'answer' ? undefined : canModerate, principal);
         const current = latest.get(boardId);
@@ -559,7 +560,9 @@ export function createActivities(db, requireBoard, transaction, quizTiming, gues
             close.run(Math.max(Date.now(), current.opened_at), JSON.stringify(results), boardId, current.id);
           }
         }
-        return state(boardId, userId, latest.get(boardId), members);
+        const now = latest.get(boardId);
+        if (now?.id !== current?.id || (now?.closed_at === null) !== (current?.closed_at === null)) changed();
+        return state(boardId, userId, now, members);
       });
     },
     audienceOpen: (boardId, activityId) => Boolean(openAudienceRound.get(boardId, activityId)),

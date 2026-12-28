@@ -7,14 +7,14 @@ const paper = (x, y, notes, context = {}) => nearbyStickyPaper({ x, y }, notes, 
   isVisible: () => true, ...context,
 });
 
-test('proximity includes the 80-unit radius, measures diagonals and follows rotation', () => {
-  assert.deepEqual(paper(280, 8, [note]), { color: note.color, w: 267, h: 160 });
-  assert.equal(paper(280.01, 8, [note]), undefined);
-  assert.equal(paper(260, 160, [note]), undefined);
+test('proximity includes a note and a half around the paper, measures diagonals and follows rotation', () => {
+  assert.deepEqual(paper(440, 8, [note]), { color: note.color, w: 267, h: 160 });
+  assert.equal(paper(440.01, 8, [note]), undefined);
+  assert.equal(paper(400, 260, [note]), undefined);
   assert.equal(paper(-48, -64, [note]).color, note.color);
   const turned = { ...note, rotation: 90, rotationActive: true };
-  assert.equal(paper(250, 50, [turned]), undefined);
-  assert.equal(paper(100, 220, [turned]).color, note.color);
+  assert.equal(paper(391, 50, [turned]), undefined);
+  assert.equal(paper(100, 380, [turned]).color, note.color);
 });
 
 test('nearest painted paper wins, with frontmost first on a tie', () => {
@@ -56,4 +56,13 @@ test('confirmed dimensions prevail and a round outline needs compatible geometry
   assert.deepEqual(paper(225, 50, notes, { grid: { ...grid, noteAppearance: true }, size }), { color: note.color, ...size, shape: 'ellipse' });
   assert.deepEqual(paper(225, 50, notes, { grid: { ...grid, roundNotes: false } }), { color: note.color, w: 160, h: 160 });
   assert.deepEqual(paper(225, 50, [{ ...note, color: undefined }]), { color: '#fff1a5', w: 267, h: 160 });
+});
+
+test('d’une zone à l’autre, seule une note presque touchée donne sa couleur', () => {
+  const columns = [{ id: 'bleu', type: 'frame', x: 0, y: 0, w: 220, h: 400 }, { id: 'rose', type: 'frame', x: 240, y: 0, w: 400, h: 400 }];
+  const held = { ...note, frameParentId: 'bleu' };
+  const free = { isFreeArea: () => true };
+  assert.equal(paper(400, 50, [...columns, held], free), undefined);
+  assert.equal(paper(260, 50, [...columns, held], free).color, note.color);
+  assert.equal(paper(400, 50, [...columns, { ...held, frameParentId: 'rose' }], free).color, note.color);
 });

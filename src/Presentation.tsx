@@ -29,6 +29,8 @@ interface Props {
   onDock?: (dock: HTMLDivElement | null) => void;
   /** La personne vient de lancer la présentation : elle s’ouvre en plein écran. */
   startFullscreen?: boolean;
+  /** Une bande couvre le haut de l’écran : l’étape se cadre dessous. */
+  topBand?: boolean;
   onFocus: (frame: BoardObject) => void;
   /** Sans étape à montrer, la présentation cadre tout le tableau. */
   onWhole: () => void;
@@ -86,7 +88,7 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
 }
 
 export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, busy = false, onCelebrate, renderInstruction, onDock,
-  startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, follow, quiz }: Props) {
+  startFullscreen, topBand, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, follow, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
@@ -102,6 +104,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const lastQuizFocus = useRef<HTMLElement | null>(null);
   const previousOrder = useRef(frames.map(frame => frame.id));
   const callbacks = useRef({ frames, onFocus, onWhole, onEscape, onDock, shared });
+  const openPanel = useRef<'notes' | 'comments'>(undefined);
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullscreenError, setFullscreenError] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -160,6 +163,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const activeHeight = active?.h;
   const planOpen = plan?.open === true;
   callbacks.current = { frames, onFocus, onWhole, onEscape, onDock, shared };
+  // Volet ouvert, même quand son bouton d’enregistrement vient de s’éteindre et de rendre le clavier à la page.
+  openPanel.current = !veiled && notesOpen && notable ? 'notes' : commentsOpen ? 'comments' : undefined;
 
   useLayoutEffect(() => {
     const box = dock.current;
@@ -178,7 +183,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     const frame = callbacks.current.frames.find(item => item.id === activeId);
     if (frame) callbacks.current.onFocus(frame);
     else if (!callbacks.current.shared) callbacks.current.onWhole();
-  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight]);
+  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight, topBand]);
 
   // Le navigateur refuse le plein écran sans geste récent : la présentation reste alors dans la fenêtre, sans message.
   useEffect(() => { if (startFullscreen && document.fullscreenEnabled && !document.fullscreenElement) void enterFullscreen().catch(() => {}); }, []);
@@ -268,6 +273,13 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
+        // Échap ferme d’abord ce qui est ouvert ; le suivant termine.
+        if (openPanel.current) {
+          setNotesOpen(false);
+          setOpenCommentsKey(undefined);
+          (menuButton.current ?? controls.current)?.focus({ preventScroll: true });
+          return;
+        }
         callbacks.current.onEscape();
         return;
       }
@@ -338,7 +350,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     onHandOff && { label: t('Passer la main'), icon: <Icon name="handoff"/>, run: onHandOff },
     onVeil && !veiled && { label: t('Mettre la projection en pause'), icon: <Icon name="veil"/>, run: () => onVeil(true) },
     onCanvas && { label: t('Ouvrir le canevas'), icon: <Icon name="canvas"/>, disabled: veiled, run: onCanvas },
-    document.fullscreenEnabled && { label: fullscreenLabel, icon: <Icon name={fullscreen ? 'contract' : 'expand'}/>, run: () => void toggleFullscreen() },
+    narrow && document.fullscreenEnabled && { label: fullscreenLabel, icon: <Icon name={fullscreen ? 'contract' : 'expand'}/>, run: () => void toggleFullscreen() },
     narrow && foldable && !folded && { label: t('Replier les commandes'), icon: <Icon name="fold"/>, run: () => setFolded(true) },
   ] satisfies (BarCommand | false | undefined)[]).filter(command => command !== false && command !== undefined);
   return (
@@ -384,6 +396,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
           {timer}
           {!narrow && celebrate && <button className="presentation__button" type="button" title={celebrate.label} aria-label={celebrate.label} onClick={onCelebrate}>{celebrate.icon}</button>}
           {!leads && react && <button className="presentation__button" type="button" title={react.label} aria-label={react.label} onClick={event => onReact?.(event.currentTarget)}>{react.icon}</button>}
+          {!narrow && document.fullscreenEnabled && <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>}
           {!narrow && plan && <button className="presentation__button" type="button" title={t('Plan de présentation')} aria-label={t('Plan de présentation')} aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
           {!leads && commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
             title={t('Commentaires de la zone')} aria-label={t('Commentaires de la zone')} aria-expanded={commentsOpen} onClick={toggleComments}><Icon name="comments"/></button>}

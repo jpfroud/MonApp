@@ -7,7 +7,7 @@ import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tab
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
-import { copiedCells, pastedRows, pasteRows } from './cell-clipboard';
+import { copiedCells, copiedCellsHtml, pastedRows, pasteRows } from './cell-clipboard';
 import { cutFromPaste, cutPasteNotice } from '../pasted-length';
 import CellTextBar, { type CellMark } from './CellTextBar';
 import { addTextStep, type CellTextStep } from './cell-word-formats';
@@ -203,6 +203,15 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     repaint(value => value + 1);
     // Le tableau peint peut arriver après le refus : la cellule n’existe alors qu’au rendu suivant.
   }, [selection, !cell]);
+  // La cellule vient d’arriver, et la personne écrivait déjà : ses lettres y entrent comme si elle les y avait tapées.
+  const taken = useRef<TableCellSelection>(undefined);
+  useLayoutEffect(() => {
+    if (!selection?.typed || !cell || taken.current === selection || draft.current) return;
+    taken.current = selection;
+    draft.current = { id: object.id, row: cell.row, column: cell.column, before: cell.text, text: selection.typed, base: object.text };
+    latestDraft.current?.(true);
+    repaint(value => value + 1);
+  }, [selection, !cell]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -303,7 +312,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     event.preventDefault();
     if (control.canCopy && !control.canCopy()) return;
     if (ranges.length > 1) { void control.edit(object.id, () => t('Ces cellules ne se touchent pas : copiez-les une plage à la fois.')); return; }
+    const html = copiedCellsHtml(object, selection);
     event.clipboardData.setData('text/plain', copiedCells(object, selection));
+    if (html) event.clipboardData.setData('text/html', html);
     if (event.type === 'cut') empty();
   }
 
@@ -458,12 +469,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       erase();
     } else if (several && key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Écrire remplace le choix de plusieurs cellules par la première.
-      change({ id: object.id, anchor: cell, focus: cell });
+      change({ id: object.id, anchor: cell, focus: cell, selectText: true });
     }
   }
 
   return <div className="table-cells" ref={layer} style={{ width: shown.w, height: shown.h }}>
-    <textarea ref={field} key={opened} className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
+    <textarea ref={field} key={opened} data-yields-pinch="" className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? t('Cellules {first} à {last}', { first: `${String.fromCharCode(65 + chosen.column)}${chosen.row + 1}`, last: `${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}` })
         : t('Cellule {name}', { name: `${String.fromCharCode(65 + cell.column)}${cell.row + 1}` })}

@@ -181,7 +181,17 @@ function summary(row) {
   };
 }
 
-export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor, choices = () => false, tellPods = () => {} }) {
+export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor, choices = () => false, placeCurtain = () => null, tellPods = () => {} }) {
+  /** Une étape masquée l’est aussi dans la boîte de réception : ni le texte de l’objet, ni celui du commentaire n’en sortent. */
+  function concealed(rows) {
+    const curtains = new Map();
+    return rows.map(row => {
+      if (row.object_id === null) return summary(row);
+      if (!curtains.has(row.board_id)) curtains.set(row.board_id, placeCurtain(row.board_id));
+      return curtains.get(row.board_id)?.(row.object_id) ? { ...summary({ ...row, snippet: 'Contenu masqué' }), concealed: true } : summary(row);
+    });
+  }
+
   const liveBoard = 'JOIN boards b ON b.id = n.board_id AND b.archived = 0';
   const notificationDetails = `
     SELECT n.id, n.kind, n.board_id, n.comment_id, n.read, b.name AS board_name, c.object_id, c.created_at,
@@ -412,7 +422,7 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
         if (before === undefined) throw new RequestError(409, 'notification_cursor_changed', 'Actualisez la boîte de réception.');
         const rows = queries.page.all({ ...parameters, anchor: before?.anchor ?? null, lane: before?.lane ?? null,
           ordinal: before?.ordinal ?? null, boardId, unread: Number(unread), limit: limit + 1 });
-        const notifications = rows.slice(0, limit).map(summary);
+        const notifications = concealed(rows.slice(0, limit));
         const nextCursor = rows.length > limit ? notifications.at(-1).id : null;
         return { notifications, unreadCount: queries.unread.get(parameters).unread, nextCursor };
       }, 'DEFERRED');
@@ -427,7 +437,7 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
           (row.lane === 2 ? extra().setRead : row.lane === 1 ? statement.setCardAssignmentRead : statement.setRead).run(Number(read), userId, id);
           tell(row.board_id, [userId]);
         }
-        return { notification: summary({ ...row, read }), unreadCount: queries.unread.get(parameters).unread, changed };
+        return { notification: concealed([{ ...row, read }])[0], unreadCount: queries.unread.get(parameters).unread, changed };
       });
     },
     discardBoard(boardId) {

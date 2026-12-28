@@ -246,6 +246,7 @@ test('replacing goes from one rewritable result to the next and leaves protected
 
 test('an exact search still reads both apostrophes and any space, and a case-sensitive one reads every field', () => {
   assert.ok(textSearchPattern('l\'école est', true, false).test('à l’école\u00a0est'));
+  assert.ok(textSearchPattern('l\'école', false, false).test('l’école'.normalize('NFD')), 'un accent écrit à part');
   assert.equal(textSearchPattern('l\'École', true, false).test('l’école'), false);
   const card = { type: 'card', text: 'Titre', cardDescription: 'Voir Zébulon', tags: ['Urgent'], mindMapBranchLabel: { text: 'Mène à' } };
   for (const text of ['Zébulon', 'Urgent', 'Mène']) {
