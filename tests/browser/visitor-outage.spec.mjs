@@ -290,7 +290,8 @@ test('clicking undo again and again during an outage undoes nothing more once it
     for (let click = 0; click < 4; click++) await undo.click({ force: true });
     await expect.poll(() => refusals.count).toBeGreaterThan(0);
     board.hooks.intercept = undefined;
-    await button(guest, 'Réessayer l’enregistrement').click();
+    // La page réessaie aussi d’elle-même : le bouton peut disparaître avant le clic, et le résultat est le même.
+    await button(guest, 'Réessayer l’enregistrement').click({ timeout: 3_000 }).catch(() => {});
     await expect.poll(place).toEqual([80, -80]);
     await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
     expect(new Set(writes.filter(({ kind }) => kind === 'undo').map(({ id }) => id)).size).toBe(1);

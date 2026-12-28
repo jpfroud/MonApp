@@ -55,6 +55,12 @@ test('Ctrl+Maj+clic suffit à qui anime pour déplacer un objet verrouillé ; un
     await drag(member, b.at(-40, 160), b.at(200, 0));
     await expect(member.locator('.toast')).toContainText('verrouillé');
     expect(await b.find('Décor')).toMatchObject({ x: before.x, y: before.y });
+    // Couper lui est refusé aussi, avec un message.
+    await member.keyboard.press('Escape');
+    await member.mouse.click(...b.at(-40, 160));
+    await member.keyboard.press('Control+x');
+    await expect(member.getByRole('status').filter({ hasText: 'Déverrouillez les objets pour couper la sélection.' })).toBeVisible();
+    expect(await b.find('Décor')).toMatchObject({ x: before.x, y: before.y, locked: true });
   } finally { await context.close(); }
 });
 
