@@ -1,4 +1,4 @@
-import { catchTypedTail } from './typed-tail.ts';
+import { catchTypedTail } from '../typing/unasked-close.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { refusedWriting } from './carried-text';
 import { asObject, isWritable } from './private-object';

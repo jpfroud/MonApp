@@ -136,3 +136,24 @@ test('keeping an editor timeline draft preserves the endpoint changed by another
     await Promise.all(contexts.map(context => context.close()));
   }
 });
+
+test('une année tapée sur deux chiffres donne une date de ce siècle', async ({ page }) => {
+  await registerByApi(page, 'Lou Années');
+  const task = card('Relire', { cardStartDate: '2027-05-10', cardDueDate: '2027-05-12' });
+  const id = await createWithCards(page, 'Années', [task]);
+  const stored = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0];
+  const view = await openTimeline(page, id);
+  await chooseDate(view, '2027-05-11');
+  await title(view, task).click();
+  await due(view).fill('0028-06-01');
+  await due(view).press('Enter');
+  await expect.poll(async () => (await stored()).cardDueDate).toBe('2028-06-01');
+  await expect(save(view)).toHaveCount(0);
+  await title(view, task).click();
+  await start(view).fill('0202-06-01');
+  await save(view).click();
+  await expect(view.getByRole('alert')).toHaveText('Écrivez l’année en entier, comme 2027.');
+  await start(view).fill('0027-06-01');
+  await save(view).click();
+  await expect.poll(async () => (await stored()).cardStartDate).toBe('2027-06-01');
+});

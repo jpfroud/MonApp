@@ -6,42 +6,110 @@ import { restingField, writesInField } from './typed-keys.ts';
  */
 const pause = 700;
 let last = Number.NEGATIVE_INFINITY;
-let catching = false;
+/** Recueille la suite d’un texte, pour la rendre à son auteur. */
+type Tail = { text: string; pause: number; timer: number; give: (tail: string) => void };
+let tail: Tail | undefined;
+/** Le champ où la dernière lettre s’est écrite. */
+let field: Element | null = null;
 const pressed = new Set<string>();
+/** Dernier champ où la personne était. Disparu sans qu’elle l’ait quitté, il laisse Suppr et Retour arrière sans effet jusqu’à son prochain geste. */
+let writing: Element | null = null;
+/** Champ que la personne vient de quitter : une commande qui lui rend un instant le clavier avant de le fermer n’y change rien. */
+let quitted: Element | null = null;
+function quit() { quitted = writing ?? quitted; writing = null; }
 
 /** Vrai si la personne écrivait encore dans un champ il y a moins de `delay`. */
 export const typedWithin = (delay: number) => performance.now() - last < delay;
 
-/** Un autre code recueille la suite de la frappe pour la rendre : les touches passent jusqu’à lui. */
-export function setCatching(value: boolean) { catching = value; }
+function endTail() {
+  const ended = tail;
+  if (!ended) return;
+  tail = undefined;
+  window.clearTimeout(ended.timer);
+  if (ended.text) ended.give(ended.text);
+}
+function extendTail(ended: Tail, text: string) {
+  ended.text = text;
+  window.clearTimeout(ended.timer);
+  ended.timer = window.setTimeout(endTail, ended.pause);
+}
+/**
+ * Le champ se ferme au milieu d’une phrase : jusqu’à une pause, la suite s’ajoute au texte rendu à son auteur. Un clic, Échap ou Tab l’arrêtent.
+ * Recueillie ici, dans le premier écouteur : plus tard, une lettre aurait déjà pris un outil, ou écrit dans l’objet choisi.
+ */
+export function catchTypedTail(written: string, give: (text: string) => void, pause = 1500) {
+  endTail();
+  tail = { text: '', pause, timer: window.setTimeout(endTail, pause), give: text => give(written + text) };
+}
 
 const list = /^(?:checkbox|radio|range|button|submit|reset|color|file|image)$/u;
 function takesText(element: Element | null) {
   return writesInField(element) && !(element instanceof HTMLSelectElement) && !element!.hasAttribute(restingField)
-    && !(element instanceof HTMLInputElement && list.test(element.type))
+    && !element!.matches(':disabled') && !(element instanceof HTMLInputElement && list.test(element.type))
     && !((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && element.readOnly);
 }
 
-function forget() { last = Number.NEGATIVE_INFINITY; }
+function forget() { last = Number.NEGATIVE_INFINITY; field = null; }
+/** Encore là et ouvert, il n’a pas été fermé : la personne, ou son lecteur d’écran, est simplement allée ailleurs. */
+const gone = (element: Element | null) => !element?.isConnected || !takesText(element) || !element.checkVisibility();
+const closed = () => gone(field);
 
 export function watchUnaskedClose() {
+  function swallow(event: KeyboardEvent) {
+    pressed.add(event.code);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
   window.addEventListener('keydown', event => {
-    if (catching || event.isComposing) return;
+    // Une touche rejouée par la page a déjà été jugée.
+    if (!event.isTrusted || event.isComposing) return;
+    // Sous macOS, une lettre pressée avec Cmd n’annonce pas son relâchement : elle ne doit pas retenir le suivant.
+    if (!event.repeat) pressed.delete(event.code);
     const { key } = event;
-    const command = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState('AltGraph');
-    const written = !command && ([...key].length === 1 || key === 'Backspace' || key === 'Delete');
     if (/^(?:Shift|Control|Alt|Meta|CapsLock|AltGraph|Dead)$/u.test(key)) return;
+    const command = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState('AltGraph');
+    const letter = !command && [...key].length === 1;
+    const written = letter || !command && (key === 'Backspace' || key === 'Delete');
+    const leaves = /^(?:Escape|Tab|F\d+)$/u.test(key);
     if (takesText(document.activeElement)) {
-      // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande.
-      if (written) last = performance.now();
-      else forget();
+      endTail();
+      if (written || /^(?:Arrow.*|Home|End|Page.*)$/u.test(key)) writing = document.activeElement;
+      else quit();
+      // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande. Une lettre tenue peut être un geste, pas du texte.
+      if (!written) forget();
+      else if (!event.repeat) { last = performance.now(); field = document.activeElement; }
       return;
     }
-    if (!typedWithin(pause)) return;
+    if (tail) {
+      if (leaves) { endTail(); forget(); quit(); return; }
+      // Coller : l’événement qui suit donne le contenu.
+      if (command && key.toLowerCase() === 'v') return;
+      if (letter) extendTail(tail, tail.text + key);
+      else if (key === 'Backspace') extendTail(tail, [...tail.text].slice(0, -1).join(''));
+      else if (key === 'Enter') extendTail(tail, `${tail.text}\n`);
+      swallow(event);
+      return;
+    }
+    if (!typedWithin(pause)) {
+      // En lecture seule, le champ de plusieurs cellules choisies reçoit encore les touches.
+      if (writing && (!gone(writing) || writing === document.activeElement)) quit();
+      if (!writing) return;
+      if (key === 'Delete' || key === 'Backspace') swallow(event);
+      else quit();
+      return;
+    }
+    // Le champ est resté ouvert : la personne en est sortie d’elle-même, et ce qui le fermera ensuite viendra d’elle.
+    if (!closed()) { forget(); quit(); return; }
     // Coller, annuler ou avancer d’une lettre visaient aussi le champ : sur le tableau, ils colleraient, déferaient ou déplaceraient.
-    if (/^(?:Escape|Tab|F\d+)$/u.test(key)) { forget(); return; }
-    last = performance.now();
-    pressed.add(event.code);
+    if (leaves) { forget(); quit(); return; }
+    // Seule la frappe prolonge l’attente : qui passe aux flèches ou aux commandes retrouve le tableau après 700 ms.
+    if (written && !event.repeat) last = performance.now();
+    swallow(event);
+  }, true);
+  /** Collé pour le champ qui vient de se fermer : ce contenu peut être privé, il ne va pas sur le tableau commun. */
+  window.addEventListener('paste', event => {
+    if (!tail || takesText(document.activeElement)) return;
+    extendTail(tail, tail.text + (event.clipboardData?.getData('text/plain') ?? ''));
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
@@ -51,6 +119,18 @@ export function watchUnaskedClose() {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  window.addEventListener('pointerdown', forget, true);
+  // Le clavier quitte un champ encore ouvert : la personne est allée ailleurs, ou a changé de fenêtre. Un champ retiré, lui, n’est plus là juste après.
+  window.addEventListener('focusout', event => {
+    const left = event.target;
+    if (left === field) queueMicrotask(() => { if (left === field && !closed()) forget(); });
+    if (left === writing) queueMicrotask(() => { if (left === writing && !gone(writing)) quit(); });
+  }, true);
+  window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) writing = event.target; }, true);
+  window.addEventListener('pointerdown', ({ target }) => {
+    endTail();
+    forget();
+    quit();
+    if (quitted === target) quitted = null;
+  }, true);
   window.addEventListener('blur', () => pressed.clear());
 }

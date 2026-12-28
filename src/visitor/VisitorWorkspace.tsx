@@ -50,6 +50,7 @@ import { useUnaimedLanding } from '../use-unaimed-landing';
 import { usePastingPoint } from '../use-pasting-point';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
+import { aimsAtBoard, cutsOnBoard, focusChosenCell } from '../keyboard/board-keys';
 import { holdsBoardFocus, searchesFromBoardText } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
@@ -278,7 +279,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
   const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
+    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView,
+    busy: () => voting.joined ? 'closed' : drafting.current || placement.current?.writing() ? 'typing' : undefined });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const searching = useVisitorSearch({ available: !voting.joined && !presenting, objects, formats: editing.shownFormats, background, selectedIds,
@@ -425,7 +427,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }
   const closeContext = useCallback((restoreFocus: boolean) => {
     setContext(undefined);
-    if (restoreFocus) focusCanvas();
+    if (restoreFocus && !focusChosenCell(canvasArea.current)) focusCanvas();
   }, [focusCanvas]);
 
   const shortcut = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -458,7 +460,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         if (letter === 'z') return act(() => (shiftKey ? editing.redo : editing.undo)(event.repeat), false);
         if (letter === 'y') return act(() => editing.redo(event.repeat), false);
         if (!onCanvas || !canEdit || !selection.length) return;
-        if (letter === 'd') return act(gestures.duplicate);
+        if (letter === 'd') return act(() => { if (aimsAtBoard(target)) gestures.duplicate(); });
         if (!writable) return;
         if (key === (shiftKey ? 'ArrowUp' : ']')) act(() => gestures.arrangeSelection('front'));
         else if (key === (shiftKey ? 'ArrowDown' : '[')) act(() => gestures.arrangeSelection('back'));
@@ -472,7 +474,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       }
       if (modified || altKey) return;
       if (key === 'Delete' || key === 'Backspace') {
-        act(() => { if (canEdit && !(target instanceof Element && target.closest('.tool-panel'))) gestures.remove(); });
+        act(() => { if (canEdit && aimsAtBoard(target)) gestures.remove(); });
       } else if (key === 'Escape') {
         tapSelection.stop();
         if (following?.held && !selection.length) leaveHeld();
@@ -507,6 +509,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
       if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
+      if (event.type === 'cut' && (!cutsOnBoard(event) || focusChosenCell(canvasArea.current))) return;
       const handled = event.type === 'paste' ? gestures.paste(data, pasteCenter())
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
       if (handled) event.preventDefault();
@@ -714,8 +717,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onMindMapBranch={tools?.mindMaps ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
           onOpenImage={image => setViewedImageId(image.id)}
-          onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
-          onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
+          onDropLocalFiles={canEdit && tools?.images ? (files, point) => point ? void gestures.importImages(files, point)
+            : say(t('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.')) : undefined}
           prepareObjectDragCopy={canEdit ? gestures.prepareCopy : undefined}
           notePlacement={placed} onNotePlacementDone={source => { setPlacing(undefined); return placed === source; }}
           selectionToolbar={placed || tapSelection.active || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}

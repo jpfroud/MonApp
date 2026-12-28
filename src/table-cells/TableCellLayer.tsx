@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
 import { dynamicStyleOf } from '../dynamic-table/dynamic-table';
 import type { BoardObject } from '../model';
 import { parseTableText, tableCellLimit, type TableRows } from '../table';
@@ -21,7 +21,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, redo, preview, typing, keys, menu, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, redo, preview, typing, keys, menu, leave, eraser }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -41,6 +41,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Ouvre le menu de la cellule choisie, sous elle. */
   menu?: (field: HTMLElement) => void;
   leave: () => void;
+  /** Suppr reçu par le canevas alors que des cellules sont choisies : elles se vident, le tableau reste. */
+  eraser: RefObject<(() => void) | null>;
 }) {
   const { selection, change, write } = control;
   const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string } | null>(null);
@@ -213,6 +215,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     else if (!draft.current && !selection.selectText) input.setSelectionRange(input.value.length, input.value.length);
   }, [selection]);
 
+  // Aussi remis à vide quand la cellule n’est plus montrée : Suppr vise alors de nouveau le tableau.
+  useLayoutEffect(() => {
+    eraser.current = selection && chosen && cell ? () => { field.current?.focus({ preventScroll: true }); erase(); } : null;
+    return () => { eraser.current = null; };
+  });
+
   if (!selection || !chosen || !cell) return null;
   const inner = table.inner(cell);
   const current = draft.current?.id === object.id && draft.current.row === cell.row && draft.current.column === cell.column ? draft.current : null;
@@ -296,6 +304,22 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     change({ id: object.id, anchor: cell, focus: cell });
   }
 
+  /** Suppr sur des cellules choisies : une ligne ou une colonne prise par sa poignée part, les autres se vident. */
+  function erase() {
+    if (!selection || !chosen) return;
+    if (selection.axis) {
+      const { axis } = selection;
+      const index = axis === 'row' ? chosen.row : chosen.column, count = axis === 'row' ? chosen.rows : chosen.columns;
+      if ((axis === 'row' ? table.rows.length : table.columns) <= count) return;
+      editSame(current => removeTableLines(current, axis, index, count));
+      change(null);
+      leave();
+    } else if (resting) {
+      void write(object.id, table.cells.filter(entry => entry.text && ranges.some(range => rangesMeet(range, entry)))
+        .map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
+    }
+  }
+
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
@@ -364,7 +388,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       event.preventDefault();
       const below = neighbourCell(table.cells, cell, 0, 1);
       if (below) go(below, true);
-      else { void save(); change({ id: object.id, chosen: true, anchor: cell, focus: cell }); }
+      // Dernière ligne : la cellule reste ouverte, curseur au bout. Choisie, elle céderait son texte à la frappe suivante.
+      else { void save(); change({ id: object.id, anchor: cell, focus: cell }); }
       return;
     }
     if (key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -393,18 +418,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       else go(next, true);
       return;
     }
-    if (selection.axis && (key === 'Delete' || key === 'Backspace')) {
+    if ((selection.axis || resting) && (key === 'Delete' || key === 'Backspace')) {
       event.preventDefault();
-      const { axis } = selection;
-      const index = axis === 'row' ? chosen.row : chosen.column, count = axis === 'row' ? chosen.rows : chosen.columns;
-      if ((axis === 'row' ? table.rows.length : table.columns) <= count) return;
-      editSame(current => removeTableLines(current, axis, index, count));
-      change(null);
-      leave();
-    } else if (resting && (key === 'Delete' || key === 'Backspace')) {
-      event.preventDefault();
-      void write(object.id, table.cells.filter(entry => entry.text && ranges.some(chosen => rangesMeet(chosen, entry)))
-        .map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
+      erase();
     } else if (several && key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Écrire remplace le choix de plusieurs cellules par la première.
       change({ id: object.id, anchor: cell, focus: cell });
