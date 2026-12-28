@@ -9,7 +9,8 @@ test('l’export SVG embarque les pixels et le texte alternatif du pictogramme',
       fill: '#00000000', strokeWidth: 0, url }]).text();
     expect(svg).toContain('xlink:href="' + url + '"');
     expect(svg).toContain('aria-label="Étoile"');
-    expect(svg).toContain('fill="#00000000"');
+    // Un logiciel de dessin ne lit pas toujours une couleur à huit chiffres : la transparence s’écrit à part.
+    expect(svg).toMatch(/fill="#000000" fill-opacity="0"/u);
   }
 });
 

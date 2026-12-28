@@ -3076,8 +3076,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         pruneLaserStreams(room.laser, time);
         if (!room.laser.timer && !room.laser.streams.size) room.laser = undefined;
       }
-      for (const [userId, lastRequest] of room.focusRequests) {
-        if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
+      for (const [request, lastRequest] of room.focusRequests) {
+        if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(request);
       }
       for (const [userId, lastReaction] of room.reactionTimes) {
         if (time - lastReaction.at >= liveReactionLimits.confetti) room.reactionTimes.delete(userId);
@@ -3347,6 +3347,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     votingChanged(boardId) {
       const room = rooms.get(boardId);
       if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
+    },
+    /** Une activité s’ouvre ou se clôt. Le signal ne dit rien de plus : chacun la relit avec ses propres droits. */
+    activitiesChanged(boardId) {
+      const room = rooms.get(boardId);
+      if (room) distributeGroupEvent(room, '{"type":"activities-changed"}');
     },
     /** Une part d’une révélation en cours, puis le temps de la laisser partir : le reste du travail passe entre deux parts. */
     /** Les parts d’une révélation. Leurs notes ne sont plus privées : leurs auteurs, et eux seuls, relisent ce qui leur reste, une fois par `revealNewsMs` au plus. */

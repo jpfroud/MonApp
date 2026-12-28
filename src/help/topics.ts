@@ -697,7 +697,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Mes objets en liste » réunit les vôtres, pour les relire ou les écrire au clavier.'),
         ] },
         { title: t('Révéler'), lines: [
-          t('Une personne qui anime clique « Tout révéler » : tous les objets apparaissent en même temps.'),
+          t('Une personne qui anime clique « Terminer », puis « Révéler » : tous les objets apparaissent en même temps.'),
           t('« Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.'),
         ] },
       ],

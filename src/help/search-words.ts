@@ -8,7 +8,7 @@ const fillers = new Set(t('a ai au aux avec c ce ces cet cette chose comment d d
 const announcers = new Set(t('touche touches raccourci raccourcis').split(' '));
 
 /** Sans accents ni majuscules ; « nœud » se tape aussi « noeud ». */
-export const fold = (text: string) => foldSearch(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
+export const fold = foldSearch;
 /** Le mot et ses autres nombres. En français, un x n’est un pluriel qu’après « au », « eu » ou « ou » : « voix » reste « voix ». */
 const frenchForms = (word: string) => [word, word.length > 3 ? word.replace(/s$|(?<=[aeo]u)x$/u, '') : word];
 /** « boxes » vient de « box », « replies » de « reply » ; « canvas » et « status » ne sont pas des pluriels. */

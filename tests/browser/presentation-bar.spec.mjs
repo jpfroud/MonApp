@@ -302,11 +302,11 @@ test('the whole board stays in view when the screen changes size, until someone 
   await page.setViewportSize({ width: 900, height: 600 });
   await fills(900);
 
-  // En quittant, la vue se recadre aussi quand le plein écran finit après coup.
+  // En quittant, la vue d’avant la présentation revient ; « Tout afficher » recadre, sur la nouvelle taille.
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
-  await expect.poll(async () => (await painted()).x[0]).toBeGreaterThan(40);
   await page.setViewportSize({ width: 1280, height: 720 });
+  await button(page, 'Tout afficher (0)').click();
   /** Première image peinte qui convient : la suivante peut être vide, le temps d’un changement de taille. */
   const paintedWhen = async suits => {
     let seen;
@@ -618,7 +618,7 @@ test('an instruction whose address may imitate another site warns before it open
 });
 
 for (const [size, viewport, tools, tucked] of [
-  ['grand écran', { width: 1440, height: 900 }, ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation'], []],
+  ['grand écran', { width: 1440, height: 900 }, ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plein écran', 'Plan de présentation'], []],
   ['téléphone', { width: 390, height: 844 }, [], ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation']],
 ]) {
   test(`la barre tient sur une ligne et garde l’essentiel, le reste est dans son menu, sur ${size}`, async ({ page, browser, baseURL }, testInfo) => {
@@ -639,7 +639,7 @@ for (const [size, viewport, tools, tucked] of [
       await expect(bar(reader).getByRole('combobox', { name: 'Étape présentée', exact: true })).toBeVisible();
 
       const names = view => bar(view).locator('.presentation__controls').getByRole('button')
-        .evaluateAll(all => all.map(item => item.getAttribute('aria-label') ?? item.textContent));
+        .evaluateAll(all => all.map(item => (item.getAttribute('aria-label') ?? item.textContent).replace('Quitter le plein écran', 'Plein écran')));
       const menuButton = 'Autres commandes de présentation';
       expect(await names(page)).toEqual(['Étape précédente', 'Étape suivante', 'Faire suivre', ...tools, menuButton, 'Terminer la présentation']);
       for (const view of [page, reader]) {
@@ -655,7 +655,7 @@ for (const [size, viewport, tools, tucked] of [
       await expect(menu.locator('button').first()).toBeFocused();
       const commands = await menu.locator('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')));
       for (const name of [...tucked, 'Réagir', 'Notes du présentateur', 'Quiz de la présentation', 'Commentaires des participants', 'Passer la main',
-        'Mettre la projection en pause', 'Ouvrir le canevas', ...(wide ? ['Quitter le plein écran'] : [])]) expect(commands).toContain(name);
+        'Mettre la projection en pause', 'Ouvrir le canevas']) expect(commands).toContain(name);
       await page.keyboard.press('ArrowDown');
       await shown(page, 'Ouverture');
       if (testInfo.project.name === 'chromium') {
@@ -664,8 +664,9 @@ for (const [size, viewport, tools, tucked] of [
       }
       // En plein écran, Échap appartient au navigateur.
       if (wide) {
-        await menu.getByRole('menuitem', { name: 'Quitter le plein écran', exact: true }).press('Enter');
+        await button(page, menuButton).press('Enter');
         await expect(menu).toHaveCount(0);
+        await button(page, 'Quitter le plein écran').press('Enter');
         await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
         await button(page, menuButton).press('Enter');
         await expect(menu).toBeVisible();

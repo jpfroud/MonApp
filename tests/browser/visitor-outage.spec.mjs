@@ -163,7 +163,7 @@ test('a slow network while reconnecting never says the link has expired', async 
     board.liveSockets.at(-1).destroy();
     await expect(live(guest)).toHaveCount(0);
     await expect(live(guest)).toBeAttached({ timeout: 30_000 });
-    await expect(guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true })).toHaveCount(0);
+    await expect(guest.getByText(/^Votre accès a été fermé/u)).toHaveCount(0);
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
   } finally { await board.close(); }
 });
@@ -182,7 +182,7 @@ test('after a wrongly announced end, reloading brings the board back; a withdraw
     });
     await enterVisit(guest, address, { name: 'Ana' });
     await expect(live(guest)).toBeAttached();
-    const closed = guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true });
+    const closed = guest.getByText(/^Votre accès a été fermé/u);
     lying = true;
     board.liveSockets.at(-1).destroy();
     await expect(closed).toBeVisible({ timeout: 20_000 });
@@ -290,7 +290,8 @@ test('clicking undo again and again during an outage undoes nothing more once it
     for (let click = 0; click < 4; click++) await undo.click({ force: true });
     await expect.poll(() => refusals.count).toBeGreaterThan(0);
     board.hooks.intercept = undefined;
-    await button(guest, 'Réessayer l’enregistrement').click();
+    // La page réessaie aussi d’elle-même : le bouton peut disparaître avant le clic, et le résultat est le même.
+    await button(guest, 'Réessayer l’enregistrement').click({ timeout: 3_000 }).catch(() => {});
     await expect.poll(place).toEqual([80, -80]);
     await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
     expect(new Set(writes.filter(({ kind }) => kind === 'undo').map(({ id }) => id)).size).toBe(1);

@@ -91,6 +91,9 @@ test('le menu du post-it zone la sélection et celui du zoom choisit un niveau p
   await expect(level(page, '75 %')).toBeFocused();
   await level(page, '100 % · Taille réelle').click();
   await expect(zoom(page)).toHaveText('100%');
+  await expect.poll(() => latestView().zoom).toBe(1);
+  expect(latestView().x).toBeCloseTo(fitted.x, 3);
+  expect(latestView().y).toBeCloseTo(fitted.y, 3);
   expect(await scene(page, boardId)).toEqual(before);
 });
 

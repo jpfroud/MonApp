@@ -31,6 +31,9 @@ export function threadMessages({ root, replies }: CommentThread) {
   return [root, ...replies].filter(comment => !comment.deletedAt);
 }
 
+/** Un fil dont tout est supprimé se lit encore depuis un lien, mais ne prend plus de réponse. */
+export const canAnswer = (thread: CommentThread) => threadMessages(thread).length > 0;
+
 export function commentPlace(comment: Pick<Comment, 'objectId' | 'position'>): CommentPlace | undefined {
   if (comment.position) return { position: comment.position };
   return comment.objectId ? { objectId: comment.objectId } : undefined;

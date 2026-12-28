@@ -2,7 +2,7 @@ import { encodeCanvas } from './encode-canvas.ts';
 import { animatedGif } from './images/gif.ts';
 import { isPhotoType, isVectorType, localImageType, sizedVector, vectorSourceLimit } from './image-formats.ts';
 import type { BoardObject, Point } from './model';
-import { decodeVector, isWholeImage } from './images/whole-image.ts';
+import { decodeVector, isWholeImage, sameWith } from './images/whole-image.ts';
 import { t } from './i18n/text.ts';
 
 /** Par image. */
@@ -49,7 +49,8 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
   }
   if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error(t('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.'));
   const vector = isVectorType(type) ? sizedVector(decodeVector(new Uint8Array(await file.arrayBuffer())), vectorDimensionLimit) : undefined;
-  const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
+  const whole = vector ? true : isWholeImage(new Uint8Array(await file.arrayBuffer()));
+  const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : typeof whole === 'boolean' ? file : new Blob([whole[0]], { type }));
   const image = new Image();
   image.src = source;
   try {
@@ -59,7 +60,7 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
       throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
     }
     // Un navigateur montre sans rien dire la moitié reçue d’une photo.
-    if (!vector && !isWholeImage(new Uint8Array(await file.arrayBuffer()))) throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
+    if (!(typeof whole === 'boolean' ? whole : await sameWith(image, whole.slice(1)))) throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
     const nativeWidth = vector?.width ?? image.naturalWidth;
     const nativeHeight = vector?.height ?? image.naturalHeight;
     if (!nativeWidth || !nativeHeight) throw new Error(t('Image vide.'));

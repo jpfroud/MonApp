@@ -89,7 +89,7 @@ await bench({ first: image, out, names: ['Camille Martin', 'Ana Stone'], secure:
   check('mode privé : Ana ne lit pas Camille', !(await ana.locator('body').innerText()).includes('Secret de Camille') && !JSON.stringify((await call(people[1], 'GET', path)).body).includes('Secret de Camille'));
   await shot(camille, '06-prive-fr');
   await english(ana, '06-prive-en');
-  await button(camille, 'Tout révéler').first().click();
+  await button(camille, 'Terminer').first().click();
   const confirm = camille.getByRole('dialog');
   if (await confirm.count()) await confirm.getByRole('button').filter({ hasText: /Révéler/u }).last().click();
   await wait('mode privé révélé', async () => JSON.stringify((await call(people[1], 'GET', path)).body).includes('Secret de Camille'));

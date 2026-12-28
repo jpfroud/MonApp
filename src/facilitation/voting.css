@@ -55,8 +55,12 @@
 .board-app:not(.is-presenting):has(.voting-band) .side-panel-column { top: 124px; }
 .is-presenting .voting-band { top: 0; padding-top: max(6px, env(safe-area-inset-top, 0px)); }
 
+/* Un texte privé à reprendre laisse sa place au vote. */
+.voting-band ~ .private-bar { top: 130px; }
 @media (max-width: 1240px) {
-  .board-app:not(.is-presenting) .workshop-live-timer ~ .voting-bar { top: 116px; }
+  /* Chez un visiteur, le minuteur est rangé dans le tableau, pas à côté de la bande. */
+  .board-app:not(.is-presenting):has(.workshop-live-timer) .voting-bar { top: 116px; }
+  .board-app:not(.is-presenting):has(.workshop-live-timer) .voting-band ~ .private-bar { top: 176px; }
 }
 @media (max-width: 640px) {
   .voting-bar { width: calc(100% - 24px); padding: 8px 8px 8px 12px; }
@@ -120,15 +124,16 @@
 .voting-results__body { display: grid; min-height: 0; flex: 1; grid-template-columns: 280px minmax(0, 1fr); }
 .voting-results nav { overflow-y: auto; padding: 12px; border-right: 1px solid #ffffff24; }
 .voting-results nav ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.voting-results nav button { display: grid; width: 100%; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.voting-results nav button:hover { background: #ffffff1f; }
-.voting-results nav button[aria-current] { background: var(--accent-surface); color: var(--accent-strong); }
+.voting-results nav li button { display: grid; width: 100%; gap: 2px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.voting-results nav li button:hover { background: #ffffff1f; }
+.voting-results nav li button[aria-current] { background: var(--accent-surface); color: var(--accent-strong); }
 .voting-results nav strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voting-results nav span, .voting-results__heading p { color: #c9d7df; font-size: 13px; }
-.voting-results nav button[aria-current] span { color: inherit; }
+.voting-results nav li button[aria-current] span { color: inherit; }
 .voting-results section { overflow-y: auto; padding: 24px clamp(16px, 4vw, 56px) 48px; }
 .voting-results__heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .voting-results__heading p { margin-top: 4px; }
+.voting-results__confirm > p { flex: 1 0 100%; font-size: 13px; font-weight: 650; }
 .voting-results__actions, .voting-results__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .voting-results .button { display: inline-flex; min-height: 40px; align-items: center; gap: 7px; }
 .voting-results table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -157,7 +162,7 @@ button.voting-results__object:hover { text-decoration: underline; }
   .voting-results__picture img { object-position: left; }
   .voting-results th { vertical-align: bottom; }
   .voting-results nav ul { grid-auto-flow: column; grid-auto-columns: minmax(150px, max-content); justify-content: start; overflow-x: auto; }
-  .voting-results nav button { max-width: 220px; }
+  .voting-results nav li button { max-width: 220px; }
   .voting-results section { padding-top: 16px; }
   .voting-results :is(th, td) { padding-inline: 6px; }
   .voting-results th:nth-child(4) { white-space: normal; }

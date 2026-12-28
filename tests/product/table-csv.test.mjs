@@ -73,6 +73,8 @@ test('un point-virgule l’emporte sur la virgule d’un nombre ou d’un nom', 
   assert.deepEqual(parseTableCsv('Paris;2,5\nLyon;3,1\nNice;4,7'), [['Paris', '2,5'], ['Lyon', '3,1'], ['Nice', '4,7']]);
   assert.deepEqual(parseTableCsv('Nom, prénom;Montant\nDupont, Jean;12'), [['Nom, prénom', 'Montant'], ['Dupont, Jean', '12']]);
   assert.deepEqual(parseTableCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+  // Sans ligne de titres, un point-virgule par ligne ne l’emporte pas sur de vraies virgules de séparation.
+  assert.deepEqual(parseTableCsv('1,Ana,rouge;bleu\n2,Bob,vert;noir'), [['1', 'Ana', 'rouge;bleu'], ['2', 'Bob', 'vert;noir']]);
 });
 
 test('an imported table is born tall enough for its longest cell', async () => {

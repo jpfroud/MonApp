@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { cleanVisitorName, visitorName, visitorNameLimit, VisitorAvatar, type VisitorIdentity } from './identity';
-import type { VisitorVisit } from './use-visitor-visit';
+import type { VisitClosure, VisitorVisit } from './use-visitor-visit';
 import { t } from '../i18n/text.ts';
 import { LanguageMenu } from '../i18n/LanguageChoice';
 import { rich } from '../i18n/rich';
@@ -12,9 +12,17 @@ function Card({ children }: { children: ReactNode }) {
   </div></main>;
 }
 
+const closures: Record<VisitClosure, string> = {
+  left: t('Vous avez fermé cette visite. Rouvrez le lien reçu pour revenir au tableau.'),
+  expired: t('Votre visite est arrivée à son terme. Rouvrez le lien reçu : s’il est encore ouvert, vous reviendrez au tableau.'),
+  replaced: t('Un autre lien visiteur a été ouvert dans ce navigateur, qui n’en garde qu’un à la fois. Rouvrez celui-ci pour y revenir.'),
+  refused: t('Votre accès a été fermé : le lien a pu être retiré, ou sa phrase secrète changée. Rouvrez le lien reçu pour réessayer.'),
+  invalid: t('Ce lien a expiré ou a été retiré.'),
+};
+
 /** Entrée sans compte : un nom si l’on veut, la phrase secrète si le lien en demande une. */
 export default function VisitorEntry({ visit, signIn, account, identity, rename, keepLink, children }: {
-  visit: Pick<VisitorVisit, 'token' | 'state' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
+  visit: Pick<VisitorVisit, 'token' | 'state' | 'closure' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
   /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
   signIn: string;
   /** Compte ouvert dans ce navigateur, sans accès au tableau. */
@@ -26,7 +34,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
   /** Textes que la visite n’a pas pu enregistrer. */
   children?: ReactNode;
 }) {
-  const { token, state, busy, failure, needsPassphrase } = visit;
+  const { token, state, closure, busy, failure, needsPassphrase } = visit;
   const [name, setName] = useState(identity.name);
   const passphraseField = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -73,7 +81,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
     <LanguageMenu keep={() => keepLink(cleanVisitorName(name))}/>
   </Card>;
   return <Card>
-    {state === 'closed' ? <><h1>{t('Visite indisponible')}</h1><p>{t('Ce lien a expiré ou a été retiré.')}</p></>
+    {state === 'closed' ? <><h1>{closure === 'left' ? t('Visite terminée') : t('Visite indisponible')}</h1><p role={closure === 'left' ? 'status' : 'alert'}>{closures[closure]}</p></>
       : <><h1>{t('Ouverture du tableau')}</h1>{state === 'retry'
         ? <button type="button" className="button button-secondary" onClick={visit.retry}>{t('Réessayer')}</button>
         : <p role="status">{t('Chargement de la visite…')}</p>}</>}

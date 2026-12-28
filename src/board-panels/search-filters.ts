@@ -219,19 +219,19 @@ export function catalogueChoices<T extends Choice>(choices: readonly T[], query:
   return index < catalogueLimit ? found.slice(0, catalogueLimit) : [...found.slice(0, catalogueLimit - 1), found[index]];
 }
 
-export type TextQuery = { pattern: RegExp | null; folded: string };
+export type TextQuery = { pattern: RegExp | null; folded: string; exact: boolean };
 
 /** `exact` cherche le texte tel qu’il sera remplacé ; sinon la recherche ignore les accents et lit aussi les noms et les étiquettes. */
 export function textQuery({ text, matchCase, wholeWord }: BoardSearch, exact: boolean): TextQuery {
   const query = text.trim();
-  return exact || matchCase || wholeWord ? { pattern: textSearchPattern(query, matchCase, wholeWord), folded: '' }
-    : { pattern: null, folded: foldSearch(query) };
+  return exact || matchCase || wholeWord ? { pattern: textSearchPattern(query, matchCase, wholeWord), folded: '', exact }
+    : { pattern: null, folded: foldSearch(query), exact };
 }
 
 function readText(object: BoardObject, type: string) {
   const text = object.type === 'document' ? boardDocumentPreview(object).text : object.type === 'chart' ? chartSearchText(object)
     : object.type === 'table' ? parseTableText(object.text).flat().join('\n') : object.text ?? '';
-  return foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`);
+  return foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${object.mindMapBranchLabel?.text ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`);
 }
 
 // Un objet modifié est un nouvel objet : d’une lettre tapée à l’autre, le texte déjà lu reste valable.
@@ -244,7 +244,7 @@ function readableText(object: BoardObject, describe: (object: BoardObject) => st
 }
 
 /** Tant que les auteurs ne sont pas lus, un auteur choisi n’écarte rien. */
-export function findObjects(scene: SearchScene, { kind, colorPart, color, tag, editor: chosen }: BoardSearch, { pattern, folded }: TextQuery,
+export function findObjects(scene: SearchScene, { kind, colorPart, color, tag, editor: chosen }: BoardSearch, { pattern, folded, exact }: TextQuery,
   editors: ReadonlyMap<string, ObjectEditor> | undefined, describe: (object: BoardObject) => string): readonly BoardObject[] {
   const tagKey = tag && stickyTagKey(tag);
   const editor = editors && chosen;
@@ -256,7 +256,7 @@ export function findObjects(scene: SearchScene, { kind, colorPart, color, tag, e
     if (tagKey && !object.tags?.some(label => stickyTagKey(label) === tagKey)) return false;
     if (color && !scene.colors(object, colorPart).includes(color)) return false;
     if (editor && editors?.get(object.id)?.key !== editor.key) return false;
-    if (pattern) return matchesObjectText(object, pattern);
+    if (pattern) return matchesObjectText(object, pattern, exact);
     return !folded || (unavailable ? readText(object, '') : readableText(object, describe)).includes(folded);
   });
 }

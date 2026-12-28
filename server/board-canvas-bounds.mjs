@@ -83,9 +83,9 @@ export function createBoardCanvasBounds(db, { transaction, requireBoard, require
 
   return {
     read,
-    copy(sourceId, targetId) {
+    copying(sourceId) {
       const { bounds } = read(sourceId);
-      if (bounds) write(targetId, 1, bounds);
+      return targetId => bounds && write(targetId, 1, bounds);
     },
     get(boardId, userId, principal) {
       return transaction(() => {

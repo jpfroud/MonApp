@@ -1,4 +1,5 @@
 {
+  "Déplacez avec les flèches, plus vite avec Maj.": "Move with the arrow keys, faster with Shift.",
   " Gardés, ils se posent sous le tableau.": " If kept, they go below the table.",
   " Gardés, ils se posent à droite du tableau.": " If kept, they go to the right of the table.",
   " Les autres objets sélectionnés ne sont supprimés qu’avec le contenu.": " The other selected objects are only deleted along with the content.",
@@ -18,8 +19,8 @@
   "Accès et collaboration": "Access and collaboration",
   "Actions": "Actions",
   "Actions (Ctrl+/)": "Actions (Ctrl+/)",
-  "Actions du post-it verrouillé": "Actions for the locked sticky note",
   "Actions de la sélection": "Selection actions",
+  "Actions du post-it verrouillé": "Actions for the locked sticky note",
   "Activité de l’objet": "Object activity",
   "Activités": "Activities",
   "Activité{unreadLabel}": "Activity{unreadLabel}",
@@ -451,6 +452,7 @@
   "L’import Word n’a pas pu être chargé. Rechargez le tableau pour réessayer.": "Word import couldn’t be loaded. Reload the board to try again.",
   "L’import d’organigramme n’a pas pu être chargé. Rechargez le tableau pour réessayer.": "Org chart import couldn’t be loaded. Reload the board to try again.",
   "L’insertion Draw.io n’a pas pu être chargée. Rechargez le tableau pour réessayer.": "Draw.io insertion couldn’t be loaded. Reload the board to try again.",
+  "L’objet a aussi quitté le plan de présentation, avec sa consigne. Annuler rend l’objet, pas son étape.": "The object also left the presentation outline, along with its instruction. Undo brings back the object, not its step.",
   "L’éditeur de code n’a pas pu être chargé.": "The code editor couldn’t be loaded.",
   "L’éditeur de document n’a pas pu être chargé.": "The document editor couldn’t be loaded.",
   "L’éditeur de graphique n’a pas pu être chargé.": "The chart editor couldn’t be loaded.",
@@ -557,7 +559,6 @@
   "Processus": "Process",
   "Processus BPMN": "BPMN process",
   "Projection en pause.": "Presentation paused.",
-  "Présentation interrompue. Quittez-la pour revoir le tableau.": "Presentation interrupted. Leave it to see the board again.",
   "Proposer le pilotage": "Offer control",
   "Proposer à {name} de me suivre": "Ask {name} to follow me",
   "Propriétaire · vous animez": "Owner · you’re facilitating",
@@ -572,6 +573,7 @@
     "other": "Present: {total} people"
   },
   "Présentation de {name}": "{name}’s presentation",
+  "Présentation interrompue. Quittez-la pour revoir le tableau.": "Presentation interrupted. Leave it to see the board again.",
   "Présenter": "Present",
   "Prévisualiser le prototype": "Preview the prototype",
   "Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.": "Publishing canceled. If the template still appears, remove it in Templates.",
@@ -732,6 +734,10 @@
   "Un contenu d’un autre tableau, tenu à jour": "Content from another board, kept up to date",
   "Un post-it par cellule": "One sticky note per cell",
   "Un post-it par ligne": "One sticky note per line",
+  "Un post-it révélé. | {count} post-it révélés.": {
+    "one": "One sticky note revealed.",
+    "other": "{count} sticky notes revealed."
+  },
   "Un tableau à remplir": "A board to fill",
   "Un texte long, mis en page": "A long text with page layout",
   "Un vote est déjà en cours sur ce tableau.": "A voting session is already running on this board.",
@@ -740,10 +746,6 @@
   "Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.": "A grid area can’t contain another one. Move this area out before changing its layout.",
   "Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.": "A grid area can’t contain another one. Move out the area that holds a grid before changing the layout.",
   "Une ligne par post-it": "One line per sticky note",
-  "Un post-it révélé. | {count} post-it révélés.": {
-    "one": "One sticky note revealed.",
-    "other": "{count} sticky notes revealed."
-  },
   "Une personne": "Someone",
   "Une tâche avec responsable, statut et échéance": "A task with an assignee, a status and a due date",
   "Utilisateur": "User",

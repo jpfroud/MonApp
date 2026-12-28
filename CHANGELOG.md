@@ -71,6 +71,19 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
 - **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
 
+**Téléphone, clavier et affichage**
+
+- **Pincer à deux doigts** sur une carte, une note privée, une cellule, un commentaire ou un recadrage agrandit le tableau, au lieu de déplacer ou de modifier l’objet. Pendant qu’on écrit, la page ne grossit plus.
+- **Clavier** : après un bouton qui s’éteint ou disparaît, on reste au même endroit au lieu de repartir du haut de la page. Dans ce cas, `Suppr` attend votre geste suivant.
+- **Volets** : Commentaires et Question à choix prennent le clavier quand on les ouvre avec lui. Échap ferme aussi le Journal d’activité, la Discussion et la Question à choix.
+- **Clavier suisse ou allemand** : `Ctrl+-` réduit de nouveau la page au lieu d’ouvrir « Actions ».
+- **Téléphone couché** : la barre d’outils, les panneaux d’outils et les réglages restent entiers et défilent.
+- **Stylet** : il déplace un objet même paume posée, et son bouton ouvre le menu.
+- **Au doigt** : les champs des fenêtres et des volets s’écrivent en plus grand.
+- **Contraste élevé et fonds foncés** : les couleurs, l’outil choisi et les numéros de ligne se voient.
+- **Tableau dynamique** : le « + » ne passe plus par-dessus une liste ouverte, et le tableau blanc ne glisse plus quand on parcourt les colonnes au clavier.
+- **Consigne de la carte mentale** : visible sur ordinateur.
+
 **Exports, fichiers reçus et versions**
 
 - **Fond d’un texte** : gardé dans l’export JSON, dans une version enregistrée, dans le tableau créé depuis elle et dans ce que vous y récupérez. Les versions déjà enregistrées ne l’ont pas. Une version plus ancienne de Canevif refuse un fichier JSON qui contient de tels fonds, sans rien créer.
@@ -100,6 +113,31 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
 - **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
 
+**Commentaires, partage et recherche**
+
+- **« Partager mon curseur »** décoché le reste, après un rechargement et dans tous vos onglets du même navigateur.
+- **Long fil** : la réponse d’une autre personne ne vous ramène plus en bas. Les réponses ont le même ordre pour tous, et « Non lu » suit entre vos onglets.
+- **Fil résolu** : une réponse écrite après sa résolution s’y signale « Non lu ».
+- **Mentionner souvent la même personne** : au-delà de dix fois en dix minutes, le commentaire part quand même, sans nouvel avis pour elle.
+- **« Activité »** reste dépliée quand elle s’actualise.
+- **Suivre au doigt** : toucher un avatar ouvre son menu, la vue ne saute plus. « Rassembler » marche juste après « Demander à être suivi ».
+- **Recherche** : « l'école » trouve « l’école », « coeur » trouve « cœur », et les espaces insécables ne gênent plus. Les descriptions, étiquettes et libellés de branche se trouvent dans tous les modes.
+- **« Tout afficher »** montre un contenu très étendu et les étapes masquées. **100 %** garde le centre de votre vue. `Ctrl` et la molette sur une barre agrandissent le tableau, pas la page.
+- **Onglet du navigateur** : il porte le nom du tableau ou de la page.
+- **Lien d’invitation** : l’ouvrir vous-même pour l’essayer ne le détruit plus, si le tableau est à vous ou si vous administrez l’espace.
+- **Espace ou salon** : réessayer après une réponse perdue n’en crée plus un second.
+- **Créer un compte** : l’adresse déjà tapée reste. Le menu d’un tableau défile dans une fenêtre basse.
+
+**Présenter, voter et animer**
+
+- **Présentation** : une coupure brève ne l’arrête plus pour tout le monde, la place attend trente secondes. Échap ferme d’abord les notes. Sa fin se dit aux membres, et chacun retrouve sa vue d’avant. Qui ne l’a pas rejointe range et supprime de nouveau dans les zones. La bande d’un vote ne cache plus le titre présenté.
+- **Vote** : une voix posée sur un objet masqué ensuite se reprend. Un texte privé à reprendre ne cache plus le vote suivant. Le réglage en cours reste si le rôle d’animation est retiré. Le texte d’une étape masquée ou d’une copie liée n’apparaît jamais dans les résultats, même une fois l’objet supprimé.
+- **Activités** : les choix d’un sondage à plusieurs réponses se lisent, et les longues réponses posées en grille ne sont plus coupées.
+- **Minuteur** : il continue pendant une coupure, et changer le son n’efface plus « Temps écoulé ».
+- **Mode privé** : un collage trop long dit ce qui a été coupé. Supprimer une note depuis un autre onglet, ou révéler pendant une saisie, rend le texte commencé. Un tracé interrompu par un droit retiré se dit.
+- **Liens visiteurs** : prolonger un lien prolonge les visites ouvertes, sept jours au plus après sa création. Une visite fermée dit pourquoi. Le minuteur ne passe plus sous la bande du vote.
+- **`H` maintenu** donne le laser même depuis un bouton de la barre.
+
 ### Amélioré
 
 - **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
@@ -108,6 +146,13 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Pour qui anime** : `Ctrl+Maj+clic` sur un objet verrouillé permet de le déplacer, et `Ctrl+X` le coupe. Les autres restent devant le verrou.
 - **Post-it dessiné** : sa barre ouvre le croquis, avec le crayon et la gomme.
 - **Plan de présentation** : une étape se glisse à la souris par toute sa ligne ou sa tuile.
+
+### Changé
+
+- **Activité ouverte** : un bandeau « Répondre » l’annonce à chacun.
+- **Mode privé** : « Tout révéler » devient « Terminer », à droite, comme pour un vote. Qui le lance en lit aussi l’explication.
+- **Vote** : les types d’objets se choisissent aussi pour une sélection ou une partie du tableau. Supprimer un vote demande une confirmation claire.
+- **Présentation** : le plein écran revient dans la barre.
 
 ## 1.0.4 · 28 décembre 2026
 

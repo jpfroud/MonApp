@@ -77,6 +77,6 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
 
   return <>
     {box && <PlacementPreview surface={surface} box={box} {...drag.silhouette(box)}/>}
-    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>{t('Cliquez sur le tableau · Échap pour annuler')}</span></div>, surface)}
+    {createPortal(<div className="board-lens" role="status" data-armed>{label}<span>{t('Cliquez sur le tableau · Échap pour annuler')}</span></div>, surface.closest('.work-area')?.querySelector('.board-banners') ?? surface)}
   </>;
 }
