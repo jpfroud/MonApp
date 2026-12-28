@@ -1,14 +1,14 @@
 // Le même compte ouvre deux fois un tableau, hors connexion : rien de ce qui s’y écrit ne se perd ni ne se double.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 const field = page => page.locator('.canevif-canvas__editor');
 
 /** Deux pages du même navigateur devant les mêmes notes. Le réseau du direct se coupe et revient page par page. */
-async function twoTabs(page, objects) {
+async function twoTabs(page, objects, owner = page) {
   const lines = new Map();
   async function line(view) {
     const state = { down: false, live: undefined };
@@ -21,16 +21,18 @@ async function twoTabs(page, objects) {
     return view;
   }
   await line(page);
-  await registerByApi(page, 'Anne Onglets');
-  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Deux onglets', objects } })).json();
-  await openAtStartView(page, id);
+  const email = await registerByApi(page, 'Anne Onglets');
+  if (owner !== page) await registerByApi(owner, 'Olga Propriétaire');
+  const { board: { id } } = await (await owner.request.post('/api/boards/import', { data: { name: 'Deux onglets', objects } })).json();
+  if (owner !== page) await grantByApi(owner, id, email, 'editor');
+  await openAtStartView(page, id, undefined, owner);
   const other = await line(await page.context().newPage());
-  await openAtStartView(other, id, undefined, page);
+  await openAtStartView(other, id, undefined, owner);
   const at = async (view, x, y) => {
     const box = await view.getByTestId('board-canvas').boundingBox();
     return [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
   };
-  return { other, id, line,
+  return { other, id, email,
     texts: async () => (await (await page.context().request.get(`/api/boards/${id}`)).json()).objects.map(({ text }) => text).sort(),
     async cut(view) {
       lines.get(view).down = true;
@@ -81,4 +83,75 @@ for (const online of [false, true]) test(`le texte d’un onglet fermé hors con
   await page.waitForTimeout(500);
   f.restore(page);
   await expect.poll(f.texts, { timeout: 20_000 }).toEqual(['Droite ailleurs', 'Gauche ici']);
+});
+
+const times = (text, word) => text.split(word).length - 1;
+/** Ferme les deux onglets, puis rouvre le tableau en ligne. */
+async function reopen(f, page) {
+  const later = await page.context().newPage();
+  await page.close();
+  await f.other.close();
+  await later.goto(`/?board=${f.id}`);
+  await expect(later.locator('#connection-status')).toContainText('En direct');
+  return later;
+}
+
+for (const [name, order, someoneElse] of [
+  ['deux écritures de suite dans le second onglet', ['A1', 'B1', 'B2', 'A2']],
+  ['les deux onglets refusés, après le changement de quelqu’un d’autre', ['A1', 'B1', 'A2', 'B2'], ' C'],
+  ['les deux suites entières l’une après l’autre, refusées aussi', ['A1', 'A2', 'B1'], ' C'],
+]) test(`deux onglets hors connexion, ${name} : tous les mots restent, une seule fois`, async ({ page }) => {
+  const base = note(0, 'Base');
+  const f = await twoTabs(page, [base]);
+  await f.cut(page);
+  await f.cut(f.other);
+  for (const word of order) await f.add(word[0] === 'A' ? page : f.other, ` ${word}`);
+  if (someoneElse) {
+    const third = await page.context().newPage();
+    await third.goto('/');
+    await writeAs(third, f.id, { kind: 'update', objectId: base.id, patch: { text: `Base${someoneElse}` }, expectedText: 'Base' });
+    await third.close();
+  }
+  const later = await reopen(f, page);
+  const words = [...order, ...someoneElse ? [someoneElse.trim()] : []];
+  await expect.poll(async () => { const [text] = await f.texts(); return words.map(word => times(text, word)); }, { timeout: 20_000 }).toEqual(words.map(() => 1));
+  await expect(later.getByRole('dialog', { name: /^Textes? non ajoutés?$/u })).toHaveCount(0);
+});
+
+test('le même mot tapé d’abord dans les deux onglets ne se double pas avec ce qui le suit', async ({ page }) => {
+  const f = await twoTabs(page, [note(0, 'Base')]);
+  await f.cut(page);
+  await f.cut(f.other);
+  await f.add(f.other, ' ok');
+  await f.add(page, ' ok');
+  await f.add(page, ' suite');
+  const later = await reopen(f, page);
+  await expect.poll(async () => (await f.texts())[0], { timeout: 15_000 }).toContain('suite');
+  await later.waitForTimeout(1500);
+  expect((await f.texts())[0]).toBe('Base ok suite');
+});
+
+for (const closed of [true, false]) test(`droit d’écrire retiré ${closed ? 'pages fermées' : 'page ouverte'} : les deux textes écrits hors connexion reviennent`, async ({ page, browser }) => {
+  const context = await browser.newContext();
+  try {
+    const owner = await context.newPage();
+    const f = await twoTabs(page, [note(0, 'Base')], owner);
+    await f.cut(page);
+    await f.cut(f.other);
+    await f.add(page, ' A1');
+    await f.add(f.other, ' B1');
+    let later = page;
+    if (!closed) {
+      // L’onglet resté ouvert, encore hors connexion, reprend la file de l’autre.
+      await f.other.close();
+      await page.waitForTimeout(800);
+    }
+    await grantByApi(owner, f.id, f.email, 'viewer');
+    if (closed) later = await reopen({ ...f }, page);
+    else f.restore(page);
+    const dialog = later.getByRole('dialog', { name: /^Textes? non ajoutés?$/u });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const back = await dialog.locator('textarea').evaluateAll(fields => fields.map(({ value }) => value).join('\n'));
+    expect(['A1', 'B1'].map(word => times(back, word)), back).toEqual([1, 1]);
+  } finally { await context.close(); }
 });

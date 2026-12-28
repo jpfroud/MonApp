@@ -111,7 +111,7 @@ import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, en
 import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
-import { textChain } from './typing/text-chain';
+import { joinChains, textChain, textChains } from './typing/text-chain';
 import { withoutZoneContents, withZoneContents } from './zone-carry';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
@@ -3243,7 +3243,7 @@ const withReplayed = (history: HistoryEntry[], entry: HistoryEntry, direction: '
   (direction === 'undo' ? [...history, entry] : [...history, entry].sort(historyRank)).slice(-50);
 
 /** `apart` : écritures refusées qui attendent, elles aussi, que les autres aient leur réponse. */
-function objectSettled(state: SyncState, objectId: string, apart?: ReadonlySet<string>) {
+function objectSettled(state: SyncState, objectId: string, apart?: { has(id: string): boolean }) {
   const busy = () => [...state.pendingByObject.get(objectId)?.keys() ?? []].some(id => !apart?.has(id)) || Boolean(state.richTextWrite || state.richCellWrite);
   if (!busy()) return Promise.resolve(true);
   return new Promise<boolean>(resolve => {
@@ -4455,7 +4455,8 @@ const lostChangesNotice = t('Certaines modifications n’ont pas été enregistr
  */
 function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: readonly Pick<DraftEntry, 'operations'>[]) {
   let silent = false;
-  const texts = new Map<string, { type?: BoardObject['type']; before: string; text: string }>();
+  // Un texte par suite d’écritures : deux onglets fermés sur la même note ont chacun le leur.
+  const texts: { id: string; type?: BoardObject['type']; before: string; text: string }[] = [];
   for (const operation of entries.flatMap(({ operations }) => operations)) {
     const id = operationObjectId(operation);
     if (operation.kind === 'delete') {
@@ -4470,10 +4471,12 @@ function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: reado
     // Un objet supprimé depuis ne dit plus son type : son contenu codé le dit encore.
     const type = operation.kind === 'create' ? operation.object.type : objects.get(id)?.type
       ?? (['table', 'chart', 'document'] as const).find(name => prefixOf(name, text));
-    const before = texts.get(id)?.before ?? (operation.kind === 'update' && operation.expectedText || '');
-    texts.set(id, { type, before, text });
+    const expected = operation.kind === 'update' ? operation.expectedText : undefined;
+    const previous = texts.filter(entry => entry.id === id && (expected === undefined || entry.text === expected)).at(-1);
+    if (previous) Object.assign(previous, { type, text });
+    else texts.push({ id, type, before: expected ?? '', text });
   }
-  const readable = [...texts].flatMap(([id, { type, before, text }]) => {
+  const readable = texts.flatMap(({ id, type, before, text }) => {
     if (text === objects.get(id)?.text) return [];
     const written = type === 'document' ? decodeBoardDocument(text) : undefined;
     const words = written ? boardDocumentText(written) : type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
@@ -4496,10 +4499,12 @@ function alreadyWritten(objects: ReadonlyMap<string, BoardObject>, operation: Bo
 
 /** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
 function unsavedTexts(state: SyncState) {
-  const texts = new Map<string, string>();
+  const typed = new Map<string, Extract<BoardOperation, { kind: 'update' }>[]>();
   for (const operation of state.pending.values()) {
-    if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
+    if (operation.kind === 'update' && returnsTypedText(state, operation)) typed.set(operation.objectId, [...typed.get(operation.objectId) ?? [], operation]);
   }
+  // Repris de deux onglets, un objet porte deux suites d’écritures : le dernier texte de chacune revient.
+  const texts = new Map([...typed].map(([id, writes]) => [id, new Set(textChains(writes).map(chain => chain.at(-1)!.patch.text ?? ''))]));
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
   // Un champ que la même page a réécrit ensuite se juge sur sa dernière valeur.
   const rewritten = new Map<string, Set<string>>();
@@ -4526,7 +4531,7 @@ function unsavedTexts(state: SyncState) {
   // Une place, une couleur, un trait, une image, une suppression : rien à rendre en mots, mais leur perte se dit.
   const told = new Set(others);
   const wordless = waiting.some(operation => !told.has(operation) && !(operation.kind === 'update' && returnsTypedText(state, operation)));
-  return { silent: silent || wordless, texts: [...[...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []), ...written] };
+  return { silent: silent || wordless, texts: [...[...texts].flatMap(([id, last]) => [...last].filter(text => text.trim() && text !== state.objects.get(id)?.text)), ...written] };
 }
 
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
@@ -8775,7 +8780,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const removeRest = useRef<(ids: readonly string[]) => void>(() => {});
   const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
   const textsToRevise = useRef<TextRefusal[]>([]);
-  const waitingRevisions = useRef(new Set<string>());
+  /** Textes refusés qui attendent que toutes les écritures reprises du même objet aient leur réponse, et celles qui les suivaient. */
+  const revisions = useRef(new Map<string, Map<string, { refused: TextRefusal[0]; followers: string[]; written: boolean }>>());
+  const joinRevisions = useRef<(objectId: string) => void>(() => {});
+  const boardShown = useRef(false);
+  useEffect(() => { boardShown.current = true; return () => { boardShown.current = false; }; }, []);
   const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
@@ -9376,31 +9385,83 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** L’écriture n’est pas encore ouverte, mais va l’être : contenu en cours de lecture, session renouvelée. */
   const editingPauses = !canEdit && editorRole && !accessLost && !loggingOut;
   const editingOpens = editingPauses && !voting.joined;
+  /** Écritures d’un texte simple encore en route sur cet objet, dans l’ordre. */
+  const textWrites = (objectId: string) => Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
+    operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
+    && !sync.batchByOperation.has(operation.id) ? [operation] : []);
+  /** Jusque-là, chaque texte reste dans la file de l’appareil : une page fermée ou une coupure ne le perd pas. */
+  const awaitRevisions = async (objectId: string) => {
+    const refusals = revisions.current.get(objectId);
+    while (refusals && revisions.current.get(objectId) === refusals && boardShown.current) {
+      if (!await objectSettled(sync, objectId, refusals)) continue;
+      joinRevisions.current(objectId);
+      return;
+    }
+  };
+  joinRevisions.current = objectId => {
+    // L’écriture n’est pas encore ouverte : la réunion reprend avec elle.
+    if (editingOpens) return;
+    const refusals = revisions.current.get(objectId);
+    revisions.current.delete(objectId);
+    // Vidée avec les droits du tableau : ces textes sont déjà revenus à leur auteur.
+    const own = [...refusals?.values() ?? []].filter(({ refused }) => sync.pending.has(refused.id));
+    if (!own.length) return;
+    const message = t('Le texte d’un objet a changé entre-temps. Relisez-le avant de réessayer.');
+    const wrote = new Set(own.flatMap(({ refused }) => returnsTypedText(sync, refused) ? [refused.id] : []));
+    const attempts = Math.max(...own.map(({ refused }) => sync.typedTexts.get(refused.id) ?? 0));
+    const steps = new Set(own.flatMap(({ refused }) => sync.textSteps.get(refused.id) ?? []));
+    // Le même texte était déjà enregistré par l’autre onglet, ou la suite de cette écriture a été acceptée : ces mots y sont.
+    const lost = own.filter(({ followers, written }) => !written && followers.every(id => sync.pending.has(id))).map(({ refused }) => refused);
+    for (const { refused } of own) finishPending(sync, refused.id, undefined, message, 'text_changed');
+    if (steps.size) {
+      const kept = (history: HistoryEntry[]) => history.filter(({ order }) => !steps.has(order));
+      setUndoHistory(kept);
+      setRedoHistory(kept);
+      for (const order of steps) commands.refuse(order);
+    }
+    const chains = textChains(lost).filter(chain => chain.some(({ id }) => wrote.has(id)));
+    const confirmed = sync.objects.get(objectId);
+    const mergeable = confirmed !== undefined && !sync.richTextFormats.has(objectId) && holdsPlainText(confirmed) && attempts < textMergeAttempts;
+    const written = () => chains.map(chain => chain.at(-1)!.patch.text ?? '');
+    const joined = mergeable ? joinChains(chains, confirmed.text ?? '') : { text: confirmed?.text ?? '', left: written() };
+    let left = joined.left;
+    if (mergeable && joined.text !== (confirmed.text ?? '')) {
+      const operation = newOperation({ kind: 'update', objectId, patch: { text: joined.text }, expectedText: confirmed.text ?? null });
+      if (enqueueOperations([operation])) {
+        followTypedText(sync, operation.id, attempts + 1);
+        setNotice(t('Les textes écrits hors connexion sur cet objet sont réunis. Relisez-le.'));
+      } else left = written();
+    }
+    for (const text of new Set(left)) if (text.trim()) returnTypedText(text, refusedTextNotice(message, 'text_changed'));
+    refresh();
+  };
   /** Un texte refusé se réunit avec celui qu’une autre personne vient d’enregistrer, ou revient à son auteur. Jamais il ne disparaît. */
   reviseText.current = (refused, message, code) => {
+    const { objectId } = refused;
+    // Reprises d’onglets fermés hors connexion, plusieurs écritures de cet objet attendent leur réponse. Répondre à chaque refus séparément
+    // perdrait ou doublerait des mots : toutes se réunissent en une fois, quand la dernière a la sienne.
+    const pending = [...sync.pendingByObject.get(objectId)?.keys() ?? []];
+    const waiting = revisions.current.get(objectId);
+    if (code === 'text_changed' && !sync.batchByOperation.has(refused.id)
+      && (waiting || pending.some(id => id !== refused.id && sync.recovered.has(id)))) {
+      const followers = textChain(textWrites(objectId), refused).map(({ id }) => id);
+      const refusals = waiting ?? new Map<string, { refused: TextRefusal[0]; followers: string[]; written: boolean }>();
+      refusals.set(refused.id, { refused, followers: followers.slice(followers.indexOf(refused.id) + 1),
+        written: sync.objects.get(objectId)?.text === refused.patch.text });
+      revisions.current.set(objectId, refusals);
+      if (waiting) noticeSettled(sync);
+      else void awaitRevisions(objectId);
+      return;
+    }
     // La réponse à un brouillon repris peut devancer l’ouverture de l’écriture sur cette page : le texte reste en route jusque-là.
     if (editingOpens) {
       textsToRevise.current.push([refused, message, code]);
       return;
     }
-    const { objectId } = refused;
     const typed = returnsTypedText(sync, refused);
     const attempts = sync.typedTexts.get(refused.id) ?? 0;
     // Tout ce que la personne a tapé, ou annulé, sur ce texte se suit : la chaîne entière est reprise, du premier départ au dernier état.
-    const writes = code === 'text_changed' ? textChain(Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
-      operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
-      && !sync.batchByOperation.has(operation.id) ? [operation] : []), refused) : [refused];
-    // Rendue par un autre onglet fermé hors connexion, une écriture de ce texte attend encore sa réponse : la réunion se fait après elle.
-    const own = new Set(writes.map(({ id }) => id));
-    if (code === 'text_changed' && sync.recovered.has(refused.id) && !waitingRevisions.current.has(refused.id)
-      && [...sync.pendingByObject.get(objectId)?.keys() ?? []].some(id => !own.has(id) && !waitingRevisions.current.has(id))) {
-      for (const id of own) waitingRevisions.current.add(id);
-      void objectSettled(sync, objectId, waitingRevisions.current).then(() => {
-        if (sync.pending.has(refused.id)) { reviseText.current(refused, message, code); refresh(); }
-        for (const id of own) waitingRevisions.current.delete(id);
-      });
-      return;
-    }
+    const writes = code === 'text_changed' ? textChain(textWrites(objectId), refused) : [refused];
     const base = writes[0].expectedText;
     const text = writes.at(-1)!.patch.text ?? '';
     const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));
@@ -9437,6 +9498,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const refusals = textsToRevise.current.splice(0);
     for (const refusal of refusals) if (sync.pending.has(refusal[0].id)) reviseText.current(...refusal);
     if (refusals.length) refresh();
+    // Une réunion que l’ouverture de l’écriture avait arrêtée.
+    for (const objectId of revisions.current.keys()) void awaitRevisions(objectId);
     for (const write of cellsToWrite.current.splice(0)) write();
   }, [editingOpens, refresh, sync]);
   recreateOutsideArea.current = operation => {

@@ -1,7 +1,7 @@
 // Les écritures d’un texte se suivent page par page, même quand deux onglets rendent ensemble leurs files.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { textChain } from '../../src/typing/text-chain.ts';
+import { joinChains, textChain, textChains } from '../../src/typing/text-chain.ts';
 
 const write = (id, from, to) => ({ id, kind: 'update', objectId: 'note', patch: { text: to }, expectedText: from });
 const ids = chain => chain.map(({ id }) => id).join();
@@ -20,4 +20,14 @@ test('un seul onglet reste une seule suite, refus au milieu et retour au départ
 test('une écriture seule se reprend seule', () => {
   const lone = write('x', 'Avant', 'Après');
   assert.equal(ids(textChain([], lone)), 'x');
+});
+
+test('toutes les suites se réunissent au texte enregistré ; celle qui se contredit revient', () => {
+  const writes = [write('a1', 'Base', 'Base A1'), write('b1', 'Base', 'Base B1'), write('a2', 'Base A1', 'Base A1 A2')];
+  assert.deepEqual(joinChains(textChains(writes), 'Base C'), { text: 'Base C A1 A2 B1', left: [] });
+  assert.deepEqual(joinChains([[write('x', 'Bonjour à tous', 'Bonsoir à tous')]], 'Salut à tous'), { text: 'Salut à tous', left: ['Bonsoir à tous'] });
+});
+
+test('sans texte attendu, une écriture continue la suite', () => {
+  assert.equal(textChains([write('1', 'Base', 'Mot'), write('2', undefined, 'Autre')]).length, 1);
 });
