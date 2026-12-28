@@ -3143,6 +3143,8 @@ interface SyncState {
   /** Textes mis en forme finis sans liaison : à l’écran, ils remplacent ceux du serveur jusqu’à leur départ. */
   heldTexts: HeldTexts;
   publishedHeldTexts: HeldTexts;
+  /** Objets dont le serveur vient d’accepter la suppression demandée ici : leur texte gardé part avec eux. */
+  ownRemovals: Set<string>;
   textBackgrounds: ReadonlyMap<string, string>;
   publishedTextBackgrounds: ReadonlyMap<string, string>;
   textBackgroundEdits: boolean;
@@ -3851,6 +3853,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
 
   const id = operationObjectId(operation);
   if (operation.kind === 'create' && revision !== undefined) state.createdRevisions.set(id, revision);
+  if (operation.kind === 'delete' && revision !== undefined && state.heldTexts.has(id)) state.ownRemovals.add(id);
   const existing = getProjectedObject(state, id);
   const pending = state.pendingByObject.get(id);
   pending?.delete(opId);
@@ -5643,7 +5646,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     noteDragCopies: false, objectDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
-    richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts,
+    richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats, heldTexts: noHeldTexts, publishedHeldTexts: noHeldTexts, ownRemovals: new Set(),
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
@@ -11909,8 +11912,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Sans liaison, un texte mis en forme se ferme comme un autre : il attend ici, reste à l’écran, et part au retour.
   const keepsHeldTexts = () => !organizationProofDeadline.current;
   const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, keepsHeldTexts));
-  /** Objets dont cette page demande la suppression : leur texte gardé part avec eux si le serveur l’accepte. */
-  const removedHeld = useRef(new Set<string>());
   const heldSubmit = useRef(submitRichText);
   heldSubmit.current = submitRichText;
   const setHeldText = useCallback((id: string, held?: HeldText) => {
@@ -11966,13 +11967,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return 'held';
   };
   const removesObject = useCallback((id: string) => [...sync.pendingByObject.get(id)?.values() ?? []].some(({ kind }) => kind === 'delete'), [sync]);
-  useEffect(() => {
-    for (const id of sync.heldTexts.keys()) {
-      if (removesObject(id)) removedHeld.current.add(id);
-      // « Annuler » l’a rendu : si quelqu’un le supprime ensuite, son texte revient à son auteur.
-      else if (sync.objects.has(id)) removedHeld.current.delete(id);
-    }
-  }, [objects, removesObject, sync]);
   const sendingHeld = useRef(false);
   const sendHeldTexts = useCallback(async () => {
     if (sendingHeld.current) return;
@@ -11983,11 +11977,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!canSendNow()) return;
         if (cursorChatPrivate.current) { giveBackHeldTexts.current(); return; }
         if (!richTextView.current.scope) return;
-        // Une suppression demandée par cette page attend sa réponse : refusée, l’objet revient et son texte part ; acceptée, il s’en va avec lui.
-        for (const id of [...sync.heldTexts.keys()]) {
-          if (removesObject(id)) removedHeld.current.add(id);
-          else if (removedHeld.current.delete(id) && !sync.objects.has(id) && !sync.withdrawn.has(id)) setHeldText(id);
-        }
+        // Une suppression demandée ici attend sa réponse. Acceptée, elle emporte le texte ; refusée, ou devancée par quelqu’un, le texte part ou revient.
+        for (const id of [...sync.heldTexts.keys()]) if (sync.ownRemovals.delete(id) && !sync.objects.has(id) && !sync.withdrawn.has(id)) setHeldText(id);
         // Rendu par « Annuler » mais supprimé par quelqu’un, un objet se recrée d’abord.
         const waiting = [...sync.heldTexts].filter(([id]) => !removesObject(id) && (sync.objects.has(id) || !sync.withdrawn.has(id)));
         const unanswered = sync.richTextAttempt?.op.objectId;
@@ -12012,7 +12003,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           attempts.set(id, tries);
           if (saved === false && !canSendNow()) return;
           // Un serveur chargé peut refuser un moment : les essais s’espacent.
-          if (tries < 8 && saved === false) await new Promise(resolve => { window.setTimeout(resolve, 500 * tries); });
+          if (tries < 8 && saved === false && !sync.objects.get(id)?.locked) await new Promise(resolve => { window.setTimeout(resolve, 500 * tries); });
           // Le texte est arrivé par une autre voie : reste sa mise en forme.
           else if (tries < 4 && confirmed.text === latest.after.text) setHeldText(id, { before: confirmed, after: latest.after });
           else giveBackHeldText(id, saved === false ? 'unable' : 'object');

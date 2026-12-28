@@ -62,3 +62,24 @@ Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et pro
 - La recherche dans un PDF ne trouve pas l’arabe ni l’hébreu : la police du texte invisible ne les connaît pas. L’image est juste.
 - Une étape de texte gardée sans liaison entre dans l’historique à son départ : avant, Ctrl+Z vise le geste précédent.
 - PowerPoint et Visio n’ont pas été ouverts dans les vrais logiciels.
+- **Tableau protégé par une organisation (SSO), preuve d’identité expirée pendant la coupure** : un texte pas encore enregistré est perdu. Le tableau et la saisie se cachent alors exprès ; l’écran dit maintenant qu’un texte n’a pas été enregistré, sans le montrer. **À trancher par le propriétaire** : le montrer à copier sur cet écran, ou garder cette règle.
+- Accès retiré alors que la page est fermée : le texte gardé reste chiffré sur l’appareil jusqu’à quatorze jours, ou jusqu’à une déconnexion.
+
+## Relectures
+
+Deux agents neufs, en lecture seule.
+
+- **Première**, sur tout le lot : un bloquant (droit retiré pendant la coupure : texte jamais rendu, page impossible à quitter), six importants, quatre mineurs. Tous corrigés.
+- **Seconde**, sur ces corrections : un bloquant (SSO, ci-dessus : seul le silence est corrigé), quatre importants et sept mineurs. Corrigés, sauf l’accès retiré page fermée (ci-dessus). **Ces dernières corrections n’ont pas été relues.**
+
+L’essai « suppression annulée » a trouvé une vraie perte dans la première version de ces corrections : ma suppression, refusée parce qu’un collègue avait déjà supprimé l’objet, passait pour acceptée. Corrigé ; neuf passages sur neuf sous WebKit gardent le texte.
+
+Les essais du droit retiré, de la page fermée, de la suppression refusée, de la suite d’un texte gardé, de la réponse perdue et du nœud de carte mentale sont rouges sans leur correctif. Celui du post-it créé sans liaison puis page rouverte reste vert sans lui : il vise une course. **Sans essai** : manche privée qui finit pendant un collage retenu.
+
+## Contrôles
+
+- Chromium, 226 fichiers de parcours, avant les corrections de relecture : 1 377 verts. Rouges expliqués : essais nouveaux joués sur l’ancien code, un essai adapté (`board-rich-text-confirmation` : l’envoi repart maintenant seul), et deux fichiers de la branche.
+- Trois moteurs, 22 fichiers, après la première relecture : verts, sauf `sticky-quick-actions`.
+- `sticky-quick-actions` : trois rouges qui viennent de la branche. Il attend « Le verrou d’animation se gère dans les propriétés. » alors que `workshop-details` exige l’inverse. `facilitator-lock:602` attend le même ancien texte.
+- Suite produit : 4 194 verts, 58 ignorés, 6 rouges : les 5 écarts attendus, et `visio-image-budgets`, vert trois fois sur trois rejoué seul.
+- Sur le code final : huit fichiers sous les trois moteurs, 74 verts chacun ; cinq fichiers produit, verts. Les suites larges n’ont pas été rejouées depuis les dernières corrections ni depuis la fusion du lot 117.
