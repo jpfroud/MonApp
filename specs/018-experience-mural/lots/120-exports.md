@@ -19,12 +19,16 @@
 | G7, G8 | PowerPoint modifiable : libellé centré, marge du losange | `board-pptx-editable-scene` |
 | G28, G70 | Visio : cadre et marges du texte, branches de carte mentale en liens | `board-visio-export` |
 | G11, G12, G13, G33 | SVG en `style`, em ou rem ; PNG ou JPEG coupé refusé ; SVG hors UTF-8 ; image portée par du HTML | `whole-image`, `faithful-files` |
-| G61 | Un PowerPoint avec graphique s’importe ; son classeur n’est jamais lu | `pptx-package` |
-| G32 | Envoi ou lecture lents : deux minutes au plus, coupés s’ils avancent de moins de 64 Kio/s après vingt secondes | `attachment-pace` |
+| G61 | Un PowerPoint avec graphique s’importe ; son classeur n’est jamais lu, et l’aperçu dit combien de graphiques manquent | `pptx-package`, `received-files` |
 | G84, G41 | « Options de collage » survit à une coupure ; Ctrl+P garde les proportions, sans l’interface | `faithful-files` |
 | G36, G59 | Message propre à un tableau Mural abîmé ; plus de bande foncée sous une opacité | `file-messages` |
 
-**Corrigés sans essai propre** : G10 (délais de l’export et de l’import JSON), G19 (A4 à 600 points par pouce), G20 (réponses d’un formulaire PDF dessinées), G25 (textes partagés d’Excel jusqu’à 4 Mio), G27 (recadrage d’un SVG), G38 (raison en mode privé), G60 (gras et italique imités à l’écran), G65 (nouvel essai après un 429), G74 (verrou posé pendant le choix d’une image), G90 (message traduit), G80 pour Word.
+| G10, G19, G20, G27, G38, G60, G65, G72, G74, G80 (Word), G88, G90 | Délais de l’archive JSON ; page à 600 points par pouce ; réponses d’un formulaire PDF ; marge d’un recadrage ; raison en mode privé ; gras imité ; nouvel essai après un 429 ; recadrage dont la réponse s’est perdue ; verrou posé pendant le choix d’une image ; fenêtre Word gardée ; adresse rendue ; message en français | `received-files`, un essai par numéro |
+| G25 | Textes partagés d’un classeur jusqu’à 4 Mio | `excel-workbook-parser` |
+
+Chaque essai de `received-files` et celui de G25 ont été joués sur `7b15e130`, rouges, puis ici, verts. **Une exception** : G88 dans la fenêtre « Lien associé » est déjà vert sur `7b15e130` (lot 102) ; seul le volet Propriétés perdait encore l’adresse.
+
+**Retiré à la demande du pilotage** : G32, durée d’un envoi côté serveur, réglée par le lot 124. La page attend maintenant 120 s partout.
 
 **En partie.** G80 : l’extraction des pages d’un PDF s’arrête encore à une coupure, mais le dit. G18 : la fenêtre annonce que les fichiers ne suivent pas une version ; la perte est voulue (lot 18).
 
@@ -58,9 +62,7 @@ Un agent neuf, droits et compatibilité compris : aucun bloquant. Trois importan
 ## Reste
 
 - Relecture, laissés : un classeur de plus de 9 000 textes distincts reste refusé (G25) ; « Restaurer » une version rejouée après une réponse perdue fait deux tableaux ; la palette exporte les zones sans l’avis « étapes masquées » ; la fenêtre d’export compte comme absent un post-it que le plan emporte.
-- **À relire pour la sécurité** : une place d’envoi peut être tenue 120 s au lieu de 20 (TM-014), quatre au plus sur le serveur ; le classeur d’un graphique PowerPoint est admis sans être lu.
 
-- **G88** (lien associé effacé si un collègue verrouille l’objet) et **G72** (recadrage appliqué dont la réponse s’est perdue : « Annuler » reste gris) : pas commencés.
 - G80, pages d’un PDF : garder la fenêtre pendant la coupure.
 - G19 au-delà de 36 millions de points par page : toujours blanc, sans message.
 - T021a : le fond d’un texte supprimé puis rendu (G56) n’est pas de ce lot.

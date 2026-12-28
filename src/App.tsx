@@ -12535,7 +12535,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [cropBarHost, setCropBarHost] = useState<HTMLDivElement | null>(null);
   const imageCropRead = useRef<ImageCropTarget | undefined>(undefined);
   const imageCropFlight = useRef<AbortController | undefined>(undefined);
-  const imageCropAttempt = useRef<{ key: string; scope: string; id: string; command: ImageCropCommand } | undefined>(undefined);
+  const imageCropAttempt = useRef<{ key: string; scope: string; id: string; command: ImageCropCommand;
+    /** Image dont le recadrage est parti sans que sa réponse arrive : la coupure a fermé le recadreur. */
+    unanswered?: string } | undefined>(undefined);
   const imageCropScope = canEdit && canReplicateContent && imageCropSupported && workshopImagesAllowed && status === 'live' && sync.ready && sync.writeAllowed
     && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !privateRoundActive && !breakoutSession
     && !navigationFrame && !prototypeLink
@@ -12609,6 +12611,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     }
   }, [authorizeImageCrop, imageCropHeaders, imageCropPath]);
+
+  /** Un recadrage enregistré, et son étape d’historique. */
+  const recordImageCrop = useCallback(async (lease: ImageCropLease, objectId: string, command: ImageCropCommand, key: string) => {
+    const order = ++sync.historyOrder;
+    const receipt = await writeImageCrop(lease, objectId, command, key);
+    const entry: HistoryEntry = { order, afterRevision: receipt.revision, atomic: false, undo: [], redo: [],
+      imageCrop: { draftScope: lease.scope, requestId: receipt.requestId, objectId } };
+    setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
+    if (sync.historyOrder === order) setRedoHistory([]);
+  }, [sync, writeImageCrop]);
+  // Au retour de la liaison, la même demande rend le reçu perdu : sans lui, « Annuler » ignorerait un recadrage déjà fait.
+  useEffect(() => {
+    const attempt = imageCropAttempt.current;
+    const objectId = attempt?.unanswered;
+    if (!attempt || !objectId || !imageCropScope) return;
+    if (attempt.scope !== imageCropScope) { imageCropAttempt.current = undefined; return; }
+    const lease = captureImageCropLease();
+    if (lease) void recordImageCrop(lease, objectId, attempt.command, attempt.key).catch(error => { if (authorizeImageCrop(lease)) setNotice(errorText(error)); });
+  }, [authorizeImageCrop, captureImageCropLease, imageCropScope, recordImageCrop]);
 
   const changeImageCropHistory = useCallback(async (entry: HistoryEntry, action: 'undo' | 'redo') => {
     const saved = entry.imageCrop;
@@ -20210,13 +20231,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       proof = fresh.proof;
     }
-    const order = ++sync.historyOrder;
-    const receipt = await writeImageCrop(target.lease, target.object.id, { proof, crop, outputUrl },
-      JSON.stringify([target.object.id, proof, crop.left, crop.top, crop.width, crop.height]));
-    const entry: HistoryEntry = { order, afterRevision: receipt.revision, atomic: false, undo: [], redo: [],
-      imageCrop: { draftScope: target.lease.scope, requestId: receipt.requestId, objectId: target.object.id } };
-    setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
-    if (sync.historyOrder === order) setRedoHistory([]);
+    try {
+      await recordImageCrop(target.lease, target.object.id, { proof, crop, outputUrl },
+        JSON.stringify([target.object.id, proof, crop.left, crop.top, crop.width, crop.height]));
+    } catch (error) {
+      if (imageCropAttempt.current && !authorizeImageCrop(target.lease)) imageCropAttempt.current.unanswered = target.object.id;
+      throw error;
+    }
   }
 
   // Le rognage lit l’objet confirmé : les écritures de la personne doivent y être d’abord.
@@ -24178,12 +24199,12 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
     {!compactFrame && !foldStickyParent && frameParent}
     {!compactFrame && !compactSticky && prototypeTarget}
     {!compactMedia && imageActions}
-    {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {!isSticky && !compactObject && object && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} locked={Boolean(object.locked)} update={linkUrl => update({ linkUrl })}/>}
     {!compactObject && standardSwatches}
     {object && <PropertyDisclosure key={`actions:${object.id}`} enabled={isSticky || compactObject} title={isSticky || !compactObject ? t('Étiquettes, liens et actions') : t('Liens et actions')}>
     {isSticky && stickyTags}
     {(compactFrame || compactSticky) && prototypeTarget}
-    {(isSticky || compactObject) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} update={linkUrl => update({ linkUrl })}/>}
+    {(isSticky || compactObject) && !syncedCopy && <ObjectDestination key={`destination:${object.id}`} url={object.linkUrl} editable={canChange} locked={Boolean(object.locked)} update={linkUrl => update({ linkUrl })}/>}
     <div className="property-actions">
       <button type="button" className="button button-secondary" onClick={() => onLink(object)}><Icon name="link" size={15}/>{' '}{t('Lien vers l’objet')}</button>
       {linkedCopyActions}

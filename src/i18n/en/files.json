@@ -11,6 +11,10 @@
     "one": "One column hidden in Excel isn’t imported.",
     "other": "{count} columns hidden in Excel aren’t imported."
   },
+  "{count} graphique n’est pas repris. Pour l’avoir sur le tableau, collez-le en image depuis PowerPoint. | {count} graphiques ne sont pas repris. Pour les avoir sur le tableau, collez-les en image depuis PowerPoint.": {
+    "one": "{count} chart isn’t imported. To have it on the board, paste it as an image from PowerPoint.",
+    "other": "{count} charts aren’t imported. To have them on the board, paste them as images from PowerPoint."
+  },
   "{count} diapositive masquée dans PowerPoint n’est pas importée. | {count} diapositives masquées dans PowerPoint ne sont pas importées.": {
     "one": "{count} slide hidden in PowerPoint isn’t imported.",
     "other": "{count} slides hidden in PowerPoint aren’t imported."

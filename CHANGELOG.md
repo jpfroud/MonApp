@@ -2,6 +2,28 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · à venir
+
+### Ajouté
+
+- **PDF et PowerPoint par zone** : les pages suivent vraiment l’ordre du plan, post-it et textes compris ; les zones absentes du plan viennent ensuite.
+- **Export CSV** : couleur et taille de chaque objet, et une partie du tableau à cadrer.
+- **PowerPoint avec un graphique** : il s’importe. Le graphique n’est pas repris, et l’aperçu le dit.
+
+### Corrigé
+
+- **Fond d’un texte** : gardé dans l’export JSON, dans une version enregistrée, dans le tableau créé depuis elle et dans ce que vous y récupérez. Les versions déjà enregistrées ne l’ont pas. Une version plus ancienne de Canevif refuse un fichier JSON qui contient de tels fonds, sans rien créer.
+- **Versions** : elles gardent le fond du tableau, et les jalons aussi pour les versions automatiques.
+- **Dupliquer un tableau** : la vue de départ, la taille du canevas et la couverture suivent. Réessayer après une coupure ne fait plus deux copies, ni deux versions.
+- **SVG** : mots mis en forme dans les formes, espaces, transparences et adresses des cellules.
+- **PowerPoint modifiable et Visio** : textes centrés dans leur forme ; branches des cartes mentales dans Visio.
+- **Images reçues** : une photo incomplète est refusée au lieu d’être posée à moitié. Dessins SVG en em, en rem ou avec d’anciens accents. Image copiée depuis un document.
+- **PDF reçus** : réponses des formulaires visibles, pages numérisées à 600 points par pouce.
+- **CSV et Excel** : « 2,5 » reste entier dans un fichier à points-virgules ; une petite feuille s’importe à côté d’une longue.
+- **Coupures** : le choix de collage et la fenêtre d’import Word restent ouverts ; un recadrage dont la réponse s’est perdue peut s’annuler. L’export et l’import JSON laissent le temps à une liaison lente.
+- **Objet verrouillé par quelqu’un** : l’adresse que vous tapiez dans ses propriétés vous est rendue.
+- **Ctrl+P** : le tableau garde ses proportions, sans l’interface.
+
 ## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.

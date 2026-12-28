@@ -16,6 +16,8 @@ export interface PowerPointSlide { title: string; items: PowerPointItem[] }
 
 // Coordinates, dimensions and font sizes are expressed in EMU.
 export interface PowerPointScene { width: number; height: number; slides: PowerPointSlide[]; omitted: number;
+  /** Graphiques natifs, qui ne se reprennent pas. */
+  charts: number;
   /** Diapositives et objets masqués dans PowerPoint, laissés de côté. */
   hiddenSlides: number; hiddenItems: number }
 
@@ -148,6 +150,10 @@ function isHidden(element: Element, p: string) {
 }
 
 /** Rien pour une diapositive masquée. */
+/** Un graphique natif : la diapositive n’en porte que l’adresse, ses chiffres sont dans un classeur qui n’est jamais ouvert. */
+const isChart = (shape: Element) => shape.localName === 'graphicFrame'
+  && [...shape.getElementsByTagName('*')].some(node => node.localName === 'graphicData' && /\/drawingml\/(?:2006\/)?chart$/u.test(node.getAttribute('uri') ?? ''));
+
 function parseSlide(part: string, archive: Archive, edition: Edition, width: number, height: number, index: number) {
   const { presentation: p } = edition;
   if (archive.contentType(part) !== slideType) invalid();
@@ -159,6 +165,7 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
   if (!tree) invalid();
   const items: PowerPointItem[] = [];
   let title = scene?.getAttribute('name')?.trim() || '';
+  let charts = 0;
   let omitted = 0;
   let hidden = 0;
   let fallbackCount = 0;
@@ -212,10 +219,11 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
       const bounds = transform(shape, edition);
       if (!cropped && visible(bounds)) items.push({ type: 'image', ...bounds, path });
       else omitted++;
-    } else omitted++;
+    } else if (isChart(shape)) charts++;
+    else omitted++;
   }
   const normalized = Array.from(title.replace(/\s+/gu, ' ').trim()).slice(0, 160).join('');
-  return { slide: { title: normalized || t('Diapositive {number}', { number: index + 1 }), items }, omitted, hidden };
+  return { slide: { title: normalized || t('Diapositive {number}', { number: index + 1 }), items }, omitted, charts, hidden };
 }
 
 export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene {
@@ -244,6 +252,7 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
   const resolved = new Set<string>();
   const order = archive.relationsFor(part);
   let omitted = 0;
+  let charts = 0;
   let objects = 0;
   let hiddenSlides = 0;
   let hiddenItems = 0;
@@ -256,11 +265,12 @@ export function parsePowerPointScene(pkg: OfficePackageReader): PowerPointScene 
     if (!result) { hiddenSlides++; return []; }
     if (index - hiddenSlides >= slideLimit) invalid(t('Importez entre 1 et {slideLimit} diapositives.', { slideLimit }));
     hiddenItems += result.hidden;
-    objects += result.slide.items.length + result.omitted;
+    charts += result.charts;
+    objects += result.slide.items.length + result.omitted + result.charts;
     if (objects > itemLimit) invalid(t('Réduisez la présentation à {itemLimit} éléments au maximum.', { itemLimit }));
     omitted += result.omitted;
     return [result.slide];
   });
   if (!imported.length) invalid(t('Toutes les diapositives de cette présentation sont masquées. Affichez-les dans PowerPoint, puis recommencez.'));
-  return { width, height, slides: imported, omitted, hiddenSlides, hiddenItems };
+  return { width, height, slides: imported, omitted, charts, hiddenSlides, hiddenItems };
 }

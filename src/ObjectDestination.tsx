@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { useContext, useState, type FormEvent, type MouseEvent, type RefObject } from 'react';
+import { useContext, useLayoutEffect, useState, type FormEvent, type MouseEvent, type RefObject } from 'react';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
 import { OpenLinkContext } from './links/open-link';
 import { completeWebAddress, siteOf } from './links/web-address.ts';
@@ -27,9 +27,11 @@ export function ObjectDestinationLink({ url, objectId, selected }: { url?: strin
   </a>;
 }
 
-export default function ObjectDestination({ url, editable, update, inputRef }: {
+export default function ObjectDestination({ url, editable, locked = false, update, inputRef }: {
   url?: string | null;
   editable: boolean;
+  /** Verrouillé par quelqu’un : l’adresse commencée revient à son auteur. Une simple pause, elle, garde le champ. */
+  locked?: boolean;
   /** `saved` : à appeler si l’adresse part plus tard, avant de refermer la fenêtre. */
   update: (url: string | null, saved: () => void) => boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
@@ -40,6 +42,12 @@ export default function ObjectDestination({ url, editable, update, inputRef }: {
   const text = draft?.text ?? current ?? '';
   const changed = draft && draft.base !== current;
   const writing = useUnsavedWriting(draft && text.trim() !== (current ?? '') ? text : '');
+
+  useLayoutEffect(() => {
+    if (!locked || editable || !draft) return;
+    writing.giveBack();
+    setDraft(null);
+  }, [draft, editable, locked, writing]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
