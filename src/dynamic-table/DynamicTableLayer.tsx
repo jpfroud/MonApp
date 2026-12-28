@@ -150,12 +150,12 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
           const direction = directions[column], Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
           return <Fragment key={column}><div className="dynamic-table__head" onContextMenu={openContext} style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
             {control ? <>
-              <button type="button" tabIndex={tab} aria-haspopup="menu" aria-expanded={kinds === column} title={t('Type : {kind}', { kind: kindLabels[kind] })} aria-label={t('Type de {label} : {kind}', { label, kind: kindLabels[kind] })}
+              <button type="button" tabIndex={tab} data-kind-of={column} aria-haspopup="menu" aria-expanded={kinds === column} title={t('Type : {kind}', { kind: kindLabels[kind] })} aria-label={t('Type de {label} : {kind}', { label, kind: kindLabels[kind] })}
                 onClick={() => { select(table.id); control.change(null); setKinds(kinds === column ? null : column); }}><Icon aria-hidden="true"/></button>
               <button type="button" tabIndex={tab} data-sorted={direction || undefined} title={direction === 1 ? t('Trier en ordre inverse') : t('Trier')}
                 aria-label={direction === 1 ? t('Trier par {label}, ordre inverse', { label }) : t('Trier par {label}', { label })}
                 onClick={() => { select(table.id); control.change(null); same(current => sortRows(current, column, direction === 1 ? -1 : 1)); }}><Arrow aria-hidden="true"/></button>
-              {kinds === column && <ChoiceMenu label={t('Type de {label}', { label })} close={() => setKinds(null)} choices={columnKinds.map(value => ({ id: value, label: kindLabels[value], current: value === kind,
+              {kinds === column && <ChoiceMenu label={t('Type de {label}', { label })} close={() => setKinds(null)} leave={() => document.querySelector<HTMLElement>(`[data-table="${table.id}"] [data-kind-of="${column}"]`)?.focus({ preventScroll: true })} choices={columnKinds.map(value => ({ id: value, label: kindLabels[value], current: value === kind,
                 run: () => { leave(); if (value !== kind) same(current => setColumnKind(current, column, value)); } }))}/>}
             </> : <span title={t('Type : {kind}', { kind: kindLabels[kind] })}><Icon aria-hidden="true"/></span>}
           </div></Fragment>;

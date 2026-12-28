@@ -2,6 +2,18 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.4 · à venir
+
+### Corrigé
+
+- **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
+- **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
+- **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
+
+### Changé
+
+- **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
+
 ## 1.0.3 · 28 décembre 2026
 
 Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
