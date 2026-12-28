@@ -175,6 +175,17 @@ test('image d’avant effacée, port changé, sauvegarde à la demande, données
   assert.equal(emptied.code, 1);
   assert.match(emptied.output, /base VIDE[^]*Rien n'a été changé/u);
   assert.ok(!did('apply'));
+  // La note restée, le volume effacé ; puis deux bases sans note : aucune ne se choisit d’office.
+  const old = `${formerName}-postgres`;
+  for (const [left, reason] of [[{ donnees: 'canevif', volumes: [] }, /base VIDE/u], [{ donnees: 'canevif', volumes: [old] }, /n'est plus dans l'espace[^]*annotate/u],
+    [{ volumes: [old, 'canevif-postgres'] }, /Deux bases[^]*annotate/u]]) {
+    change({ pose: null, espaces: { canevif: { copies: [], ...left } } });
+    const doubtful = await play('bbbbbbb');
+    assert.equal(doubtful.code, 1);
+    assert.match(doubtful.output, reason);
+    assert.ok(!did('apply'));
+    assert.deepEqual(place().copies, []);
+  }
 });
 
 test('mise à jour, retour coupé puis repris, version refusée, retrait', async () => {
@@ -597,6 +608,7 @@ test('-EffacerAncienNom : refuse au moindre doute, demande un accord exact, puis
     ['aucun compte', { compte: '0|0' }, /aucun compte/u],
     ['autre base', { lus: { ...place().lus, [base]: read.replace('base=7', 'base=8') } }, /ne vient pas de celle/u],
     ['ancien volume incomplet', { lus: { ...place().lus, [base]: 'etat=incomplet' } }, /est incomplet[^]*-Retour jusqu'au bout/u],
+    ['date de la copie inconnue', { nee: 0 }, /ne dit pas quand la copie a été faite/u],
     ['ancienne base qui a servi depuis', { nee: 1799999999 }, /a changé après le passage[^]*-Retour jusqu'au bout/u],
     ['arrêt illisible', { lus: { ...place().lus, [base]: read.replace(/arret=\d+/u, 'arret=') } }, /n'a pas pu être lu/u],
     ['autre clé des liens', { cle: 'autre' }, /clé des liens visiteurs/u],

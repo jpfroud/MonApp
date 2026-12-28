@@ -22,6 +22,9 @@ const finish = (text = '', code = 0) => {
 const cut = () => { all.couper = '#'; line = '#'; finish(); };
 // Sous Windows, cmd.exe relaie ces appels : il couperait un argument sans espace, donc sans guillemets, à ces caractères.
 if (args.some(arg => /[|&<>]/u.test(arg) && !/\s/u.test(arg))) { process.stderr.write('argument coupé par cmd.exe\n'); process.exit(1); }
+// Le contexte se lit une fois ; ensuite, chaque appel le nomme.
+if (args[0] === 'context') { finish(all.contexte ?? 'essai'); process.exit(); }
+if (process.env.DOCKER_CONTEXT !== 'essai') { process.stderr.write('docker sans contexte fixé'); process.exit(1); }
 const versionOf = image => image.split(':').at(-1);
 
 function compose(rest) {
@@ -49,6 +52,7 @@ function compose(rest) {
     writeFileSync(to, JSON.stringify(all.copies[basename(from)]));
     return finish();
   }
+  if (verb === 'rm') { all.postgres = null; return finish(); }
   if (verb === 'restart') return finish();
   if (['up', 'run'].includes(verb) && (all.effacees ?? []).includes(settings['x-canevif'].image)) return finish(`No such image: ${settings['x-canevif'].image}`, 1);
   if (line.includes(' chown 26:0 ')) return finish();
@@ -64,6 +68,7 @@ function compose(rest) {
     all.base ??= { etapes: [], ecrits: [] };
     all.postgres = { dossier: folder };
     if (command.at(-1) === 'postgres') return finish();
+    if (all.abimee === version && all.ecritAvantEchec) all.base.ecrits.push('pendant');
     if (all.abimee === version) return finish('unhealthy', 1);
     if (all.canevif?.sert && all.canevif.service !== service) return finish('deux Canevif sur une base', 1);
     // L’ancien service, sous un autre nom, laisse son conteneur arrêté.
@@ -85,8 +90,10 @@ function compose(rest) {
     all.copies[name] = structuredClone(all.base);
     return finish(`Sauvegarde : ${name}`);
   }
+  if (line.includes('restaurer.sh') && all.restaurationRatee) return finish('disque plein', 1);
   if (line.includes('restaurer.sh')) { all.base = structuredClone(all.copies[command.at(-1)]); return finish('L’ancienne base : canevif_avant_20260101_000000'); }
   if (line.includes('count(*) FROM users')) return finish(all.comptes === undefined ? '2|5' : all.comptes, all.comptes === '' ? 1 : 0);
+  if (line.includes('sum(writes)')) return finish(all.compteurMuet ? '' : String(all.base.ecrits.length));
   if (line.includes('DELETE FROM sessions')) { all.sessions = 0; return finish(); }
   if (line.includes('sha256sum')) return finish(`${createHash('sha256').update(JSON.stringify(all.copies[basename(command.at(-1))])).digest('hex')}  x`);
   if (line.includes(' rm -f ')) { delete all.copies[basename(command.at(-1))]; return finish(); }
@@ -117,6 +124,7 @@ else if (verb === 'cp') {
 else if (verb === 'image') finish(line.includes('Labels') ? JSON.stringify({ 'org.opencontainers.image.revision': all.commits[args.at(-1)] }) : line.includes('Env') ? '["PATH=/bin"]' : 'sha256:connue');
 else if (verb === 'volume') {
   const name = /canevif-app_([\w-]+)/u.exec(line)[1];
+  if (args[1] === 'rm' && args[2] === 'canevif-app_postgres-data' && all.postgres) finish('volume is in use', 1); else
   if (args[1] === 'rm' && args[2] === 'canevif-app_postgres-data') { all.base = null; all.postgres = null; all.vierge = ''; finish(); } else
   if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
   if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) && !(line.includes('label=') && all.sansEtiquette === name) ? name : '');

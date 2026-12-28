@@ -17,6 +17,9 @@ main() {
   local folder version=${1:-} found label project file name value
   folder=$(pwd -P)
   command -v docker >/dev/null || stop 'Docker est introuvable.'
+  # Le même Docker jusqu’au bout, même si une autre fenêtre en change.
+  [ -n "${DOCKER_HOST:-}" ] || DOCKER_CONTEXT=$(docker context show) || stop 'Docker ne dit pas quel contexte il emploie.'
+  [ -n "${DOCKER_HOST:-}" ] || export DOCKER_CONTEXT
   found=$(docker ps -aq --filter label=com.docker.compose.service=canevif --filter "label=com.docker.compose.project.working_dir=$folder") || stop 'Docker ne répond pas.'
   [ -n "$found" ] || stop "aucun Canevif de ce dossier n’est en place, donc ses réglages ne se lisent pas. S’il a été retiré par « docker compose down », le relancer d’abord avec sa commande habituelle, ses « -f » compris, puis recommencer. Rien n’a changé."
   if [ "$(wc -l <<<"$found")" != 1 ]; then
@@ -61,12 +64,19 @@ main() {
   # Un remplacement coupé en laisse deux sur le même volume : celle qui tourne, sinon la plus ancienne, jamais les deux.
   local base; base=$(docker ps -q --filter label=com.docker.compose.service=postgres --filter "label=com.docker.compose.project=$project" | tail -n 1)
   base=${base:-$(docker ps -aq --filter label=com.docker.compose.service=postgres --filter "label=com.docker.compose.project=$project" | tail -n 1)}
-  [ -z "$base" ] || keep CANEVIF_SAUVEGARDES_JOURS "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$base" | sed -n 's/^CANEVIF_SAUVEGARDES_JOURS=//p')"
+  [ -n "$base" ] || stop "le conteneur de PostgreSQL a été retiré : rien ne dit quelle base servait, et elle ne peut pas être sauvegardée. Regarder « docker volume ls --filter label=com.docker.compose.project=$project ». Rien n’a changé."
+  keep CANEVIF_SAUVEGARDES_JOURS "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$base" | sed -n 's/^CANEVIF_SAUVEGARDES_JOURS=//p')"
 
   # Avec les fichiers de la version en place : la base ne redémarre pas pour être sauvegardée.
   "${compose[@]}" config --quiet || stop 'les réglages de ce Canevif ne se relisent pas. Rien n’a changé.'
   # Une mise à jour coupée a pu laisser la base arrêtée : la relancer telle quelle.
-  [ -z "$base" ] || docker start "$base" >/dev/null 2>&1 || true
+  if [ -n "$base" ] && [ -z "$(docker ps -q --no-trunc --filter "id=$base")" ]; then
+    # Jamais deux PostgreSQL sur les mêmes données.
+    value=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/pgsql/data"}}{{.Name}}{{end}}{{end}}' "$base")
+    [ -n "$value" ] || stop 'le volume de la base ne se retrouve pas. Rien n’a changé.'
+    [ -z "$(docker ps -q --filter "volume=$value")" ] || stop "un autre conteneur se sert déjà du volume $value. L’arrêter d’abord : « docker ps --filter volume=$value ». Rien n’a changé."
+    docker start "$base" >/dev/null 2>&1 || true
+  fi
   local ready='' turn
   for turn in {1..60}; do
     [ -n "$base" ] && docker exec "$base" pg_isready -q -h 127.0.0.1 -U canevif -d canevif 2>/dev/null && { ready=1; break; }
@@ -107,12 +117,16 @@ main() {
         const mounted = there.Mounts.find(one => one.Destination === `/run/secrets/${secret}`);
         if ((plan.secrets?.[secret]?.file ?? "") !== (mounted?.Source ?? "")) console.log(name);
       }
+      const data = (plan.services.postgres.volumes ?? []).find(one => one.target === "/var/lib/pgsql/data");
+      const [planned, used] = [plan.volumes?.[data?.source]?.name ?? data?.source, base.Mounts.find(one => one.Destination === "/var/lib/pgsql/data")];
+      if (!planned || planned !== (used?.Name || used?.Source)) console.log("AUTRE-BASE");
       const kept = base?.Config.Env.find(line => line.startsWith("CANEVIF_SAUVEGARDES_JOURS="))?.split("=")[1] ?? "";
       if (kept !== String(plan.services.postgres.environment?.CANEVIF_SAUVEGARDES_JOURS ?? "")) console.log("CANEVIF_SAUVEGARDES_JOURS");
       for (const line of there.Config.Env) {
         const [name, value] = [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)];
         if (chosen.has(name) && String(after[name] ?? "").replaceAll("$$", "$") !== value) console.log(name);
       }') || stop 'les réglages n’ont pas pu être comparés. Canevif sert toujours.'
+  ! grep -qx AUTRE-BASE <<<"$value" || stop 'les fichiers mènent à un autre volume que celui de la base en place. Canevif s’ouvrirait sur d’autres données. Le Canevif en service n’a pas changé.'
   [ -z "$value" ] || [ "${ACCEPTER:-}" = 1 ] || stop "ces réglages ne sont plus ceux du Canevif en service : $(tr '\n' ' ' <<<"$value"). Un fichier ou cette fenêtre en donne d’autres. Les corriger, ou accepter le changement : ACCEPTER=1 bash .git/canevif-mettre-a-jour.sh"
   echo "Construction de $CANEVIF_IMAGE. Canevif sert encore…"
   "${compose[@]}" build --quiet || stop 'la construction a échoué. Canevif sert toujours.'

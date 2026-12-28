@@ -21,7 +21,9 @@ const fail = text => { process.stderr.write(text); process.exit(1); };
 appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify([program, ...args])}\n`);
 
 if (program === 'docker') {
-  if (args[0] === 'context') say(cluster.docker);
+  if (args[0] === 'context' && args[1] === 'show') say('essai');
+  else if (process.env.DOCKER_CONTEXT !== 'essai') fail('docker sans contexte fixé');
+  else if (args[0] === 'context') say(cluster.docker);
   else if (args[0] === 'load') say('Loaded image');
   else if (args[0] === 'image' && (cluster.effacees ?? []).includes(args.at(-1))) fail('No such image');
   else if (args[0] === 'image') say({ 'org.opencontainers.image.revision': cluster.commits[args.at(-1)] });

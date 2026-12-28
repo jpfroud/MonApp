@@ -175,7 +175,7 @@ function Effacer-Espace {
     # Une copie garde l'identité de la base : seule cette date montre que l'ancienne a servi de son côté après le passage.
     if ($copie -and [long]$avant.arret -gt $copie) { throw "Rien n'a été effacé : l'ancienne base a changé après le passage, le $arret. Ce qui y a été écrit n'est peut-être que là. $(Retour-Entier)" }
     $perdu += " L'ancienne base s'est arrêtée le $arret."
-    if (-not $copie) { $perdu += ' Si cette date est après votre mise à jour, NE PAS continuer : elle a servi depuis, et ce qui y a été écrit n''est que là.' }
+    if (-not $copie) { throw "Rien n'a été effacé : ce disque ne dit pas quand la copie a été faite. L'ancienne base s'est arrêtée le $arret ; rien ne prouve qu'elle n'a pas servi depuis le passage." }
     if ($avant.cotes -ne '0') { $perdu += " À côté d'elle, $($avant.cotes) base(s) mise(s) de côté par un retour ou un passage." }
   }
   # Sans cette clé, les liens visiteurs déjà donnés ne se réaffichent plus. À plusieurs pods, elle est dans un Secret.

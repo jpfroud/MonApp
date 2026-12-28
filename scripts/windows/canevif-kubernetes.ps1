@@ -111,6 +111,8 @@ function Verifier-Cluster {
   }
   Kube @('get', 'nodes', '-o', 'name') -Tolerer | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Kubernetes ne répond pas. Attendre que Docker Desktop l''annonce prêt, puis recommencer.' }
+  # Le même Docker jusqu'au bout, même si une autre fenêtre en change.
+  if (-not $env:DOCKER_HOST) { $env:DOCKER_CONTEXT = Lancer 'docker' @('context', 'show') }
   # L'image se charge par docker : lui aussi doit être celui de ce PC.
   $moteur = Lancer 'docker' @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
   if ($moteur -notmatch '^(npipe|unix)://') { throw "Docker mène à un autre ordinateur : $moteur. Rien n'a été fait. Revenir à celui de ce PC, par exemple « docker context use desktop-linux », puis recommencer." }
@@ -269,8 +271,19 @@ function Retirer([string[]]$noms) {
 function Donnees-Chez {
   $lieu = Kube-Objet @('get', 'namespace', $espace)
   if (-not $lieu) { return '' }
-  if ($lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']) { return $lieu.metadata.annotations.'canevif/donnees' }
-  foreach ($famille in @($ancienNom, $nouveauNom)) { if (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$famille-postgres")) { return $famille } }
+  $presents = @(@($ancienNom, $nouveauNom) | Where-Object { Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$_-postgres") })
+  if ($lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']) {
+    $notee = $lieu.metadata.annotations.'canevif/donnees'
+    if ($presents -contains $notee) { return $notee }
+    if ($presents.Count) { throw "Les données d'aujourd'hui sont notées dans le volume « $notee-postgres », qui n'est plus dans l'espace « $espace ». Un autre, « $($presents[0])-postgres », y est, peut-être plus ancien. Rien n'a été fait. Pour l'employer en connaissance de cause : kubectl --context $Contexte annotate namespace $espace canevif/donnees=$($presents[0]) --overwrite" }
+    return ''
+  }
+  if ($presents.Count -eq 1) { return $presents[0] }
+  if ($presents.Count) {
+    # Sans note, seule la version en place dit laquelle sert.
+    foreach ($famille in $presents) { if (Kube-Objet @('-n', $espace, 'get', 'deployment', $famille)) { return $famille } }
+    throw "Deux bases sont dans l'espace « $espace », et rien ne dit laquelle est celle d'aujourd'hui : « $ancienNom-postgres » et « $nouveauNom-postgres ». Rien n'a été fait. Choisir : kubectl --context $Contexte annotate namespace $espace canevif/donnees=$nouveauNom"
+  }
   return ''
 }
 function Noter-Donnees([string]$famille) { Kube @('annotate', 'namespace', $espace, "canevif/donnees=$famille", '--overwrite') | Out-Null }
@@ -404,6 +417,7 @@ function Amener-Donnees([string]$nom, [string]$famille) {
   # Celle d'arrivée aussi, si un essai manqué l'a laissée en marche : ses fichiers changeraient sous elle.
   Retirer @("$autre-postgres", "$famille-postgres")
   Attendre-Sans-Pod @("$autre-postgres", "$famille-postgres")
+  if (-not (Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$autre-postgres"))) { throw "Le volume « $autre-postgres », d'où viennent les données, n'est plus là. Rien n'a été copié." }
   # Ce que cette version va poser dit qui lit chaque volume, et avec quel compte.
   $prevus = @((Kube @('apply', '-k', (Dossier-De $nom), '--dry-run=client', '-o', 'json') | ConvertFrom-Json).items)
   foreach ($volume in @($prevus | Where-Object { $_.kind -eq 'PersistentVolumeClaim' })) {
@@ -508,22 +522,12 @@ function Resservir([string]$ratee, [string]$bonne) {
   Noter-Donnees (Famille-De $bonne)
   Servir $bonne
 }
-# Le certificat commun des pods dure treize mois, et le Job garde un Secret présent : le retirer près de sa fin, ou s'il date d'une horloge en avance.
-function Renouveler-Https {
-  $lu = Kube @('-n', $espace, 'get', 'secret', 'canevif-https', '--ignore-not-found', '-o', 'jsonpath={.data.tls\.crt}') -Tolerer
-  if ($LASTEXITCODE -ne 0 -or -not $lu) { return }
-  try { $certificat = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String($lu)) } catch { return }
-  if ($certificat.NotBefore -le (Get-Date) -and $certificat.NotAfter -gt (Get-Date).AddDays(60)) { return }
-  Dire 'Le certificat de Canevif arrive à sa fin : il est refait. Le navigateur avertira de nouveau.'
-  Kube @('-n', $espace, 'delete', 'secret', 'canevif-https') | Out-Null
-}
 # Pose une version et attend qu'elle serve.
 $podsTouches = $false # Un schéma en échec laisse les pods comme ils étaient : il n'y a alors rien à remettre.
 function Servir([string]$nom, [switch]$SansCopie) {
   $famille = Famille-De $nom
   $script:podsTouches = -not $PlusieursPods -or (Donnees-Chez) -ne $famille
   if (-not $SansCopie) { Amener-Donnees $nom $famille }
-  if ($PlusieursPods) { Renouveler-Https }
   # Un Job ne se modifie pas. Ceux-ci sont finis ; leurs Secrets restent.
   Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', "$famille-schema", '--ignore-not-found') | Out-Null
   if ($PlusieursPods) {
@@ -686,7 +690,9 @@ function Installer {
   Trancher-Essai
   $enPlace = En-Place
   # Une version a servi ici, et ses données ne sont plus dans le cluster : l'espace a été effacé, ou le cluster refait.
-  if ($etat.servi -and -not (Donnees-Chez)) {
+  $lieu = Kube-Objet @('get', 'namespace', $espace)
+  $notee = $lieu -and $lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']
+  if (($etat.servi -or $notee) -and -not (Donnees-Chez)) {
     Dire "ATTENTION : Canevif a déjà servi dans ce cluster, mais ses données n'y sont plus : l'espace « $espace » ou ses volumes ont été effacés, sauvegardes comprises. Continuer part d'une base VIDE."
     if ("$(Read-Host 'Taper OUI pour installer sur une base vide')".Trim() -cne 'OUI') { throw 'Rien n''a été changé.' }
     $etat.servi = ''
@@ -794,6 +800,7 @@ function Desinstaller {
 
 $verrou = New-Object System.Threading.Mutex $false, 'Local\Canevif-Kubernetes'
 $tenu = $false
+$contexteAvant = $env:DOCKER_CONTEXT
 $code = 0
 # Pour -MettreAJour : le dossier de la version à installer, une fois téléchargée et vérifiée, et les options de l'installation en place.
 $suivante = ''
@@ -820,7 +827,7 @@ try {
     Dire 'Recharger la page : « Administration générale » apparaît dans la colonne de gauche de l''accueil.'
   } else { Installer }
 } catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = $(if ($script:absent) { 3 } else { 1 }) } # 3 : rien à mettre à jour, voir mise-a-jour.ps1.
-finally { if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
+finally { $env:DOCKER_CONTEXT = $contexteAvant; if ($tenu) { $verrou.ReleaseMutex() }; $verrou.Dispose() }
 if ($suivante -and -not $code) {
   try { Installer-MiseAJour $suivante 'canevif-kubernetes.ps1' $script:optionsSuivantes; $code = $LASTEXITCODE }
   catch { [Console]::Error.WriteLine("ERREUR : $($_.Exception.Message)"); $code = 1 }

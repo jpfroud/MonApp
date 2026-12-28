@@ -38,7 +38,14 @@ docker create --name "$project-double" --label com.docker.compose.service=postgr
 [ "$(docker inspect --format '{{.State.Status}}' "$project-double" 2> /dev/null || echo created)" = created ] || { echo 'ÉCHEC : la seconde base a démarré.'; exit 1; }
 docker rm -f "$project-double" > /dev/null 2>&1 || true
 [ "$(settings)" = "$before" ]
-docker stop "$project-postgres-1" > /dev/null; bash .git/canevif-mettre-a-jour.sh > sortie 2>&1 || { cat sortie; exit 1; }
+docker stop "$project-postgres-1" > /dev/null
+docker run -d --name "$project-double" --entrypoint sleep --volume "${project}_postgres-data:/d" "$(docker inspect --format '{{.Config.Image}}' "$project-postgres-1")" 600 > /dev/null
+! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'se sert déjà du volume' sortie; [ "$(docker inspect --format '{{.State.Running}}' "$project-postgres-1")" = false ]; docker rm -f "$project-double" > /dev/null
+ bash .git/canevif-mettre-a-jour.sh > sortie 2>&1 || { cat sortie; exit 1; }
 [ "$(settings)" = "$before" ] || { echo 'ÉCHEC : la reprise a changé un réglage.'; exit 1; }
+# Des fichiers qui mèneraient à un autre volume : refusé, même en acceptant les réglages changés, et ce volume n’est pas créé.
+cp a-moi.yaml gardee; echo "volumes: { postgres-data: { name: $project-autre } }" >> a-moi.yaml
+! ACCEPTER=1 bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'autre volume' sortie; ! docker volume inspect "$project-autre" > /dev/null 2>&1; mv gardee a-moi.yaml
+[ "$(settings)" = "$before" ]
 mv a-moi.yaml ailleurs; ! bash scripts/mettre-a-jour.sh > sortie 2>&1 && grep -q introuvable sortie && [ "$(settings)" = "$before" ]; mv ailleurs a-moi.yaml
 echo 'Réussi : mise à jour, retour et refus, réglages identiques.'

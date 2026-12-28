@@ -44,14 +44,15 @@ Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. Pos
 L’ordre compte, et `oc apply` n’attend pas la fin d’un Job.
 
 ```bash
-copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)                                                 # 1. sauvegarder, sous un nom neuf
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
+# 1. sauvegarder, sous un nom neuf ; 2. la base et son schéma ; 3. les pods, un par un. Un échec arrête tout le reste.
 oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
-  && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie"      # s’arrêter ici sans « Sauvegarde vérifiée »
-oc delete job/canevif-schema job/canevif-cles --ignore-not-found                            # 2. la base et son schéma
-oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)'
-oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema
-oc apply -k kubernetes/chez-nous                                                           # 3. les pods, un par un
-oc rollout status deployment/canevif
+  && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie" \
+  && oc delete job/canevif-schema job/canevif-cles --ignore-not-found \
+  && oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)' \
+  && oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema \
+  && oc apply -k kubernetes/chez-nous \
+  && oc rollout status deployment/canevif
 ```
 
 - **Le schéma se change pendant que l’ancienne version sert, si l’étape ne fait qu’ajouter.** Sinon le Job échoue et rien ne change : il faut arrêter le service pour cette version. [Détail](postgresql.md#changer-le-schéma).

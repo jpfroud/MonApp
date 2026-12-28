@@ -139,6 +139,14 @@ function En-Service {
 }
 function Arreter-Ancien { foreach ($nom in @($ancienHttps, $ancien)) { if (Conteneur-Tourne $nom) { Docker-Lancer @('stop', '-t', '40', $nom) | Out-Null } } }
 
+# Le Docker choisi au départ, pour tout le script : une autre fenêtre peut en changer pendant une question.
+$contexteAvant = $env:DOCKER_CONTEXT
+function Fixer-Docker {
+  if ($env:DOCKER_HOST) { return }
+  $vu = Docker-Lancer @('context', 'show') -Tolerer
+  if ($LASTEXITCODE -ne 0 -or $vu -notmatch '^[A-Za-z0-9][A-Za-z0-9_.+-]*$') { throw 'Docker ne dit pas quel contexte il emploie. Rien n''a été fait. Voir « docker context ls ».' }
+  $env:DOCKER_CONTEXT = $vu
+}
 function Verifier-Docker {
   if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker est introuvable. Installer Docker Desktop, puis recommencer.' }
   $systeme = Docker-Lancer @('version', '--format', '{{.Server.Os}}') -Tolerer
@@ -174,7 +182,7 @@ function Ecrire-Fichier([string]$chemin, [string]$texte) {
 }
 
 # L'état : « actuelle » et « avant » nomment un dossier d'installation, ou « ancien » pour celle d'avant PostgreSQL. « encours » : une mise à jour
-# ou un retour commencé, à reprendre s'il a été coupé ; « vierge » : le Docker et l'heure d'une base commencée ici et jamais servie ; « reglages » : le dossier dont les réglages restent à reprendre ; « archive » : la copie prise avant lui, gardée jusqu'à sa fin. Écrit d'un seul geste.
+# ou un retour commencé, à reprendre s'il a été coupé ; « vierge » : le Docker et l'heure d'une base commencée ici et jamais servie ; « restauration » : la copie qu'un -Restaurer coupé remettait ; « ecritures » : le compteur de la base quand « archive » a été prise ; « archive » : la copie prise avant lui, gardée jusqu'à sa fin. Écrit d'un seul geste.
 # Dossier de la dernière installation, d'après Docker : son étiquette le nomme même si le fichier d'état est perdu.
 # Celle de PostgreSQL, qui lit ses fichiers dans ce dossier : Compose garde le conteneur de Canevif, étiquette comprise, si rien ne change pour lui.
 function Dossier-Connu {
@@ -187,7 +195,7 @@ function Dossier-Connu {
   return ''
 }
 function Lire-Etat {
-  $etat = @{ actuelle = ''; avant = ''; encours = ''; archive = ''; vierge = ''; reglages = '' }
+  $etat = @{ actuelle = ''; avant = ''; encours = ''; archive = ''; vierge = ''; restauration = ''; ecritures = '' }
   $vu = $false
   foreach ($chemin in @($fichierEtat, "$fichierEtat.neuf")) {
     if (-not (Test-Path -LiteralPath $chemin)) { continue }
@@ -195,7 +203,7 @@ function Lire-Etat {
     try {
       $lu = [IO.File]::ReadAllText($chemin) | ConvertFrom-Json
       foreach ($cle in @('actuelle', 'avant', 'encours', 'archive')) { $etat[$cle] = "$($lu.$cle)" }
-      foreach ($cle in @('vierge', 'reglages')) { if ($lu.PSObject.Properties[$cle]) { $etat[$cle] = "$($lu.$cle)" } }
+      foreach ($cle in @('vierge', 'restauration', 'ecritures')) { if ($lu.PSObject.Properties[$cle]) { $etat[$cle] = "$($lu.$cle)" } }
     } catch { continue }
     # L'ancien conteneur a pu être supprimé à la main : les données PostgreSQL, elles, sont toujours là.
     if ($etat.actuelle -eq 'ancien' -and -not (Conteneur-Existe $ancien)) { $etat.actuelle = $(if ($etat.avant -ne 'ancien') { $etat.avant } else { '' }); $etat.avant = '' }
@@ -203,6 +211,10 @@ function Lire-Etat {
     $script:repris = [bool]$etat.archive
     # Coupée, l'opération a pu laisser Canevif arrêté : même si celle-ci s'arrête aussitôt, la version d'avant repart.
     if ($etat.encours -and -not (En-Service)) { $script:defaire = $etat.Clone() }
+    if ($etat.restauration -and -not $Restaurer) {
+      $script:defaire = $null
+      throw "La remise d'une copie a été coupée : la base peut être celle d'avant ou celle de la copie. Finir d'abord : $(Commande "-Restaurer `"$($etat.restauration)`""). Pour garder plutôt les données d'avant, donner à -Restaurer le dossier « canevif-avant-restauration-… » le plus récent de $copies."
+    }
     return $etat
   }
   if ($vu) { throw "Le fichier $fichierEtat est illisible. Supprimer etat.json et etat.json.neuf dans ce dossier, puis relancer canevif.ps1 : vos données sont ailleurs, dans les volumes Docker." }
@@ -313,24 +325,21 @@ function Preparer-Dossier($place) {
   return $dossier
 }
 function Ranger($etat) {
-  Get-ChildItem -LiteralPath $racine -Directory | Where-Object { $_.Name -match '-\d{8}-\d{6}-\d+$' -and @($etat.actuelle, $etat.avant, $etat.encours, $etat.reglages) -notcontains $_.Name } |
+  Get-ChildItem -LiteralPath $racine -Directory | Where-Object { $_.Name -match '-\d{8}-\d{6}-\d+$' -and @($etat.actuelle, $etat.avant, $etat.encours) -notcontains $_.Name } |
     ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Recurse -Force } catch { } }
 }
 
-# Chaque image pèse environ 670 Mo, sur le disque de la base. Restent celles d'ici et du retour, et celles que l'installation Kubernetes de ce PC nomme.
-function Ranger-Images($etat) {
-  $gardees = @($image)
-  foreach ($cote in @($etat.actuelle, $etat.avant, $etat.encours | Where-Object { $_ -and $_ -ne 'ancien' })) { $gardees += (Lire-Reglages $cote).'x-canevif'.image }
+# L'image de la version qui sort du retour, environ 670 Mo, et elle seule. Pas si l'installation Kubernetes de ce PC la nomme.
+function Oublier-Image($etat, [string]$oubliee) {
+  if ($oubliee -cnotmatch '^canevif:((recette-)?[0-9a-f]{7}|\d+\.\d+\.\d+)$') { return }
+  foreach ($cote in @($etat.actuelle, $etat.avant | Where-Object { $_ -and $_ -ne 'ancien' })) { if ((Lire-Reglages $cote).'x-canevif'.image -eq $oubliee) { return } }
   $clusters = Join-Path (Split-Path -Parent $racine) 'Canevif-Kubernetes'
   if (Test-Path -LiteralPath $clusters) {
-    foreach ($fichier in @(Get-ChildItem -LiteralPath $clusters -Recurse -Filter 'etat.json')) {
-      foreach ($vue in [regex]::Matches([IO.File]::ReadAllText($fichier.FullName), '"(\d+\.\d+\.\d+|[0-9a-f]{7})-\d+"')) { $gardees += "canevif:$($vue.Groups[1].Value)", "canevif:recette-$($vue.Groups[1].Value)" }
-    }
+    $numero = $oubliee -creplace '^canevif:(recette-)?', ''
+    foreach ($fichier in @(Get-ChildItem -LiteralPath $clusters -Recurse -Filter 'etat.json*')) { if ([IO.File]::ReadAllText($fichier.FullName).Contains($numero)) { return } }
   }
-  foreach ($nom in (Docker-Lancer @('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'canevif') -Tolerer).Split("`n")) {
-    # Sans forcer : Docker garde une image dont un conteneur se sert.
-    if ($nom -cmatch '^canevif:(\d+\.\d+\.\d+|(recette-)?[0-9a-f]{7})$' -and $gardees -notcontains $nom) { Docker-Lancer @('image', 'rm', $nom) -Tolerer | Out-Null }
-  }
+  # Sans forcer : Docker garde une image dont un conteneur, même arrêté, se sert.
+  Docker-Lancer @('image', 'rm', $oubliee) -Tolerer | Out-Null
 }
 
 function Origine-De([string]$cote) {
@@ -470,10 +479,15 @@ function Verifier-Processeur([string]$cote) {
   throw "PostgreSQL ne se lance pas sur ce PC. Rien n'a changé. $essai"
 }
 
+# Chaque écriture de Canevif avance ce compteur, que la copie emporte. Vide : la base ne le dit pas.
+function Compter-Ecritures([string]$cote) {
+  $lu = Compose $cote @('exec', '-T', 'postgres', 'psql', '--no-psqlrc', '-q', '-At', '-v', 'ON_ERROR_STOP=1', 'canevif', '-c', 'SELECT sum(writes) FROM cv_meta') -Tolerer
+  if ($LASTEXITCODE -eq 0 -and $lu -match '^\d+$') { return $lu } else { return '' }
+}
 # La première copie d'une opération est celle d'avant tout changement : reprise après une coupure, l'opération la garde.
-function Garder-Archive($etat, [string]$nom) {
+function Garder-Archive($etat, [string]$nom, [string]$ecritures) {
   $script:archives += $nom
-  if (-not $etat.archive) { $etat.archive = $nom }
+  if (-not $etat.archive) { $etat.archive = $nom; $etat.ecritures = $ecritures }
   Commencer $etat
 }
 
@@ -514,11 +528,9 @@ function Installer {
   # Après un retour à l'ancienne version, les données PostgreSQL quittées ce jour-là reprennent.
   $source = @($etat.actuelle, $etat.avant | Where-Object { $_ -and $_ -ne 'ancien' }) + @($etat.actuelle)
   $source = "$($source[0])"
-  if ($etat.reglages -and -not (Test-Path -LiteralPath (Join-Path (Join-Path $racine $etat.reglages) 'reglages.json'))) { $etat.reglages = '' }
-  $place = Reglages-En-Place $(if ($source) { $source } else { $etat.reglages })
+  $place = Reglages-En-Place $source
   # La base existe, mais ne vient pas d'une installation connue d'ici : la copier avant d'y toucher.
   $dejaLa = Volume-Existe "${projet}_postgres-data"
-  $disparue = $false
   $premiere = -not $source -or $source -eq 'ancien'
   # Un réglage seul, donné après un retour depuis le dossier de la version quittée : ce script ne sait poser que la sienne.
   $reglage = $demande -or $script:portDonne -or $script:inscriptionDonnee -or $IaAdresse -or $SansIa
@@ -528,11 +540,7 @@ function Installer {
   }
   # L'installation est connue, sa base ne l'est plus : volumes effacés, ou autre Docker. Ne rien présenter comme « vos données ».
   if (-not $premiere -and -not $dejaLa) {
-    Dire "ATTENTION : Canevif a déjà servi sur ce PC, mais le volume de ses données, « ${projet}_postgres-data », n'est pas dans ce Docker. Il a été effacé, ou Docker en montre un autre (« docker context ls »)."
-    Dire "Vos copies, s'il y en a, sont dans $copies. Continuer part d'une base VIDE ; ensuite, -Restaurer suivi d'un de ces dossiers y remet la copie."
-    Demander-Accord 'Taper OUI pour installer sur une base vide'
-    $premiere = $true
-    $disparue = $true
+    throw "Canevif a déjà servi sur ce PC, mais le volume de ses données, « ${projet}_postgres-data », n'est pas dans ce Docker. Rien n'a été fait. Si Docker en montre un autre, y revenir : « docker context ls ». Si les données ont vraiment été effacées, renommer le dossier $racine, puis relancer : Canevif s'installera sur une base vide, et -Restaurer pourra y remettre une copie de son sous-dossier « copies »."
   }
   $origineAvant = if ($source) { Origine-De $source } else { '' }
   Poser-Ia $place
@@ -580,22 +588,18 @@ function Installer {
   }
   try { Verifier-Processeur $neuf } catch { Ranger $etat; throw }
 
-  # Une première installation coupée pendant que PostgreSQL créait sa base la laisse inutilisable. Vide, et jamais servie : elle se refait.
+  # Une première installation coupée pendant que PostgreSQL créait sa base peut la laisser inutilisable. Ce script n'efface jamais une base :
+  # il dit quoi faire, et seulement si elle est sûrement celle-là.
   if ($etat.vierge -and $dejaLa -and -not $etat.actuelle -and (Base-Vierge $etat.vierge)) {
-    Dire 'La première installation avait été coupée avant que la base serve : elle est refaite.'
-    foreach ($reste in (Docker-Lancer @('ps', '-aq', '--filter', "volume=${projet}_postgres-data")).Split("`n")) { if ($reste) { Docker-Lancer @('rm', '-f', $reste) | Out-Null } }
-    Docker-Lancer @('volume', 'rm', "${projet}_postgres-data") | Out-Null
-    $dejaLa = $false
+    Compose $neuf ($demarrer + @('postgres')) -Tolerer | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      $script:defaire = $null
+      Compose $neuf @('stop') -Tolerer | Out-Null
+      Ranger $etat
+      throw "La première installation a été coupée pendant la création de sa base, qui ne démarre pas. Canevif ne s'en est jamais servi. Rien n'a été effacé. Pour la refaire, dans ce même Docker : « docker compose --project-name $projet down », « docker volume rm ${projet}_postgres-data », puis relancer."
+    }
   }
-  $etat.vierge = $(if ($dejaLa) { '' } else { "$(Docker-Lancer @('info', '--format', '{{.ID}}') -Tolerer)|$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" })
-  # Accord donné : si celle-ci échoue, l'ancienne ne doit pas servir une base vide, avec son ouverture au réseau.
-  if ($disparue) {
-    # Celle d'avant PostgreSQL, elle, a toujours ses propres données.
-    if ($etat.actuelle -ne 'ancien') { Quitter $source; $etat.actuelle = '' }
-    $etat.avant = ''; $etat.archive = ''
-  }
-  # Inscription fermée, IA : gardées pour l'essai suivant si celui-ci échoue.
-  if ($disparue -or $etat.reglages) { $etat.reglages = $neuf }
+  $etat.vierge = $(if ($dejaLa) { $etat.vierge } else { "$(Docker-Lancer @('info', '--format', '{{.ID}}') -Tolerer)|$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" })
   $etat.encours = $neuf
   Commencer $etat
   if ($etat.actuelle) { Dire 'Arrêt de la version en place…'; Quitter $etat.actuelle } else { Arreter-Ancien }
@@ -607,7 +611,7 @@ function Installer {
     Suivre-Donnees $quitte $neuf
     # L'image d'avant a pu être effacée de Docker : la nouvelle sait aussi faire cette copie.
     if (-not (Image-La (Lire-Reglages $deCote).'x-canevif'.image)) { $deCote = $neuf }
-    Garder-Archive $etat (Copier-Donnees $deCote 'avant-mise-a-jour')
+    Garder-Archive $etat (Copier-Donnees $deCote 'avant-mise-a-jour') (Compter-Ecritures $deCote)
     if ($quitte -ne $nouveauNom) { Fermer-Sessions $deCote }
     Compose $deCote @('stop') | Out-Null
   }
@@ -618,14 +622,15 @@ function Installer {
   # Elle sert, et quelqu'un a pu y écrire : plus rien ne se défait. Si l'état ne s'écrit pas, la même commande termine.
   $script:defaire = $null
 
+  $oubliee = if ($etat.avant -and $etat.avant -ne 'ancien') { (Lire-Reglages $etat.avant).'x-canevif'.image } else { '' }
   # Même version relancée : garder la vraie version d'avant pour le retour.
   if ($etat.actuelle -and ($etat.actuelle -eq 'ancien' -or -not $etat.actuelle.StartsWith("$version-"))) { $etat.avant = $etat.actuelle }
   $script:archives += $etat.archive
-  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''; $etat.reglages = ''
+  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''; $etat.vierge = ''; $etat.ecritures = ''
   Ecrire-Etat $etat
   Effacer-Archives $neuf $script:archives
   Ranger $etat
-  Ranger-Images $etat
+  Oublier-Image $etat $oubliee
   Ranger-Conteneur
 
   $origine = Origine-De $neuf
@@ -674,7 +679,7 @@ function Revenir {
   Commencer $etat
   Quitter $quittee
   if ($quittee -ne 'ancien' -and $cible -ne 'ancien') { 
-    Garder-Archive $etat (Copier-Donnees $quittee 'avant-retour')
+    Garder-Archive $etat (Copier-Donnees $quittee 'avant-retour') (Compter-Ecritures $quittee)
     if ((Service-De $quittee) -ne (Service-De $cible)) { Suivre-Donnees (Service-De $quittee) $cible; Fermer-Sessions $quittee }
     Compose $quittee @('stop') | Out-Null
   }
@@ -696,18 +701,25 @@ function Restaurer-Copie($etat) {
   $trouvees = @(if ($lieu -and (Test-Path -LiteralPath $lieu -PathType Container)) { Get-ChildItem -LiteralPath $lieu -File | Where-Object { $_.Name -match '^canevif-\d{8}-\d{6}\.dump$' } })
   if ($trouvees.Count -ne 1 -or $lieu -like '*.incomplete') { throw "Donner le dossier d'une copie, avec son fichier canevif-….dump. Vos copies sont dans $copies. Rien n'a changé." }
   $cote = $etat.actuelle
-  $archive = $trouvees[0].Name
-  Dire "À LIRE : vos comptes et vos tableaux reviennent à la date de cette copie, $archive (heure UTC). Ce qui a été fait depuis n'y sera pas."
+  # Un nom à elle : une archive du même nom, déjà dans le volume, n'est ni remplacée ni effacée.
+  $archive = "restauration-$([Guid]::NewGuid().ToString('N')).dump"
+  Dire "À LIRE : vos comptes et vos tableaux reviennent à la date de cette copie, $($trouvees[0].Name) (heure UTC). Ce qui a été fait depuis n'y sera pas."
   Dire 'Un accès, un lien ou un jeton retiré depuis cette copie marchera de nouveau, et un mot de passe changé depuis reprend sa valeur d''avant : les relire ensuite.'
   Demander-Accord 'Taper OUI pour remettre cette copie'
-  $script:defaire = $etat.Clone()
+  # D'ici à la fin, rien ne se remet tout seul : une coupure se finit par la même commande, que l'état nomme.
+  $script:defaire = $null
+  $ouverte = -not $etat.restauration
   Arreter-Canevif $cote
-  $deLaVeille = Copier-Donnees $cote 'avant-restauration'
+  $deLaVeille = ''
   $change = $false
   try {
+    # Reprise après une coupure, la base peut déjà être celle de la copie : elle se copie quand même, sous son propre nom.
+    $deLaVeille = Copier-Donnees $cote $(if ($ouverte) { 'avant-restauration' } else { 'reprise-restauration' })
     Compose $cote @('cp', $trouvees[0].FullName, "postgres:/sauvegardes/$archive") | Out-Null
     # Recopiée, elle appartient au compte de ce PC ou à root ; elle passe à celui de PostgreSQL.
     Compose $cote @('exec', '-T', '--privileged', '--user', '0', 'postgres', 'chown', '26:0', "/sauvegardes/$archive") | Out-Null
+    $etat.restauration = $lieu
+    Ecrire-Etat $etat
     $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $archive)
     $change = $true
     # Une session fermée depuis cette copie ne se rouvre pas.
@@ -715,18 +727,23 @@ function Restaurer-Copie($etat) {
     Servir $cote
   } catch {
     $raison = $_.Exception.Message
+    # Après un échec pendant l'échange, seule la base dirait laquelle est en place : ne rien annoncer ni servir.
+    if ($etat.restauration -and (-not $change -or -not $ouverte)) { throw "La copie n'a pas été remise, ou pas entièrement. Canevif est arrêté, et rien n'est effacé : relancer la même commande. $raison" }
     if ($change) {
       # Une copie faite par une version plus récente, par exemple : la base d'avant revient.
       Dire 'Canevif ne démarre pas sur cette copie : la base d''avant revient…'
-      Arreter-Canevif $cote
-      Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $deLaVeille) | Out-Null
+      try {
+        Arreter-Canevif $cote
+        Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $deLaVeille) | Out-Null
+      } catch { throw "Ni la copie ni la base d'avant ne servent : Canevif est arrêté, et rien n'est effacé. $reponse Relancer -Restaurer avec le dossier « canevif-avant-restauration-… » le plus récent de $copies. $($_.Exception.Message) Au départ : $raison" }
     }
     Servir $cote
-    $script:defaire = $null
+    if ($etat.restauration) { $etat.restauration = ''; Ecrire-Etat $etat }
     Effacer-Archives $cote @($archive, $deLaVeille)
     throw "La copie n'a pas été remise ; Canevif sert de nouveau vos données d'avant. $raison"
   }
-  $script:defaire = $null
+  $etat.restauration = ''
+  Ecrire-Etat $etat
   Effacer-Archives $cote @($archive, $deLaVeille)
   $cle = Join-Path $lieu 'visitor-link-key'
   if (Test-Path -LiteralPath $cle -PathType Leaf) { Remettre-Cle $cote $cle }
@@ -745,13 +762,14 @@ function Remettre-Cle([string]$cote, [string]$cle) {
 
 # Remplace la base par la copie notée dans l'état ; l'autre reste dans PostgreSQL, sous un nom affiché.
 function Remettre-Copie([string]$cote, $etat) {
-  if ($script:repris) {
-    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise au premier essai, peut la remplacer ; ce qui a été fait depuis n'y sera pas."
-    if ("$(Read-Host 'Taper OUI pour remettre cette copie')".Trim() -ne 'OUI') { throw 'La copie n''a pas été remise.' }
-  }
-  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace…'
   Arreter-Canevif $cote
   Compose $cote ($demarrer + @('postgres')) | Out-Null
+  # Un essai a pu servir un instant : sans preuve que personne n'a écrit, la personne choisit.
+  if ($script:repris -or -not $etat.ecritures -or (Compter-Ecritures $cote) -ne $etat.ecritures) {
+    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise avant l'essai, peut la remplacer ; ce qui a été écrit depuis n'y sera pas."
+    if ("$(Read-Host 'Taper OUI pour remettre cette copie')".Trim() -ne 'OUI') { throw 'La copie n''a pas été remise : Canevif reste arrêté.' }
+  }
+  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace…'
   $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $etat.archive)
   if ($reponse -match '(canevif_avant_\d+_\d+)') { Dire "L'autre base reste dans PostgreSQL, sous le nom $($Matches[1])." }
 }
@@ -807,6 +825,7 @@ $tenu = $false
 try {
   try { $tenu = $verrou.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $tenu = $true }
   if (-not $tenu) { throw 'Une autre commande canevif.ps1 est en cours sur ce PC. La terminer d''abord.' }
+  Fixer-Docker
   Verifier-Docker
   if ($Administrer -or $Sauvegarder -or $Restaurer) {
     $etat = Lire-Etat
@@ -838,6 +857,7 @@ try {
     try { Remettre $script:defaire }
     catch { Dire "La remise en place a échoué : $($_.Exception.Message)"; Dire ('Vos données restent dans les volumes Docker, et leurs copies dans ' + $copies + '. Relancer la même commande.') }
   }
+  $env:DOCKER_CONTEXT = $contexteAvant
   if ($tenu) { $verrou.ReleaseMutex() }
 }
 if ($suivante -and -not $script:codeDeSortie) {

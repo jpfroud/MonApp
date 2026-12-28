@@ -122,15 +122,12 @@ test('depuis l’ancienne version : accord, retour, reprise, conteneur supprimé
   await succeeds('bbbbbbb', ['-Retour']);
   assert.equal(serves(), 'bbbbbbb');
   await succeeds('bbbbbbb', ['-Retour', '-Oui']);
-  // En service, avec ses propres données : la base PostgreSQL disparue, un essai manqué la laisse servir.
-  const whole = fake(), kept = join(root, 'dossier-garde');
-  cpSync(home(), kept, { recursive: true });
-  change({ base: null, volumes: {}, abimee: 'bbbbbbb' });
-  assert.equal((await play('bbbbbbb', ['-Oui'])).code, 1);
-  assert.equal(serves(), 'ancien');
-  change({ ...whole, abimee: '' });
-  rmSync(home(), { recursive: true });
-  cpSync(kept, home(), { recursive: true });
+  // La base PostgreSQL disparue : l’ancienne, qui a ses propres données, sert toujours.
+  const whole = fake();
+  change({ base: null, volumes: {} });
+  await fails('bbbbbbb', ['-Oui']);
+  assert.deepEqual([serves(), fake().base], ['ancien', null]);
+  change(whole);
   change({ ancien: null });
   await succeeds('bbbbbbb');
   assert.deepEqual(fake().base.ecrits, ['PostgreSQL']);
@@ -154,7 +151,7 @@ test('une version qui change la base puis ne démarre pas : la copie revient, sa
   assert.ok(state().encours && state().archive, JSON.stringify(state()));
   write('après');
   change({ sauvegardeRatee: true });
-  assert.match(await fails('bbbbbbb', [], 'non\n'), /prise au premier essai/u);
+  assert.match(await fails('bbbbbbb', [], 'non\n'), /prise avant l'essai/u);
   assert.deepEqual(fake().base.ecrits, ['avant', 'après'], 'rien ne se remplace sans accord');
   change({ sauvegardeRatee: false });
   await succeeds('bbbbbbb');
@@ -317,33 +314,38 @@ test('volumes disparus, réseau ou clé d’IA faux, inscription fermée d’emb
   assert.equal(fake().base, null, 'aucune base vide créée pour la copier');
   assert.match(await fails('bbbbbbb', ['-Retour']), /n'est pas dans ce Docker|Aucune version/u);
   assert.equal(fake().base, null);
-  const refused = await fails('bbbbbbb', [], 'non\n');
-  assert.match(refused, /base VIDE/u);
-  assert.equal(serves(), 'aaaaaaa');
-  // Accord donné, puis échec : ni ancienne version sur la base vide, ni réglage rouvert à l’essai suivant.
-  await succeeds('aaaaaaa', ['-Inscription', 'fermee'], 'OUI\n\n');
-  change({ base: null, volumes: {}, abimee: 'bbbbbbb' });
-  await fails('bbbbbbb', [], 'OUI\n');
-  assert.equal(serves(), '');
-  change({ base: null, volumes: {}, abimee: '' });
-  const said = await succeeds('bbbbbbb', [], 'OUI\n\n');
-  assert.equal(fake().canevif.environnement.CANEVIF_PASSWORD_REGISTRATION, '0');
+  // Ni installation, ni retour, même avec -Oui : la base est peut-être dans un autre Docker.
+  const folder = join(home(), state().actuelle);
+  for (const options of [[], ['-Oui'], ['-Inscription', 'ouverte']]) {
+    const refused = await fails('bbbbbbb', options, 'OUI\n');
+    assert.match(refused, /n'est pas dans ce Docker[^]*docker context ls[^]*renommer le dossier/u);
+    assert.deepEqual([fake().base, existsSync(folder), calls().some(call => /\bup\b|\bload\b/u.test(call))], [null, true, false]);
+  }
+  // Une opération coupée avant : la remise en place ne sert pas une base vide non plus.
+  writeFileSync(join(home(), 'etat.json'), JSON.stringify({ ...state(), encours: state().actuelle }));
+  change({ canevif: { ...fake().canevif, sert: false } });
+  await fails('bbbbbbb');
+  assert.deepEqual([fake().base, serves()], [null, '']);
+  // Le dossier renommé, comme le script le dit : une base neuve, ouverte à ce PC seulement.
+  rmSync(home(), { recursive: true });
+  const said = await succeeds('bbbbbbb');
   assert.ok(!said.includes('Copie de vos données'), said);
-  assert.equal(fake().canevif.acces.ecoute, '127.0.0.1', 'une base neuve ne s’ouvre pas au réseau');
+  assert.equal(fake().canevif.acces.ecoute, '127.0.0.1');
 });
 
 test('image d’avant effacée par un nettoyage : la mise à jour passe ; les images de trop partent', async () => {
   await succeeds('aaaaaaa');
   write('avant');
   change({ effacees: ['canevif:aaaaaaa'], images: ['canevif:0.9.0', 'autre:1.0.0', 'canevif:essai'] });
+  const others = ['canevif:0.9.0', 'autre:1.0.0', 'canevif:essai'];
   await succeeds('bbbbbbb');
   assert.deepEqual([serves(), fake().base.ecrits], ['bbbbbbb', ['avant']]);
-  assert.deepEqual(fake().images, ['autre:1.0.0', 'canevif:essai', 'canevif:bbbbbbb'], 'ce qui n’est pas une version de Canevif reste');
+  assert.deepEqual(fake().images, [...others, 'canevif:bbbbbbb'], 'ce que ce script n’a pas posé reste');
   assert.match(await fails('bbbbbbb', ['-Retour']), /n'est plus dans Docker/u);
   await succeeds('1.0.0');
-  assert.deepEqual(fake().images, ['autre:1.0.0', 'canevif:essai', 'canevif:bbbbbbb', 'canevif:1.0.0'], 'celle du retour reste');
+  assert.deepEqual(fake().images, [...others, 'canevif:bbbbbbb', 'canevif:1.0.0'], 'celle du retour reste');
   await succeeds('1.0.1');
-  assert.ok(!fake().images.includes('canevif:bbbbbbb'));
+  assert.deepEqual(fake().images, [...others, 'canevif:1.0.0', 'canevif:1.0.1'], 'seule celle qui sort du retour part');
   await succeeds('1.0.1', ['-Retour']);
   assert.equal(serves(), '1.0.0');
 });
@@ -368,8 +370,11 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
   assert.match(await fails('aaaaaaa', ['-Restaurer', join(home(), 'absent')]), /Donner le dossier d'une copie/u);
   await fails('aaaaaaa', ['-Restaurer', folder], 'non\n');
   assert.deepEqual(fake().base.ecrits, ['un', 'deux']);
+  const homonym = readdirSync(folder).find(name => name.endsWith('.dump'));
+  change({ copies: { [homonym]: 'à garder' } });
   await succeeds('aaaaaaa', ['-Restaurer', folder], 'OUI\n');
-  assert.deepEqual([serves(), fake().base.ecrits, fake().volumes['canevif-data'], fake().cleRendue, fake().copies], ['aaaaaaa', ['un'], ['clé une'], true, {}]);
+  assert.deepEqual([serves(), fake().base.ecrits, fake().volumes['canevif-data'], fake().cleRendue, fake().copies], ['aaaaaaa', ['un'], ['clé une'], true, { [homonym]: 'à garder' }], 'une archive du même nom reste');
+  change({ copies: {} });
   assert.equal(copies().filter(name => name.includes('avant-restauration')).length, 1, 'la base quittée est copiée aussi');
 
   // Une copie d’une version plus récente : la base d’avant revient.
@@ -381,6 +386,39 @@ test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni r
   change({ base: { etapes: [], ecrits: ['un'] } });
   assert.match(await fails('bbbbbbb', ['-Restaurer', newer, '-Oui']), /sert de nouveau vos données d'avant/u);
   assert.deepEqual([serves(), fake().base.ecrits], ['bbbbbbb', ['un']]);
+});
+
+test('écrit pendant l’essai raté, ou compteur muet : la copie ne remplace rien sans accord', async () => {
+  for (const doubt of [{ ecritAvantEchec: true }, { compteurMuet: true }]) {
+    rmSync(home(), { recursive: true, force: true });
+    change({ base: null, volumes: {}, canevif: null, postgres: null, etape: '', abimee: '', ecritAvantEchec: false, compteurMuet: false });
+    await succeeds('aaaaaaa');
+    write('avant');
+    change({ etape: 'bbbbbbb', abimee: 'bbbbbbb', ...doubt });
+    assert.match(await fails('bbbbbbb', [], 'non\n'), /n'a pas été remise/u);
+    assert.deepEqual(fake().base.etapes, ['bbbbbbb'], 'la base reste');
+    assert.ok(state().archive && Object.keys(fake().copies).length, 'la copie aussi');
+  }
+});
+
+test('-Restaurer coupé ou raté pendant l’échange : rien n’est annoncé ni servi, et la même commande finit', async () => {
+  await succeeds('aaaaaaa');
+  write('un');
+  await succeeds('aaaaaaa', ['-Sauvegarder']);
+  const folder = join(home(), 'copies', copies()[0]);
+  for (const trouble of [{ couper: 'restaurer.sh' }, { restaurationRatee: true }]) {
+    write('deux');
+    change(trouble);
+    const stopped = await play('aaaaaaa', ['-Restaurer', folder, '-Oui']);
+    assert.notEqual(stopped.code, 0);
+    assert.doesNotMatch(stopped.output, /vos données d'avant|Copie remise/u);
+    assert.equal(serves(), '');
+    change({ restaurationRatee: false });
+    for (const options of [[], ['-Sauvegarder'], ['-Retour']]) assert.match(await fails('aaaaaaa', options), /remise d'une copie a été coupée/u);
+    assert.equal(serves(), '');
+    await succeeds('aaaaaaa', ['-Restaurer', folder, '-Oui']);
+    assert.deepEqual([serves(), fake().base.ecrits, state().restauration], ['aaaaaaa', ['un'], '']);
+  }
 });
 
 test('première installation coupée pendant la création de la base : la relance la refait ; une base servie, jamais', async () => {
@@ -396,7 +434,13 @@ test('première installation coupée pendant la création de la base : la relanc
     writeFileSync(join(home(), 'etat.json'), kept);
     change({ ...docker, ...sure });
   }
-  assert.match(await succeeds('aaaaaaa'), /elle est refaite/u);
+  // Le script n’efface jamais une base : il donne la commande.
+  for (const answer of ['', 'EFFACER\n']) {
+    assert.match(await fails('aaaaaaa', [], answer), /Rien n'a été effacé[^]*docker volume rm canevif-app_postgres-data/u);
+    assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)) && fake().base);
+  }
+  change({ base: null, postgres: null, vierge: '' });
+  await succeeds('aaaaaaa');
   assert.deepEqual([serves(), state().vierge], ['aaaaaaa', '']);
   write('à garder');
   await succeeds('bbbbbbb');

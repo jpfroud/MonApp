@@ -146,9 +146,11 @@ Le Secret `canevif-cles` existe déjà ? `create` est refusé : y ajouter seulem
 
 ```bash
 umask 077
-oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('fs').readFileSync('/var/lib/canevif/visitor-link-key'))" > visitor-link-key
-[ "$(wc -c < visitor-link-key)" = 32 ] && printf '{"data":{"visitor-link-key":"%s"}}' "$(base64 < visitor-link-key | tr -d '\n')" > cle.json \
-  && oc patch secret/canevif-cles --type=merge --patch-file=cle.json; rm -f visitor-link-key cle.json
+dossier=$(mktemp -d)
+oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('fs').readFileSync('/var/lib/canevif/visitor-link-key'))" > "$dossier/cle"
+[ "$(wc -c < "$dossier/cle")" = 32 ] && printf '{"data":{"visitor-link-key":"%s"}}' "$(base64 < "$dossier/cle" | tr -d '\n')" > "$dossier/cle.json" \
+  && oc patch secret/canevif-cles --type=merge --patch-file="$dossier/cle.json"
+rm -r "$dossier"
 ```
 
 **Garder une copie de ce Secret à part des sauvegardes de la base**, comme un mot de passe : avec les deux, on recalcule l’adresse des liens visiteurs.
@@ -216,9 +218,11 @@ Refaire les retraits et la [préparation du SSO](sso-installation.md#6-rendre-le
 La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
 
 ```bash
-docker compose stop canevif
-docker compose exec postgres psql postgres -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE canevif_avant_… RENAME TO canevif"
-docker compose up -d
+avant=canevif_avant_AAAAMMJJ_HHMMSS   # le nom affiché par la restauration
+docker compose stop canevif \
+  && docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction postgres \
+    -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE $avant RENAME TO canevif" \
+  && docker compose up -d
 ```
 
 ### Sur OpenShift ou Kubernetes
@@ -251,20 +255,26 @@ Restaurer se fait dans une base neuve, l’ancienne restant à côté :
 
 ```bash
 avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde restauration serait sinon refusée
-oc scale deployment/canevif --replicas=0 && oc rollout status deployment/canevif \
-&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 -v avant="$avant" postgres <<'SQL' \
-&& oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
+[ -s canevif.dump ] \
+&& oc scale deployment/canevif --replicas=0 && oc rollout status deployment/canevif \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'NEUVE' \
+&& oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump \
+&& oc exec canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 -q -o /dev/null canevif_neuve -c 'SELECT 1 FROM public.cv_schema' \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --single-transaction -v avant="$avant" -f - postgres <<'ECHANGE' \
 && echo "Restaurée. L’ancienne base est $avant."
+DROP DATABASE IF EXISTS canevif_neuve;
+CREATE DATABASE canevif_neuve OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+NEUVE
 ALTER DATABASE canevif RENAME TO :"avant";
-CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+ALTER DATABASE canevif_neuve RENAME TO canevif;
 REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
 SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles WHERE rolname = 'canevif_sauvegarde' \gexec
-SQL
+ECHANGE
 ```
 
-**Ne relancer Canevif que si « Restaurée » s’affiche.** Sinon, rendre son nom à l’ancienne base avant toute relance : la base `canevif` est vide.
+Les deux bases ne s’échangent qu’une fois la nouvelle entière. **Sans « Restaurée », la base d’avant est toujours en place** : relancer Canevif la sert.
 
 À un pod, l’init `schema` rend ses droits au service et refait les statistiques :
 

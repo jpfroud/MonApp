@@ -17,21 +17,21 @@ Installation, mise à jour et sauvegarde. PostgreSQL et la base ne changent pas.
 
 **Données et copies**
 
-- **Données absentes de Docker ou du cluster** : le script le dit et demande votre accord avant de partir d’une base vide.
+- **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
 - **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
 - **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
 - **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.
 
 **Installations et mises à jour bloquées**
 
-- **Windows** : la mise à jour passe même si l’image d’avant a été effacée de Docker. Un port déjà pris est annoncé avant tout changement. Une première installation coupée se reprend.
+- **Windows** : la mise à jour passe même si l’image d’avant a été effacée de Docker. Un port déjà pris est annoncé avant tout changement. Une première installation coupée se reprend ; si sa base est inutilisable, le script dit comment la refaire.
 - **Ligne à coller** : elle réemploie le dossier déjà téléchargé, ne laisse plus de dossier incomplet et s’arrête si le réseau se fige. Elle accepte un proxy avec mot de passe.
 - **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
 - **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
 
 ### Amélioré
 
-- **Place sur le disque** : sous Windows avec Docker, les anciennes images partent, sauf celle du retour.
+- **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
 - **Plusieurs pods** : ils se répartissent sur des nœuds différents quand c’est possible, même sans étiquette de zone.
 - **Messages** : adresse réseau impossible, clé d’IA vide, volume manquant, pod sans place et certificat expiré sont nommés.
 

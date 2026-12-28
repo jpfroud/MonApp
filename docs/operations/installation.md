@@ -319,6 +319,14 @@ Les mots de passe de la base se tirent au sort dans le cluster, à la première 
 
 **À plusieurs pods, une mise à jour ne suit pas ce bloc** : le schéma passe avant les pods. Suivre [Mettre à jour à plusieurs pods](plusieurs-pods.md#mettre-à-jour).
 
+**Pour une mise à jour, sauvegarder d’abord**, et continuer seulement si « Sauvegarde vérifiée » s’affiche :
+
+```bash
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
+oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
+  && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie"
+```
+
 ```bash
 oc apply -k kubernetes/chez-nous --dry-run=server
 oc apply -k kubernetes/chez-nous
