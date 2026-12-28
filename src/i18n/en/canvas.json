@@ -907,6 +907,12 @@
   "Un groupe dépasse de la zone. Rentrez-le en entier ou dégroupez-le.": "A group sticks out of the area. Move all of it inside, or ungroup it.",
   "Un invité de l’espace ne pose pas de copie liée.": "Guests of the workspace can’t place linked copies.",
   "Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.": "A node has rich text formatting: change it in its text.",
+  "La zone est verrouillée : l’objet reprend sa place sans y entrer.": "The area is locked: the object goes back to its place without joining it.",
+  "Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.": "This object has been deleted since. There’s nothing left in this step to apply.",
+  "Un objet supprimé depuis n’a pas pu changer ; les autres suivent. | {gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.": {
+    "one": "An object deleted since couldn’t change; the others do.",
+    "other": "{gone} objects deleted since couldn’t change; the others do."
+  },
   "Un objet changé depuis est resté hors de la zone. | {left} objets changés depuis sont restés hors de la zone.": {
     "one": "An object changed since then stayed outside the area.",
     "other": "{left} objects changed since then stayed outside the area."

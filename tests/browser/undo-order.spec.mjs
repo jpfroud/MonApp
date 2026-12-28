@@ -125,3 +125,29 @@ test('un tableau mis au premier plan garde devant lui ce qui est posé dans ses 
     expect(await stack(f)).toEqual(['Ailleurs', 'Tableau', 'Dans la case']);
   } finally { await f.close(); }
 });
+
+test('annuler marche aussi depuis le curseur d’opacité, et un clic dans une sélection ne garde que l’objet cliqué', async ({ page, browser, baseURL }) => {
+  const [a, b] = [item('rect', -300, -80, 160, 100, { fill: '#2f66e8' }), item('sticky', 100, -80, 160, 160, { text: 'b' })];
+  const f = await pair({ page, browser, baseURL }, [a, b]);
+  const fill = async () => (await f.read()).find(({ id }) => id === a.id).fill;
+  try {
+    await page.mouse.click(...f.at(-220, -30));
+    await page.getByRole('button', { name: 'Couleur de remplissage' }).click();
+    const slider = page.getByRole('slider', { name: 'Opacité' });
+    await slider.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(fill).not.toBe('#2f66e8');
+    await f.undo();
+    await expect.poll(fill).toBe('#2f66e8');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...f.at(0, 300));
+    await page.keyboard.press('Control+a');
+    // Glisser emporte encore les deux.
+    await page.mouse.move(...f.at(-220, -30)); await page.mouse.down(); await page.mouse.move(...f.at(-220, 30), { steps: 5 }); await page.mouse.up();
+    await expect.poll(async () => (await f.read()).every(({ y }) => y > -60)).toBe(true);
+    await page.mouse.click(...f.at(-220, 30));
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await f.read()).map(({ id }) => id)).toEqual([b.id]);
+  } finally { await f.close(); }
+});

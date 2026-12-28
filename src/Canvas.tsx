@@ -9757,6 +9757,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         : deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !tapping && !pressTextLink(target, ids)
         && event.pointerType === 'mouse' && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
+      // Un clic simple dans une sélection multiple ne garde que l’objet cliqué, ou son groupe ; glisser emporte toujours toute la sélection.
+      const plain = event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !tapping && !touching;
+      const alone = plain && !deferToggle && ids === selectedIds && ids.length > 1 ? selectTarget(target, [], false) : undefined;
+      const narrowed = alone && alone.length < ids.length ? alone : undefined;
       if (touching) touch.selection = tapping ? clickedIds : ids;
       else if (!deferToggle) onSelection(tapping ? clickedIds : ids);
       if (canEdit && (target.locked || target.groupId && objectGroups.current.get(target.groupId)?.lockedMembers)
@@ -9769,7 +9773,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         canvas.style.cursor = segmentCursor[segment.axis];
       } else if (canEdit && ids.includes(target.id) && canMove(target)) {
         prepareMove(target, ids, start, spacing, {
-          ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
+          ...(lockMoveAxis && { lockMoveAxis: true }), ...((deferToggle || narrowed) && { clickSelection: narrowed ?? clickedIds }),
           ...((tapping || deferToggle && ids !== selectedIds) && { dragSelection: ids }),
         });
       }

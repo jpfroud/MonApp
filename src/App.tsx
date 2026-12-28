@@ -4069,6 +4069,11 @@ function branchedByOthers(state: SyncState, bodies: readonly OperationBody[]) {
     mindMapParentId && removed.has(mindMapParentId) && !removed.has(id) && state.foreign.has(id) ? [mindMapParentId] : []));
 }
 
+/** Un curseur n’a pas d’historique à lui : annuler et rétablir y visent le tableau. */
+function undoesFromSlider(event: KeyboardEvent) {
+  return event.target instanceof HTMLInputElement && event.target.type === 'range' && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/iu.test(event.key);
+}
+
 /** Mettre en forme des post-it ne dépend pas de leur place : quelqu’un a pu en déplacer un, l’étape part d’où ils sont. */
 function replayFormat(operation: BoardOperation, state: SyncState): BoardOperation {
   if (operation.kind !== 'update' || !operation.expectedFrameLayout || !isStickySelectionFormat(operation)) return operation;
@@ -15901,7 +15906,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
-      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
+      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
       // Tant que des commandes attendent, une touche tenue n’en ajoute pas d’autres.
       const repeatedInVain = event.repeat && commands.size > 0;
       if (!sharedCanvas && !accessLost && !loggingOut && isBackToBoard(event)

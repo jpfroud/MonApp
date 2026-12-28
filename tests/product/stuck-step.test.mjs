@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
+import { painted, returnRanks } from '../../src/paint-order.ts';
+import { freeSteps, outsideLockedAreas, stepLost } from '../../src/stuck-step.ts';
+
+const box = (id, x = 0, fields = {}) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, ...fields });
+
+test('un refus définitif retire l’étape, un refus passager la garde', () => {
+  for (const code of ['frame_layout_changed', 'invalid_request', 'text_changed', 'frame_parent_unavailable', 'object_replaced', 'paste_form_changed']) assert.equal(stepLost(code), true, code);
+  for (const code of [undefined, 'object_locked', 'rate_limited', 'text_private_workshop', 'sticky_private_workshop', 'text_background_unavailable', 'workshop_tool_restricted', 'attachment_transfer_busy', 'prototype_branch_interrupted', 'write_scope_changed']) {
+    assert.equal(stepLost(code), false, code);
+  }
+});
+
+test('l’étape arrêtée par un verrou laisse passer celles qui ne touchent pas aux mêmes objets', () => {
+  const step = (order, ...ids) => ({ order, undo: ids.map(objectId => ({ kind: 'update', objectId, patch: { x: 0 } })), redo: [] });
+  const history = [step(1, 'a'), step(2, 'b'), step(3, 'b', 'c'), step(4, 'c', 'd')];
+  const scene = locked => id => ({ id, locked: id === 'd' && locked });
+  const held = new Map([[4, ['d']]]);
+  assert.deepEqual(freeSteps(history, held, scene(true)).map(({ order }) => order), [1], 'b suit c, qui attend');
+  assert.deepEqual(freeSteps(history, held, scene(false)).map(({ order }) => order), [1, 2, 3, 4]);
+  assert.deepEqual(freeSteps(history.slice(3), held, scene(true)).map(({ order }) => order), [4], 'seule, elle se redit');
+});
+
+test('une zone verrouillée ne reprend pas un objet ; une grille garde sa règle', () => {
+  const scene = area => id => ({ zone: { id: 'zone', type: 'frame', locked: true, ...area }, a: box('a') })[id];
+  const body = { kind: 'update', objectId: 'a', patch: { x: 5, frameParentId: 'zone' }, expectedFrameLayout: { x: 0 } };
+  assert.deepEqual(outsideLockedAreas([body], scene()), [{ kind: 'update', objectId: 'a', patch: { x: 5 } }]);
+  assert.equal(outsideLockedAreas([body], scene({ gridArea: {} })), undefined);
+});
+
+test('un objet rendu passe entre ce qu’il couvrait et ce qui le couvrait', () => {
+  const scene = [box('bas'), box('milieu', 10), box('haut', 20), box('loin', 900)];
+  const back = removed => {
+    const { layers, raised, order } = returnRanks(scene, new Set(removed));
+    const kept = scene.filter(({ id }) => !removed.includes(id)).map(object => ({ ...object, layer: raised.get(object.id) ?? object.layer }));
+    const next = [...kept, ...order.map(id => ({ ...scene.find(object => object.id === id), layer: layers.get(id) }))];
+    return painted(next, next).map(({ id }) => id).filter(id => id !== 'loin');
+  };
+  for (const removed of [['bas'], ['milieu'], ['haut'], ['bas', 'haut'], ['haut', 'milieu'], ['bas', 'milieu', 'haut']]) assert.deepEqual(back(removed), ['bas', 'milieu', 'haut'], removed.join());
+});
+
+test('une ellipse changée en rectangle garde ses quatre coins une fois tournée', () => {
+  const turned = { x: 0, y: 0, w: 240, h: 160, rotation: 45, rotationActive: true };
+  const rect = rotatedShapeBounds({ ...turned, type: 'rect' });
+  assert.deepEqual(rotatedShapeBounds({ ...turned, type: 'ellipse', shape: 'rounded-rectangle' }), rect);
+  assert.deepEqual(rotatedShapeBounds({ ...turned, type: 'rect', shape: 'ellipse' }), rotatedShapeBounds({ ...turned, type: 'ellipse' }));
+  assert.notDeepEqual(rotatedShapeBounds({ ...turned, type: 'ellipse' }), rect);
+});
