@@ -78,8 +78,8 @@ test('une version passée montre les mots de son jour, pas ceux d’aujourd’hu
   await (await openBoardMenu(page)).getByRole('button', { name: 'Historique des versions', exact: true }).click();
   const history = page.getByRole('dialog', { name: 'Historique des versions', exact: true }), slider = history.getByRole('slider', { name: 'Version affichée' });
   await expect(slider).toBeVisible();
-  await slider.press('Home');
-  await page.waitForTimeout(800);
+  // La plus ancienne version, une fois la frise chargée.
+  await expect(async () => { await slider.press('Home'); expect(await slider.inputValue()).toBe(await slider.getAttribute('min')); }).toPass({ timeout: 10_000 });
   await expect.poll(async () => reds(page, await history.locator('canvas').first().screenshot())).toBe(0);
 });
 

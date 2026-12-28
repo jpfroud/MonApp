@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TableRows } from '../table';
 import { checkedCell, columnOptions, groupable, optionRows, viewGroup, type OptionChange, type ViewChange } from './dynamic-table';
 import { filterTests, optionNameLimit, type DynamicStyle, type TableView, type ViewFilter } from './dynamic-table-style';
@@ -49,17 +49,23 @@ export function ColumnOptions({ rows, dynamic, column, change, close }: { rows: 
 
 /** Quelqu’un a pu retirer un filtre avant celui-ci : le geste ne touche que celui qu’on voyait. */
 const sameFilter = (one: ViewFilter, other: ViewFilter) => one.column === other.column && one.test === other.test && one.value === other.value;
+const settingsOf = ({ group, sort, filters, hidden }: TableView) => JSON.stringify([group ?? null, sort ? [sort.column, sort.direction] : null, filters.map(({ column, test, value }) => [column, test, value]), hidden]);
 const filterMoved = t('Ce filtre vient de changer. Réessayez.');
 const testLabels: Record<ViewFilter['test'], string> = { is: t('est'), not: t('n’est pas'), has: t('contient'), empty: t('est vide'), filled: t('est rempli'), above: t('au moins'), below: t('au plus') };
 
 /** Regroupement, tri, filtres et colonnes masquées d’une vue ajoutée. */
 export function ViewSettings({ name, rows, dynamic, view: saved, change: send, close }: { name: string; rows: TableRows; dynamic: DynamicStyle; view: TableView; change: (next: ViewChange) => void | Promise<void>; close: () => void }) {
-  // Un réglage paraît tout de suite, et le suivant part de lui : ceux qui attendent encore s’appliquent, dans l’ordre, sur la vue enregistrée.
-  const [waiting, setWaiting] = useState<readonly ViewChange[]>([]);
-  const view = waiting.reduce((current, next) => { const patch = next(current); return typeof patch === 'string' ? current : { ...current, ...patch }; }, saved);
+  // Un réglage paraît tout de suite, et le suivant part de lui. Le volet ne revient à la vue enregistrée qu’une fois qu’elle l’a rejoint :
+  // plus tôt, un second geste partirait d’un état dépassé. Refusé, un réglage s’efface après quelques secondes.
+  const [local, setLocal] = useState<TableView | null>(null), latest = useRef(saved), view = local ?? saved;
+  const joined = local !== null && settingsOf(local) === settingsOf(saved);
+  useLayoutEffect(() => { if (joined) setLocal(null); }, [joined]);
+  useEffect(() => { if (!local) return; const timer = window.setTimeout(() => setLocal(null), 4000); return () => window.clearTimeout(timer); }, [local]);
+  latest.current = view;
   const change = (next: ViewChange) => {
-    setWaiting(all => [...all, next]);
-    void Promise.resolve(send(next)).finally(() => setWaiting(all => all.filter(one => one !== next)));
+    const patch = next(latest.current);
+    if (typeof patch !== 'string') setLocal(latest.current = { ...latest.current, ...patch });
+    void send(next);
   };
   const heads = rows[0].map((head, column) => ({ column, label: head.trim() || t('colonne {number}', { number: column + 1 }), kind: dynamic.columns[column]?.kind ?? 'text' }));
   const lanes = view.type === 'lanes', { filters, hidden, sort } = view;

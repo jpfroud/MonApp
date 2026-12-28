@@ -80,6 +80,8 @@ Mise en page du plus grand tableau (100 × 26), hors navigateur, médiane de 40 
 
 ## Contrôles
 
-- Suite produit entière sur `1e223f38`, branche commune fusionnée : 4 298 essais, 4 234 réussis, 58 ignorés, 6 échecs. Cinq sont les écarts attendus. Le sixième, `pod-trials`, échoue dans la suite entière et réussit seul ; son journal est transmis au lot 132.
+- Suite produit entière sur `a19d2761`, à jour de la branche commune : 4 302 essais, 4 239 réussis, 58 ignorés, 5 échecs, tous attendus. `pod-trials` y réussit ; il avait échoué aux trois passes entières précédentes et réussi seul. Son journal est transmis au lot 132.
+- Parcours sur `a19d2761` : dix-neuf fichiers sur les tableaux et la bibliothèque sous Chromium, 172 sur 172 ; `table-paste-range` sous trois moteurs. Deux échecs sous WebKit : un réglage de filtre perdu quand le volet revenait un instant à la vue enregistrée (corrigé), et une frise de versions pas encore chargée (essai corrigé).
+- Après cette correction de l’interface : `table-cell-words`, `table-word-files`, `table-word-links`, `table-column-views`, `dynamic-table`, `dynamic-table-exports` et `table-cell-text-bar` sous trois moteurs, 180 sur 180. La suite produit n’a pas été rejouée ensuite : seuls `TablePanels.tsx` et un parcours ont changé. La suite navigateur entière est laissée à la CI.
 - « Rouge sans le code » : vu pour les corrections des relectures 5 à 7 qui touchent aux données ; non rejoué pour les autres essais.
 - `scripts/texts.mjs check` signale deux « Égj » dans `src/Canvas.tsx`, antérieurs à ce lot.
