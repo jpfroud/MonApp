@@ -76,7 +76,7 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
     ['legacy-grid', 'Grille', 'Grille historique', '', '', ''],
   ]);
   assert.ok(!/canevif-(?:table|document|chart)\/|internal-block-identity/u.test(csv));
-  assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([header]));
+  assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([[...header, 'Couleur', 'Largeur', 'Hauteur']]));
 });
 
 test('sticky notes CSV exports the rendered fill and measured dimensions without attribution', () => {

@@ -49,7 +49,6 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
   }
   if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error(t('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.'));
   const vector = isVectorType(type) ? sizedVector(decodeVector(new Uint8Array(await file.arrayBuffer())), vectorDimensionLimit) : undefined;
-  if (!vector && !isWholeImage(new Uint8Array(await file.arrayBuffer()))) throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
   const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
   const image = new Image();
   image.src = source;
@@ -59,6 +58,8 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
       if (isPhotoType(type)) throw new Error(t('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.'));
       throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
     }
+    // Un navigateur montre sans rien dire la moitié reçue d’une photo.
+    if (!vector && !isWholeImage(new Uint8Array(await file.arrayBuffer()))) throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
     const nativeWidth = vector?.width ?? image.naturalWidth;
     const nativeHeight = vector?.height ?? image.naturalHeight;
     if (!nativeWidth || !nativeHeight) throw new Error(t('Image vide.'));
