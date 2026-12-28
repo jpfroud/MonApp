@@ -27,7 +27,7 @@ Chaque point a un essai qui échoue sur `62510811` et passe avec la correction.
 | B54 | Couper une zone garnie hors connexion parle de la connexion. |
 | C9 | Aligner des zones emmène leur contenu, choisi ou non avec elles ; chacune garde le sien même si elles se superposent. |
 | C10 | Un objet placé hors de sa zone par ses coordonnées la quitte. |
-| C82 | Un planificateur verrouillé garde sa place et sa largeur : retirer ou ajouter une colonne y est refusé. |
+| C82 | Un planificateur verrouillé garde sa place et sa largeur : retirer ou ajouter une colonne y est refusé, avec un message qui le dit. Règle validée par le pilotage le 28 décembre 2026. |
 | C60 | Au téléphone, une date de la vue Kanban s’affiche entière. |
 | C34 | L’aide dit que le repli d’une branche reste. (Texte seul, sans essai.) |
 

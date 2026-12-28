@@ -246,7 +246,9 @@ test('a locked planner refuses to lose a column, since its frame would shrink', 
   const zoneId = (await state()).planner.zone.id;
   assert.equal((await live.operate({ kind: 'update', objectId: zoneId, patch: { locked: true } })).code, undefined);
   const before = (await state()).byId;
-  assert.equal((await live.operate({ kind: 'delete', objectId: doing.id })).code, 'object_locked');
+  const refused = await live.operate({ kind: 'delete', objectId: doing.id });
+  assert.equal(refused.code, 'object_locked');
+  assert.match(refused.message, /^Le planificateur est verrouillé/u);
   const after = (await state()).byId;
   assert.equal(after.get(zoneId).w, before.get(zoneId).w);
   assert.ok(after.has(doing.id));

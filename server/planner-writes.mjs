@@ -163,7 +163,10 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
       };
       // Verrouillé, le cadre du planificateur garde sa place et sa largeur ; sa hauteur suit toujours ses cartes.
       const { h, ...frame } = differs(planner.zone, plan.zone);
-      steps.push([planner.zone.id, { ...still(planner.zone, frame), ...(h !== undefined && { h }) }]);
+      if (placeFields.some(field => Object.hasOwn(frame, field)) && isLocked(boardId, planner.zone)) {
+        throw new RequestError(409, 'object_locked', 'Le planificateur est verrouillé : ses colonnes ne s’ajoutent ni ne se retirent. Déverrouillez-le d’abord.');
+      }
+      steps.push([planner.zone.id, { ...frame, ...(h !== undefined && { h }) }]);
       for (const { column, next } of plan.columns) {
         const { placements, carried } = layouts.get(column.id);
         const members = new Map(membersOf(column).map(member => [member.id, member]));

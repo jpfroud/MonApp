@@ -1781,6 +1781,7 @@
   "Un objet privé garde sa nature.": "A private object can’t change type.",
   "Un objet rattaché à une zone manque dans son ordre.": "An object attached to an area is missing from its order.",
   "Un objet réservé aux animateurs ne se range pas dans une zone : son verrou tomberait. Une personne qui anime doit d’abord le déverrouiller.": "An object reserved for facilitators can’t go into an area: it would lose its lock. A facilitator needs to unlock it first.",
+  "Le planificateur est verrouillé : ses colonnes ne s’ajoutent ni ne se retirent. Déverrouillez-le d’abord.": "The planner is locked: its columns cannot be added or removed. Unlock it first.",
   "Un objet verrouillé du planificateur changerait de place. Déverrouillez-le d’abord.": "A locked object in the planner would move. Unlock it first.",
   "Un paramètre du journal est inconnu.": "A log setting is unknown.",
   "Un planificateur compte au plus {max} colonnes.": "A planner can have up to {max} columns.",

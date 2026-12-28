@@ -1,6 +1,7 @@
 // Poignées, champs de taille, gomme, connecteurs, groupes au clavier : chaque geste fait ce qu’il montre, et rien de plus.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { newPlanner } from '../../server/planner.mjs';
 import { choosePaletteCommand, grantByApi, openAtStartView, registerByApi, showObjectProperties, showSelectionProperties, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -206,4 +207,25 @@ test('au téléphone, la vue Kanban montre une date entière', async ({ page }) 
   const date = page.getByLabel(/^Échéance de/u).first();
   await expect(date).toBeVisible();
   expect((await date.boundingBox()).width).toBeGreaterThan(140);
+});
+
+test('retirer une colonne d’un planificateur verrouillé est refusé, et la page dit pourquoi', async ({ page }) => {
+  const { zone, columns } = newPlanner({ x: -340, y: -200 }, randomUUID);
+  const b = await open(page, []);
+  const path = `/api/boards/${b.id}`;
+  const { draftScope } = await (await page.request.get(path)).json();
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const laid = await page.request.post(`${path}/scene-placements`, { headers: { 'X-Canevif-Account': user.id }, data: { id: randomUUID(), draftScope, action: 'place', scene: {
+    objects: [zone, ...columns.map(({ gridArea, ...column }) => column)], gridAreas: columns.map(({ id: objectId }) => ({ objectId, noteIds: [] })) } } });
+  expect(laid.status(), await laid.text()).toBe(201);
+  await writeAs(page, b.id, { kind: 'update', objectId: zone.id, patch: { locked: true } });
+  await page.waitForTimeout(400);
+  const [first] = columns;
+  await page.mouse.click(...b.at(first.x + first.w / 2, first.y + first.h - 12));
+  await page.keyboard.press('Delete');
+  await expect(page.getByText(/Le planificateur est verrouillé/u)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('planificateur.png') });
+  const now = await b.objects();
+  expect(now.filter(({ type }) => type === 'frame')).toHaveLength(columns.length + 1);
+  expect(now.find(({ id }) => id === zone.id).w).toBe(zone.w);
 });

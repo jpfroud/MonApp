@@ -2,6 +2,30 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · à venir
+
+### Corrigé
+
+- **Même note écrite hors connexion dans deux onglets** : les deux textes sont gardés, sans doublon. S’ils ne peuvent pas se réunir, le vôtre revient dans « Texte non ajouté ».
+- **Supprimer une zone ou un tableau avec son contenu** : si un objet y arrive pendant la question, rien n’est supprimé et la page le dit.
+- **Planificateur verrouillé** : une colonne ne s’y ajoute ni ne s’en retire plus. La page demande de le déverrouiller d’abord.
+- **Fond verrouillé** : `Maj` et glisser depuis une forme ou une image verrouillée trace un cadre de sélection.
+- **`Ctrl+Alt+N`, `M`, `X` et `L`** répétés posent côte à côte, plus l’un sur l’autre.
+- **Poignées** : cliquer sur une poignée ne change plus la taille. Un petit objet vu de loin suit le bon coin, et un objet réduit au minimum garde son bord opposé en place.
+- **Position et taille dans les Propriétés** : Entrée valide, et une valeur impossible rend la vraie. Un objet placé hors de sa zone la quitte.
+- **Aligner des zones** emmène leur contenu, et chacune garde le sien.
+- **Gomme** : un dessin choisi garde tous ses morceaux choisis après une coupe.
+- **Connecteurs** : reposer un bout au même endroit n’ajoute plus d’étape à annuler.
+- **Clavier** : après Échap, `Alt+H` entre de nouveau dans le groupe choisi.
+- **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
+- **Kanban au téléphone** : les dates s’affichent en entier.
+
+### Amélioré
+
+- **Pour qui anime** : `Ctrl+Maj+clic` sur un objet verrouillé permet de le déplacer, et `Ctrl+X` le coupe. Les autres restent devant le verrou.
+- **Post-it dessiné** : sa barre ouvre le croquis, avec le crayon et la gomme.
+- **Plan de présentation** : une étape se glisse à la souris par toute sa ligne ou sa tuile.
+
 ## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
