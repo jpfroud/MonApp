@@ -2,7 +2,7 @@
 
 **But.** Version 1.0.5 : un contenu masqué ou réservé ne sort pas par un chemin détourné ; le journal garde ce qui compte ; un fichier reçu est jugé sur ce qu’il contient. Aucun changement de schéma, aucune option allumée.
 
-**État.** Première tranche faite, en local. La liste « Reste » n’est pas commencée.
+**État.** Première tranche faite et relue, en local. Voir « Reste ».
 
 ## Fait
 
@@ -31,3 +31,25 @@
 - **Mille accès par jour** : de quoi ranger 200 personnes dans cinq salons. Retour : `accessGrantsPerDay`.
 - **30 jours pour `Strict-Transport-Security`**, sans les sous-domaines. Réglable par `CANEVIF_HSTS_SECONDS`.
 - **Attente changée dans `table-csv`** : une seconde apostrophe après une tabulation.
+- **« - mot » reste sans apostrophe dans un CSV** au milieu d’une cellule, si la ligne n’a ni parenthèse, ni référence de cellule.
+- **Hausse automatique vers un niveau qui permet la copie** : le niveau s’affiche, la restriction du précédent reste dessous.
+- **Images AVIF dont le flux redimensionne ses images** : refusées. Aucun des quatre encodeurs essayés n’en écrit.
+
+## Relectures de sécurité
+
+Deux relectures indépendantes, en lecture seule. La première : un point bloquant et quatre importants. La seconde, sur les corrections : un bloquant et un important, tous deux corrigés, puis rejoués par des essais. Pas de troisième relecture.
+
+## Au propriétaire
+
+Cinq choix, transmis au pilotage par message. Rien n’est construit pour eux.
+
+## Reste
+
+- **Pas commencés** : F12, F13, F17, F22, F34 (demande un accord sur le schéma), F40, F41, F57, F58.
+- **À compléter** : exports par zone et limites du canevas ; recherche au-delà de 300 résultats.
+- **Non essayé** : Excel et LibreOffice ; les images refusées dans un vrai navigateur ; les en-têtes derrière un vrai relais.
+
+## Contrôles, 28 décembre 2026
+
+- `hidden-content-exports`, `voting`, `export-window` sous Chromium, Firefox et WebKit : 28 réussis par moteur.
+- `pnpm check`, `pnpm build`, `pnpm check:texts`, détection de secrets.
