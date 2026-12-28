@@ -117,14 +117,19 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     if (!object || !stored || object.content === undefined || object.content === stored) return note;
     return { ...note, object: { ...contents.current.get(stored), type: object.type, content: stored } };
   }, []);
-  /** Ce qu’une écriture jamais partie doit rendre à son auteur, d’après ce que le serveur gardait de la note. */
-  const unsent = useCallback((id: string, note: PrivateNote | null, known: PrivateNote | undefined): { text?: string; object?: PrivateNote; removals?: number } => {
+  /**
+   * Ce qu’une écriture jamais partie doit rendre à son auteur, d’après ce que le serveur gardait de la note. `published` : elle a pu rejoindre
+   * le tableau. Un droit d’écrire retiré efface au contraire les notes privées, sans rien publier.
+   */
+  const unsent = useCallback((id: string, note: PrivateNote | null, known: PrivateNote | undefined, published = true): { text?: string; object?: PrivateNote; removals?: number } => {
     // Révélée avant que son retrait arrive : son auteur la croit effacée.
     if (!note) return { removals: known ? 1 : 0 };
     // Seule la place d’un contenu déjà rangé a pu se perdre : il est sur le tableau.
     // Le tableau, lui, est déjà parti : seules les cellules écrites ensuite reviennent, pas une seconde copie de la grille.
     const stored = known?.object?.content === undefined ? undefined : contents.current.get(known.object.content);
-    if (note.object?.type === 'table' && note.object.text && stored?.text) return { text: refusedWriting('table', stored.text, note.object.text) };
+    if (note.object?.type === 'table' && note.object.text && stored?.text) return published ? { text: refusedWriting('table', stored.text, note.object.text) }
+      // Le tableau se repose si le droit revient ; son texte se copie tout de suite.
+      : { object: note, text: refusedWriting('table', '', note.object.text) };
     if (holdsContent(note)) return note.object?.content === undefined || note.object.content !== known?.object?.content ? { object: note } : {};
     return !known && withoutText(note) ? { object: note } : { ...(note.text !== known?.text && { text: note.text }) };
   }, []);
@@ -164,7 +169,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     };
     if (previous ? next?.round?.id !== previous : !next?.round && current.drafts.size) {
       const known = new Map(current.state?.notes.map(note => [note.id, note]));
-      for (const [id, { note }] of current.drafts) keep(unsent(id, note, known.get(id)));
+      for (const [id, { note }] of current.drafts) keep(unsent(id, note, known.get(id), next !== null));
       current.drafts.clear();
       current.undo = [];
       current.redo = [];
@@ -196,7 +201,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
             setEditingId(undefined);
           }
           if (!draft) continue;
-          keep(unsent(note.id, draft, note));
+          keep(unsent(note.id, draft, note, next.permissions.canSubmit));
           current.drafts.delete(note.id);
           current.refused.delete(note.id);
           if (note.id === typed.current.editing) { keepTail(); setEditingId(undefined); }

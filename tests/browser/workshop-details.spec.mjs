@@ -328,6 +328,31 @@ scenario('E9 · une cellule privée ouverte à la révélation ne propose pas un
   await expect(f.member.getByRole('button', { name: /^Poser/u })).toHaveCount(0);
 });
 
+scenario('un tableau privé enregistré revient en entier quand le droit d’écrire disparaît pendant une coupure', undefined, async f => {
+  await startRound(f);
+  await button(f.member, 'Tableaux et zones').click();
+  await f.member.getByRole('button', { name: /^Tableau(?!x)/u }).last().click();
+  const table = f.member.getByRole('group', { name: /^Mon tableau privé/u });
+  await expect(table).toBeVisible();
+  const box = await table.boundingBox();
+  await f.member.mouse.dblclick(box.x + 30, box.y + 20);
+  await f.member.keyboard.type('Déjà rangé');
+  await f.member.keyboard.press('Tab');
+  await expect.poll(async () => JSON.stringify(await f.get(f.member, '/private-workshop'))).toContain('"type":"table"');
+  await f.member.waitForTimeout(1_500);
+  await f.contexts[1].setOffline(true);
+  await f.member.keyboard.type('Écrit sans liaison');
+  await f.member.keyboard.press('Tab');
+  await f.member.waitForTimeout(500);
+  await grantByApi(f.host, f.board, f.email, 'viewer');
+  await f.contexts[1].setOffline(false);
+  await expect(f.member.getByText(/^Votre tableau attend/u)).toBeVisible({ timeout: 20_000 });
+  await expect(f.member.getByText(/^Texte non confirmé/u)).toBeVisible();
+  await f.member.evaluate(() => { window.copied = []; navigator.clipboard.writeText = async text => { window.copied.push(text); }; });
+  await f.member.getByRole('button', { name: /^Copier/u }).first().click();
+  expect(await f.member.evaluate(() => window.copied)).toEqual(['Déjà rangé\nÉcrit sans liaison']);
+});
+
 scenario('D38 · une note privée supprimée dans un autre onglet rend ce que l’on y écrivait', undefined, async f => {
   await startRound(f);
   const other = await f.contexts[1].newPage();
@@ -385,4 +410,43 @@ test('résultats ouverts : le texte d’un objet masqué ne reparaît pas quand 
     await expect(f.member.locator('html')).not.toHaveAttribute('data-leaked', 'oui');
     await expect(results).not.toContainText('Le lauréat');
   } finally { await Promise.all(f.contexts.map(context => context.close())); }
+});
+
+scenario('un quiz dont le temps est écoulé n’invite plus à répondre', undefined, async f => {
+  let left = 0;
+  const invited = f.member.getByText('Activité ouverte : Quel jour ?');
+  await f.member.route(url => url.pathname.endsWith('/activities'), route => route.request().method() !== 'GET' ? route.continue()
+    : route.fulfill({ json: { activity: { id: randomUUID(), kind: 'quiz', prompt: 'Quel jour ?', active: true, myResponse: null, settings: {}, results: null, timing: { serverNow: 1_000, endsAt: 1_000 + left } } } }));
+  const announce = () => f.member.reload().then(() => live(f.member));
+  await announce();
+  await f.member.waitForTimeout(1_500);
+  await expect(invited).toHaveCount(0);
+  left = 5_000;
+  await announce();
+  await expect(invited).toBeVisible();
+  await expect(invited).toHaveCount(0, { timeout: 8_000 });
+});
+
+scenario('« Démarrer les groupes » repart aussitôt après un refus', () => [object('frame', 'Un', -300), object('frame', 'Deux', 100)], async f => {
+  const starts = [];
+  await f.host.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(wire => {
+      if (JSON.parse(String(wire)).type !== 'breakout-start') return server.send(wire);
+      starts.push(wire);
+      if (starts.length > 1) return server.send(wire);
+      socket.send(JSON.stringify({ type: 'error', code: 'breakout_editor_unavailable', message: 'Une personne est partie.' }));
+    });
+  });
+  await f.host.reload();
+  await live(f.host);
+  await openFacilitation(f.host, 'Groupes d’atelier');
+  const groups = f.host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+  for (const name of ['Un', 'Deux']) await groups.getByRole('checkbox', { name, exact: true }).check();
+  const start = button(groups, 'Démarrer les groupes');
+  await start.click();
+  await expect(groups.getByText('Une personne est partie.', { exact: true })).toBeVisible();
+  await start.click();
+  await expect.poll(() => starts.length, { timeout: 1_500 }).toBe(2);
+  await expect(button(groups, 'Terminer les groupes')).toBeVisible();
 });

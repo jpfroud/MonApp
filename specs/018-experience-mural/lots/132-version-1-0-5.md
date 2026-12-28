@@ -53,6 +53,18 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs.
 
 **Réglages d’une version plus récente** (lot 134, relu ici) : un tableau dynamique garde ce que la 1.0.6 y range, au lieu de l’effacer quand son style change. Déplacer ou insérer une colonne les fait encore partir. Essai : `table-later-settings`.
 
+### Quatrième passage : lot 115, et sa rencontre avec 112, 114 et 116
+
+Un agent neuf. **Aucun bloquant** : un important et trois mineurs, nouveaux depuis la 1.0.4.
+
+| Corrigé | Essai, rouge sans le correctif |
+|---|---|
+| Droit d’écrire retiré pendant une coupure, en mode privé : seule la dernière cellule d’un tableau privé revenait à son auteur. Tout le tableau se repose si le droit revient, et tout son texte se copie | `workshop-details` |
+| Quiz dont le temps est écoulé : l’invitation à répondre restait affichée | `workshop-details` |
+| « Démarrer les groupes » refusé : un second clic dans les trois secondes ne faisait rien | `workshop-details` |
+
+Laissé : un texte privé tapé dans les cinq secondes qui précèdent une grosse révélation peut être annoncé « non confirmé » alors qu’il est sur le tableau. Rien ne se perd, et le message invite à regarder le tableau.
+
 ## Rouges de CI, causes établies
 
 | Rouge | Cause |
@@ -70,6 +82,12 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs.
 | `docker-windows`, interrompu | La suite a grandi : 11 min 40 par PowerShell, l’une après l’autre dans 20 minutes. Elles passent côte à côte |
 | `canvas-sticky-sequence-input:220` | Un progrès du lot 116 : le texte retenu quand le droit d’écrire disparaît est rendu dans une fenêtre. L’essai le vérifie |
 | `drawio-import:25` | Un mot passe à la ligne à son trait d’union (lot 116) |
+| `canvas-sticky-double-click:129` | Les post-it créés au clavier se posent côte à côte (nouveauté) ; l’essai vérifie qu’aucun n’en couvre un autre |
+| `pictograms-catalog:6` | La transparence d’un SVG s’écrit à part de la couleur (lot 120) |
+| `board:554` | Qui anime coupe un objet verrouillé (lot 121). L’essai le vérifie, et `locked-shortcuts` vérifie le refus pour un membre |
+| `visio-image-budgets` | La correction JPEG lit le fichier avant de le décoder ; l’essai supposait un départ immédiat. Il l’attend, et rougit toujours si deux conversions partent ensemble |
+| `code-block:36` | Tous les textes d’un SVG gardent leurs espaces (lot 120) ; l’essai prenait le titre pour le code |
+| `visitor-outage:277`, WebKit, vu rouge deux fois | L’essai, et le même en 1.0.4. La page réessaie aussi seule : si elle le fait juste avant le clic, le bouton a disparu. Mécanisme rejoué en retardant ce clic. Sans lui, 23 verts sur 23 ici et autant avec la vraie 1.0.4, machine chargée comprise |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves

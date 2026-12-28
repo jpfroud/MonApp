@@ -132,7 +132,7 @@
 .presentation__comments > p { margin: 6px 0 12px; color: var(--muted); font-size: .82rem; }
 .presentation__comments .comment-message p { overflow-wrap: anywhere; white-space: pre-wrap; }
 
-.presenter-notes { display: grid; gap: 8px; min-width: 0; }
+.presenter-notes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .presenter-notes label { display: grid; gap: 5px; color: #3e5a69; font-size: .81rem; }
 .presenter-notes textarea { width: 100%; min-width: 0; padding: 7px; resize: vertical; border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--ink); }
 .presenter-notes > .button { justify-self: start; }
