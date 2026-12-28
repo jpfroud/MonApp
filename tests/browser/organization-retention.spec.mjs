@@ -21,10 +21,13 @@ async function fixture(page, member) {
   const path = '/api/organizations/' + organization.id;
   const { token } = await (await page.request.post(path + '/invites', { data: {} })).json();
   expect((await member.request.post('/api/organization-invites/redeem', { data: { token } })).status()).toBe(200);
-  const { space } = await (await page.request.post(path + '/spaces', { data: { name: 'Dossiers réservés' } })).json();
+  const room = async name => (await (await page.request.post(path + '/spaces', { data: { name } })).json()).space;
+  // La gouvernance sort du salon des dossiers : ces tableaux lui sont fermés, la liste les désigne par une référence.
+  const [space, own] = [await room('Dossiers réservés'), await room('Gouvernance')];
+  expect((await page.request.delete('/api/spaces/' + space.id + '/members/' + owner.id)).ok()).toBe(true);
   expect((await page.request.put('/api/spaces/' + space.id + '/members/' + participant.id, { data: { role: 'editor' } })).status()).toBe(200);
   async function archive(actor, name) {
-    const created = await actor.request.post('/api/boards', { data: { name, spaceId: space.id } });
+    const created = await actor.request.post('/api/boards', { data: { name, spaceId: (actor === page ? own : space).id } });
     expect(created.status()).toBe(201);
     const { board } = await created.json();
     expect((await actor.request.delete(boardPath(board.id))).status()).toBe(200);
@@ -35,7 +38,12 @@ async function fixture(page, member) {
     expect(result.status()).toBe(200);
     return (await result.json()).boards;
   }
-  return { organization, path, owner, participant, archive, retention };
+  const listed = async ({ id, name }) => {
+    const row = (await retention()).find(board => board.name === name);
+    expect(row.id).not.toBe(id);
+    return row;
+  };
+  return { organization, path, owner, participant, archive, retention, listed };
 }
 
 async function selectOrganization(page, name) {
@@ -56,7 +64,7 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     const f = await fixture(page, member);
     const target = await f.archive(member, 'Dossier sous contrôle');
     for (let index = 1; index <= 20; index++) await f.archive(page, 'Archive témoin ' + index);
-    const initial = (await f.retention()).find(board => board.id === target.id);
+    const initial = await f.listed(target);
     expect(initial.state).toBe('recoverable');
     expect((await page.request.get(boardPath(target.id))).status()).toBe(404);
 
@@ -90,7 +98,7 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     expect(counts.filter(method => method === 'PUT')).toHaveLength(0);
 
     await apply.click();
-    const applied = nextHold(page, f.path, target.id);
+    const applied = nextHold(page, f.path, (await f.listed(target)).id);
     await btn(confirmation, 'Confirmer le gel').click();
     const response = await applied;
     expect(response.status()).toBe(200);
@@ -103,10 +111,10 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     expect((await member.request.post(boardPath(target.id) + '/restore')).status()).toBe(200);
     await btn(page, 'Actualiser les archives').click();
     await expect(entry(page, target.name).getByText('Restauré', { exact: true })).toBeVisible();
-    const held = (await f.retention()).find(board => board.id === target.id);
+    const held = await f.listed(target);
     expect(held.state).toBe('held');
     await action(row, 'Lever le gel').click();
-    const released = nextHold(page, f.path, target.id);
+    const released = nextHold(page, f.path, (await f.listed(target)).id);
     await btn(page, 'Confirmer la levée du gel').click();
     const releaseResponse = await released;
     expect(releaseResponse.status()).toBe(200);
@@ -146,7 +154,7 @@ test('a stale hold confirmation refreshes the archive and requires a fresh decis
     await apply.click();
     expect((await member.request.post(boardPath(target.id) + '/restore')).status()).toBe(200);
     expect((await member.request.delete(boardPath(target.id))).status()).toBe(200);
-    const rejected = nextHold(page, f.path, target.id);
+    const rejected = nextHold(page, f.path, (await f.listed(target)).id);
     await btn(page, 'Confirmer le gel').click();
     const conflict = await rejected;
     expect(conflict.status()).toBe(409);
@@ -157,7 +165,7 @@ test('a stale hold confirmation refreshes the archive and requires a fresh decis
     const current = (await f.retention())[0];
     expect(current).toMatchObject({ version: initial.version + 2, state: 'recoverable' });
     await apply.click();
-    const next = nextHold(page, f.path, target.id);
+    const next = nextHold(page, f.path, (await f.listed(target)).id);
     await btn(page, 'Confirmer le gel').click();
     const confirmed = await next;
     expect(confirmed.status()).toBe(200);
@@ -185,7 +193,7 @@ test.describe('synthetic authorization failures', () => {
       const row = entry(page, target.name);
       await action(row, 'Appliquer un gel').click();
       needsProof = true;
-      const rejected = nextHold(page, f.path, target.id);
+      const rejected = nextHold(page, f.path, (await f.listed(target)).id);
       await btn(page, 'Confirmer le gel').click();
       expect((await rejected).status()).toBe(403);
       await expect(page.getByRole('alert').filter({ hasText: 'Vérifiez votre identité d’organisation' })).toBeVisible();
@@ -215,7 +223,7 @@ test.describe('synthetic authorization failures', () => {
       await openSection(page);
       await action(entry(page, target.name), 'Appliquer un gel').click();
       removed = true;
-      const rejected = nextHold(page, f.path, target.id);
+      const rejected = nextHold(page, f.path, (await f.listed(target)).id);
       await btn(page, 'Confirmer le gel').click();
       expect((await rejected).status()).toBe(404);
       await expect(page.getByRole('alert').filter({ hasText: 'Les archives de cette organisation sont indisponibles' })).toBeVisible();

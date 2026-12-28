@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { archiveRecoveryWindow } from '../../server/board-archive.mjs';
 import { createStore } from '../../server/store.mjs';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, outsideRoom, request, startServer, temporaryDatabase } from './support.mjs';
 
 const hour = 3600_000;
 const epoch = Date.UTC(2027, 3, 10, 12, 0, 0);
@@ -25,7 +25,8 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   const orgPath = organizationPath(organization.id), retention = orgPath + '/retention';
   const { token } = (await call(admin, orgPath + '/invites', 'POST', {})).data;
   assert.equal((await call(member, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
-  const { space } = (await call(admin, orgPath + '/spaces', 'POST', { name: 'Espace privé' })).data;
+  const space = outsideRoom(database.path)((await call(admin, orgPath + '/spaces', 'POST', { name: 'Espace privé' })).data.space);
+  const { space: own } = (await call(admin, orgPath + '/spaces', 'POST', { name: 'Salon de gouvernance' })).data;
   assert.equal((await call(admin, '/api/spaces/' + space.id + '/members/' + member.id, 'PUT', { role: 'editor' })).status, 200);
 
   async function archive(actor, name, spaceId) {
@@ -35,10 +36,16 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   }
   const first = await archive(member, 'Projet à préserver', space.id);
   time += 1;
-  const later = await archive(admin, 'Projet témoin', space.id);
+  const later = await archive(admin, 'Projet témoin', own.id);
   const personal = await archive(admin, 'Hors organisation');
-  const heldPath = retention + '/' + first.id;
   assert.equal((await call(admin, boardPath(first.id))).status, 404);
+  // Fermé à qui administre, ce tableau n’a dans la liste qu’une référence, propre à cette personne.
+  const closed = (await call(admin, retention)).data.boards.find(({ name }) => name === first.name).id;
+  assert.match(closed, /^[0-9a-f]{32}$/u);
+  const heldPath = retention + '/' + closed;
+  for (const id of [first.id, 'f'.repeat(32)]) assert.equal((await call(admin, retention + '/' + id, 'PUT', { held: true, expectedVersion: 1 })).data.code, 'board_not_found');
+  for (const path of [boardPath(closed), orgPath + '/audit?affected=' + closed]) assert.notEqual((await call(admin, path)).data.events?.length ?? 0, 1);
+  assert.equal((await call(admin, boardPath(closed))).status, 404);
   assert.equal((await call(null, retention)).status, 401);
   assert.equal((await call(admin, retention, 'GET', undefined, member.id)).data.code, 'board_retention_account_changed');
   assert.equal((await call(member, retention)).status, 403);
@@ -51,17 +58,29 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   assert.deepEqual(initialPage.boards.map(row => row.id), [later.id]);
   assert.ok(initialPage.nextCursor);
   const earlier = await call(admin, retention + '?limit=1&cursor=' + initialPage.nextCursor);
-  assert.deepEqual(earlier.data, { boards: [{ id: first.id, name: first.name, state: 'recoverable', version: 1,
+  assert.deepEqual(earlier.data, { boards: [{ id: closed, name: first.name, state: 'recoverable', version: 1,
     archivedAt: new Date(epoch).toISOString(), recoveryDeadline: new Date(epoch + archiveRecoveryWindow).toISOString(), heldAt: null }],
   nextCursor: null });
   const input = { held: true, expectedVersion: earlier.data.boards[0].version };
+  // Le repère de page ne porte pas non plus l’identifiant, et la suite reprend au bon endroit.
+  time += 1;
+  await archive(member, 'Dernier fermé', space.id);
+  const pages = [];
+  for (let cursor = ''; cursor !== null;) {
+    const { data } = await call(admin, retention + '?limit=1' + (cursor && '&cursor=' + cursor));
+    pages.push(data);
+    cursor = data.nextCursor;
+  }
+  assert.deepEqual(pages.map(({ boards: [{ name }] }) => name), ['Dernier fermé', later.name, first.name]);
+  const clear = JSON.stringify(pages) + pages.map(({ nextCursor }) => nextCursor && Buffer.from(nextCursor, 'base64url').toString()).join();
+  assert.equal(clear.includes(first.id), false);
 
   // A stale archive decision may not affect the same board after a restore and rearchive.
   assert.equal((await call(member, boardPath(first.id) + '/restore', 'POST')).status, 200);
   assert.equal((await call(member, boardPath(first.id), 'DELETE')).status, 200);
   assert.equal((await call(admin, heldPath, 'PUT', input)).data.code, 'board_retention_changed');
   assert.equal((await call(admin, heldPath, 'PUT', { ...input, recovered: true })).status, 400);
-  const current = (await call(admin, retention)).data.boards.find(row => row.id === first.id);
+  const current = (await call(admin, retention)).data.boards.find(row => row.id === closed);
   assert.equal(current.version, 3);
 
   const sql = new DatabaseSync(database.path);
@@ -70,7 +89,7 @@ test('only the pinned organization owner reviews archive deadlines and changes a
       WHEN NEW.type = 'board.retention_hold.placed' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END`);
     const invalid = await call(admin, heldPath, 'PUT', { held: true, expectedVersion: current.version });
     assert.equal(invalid.status, 500);
-    assert.deepEqual((await call(admin, retention)).data.boards.find(row => row.id === first.id), current);
+    assert.deepEqual((await call(admin, retention)).data.boards.find(row => row.id === closed), current);
     sql.exec('DROP TRIGGER test_retention_audit_failure');
   } finally { sql.close(); }
 
@@ -82,7 +101,7 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   const frozen = placed.data.board;
   time += archiveRecoveryWindow;
   const atDeadline = (await call(admin, retention)).data.boards;
-  assert.deepEqual(atDeadline.find(row => row.id === first.id), frozen);
+  assert.deepEqual(atDeadline.find(row => row.id === closed), frozen);
   assert.equal(atDeadline.find(row => row.id === later.id).state, 'expired');
   assert.equal((await call(member, boardPath(first.id) + '/restore', 'POST')).status, 404);
   const release = await call(admin, heldPath, 'PUT', { held: false, expectedVersion: 4 });

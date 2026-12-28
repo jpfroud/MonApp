@@ -120,9 +120,15 @@ test('an administrator runs the workspace but opens no board and gives themselve
   db.prepare('INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) VALUES (?, ?, 1, 1)').run(board.id, f.organization.id);
   db.close();
   assert.equal((await f.ok(f.admin, `${f.path}/retention`)).boards[0].name, null, 'le nom d’un tableau fermé reste masqué');
-  assert.equal((await f.ok(f.owner, `${f.path}/retention`)).boards[0].name, 'Budget confidentiel');
-  assert.equal(code(await f.call(f.admin, `${f.path}/retention/${board.id}`, 'PUT', { held: false, expectedVersion: 1 })), '403 forbidden');
-  assert.equal((await f.call(f.owner, `${f.path}/retention/${board.id}`, 'PUT', { held: false, expectedVersion: 1 })).status, 200);
+  // Une référence propre à chaque personne y remplace l’identifiant ; elle ne sert qu’à celle qui l’a reçue.
+  const listed = async person => (await f.ok(person, `${f.path}/retention`)).boards[0];
+  const [toAdmin, toOwner] = [await listed(f.admin), await listed(f.owner)];
+  assert.equal(toOwner.name, 'Budget confidentiel');
+  assert.equal(new Set([board.id, toAdmin.id, toOwner.id]).size, 3);
+  const release = (person, id) => f.call(person, `${f.path}/retention/${id}`, 'PUT', { held: false, expectedVersion: 1 });
+  assert.equal(code(await release(f.admin, toAdmin.id)), '403 forbidden');
+  for (const id of [board.id, toAdmin.id]) assert.equal(code(await release(f.owner, id)), '404 board_not_found');
+  assert.equal((await release(f.owner, toOwner.id)).data.board.id, toOwner.id);
 });
 
 test('an administrator lifts no copy restriction, names the access they see, and empties no archive towards themselves', async t => {

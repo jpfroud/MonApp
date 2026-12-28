@@ -4299,7 +4299,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const boardRetention = createBoardRetention(db, { transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireOwner: requireOrganizationOwnerWithSso,
     isOwner: (organizationId, userId) => organizations.roleOf(organizationId, userId) === 'owner', requireCurrentSession,
-    audit: organizationAudit, now: archiveNow });
+    audit: organizationAudit, now: archiveNow, key: processKey('retention') });
   const groupMember = db.prepare('SELECT 1 FROM scim_group_members WHERE group_id = ? AND user_id = ? LIMIT 1');
   const organizationAdministrators = createOrganizationAdministrators(db, {
     transaction, installed: () => administrationInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
