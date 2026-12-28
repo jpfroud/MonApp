@@ -7,7 +7,7 @@
 ## Remèdes communs
 
 - `src/touch/pinch-handover.ts` : ce qui se glisse par-dessus le tableau porte `data-yields-pinch`. Un second doigt lui envoie `pointercancel`, puis rend les deux doigts au canevas. Un élément nouveau qui se glisse au doigt doit porter cet attribut et abandonner sur `pointercancel`.
-- `src/keyboard/keep-focus.ts` : au clavier seulement, un bouton désactivé reprend le focus dès qu’il se rallume ; désactivé pour de bon ou retiré, il le laisse à son voisin, sinon au tableau. Après un appui de souris ou de doigt, rien ne bouge.
+- `src/keyboard/keep-focus.ts` : au clavier seulement, un bouton désactivé reprend le focus dès qu’il se rallume ; désactivé pour de bon ou retiré, il le laisse à son voisin, sinon au tableau. Après un appui de souris ou de doigt, rien ne bouge. Quand le clavier revient seul, Suppr, Couper et Dupliquer attendent le geste suivant. Les champs de texte sont exclus : ils suivent `src/typing/`.
 
 ## Corrigés, avec un essai rouge sans la correction
 
@@ -22,7 +22,7 @@
 ## Couverts ou corrigés, sans essai propre
 
 - Par la règle du focus : H25, H35, H48, H49, H52, H80, H101 à H105, H118, H125, H126. Non rejoués un par un.
-- Code ou style changé, effet non rejoué : H15 (pincer sur une saisie), H2 (contraste élevé), H33 non fait, H40, H41, H42, H50, H61 (vrai iPhone à essayer), H63, H78, H95, H96, H100, H108, H109, H112, H116.
+- Code ou style changé, effet non rejoué : H15 (pincer sur une saisie), H2 (contraste élevé), H40, H41, H42, H50, H61 (vrai iPhone à essayer), H63, H78, H95, H96, H100, H108, H109, H112, H116.
 
 ## Restent à faire
 
@@ -42,3 +42,16 @@
 | Commentaires et « Question à choix » ne prennent le focus que s’ils sont ouverts au clavier | Toujours, comme Personnes | À la souris, le clavier reste au tableau, comme avant | `keyboardHeading` dans `src/App.tsx` |
 | Sous 480 px de haut, l’aide du panneau d’outil est cachée | La garder | Elle prenait la place des tuiles | Fin de `tool-panel.css` |
 
+## Contrôles
+
+- Essais du lot, 22 : verts sous les trois moteurs. Avant correction, rouges sous Chromium, pincements aussi sous Firefox. « Suppr n’efface pas… » était rouge avant la garde demandée par la relecture.
+- Suite Chromium entière (603 fichiers) sur la construction d’avant la relecture : 3 203 passés, 6 échecs. Trois effets de bord du lot, corrigés : Commentaires ouvert par un menu, palette sur un écran très bas, et une frappe perdue hors ligne au passage par Tab d’un post-it au suivant. La suite entière n’a pas été rejouée après ; onze fichiers touchés l’ont été, 86 essais verts sous chaque moteur.
+- 5 000 objets, zoom et glisser, deux passes avant et après : mêmes durées par image (zoom 17,4 à 19,6 ms, glisser 16,7 à 16,9 ms).
+- Relecture par `enterprise-reviewer` : aucun bloquant, trois importants et deux mineurs corrigés. Ces corrections n’ont pas été relues.
+- Regardés : réglages et icônes à 740 × 300, 390, 768 et 1440 px ; bandeau d’outil à 1024 et 1440 px. Les autres changements de style n’ont pas été regardés.
+
+## À essayer sur un vrai appareil
+
+- iPhone : toucher « Nom du tableau » dans les réglages ; la page ne doit pas s’agrandir.
+- iPhone ou iPad : écrire dans un post-it, puis pincer dessus à deux doigts ; le tableau s’agrandit, pas la page.
+- Windows, contraste élevé : ouvrir Post-it ; les couleurs restent visibles et l’outil actif est entouré.

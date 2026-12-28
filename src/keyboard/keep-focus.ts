@@ -29,6 +29,8 @@ export function keepFocus() {
   function remember(element: EventTarget | null) {
     if (!(element instanceof HTMLElement) || waiting?.holder === element) return;
     forget();
+    // Un champ de texte a ses propres règles (`src/typing/`) : le reprendre ici couperait une frappe qui passe d’un objet au suivant.
+    if (element.matches('textarea, [contenteditable="true"]')) { kept = undefined; return; }
     const path: Kept['path'] = [];
     for (let child: Element = element; child.parentElement && child.parentElement !== document.body; child = child.parentElement) {
       path.push({ parent: child.parentElement, index: [...child.parentElement.children].indexOf(child) });
