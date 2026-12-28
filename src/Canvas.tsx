@@ -142,7 +142,8 @@ import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
-import { awaitingField, restingField } from './typing/typed-keys';
+import { cameFromBoard } from './keyboard/board-keys';
+import { awaitingField, restingField, writesInField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
@@ -2771,6 +2772,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     selectionCorner.current = element;
   }, []);
   const spacingLayer = useRef<HTMLDivElement>(null);
+  /** Vide les cellules choisies ; absent quand aucune n’est montrée. */
+  const cellEraser = useRef<(() => void) | null>(null);
   const chosenSegment = useRef<{ id: string; index: number } | undefined>(undefined);
   const hoverLine = useRef<string | undefined>(undefined);
   /** Objet que la souris désigne pendant un vote. */
@@ -4444,7 +4447,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const hideToolbar = () => {
       selectionToolbarBounds.current = undefined;
       if (toolbar.hasAttribute('data-positioned')) {
-        if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+        // Un champ garde le clavier, invisible le temps que la barre revienne : la suite de la frappe ne doit pas tomber sur le tableau.
+        const active = document.activeElement;
+        if (toolbar.contains(active) && !writesInField(active)) surface.current?.focus({ preventScroll: true });
         toolbar.removeAttribute('data-positioned');
       }
     };
@@ -11064,6 +11069,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (!canEdit || !selectedIds.length) return;
       event.preventDefault();
+      if (cellEraser.current) {
+        if (!event.repeat) cellEraser.current();
+        return;
+      }
       if (onDeleteSelection) {
         onDeleteSelection();
         return;
@@ -11276,6 +11285,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const cellTable = props.tableCells?.selection && (props.canEdit || props.writingReturns)
     ? props.objects.find(object => object.id === props.tableCells!.selection!.id && object.type === 'table' && !object.locked) : undefined;
   const cellSelection = props.tableCells?.selection;
+  // Une commande du menu referme la cellule qui venait de reprendre le clavier : il revient au tableau.
+  const heldCells = useRef(false);
+  useLayoutEffect(() => {
+    if (heldCells.current && !cellSelection && props.canEdit && document.activeElement === document.body && cameFromBoard()) surface.current?.focus({ preventScroll: true });
+    heldCells.current = Boolean(cellSelection);
+  }, [cellSelection, props.canEdit]);
   const dynamicObjects = useMemo(() => props.dynamicTables ? props.objects.filter(object => dynamicStyleOf(object) && object.opacity !== 0 && !props.syncedCopies?.has(object.id)) : [], [props.dynamicTables && props.objects, props.syncedCopies]);
   useLayoutEffect(() => { requestDraw(); }, [cellSelection, Boolean(cellTable)]);
   const barEditsText = Boolean(edit && objectBar && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id);
@@ -11622,7 +11637,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             props.onSelection(table ? selectTarget(table, current.current.selectedIds, true) : [id]);
             surface.current?.focus({ preventScroll: true });
           }} menu={tableMenu} context={tableContext}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}

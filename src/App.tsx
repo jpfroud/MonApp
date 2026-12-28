@@ -86,6 +86,7 @@ import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar, { focusModeEnd, focusModeStart } from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
+import { PlaceNumber } from './board-panels/PlaceNumber';
 import SearchPanel from './board-panels/SearchPanel';
 import { isShape, objectIcons, objectLabel, objectLabels, objectRowLabel, ObjectRow, shapeOf } from './board-panels/ObjectRow';
 import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
@@ -333,6 +334,7 @@ import { describeObject, describeSelection, listKinds, readWhole } from './keybo
 import KindChip from './keyboard/KindChip';
 import type { WalkedKind } from './keyboard/kind-walk';
 import { useFocusReturn } from './keyboard/use-focus-return';
+import { aimsAtBoard, cutsOnBoard, focusChosenCell } from './keyboard/board-keys';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -15287,6 +15289,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       workshopClipboard.current = undefined;
       if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
       const cut = event.type === 'cut';
+      // Depuis un bouton ou un volet, « Couper » ne retire rien ; avec des cellules choisies, il ne vise pas tout le tableau.
+      if (cut && (!cutsOnBoard(event) || focusChosenCell(canvasArea.current))) return;
       const selection = cut ? withMindMapBranches(getSelection()) : getSelection();
       if (!selection.length) return;
       if (!authorizeTextClipboardCopy()) {
@@ -15518,7 +15522,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); if (!repeatedInVain) performRedo(); return; }
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' && canEdit) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' && canEdit && aimsAtBoard(event.target)) {
         const selection = getSelection();
         if (selection.some(isGridArea)) {
           event.preventDefault();
@@ -15528,7 +15532,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && canEdit && selectedIds.length) {
         event.preventDefault();
-        if (!repeatedInVain) duplicateSelection();
+        if (!repeatedInVain && aimsAtBoard(event.target)) duplicateSelection();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g' && canEdit && selectedIds.length) {
@@ -15558,7 +15562,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault();
-        if ((!desktopOutlineOpen || canvasFocused) && !isPlacementControl(event.target)) removeSelected();
+        if ((!desktopOutlineOpen || canvasFocused) && aimsAtBoard(event.target)) removeSelected();
         return;
       }
       if (event.key === 'Escape' && walkedKind) {
@@ -18900,7 +18904,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
         if (underCover(coverPanels.current, { ...origin, ...plannerSize })) { setNotice(underCoverNotice); return false; }
         const started = afterHeld(() => placeScene(async () => plannerScene(origin)));
-        if (started) setToolPanel(null);
+        if (started) {
+          setToolPanel(null);
+          focusBoardSurface();
+        }
         return started;
       } }, position, commit);
     if (kind === 'dynamic') {
@@ -19038,7 +19045,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (restoreFocus) {
       const anchor = boardContext?.anchor;
       if (anchor?.isConnected && window.getComputedStyle(anchor).visibility === 'visible') anchor.focus({ preventScroll: true });
-      else focusBoardSurface();
+      else if (!focusChosenCell(canvasArea.current)) focusBoardSurface();
     }
   }, [boardContext?.anchor, focusBoardSurface]);
 
@@ -23760,7 +23767,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
       </PropertyDisclosure>
       <PropertyDisclosure enabled={isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning} title={t('Disposition et position')}>
         {(isSticky || paragraph || compactConnection || compactFrame || compactMedia || compactPlanning) && arrangement}
-        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><input key={`${field}:${object[field]}`} aria-label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} type="number" defaultValue={Math.round(object[field] * 10) / 10} min={index >= 2 ? 1 : undefined} step="any" readOnly={field === 'h' && isGridArea(object)} onBlur={event => { const value = event.target.valueAsNumber; if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && Number.isFinite(value) && value !== Math.round(object[field] * 10) / 10 && (index < 2 || value > 0)) update(field === 'w' || field === 'h' ? sizedPatch(object, field, value) : { [field]: value }); }}/></label>)}</div></fieldset>
+        <fieldset disabled={!canChange || gridManagedNote}><legend>{t('Position et taille')}</legend><div className="position-fields">{(['x', 'y', 'w', 'h'] as const).map((field, index) => <label key={field} title={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]}><span>{['X', 'Y', tc('initiale de largeur', 'L'), 'H'][index]}</span><PlaceNumber label={[t('Position horizontale'), t('Position verticale'), t('Largeur'), t('Hauteur')][index]} value={object[field]} min={index >= 2 ? 1 : undefined} readOnly={field === 'h' && isGridArea(object)} save={value => { if (canChange && !gridManagedNote && (field !== 'h' || !isGridArea(object)) && (index < 2 || value > 0)) update(field === 'w' || field === 'h' ? sizedPatch(object, field, value) : { [field]: value }); }}/></label>)}</div></fieldset>
         {(compactFrame || foldStickyParent) && frameParent}
       </PropertyDisclosure>
     </form>}
