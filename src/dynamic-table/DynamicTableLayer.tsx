@@ -193,7 +193,9 @@ function ColumnMenu({ table, selection, control, leave, same, kinds }: { table: 
     ...(control.views ? [{ label: t('Masquer la colonne'), off: shown < 2, run: () => act(current => hideTableLines(current, 'column', column)) }] : []),
     { label: t('Supprimer la colonne'), off: count < 2, run: () => act(current => removeTableLines(current, 'column', column)) },
   ];
-  return <div className="dynamic-table__picker" data-testid="table-column-menu" role="group" aria-label={t('Colonne {label}', { label: rows[0][column].trim() || String(column + 1) })} style={{ left: box.x, top: box.y + box.height }}
+  return <div className="dynamic-table__picker" data-testid="table-column-menu" role="group" aria-label={t('Colonne {label}', { label: rows[0][column].trim() || String(column + 1) })}
+    // Dans la moitié droite, le menu s’étend vers la gauche : sur un téléphone, il sortirait de l’écran.
+    style={{ top: box.y + box.height, ...(box.x + box.width / 2 > table.w / 2 ? { right: table.w - box.x - box.width, transformOrigin: '100% 0' } : { left: box.x }) }}
     onPointerDown={event => { event.stopPropagation(); event.preventDefault(); }} onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
     {items.map(({ label, off, run }) => <button type="button" key={label} disabled={off} onClick={run}>{label}</button>)}
   </div>;

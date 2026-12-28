@@ -23,7 +23,7 @@ export interface TableCellSelection {
 }
 
 /** `base` est le contenu du tableau au début de la saisie : il permet de suivre une ligne déplacée entre-temps. */
-export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; steps?: readonly CellTextStep[] }
+export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; /** Valeur que cette personne vient de mettre ici d’un geste, après le début de la frappe à l’écran. */ own?: string; steps?: readonly CellTextStep[] }
 
 export interface TableCellsControl {
   selection: TableCellSelection | null;

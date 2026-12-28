@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, slowReceipts, undoReady, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -12,10 +12,10 @@ const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
 
 /** Un tableau de cellules posé au centre de la vue ; `dynamic` en fait un tableau dynamique. */
-async function start(page, { rows = grid, dynamic = false, w = 450, h = 240, zoom = 1, ...fields } = {}) {
+async function start(page, { rows = grid, dynamic = false, w = 450, h = 240, zoom = 1, columns, ...fields } = {}) {
   await registerByApi(page, 'Camille');
   const object = { id: randomUUID(), type: 'table', x: -w / 2, y: -h / 2, w, h, text: text(rows), ...(dynamic && { points: [{ x: 9500 * 256 + 1, y: 1 }] }), ...fields };
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableaux', objects: [object] } });
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableaux', objects: [object], ...(columns && { tableFields: [{ objectId: object.id, fields: columns }] }) } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   await openAtStartView(page, board.id, { x: 0, y: 0, zoom });
@@ -230,5 +230,121 @@ test('à deux : chacun annule sa cellule sans toucher à celle de l’autre, et 
   await page.keyboard.press('Control+z');
   await expect(page.getByText(/Une autre personne a changé cette cellule depuis/u)).toBeVisible();
   expect((await cells())[0][0]).toBe('Lou deux');
+  await context.close();
+});
+
+const write = async (target, table, x, y, words) => {
+  await target.mouse.dblclick(...await table.at(x, y, target));
+  await expect(editor(target)).toBeFocused();
+  await target.keyboard.press('Control+a');
+  await target.keyboard.type(words);
+  await target.keyboard.press('Escape');
+};
+
+test('une écriture que la page reprend d’elle-même ne montre aucun message', async ({ page, browser }) => {
+  const network = await slowReceipts(page);
+  const table = await start(page);
+  await page.evaluate(() => {
+    window.notices = [];
+    new MutationObserver(() => { for (const { innerText } of document.querySelectorAll('[role="status"], [role="alert"]')) if (innerText.trim()) window.notices.push(innerText.trim()); })
+      .observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const { peer, context } = await join(browser, page, table);
+  // Camille écrit sans savoir que Lou vient d’écrire ailleurs : le serveur refuse, la page recommence.
+  network.hold();
+  await write(peer, table, 150, 80, 'Lou');
+  await expect.poll(async () => (await table.rows())[2][2]).toBe('Lou');
+  await write(page, table, -150, 0, 'Camille');
+  await expect.poll(() => network.waiting('error')).toBeGreaterThan(0);
+  network.resume();
+  await expect.poll(async () => (await table.rows()).slice(1)).toEqual([['Camille', 'En cours', ''], ['Paiement', '', 'Lou']]);
+  expect((await page.evaluate(() => window.notices)).filter(text => /changé|changer|enregistrée|modifi/u.test(text))).toEqual([]);
+  await context.close();
+});
+
+test('une annulation refusée parce que l’autre écrivait se reprend, même si une saisie part entre-temps', async ({ page, browser }) => {
+  const network = await slowReceipts(page);
+  const table = await start(page);
+  const { peer, context } = await join(browser, page, table);
+  await write(page, table, -150, 0, 'Camille');
+  await expect.poll(async () => (await table.rows())[1][0]).toBe('Camille');
+  await undoReady(page);
+  network.hold();
+  await write(peer, table, 150, 80, 'Lou');
+  await expect.poll(async () => (await table.rows())[2][2]).toBe('Lou');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => network.waiting('error')).toBe(1);
+  // Le refus arrive ; dans la foulée, une autre cellule part et sa réponse tarde.
+  await page.mouse.dblclick(...await table.at(0, 80));
+  await page.keyboard.type('Suite');
+  network.confirm();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  network.resume();
+  await expect.poll(async () => (await table.rows()).slice(1)).toEqual([['Accueil', 'En cours', ''], ['Paiement', 'Suite', 'Lou']]);
+  await context.close();
+});
+
+test('retirer une colonne dont dépend un calcul est refusé, avec le nom du calcul', async ({ page }) => {
+  const price = randomUUID();
+  const columns = [{ id: randomUUID(), kind: 'text' }, { id: price, kind: 'decimal' }, { id: randomUUID(), kind: 'decimal', formula: [{ fieldId: price }, '*', { constant: '2' }] }];
+  const table = await start(page, { columns, rows: [['Nom', 'Prix', 'Total'], ['Écran', '10', '20'], ['Clavier', '5', '10']] });
+  await page.mouse.move(...await table.at(0, 0));
+  await button(page, 'Colonne B').click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('La colonne « Total » se calcule avec celle-ci. Changez d’abord sa formule dans les propriétés.', { exact: true })).toBeVisible();
+  expect((await table.rows())[0]).toEqual(['Nom', 'Prix', 'Total']);
+});
+
+test('un grand tableau se redessine sans remesurer ses textes ni ses adresses', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.measures = 0;
+    const { measureText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.measureText = function (...args) { window.measures += 1; return measureText.apply(this, args); };
+  });
+  const rows = Array.from({ length: 90 }, (_, row) => Array.from({ length: 20 }, (_, column) => `https://exemple.test/${row}/${column}`));
+  const table = await start(page, { rows, w: 4000, h: 4500, zoom: 0.15 });
+  const turn = () => page.evaluate(async () => {
+    const canvas = document.querySelector('[data-testid="board-canvas"]'), frame = () => new Promise(requestAnimationFrame);
+    window.measures = 0;
+    for (let index = 0; index < 10; index += 1) {
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: index % 2 ? 20 : -20, ctrlKey: true, bubbles: true, cancelable: true, clientX: 700, clientY: 450 }));
+      await frame(); await frame();
+    }
+    return window.measures;
+  });
+  await turn();
+  // 1 800 cellules sur dix images : une mesure par cellule et par image en ferait au moins 18 000.
+  expect(await turn()).toBeLessThan(1800);
+  expect((await table.rows()).length).toBe(90);
+});
+
+test('à 390 px, la frappe suit « + » et le menu d’une colonne tient dans l’écran', async ({ browser, baseURL, browserName }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, ...(browserName !== 'firefox' && { isMobile: true }), reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await withoutGuides(page);
+  const table = await start(page, { dynamic: true, w: 300, h: 180 });
+  const tap = async (x, y) => page.touchscreen.tap(...await table.at(x, y));
+  await tap(-120, 60);
+  await expect(button(page, 'Ajouter une ligne en bas')).toBeVisible();
+  await page.waitForTimeout(600);
+  const menu = page.getByTestId('table-column-menu');
+  for (const [x, name] of [[-120, 'Nom'], [80, 'Responsable']]) {
+    await tap(x, -60);
+    await expect(menu).toHaveAccessibleName(`Colonne ${name}`);
+    await shot(page, `mobile-${name}`);
+    const box = await menu.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await page.waitForTimeout(600);
+  }
+  // Toucher une autre cellule referme le menu, qui couvrait le « + ».
+  await tap(-120, 60);
+  await expect(menu).toHaveCount(0);
+  await button(page, 'Ajouter une ligne en bas').tap();
+  await page.keyboard.type('Envoi');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows()).at(-1)[0]).toBe('Envoi');
+  await shot(page, 'mobile-ligne');
   await context.close();
 });

@@ -12,9 +12,10 @@
 | K79 | Un double-clic sur un trait ou un bord ouvre la cellule voisine. |
 | K31 | Si la barre d’objet couvrait les poignées de colonne, elle passe en bas de l’écran. |
 | K74 | Un tableau collé ou importé (CSV, Excel) naît assez grand pour tout son texte. |
-| K58, D33 | Plus de message quand la page a repris elle-même l’écriture. Le message restant ne parle plus de recherche. |
+| K58, D33 | Plus aucun message quand la page a repris elle-même l’écriture. Le message restant ne parle plus de recherche. |
+| Défaut connu de la 1.0.4 | Un texte tapé juste après avoir décoché une case attend que la case parte, et n’est plus pris pour une modification de quelqu’un d’autre. |
 | D32, C28 | Annuler et Rétablir ne touchent qu’aux cellules de l’étape, à leur place actuelle. Une cellule récrite par quelqu’un d’autre garde son texte, et la page le dit. |
-| K14 | Un clic sur le nom choisi d’une colonne dynamique montre ses commandes ; taper le renomme toujours. Alt+↓ y entre au clavier. |
+| K14 | Un clic sur le nom choisi d’une colonne dynamique montre ses commandes ; taper le renomme toujours. Alt+↓ y entre au clavier ; à 390 px il reste dans l’écran. |
 | K45 | Date et Case à cocher sont grisés, avec le nombre de valeurs qui ne se liraient plus. |
 | K15 | « Options de collage » propose « Tableau dynamique » sur la carte du tableau, éteint par défaut. |
 | C3 | Une colonne copiée se recolle en colonne. |
@@ -50,7 +51,7 @@ Zoom à la molette, Chromium, même machine, une seule passe avant et une après
 
 ## Relecture
 
-`enterprise-reviewer`, sept constats. Corrigés : le bloquant (après « + », la frappe pouvait remplacer le texte d’une ligne arrivée au même instant) et les deux importants (texte perdu si la ligne est refusée, reprise d’une annulation abandonnée en silence), plus la largeur d’un collage dynamique dans une zone. Les deux premiers ont un essai qui échoue sur l’ancien code ; la reprise d’annulation retardée n’a pas d’essai dédié. Les deux mineurs restants sont ci-dessus.
+`enterprise-reviewer`, sept constats. Corrigés : le bloquant (après « + », la frappe pouvait remplacer le texte d’une ligne arrivée au même instant) et les deux importants (texte perdu si la ligne est refusée, reprise d’une annulation abandonnée en silence), plus la largeur d’un collage dynamique dans une zone. Les deux premiers ont un essai qui échoue sur l’ancien code ; celui de la reprise d’annulation retardée échoue si la page n’essaie qu’une fois. Les deux mineurs restants sont ci-dessus.
 
 ## Reprise
 
@@ -65,7 +66,7 @@ Conception proposée, rien n’est codé :
 
 ## Contrôles
 
-- Après fusion : types bons, textes traduits, aucun secret ; 336 essais du produit sur les tableaux, collages et imports, 326 réussis, 10 ignorés.
-- `table-everyday` (nouveau) : 10 réussis sous chacun des trois moteurs. `dynamic-table`, `table-cells`, `table-tools` et `table-cell-menu` réussis sous les trois moteurs avant la correction de la relecture, puis sous Chromium après.
-- `new-area-table-typing.spec.mjs:206` échoue cinq fois sur cinq, à l’identique sur la branche commune sans ce lot : la lettre tapée pendant l’attente d’une note de grille y entre. Peut-être l’effet voulu de C64 (lot 108), à vérifier.
-- Suites entières non jouées, laissées à la CI. Écrans regardés à 1440 px seulement ; 390 px non regardé.
+- Chaque point corrigé a son essai. Joués sur la branche commune sans ce lot, 15 des 15 essais de `table-everyday` présents alors et trois de `dynamic-table` échouent ; tous réussissent avec lui. Exceptions : C3, C14 et l’import CSV de K74 ont aussi un essai du produit ; le texte de D33 est vérifié par `text-replacement`.
+- L’essai de K58 écrit après la première livraison a montré que le message restait : une couche de `enqueueOperations` perdait la réponse. Corrigé.
+- `table-everyday` et `dynamic-table` : trois moteurs. Écrans regardés à 1440 et 390 px.
+- Suites entières laissées à la CI.

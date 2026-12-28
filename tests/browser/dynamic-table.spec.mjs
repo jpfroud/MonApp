@@ -251,6 +251,24 @@ test('un texte dans une colonne de cases ne se perd ni d’un clic, ni à la pre
   await expect.poll(async () => (await rows(page, id))[2][3]).toBe('à revoir demain');
 });
 
+test('un texte tapé juste après avoir décoché, avant que la case soit partie, s’enregistre sans refus', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', '', '', '☑'], ['Salle', '', '', '']])]);
+  let release;
+  const free = new Promise(resolve => { release = resolve; });
+  await page.route('**/table-fields/**', async route => { await free; await route.continue().catch(() => {}); });
+  await page.keyboard.press('Escape');
+  await cell(page, 0, 0, { rows: 3, columns: 4 });
+  await cell(page, 0, 3, { rows: 3, columns: 4 });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.keyboard.type('à revoir demain');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(200);
+  release();
+  await expect.poll(async () => (await rows(page, id))[1][3]).toBe('à revoir demain');
+  await expect(page.getByText(/modifiée par quelqu’un d’autre/u)).toHaveCount(0);
+});
+
 test('à la dernière ligne, taper après Entrée n’efface pas ce qui vient d’être écrit', async ({ page }) => {
   const id = await openBoard(page, [followUp([['', '', '', '']])]);
   await cell(page, 1, 0, { rows: 2, columns: 4 });

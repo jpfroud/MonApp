@@ -45,6 +45,8 @@ export type { TableTimelineResizeAnchor } from './TableTimeline';
 interface Props {
   text: string | undefined;
   canEdit: boolean;
+  /** L’écriture est fermée un instant et va revenir : le brouillon attend sous les yeux. */
+  paused?: boolean;
   canReplicateContent?: boolean;
   expansion?: TableEditorExpansion;
   columnFields?: TableFieldState;
@@ -179,7 +181,7 @@ function selectedColumnId(ids: number[], value: string) {
   return value === '' ? null : ids[Number(value)] ?? null;
 }
 
-export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
+export default function TableEditor({ text, canEdit, paused = false, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
   readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
   const expanded = expansion?.expanded ?? false;
   const canAdjustView = linkedView?.adjustable !== false;
@@ -232,15 +234,15 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const groupId = useId();
   const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
   const reorderedColumnButton = useRef<HTMLButtonElement | null>(null);
-  const activeDraft = canEdit ? draft : null;
+  const activeDraft = canEdit || paused ? draft : null;
   // Les cellules changées et pas encore enregistrées reviennent à leur auteur si le volet se ferme ou passe en lecture.
   const writing = useUnsavedWriting(useMemo(() => draft?.rows.flatMap((row, index) =>
     row.filter((cell, column) => cell.trim() && cell !== draft.reference[index]?.[column])).join('\n') ?? '', [draft]));
   useLayoutEffect(() => {
-    if (canEdit || !draft || pending) return;
+    if (canEdit || paused || !draft || pending) return;
     writing.giveBack();
     setDraft(null);
-  }, [canEdit, draft, pending, writing]);
+  }, [canEdit, draft, paused, pending, writing]);
   const rows = activeDraft?.rows ?? original;
   const columns = rows[0].length;
   const originalWidth = original[0].length;
@@ -462,7 +464,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }, [expanded]);
 
   useLayoutEffect(() => {
-    if (!canEdit) {
+    // Un brouillon pas encore envoyé attend la fin d’une pause ; un envoi en cours suit son chemin sans le volet.
+    if (!canEdit && (!paused || pending)) {
       setDraft(null);
       setLinkedEditMode(undefined);
       setPending(false);
@@ -470,7 +473,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       setError('');
     }
     return () => { submission.current = null; };
-  }, [canEdit]);
+  }, [canEdit, paused]);
 
   useLayoutEffect(() => {
     if (confirmedColumns !== confirmed) setConfirmed(confirmedColumns);
