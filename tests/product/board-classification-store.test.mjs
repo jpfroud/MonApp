@@ -323,8 +323,8 @@ test('manually retaining an automatic label while lifting its inherited restrict
   assert.equal(f.db.prepare('SELECT COUNT(*) AS count FROM board_classification_manual_overrides').get().count, 0);
 });
 
-test('with several administrators, neither a detection change nor a new order of levels lifts a copy restriction', t => {
-  const f = fixture(t, ':memory:', { keepsRestriction: () => true });
+test('on every installation, neither a detection change nor a new order of levels lifts a copy restriction', t => {
+  const f = fixture(t, ':memory:');
   const guarded = { ...secret, restrictReplication: true };
   f.save(0, { labels: [publicLabel, internal, guarded], defaultId: internal.id });
   f.publish(1);
@@ -341,4 +341,20 @@ test('with several administrators, neither a detection change nor a new order of
   assert.equal(f.service.label('new', 'org-a').restrictReplication, true);
   // Le propriétaire du tableau garde la main, avec un motif.
   assert.equal(f.assign('new', 1, catalogVersion, internal.id, 'Relu').changed, true);
+});
+
+test('a higher level that allows copies is shown, and the restriction below it still holds', t => {
+  const f = fixture(t, ':memory:');
+  const guarded = { ...secret, restrictReplication: true };
+  const top = { ...internal, id: 'sommet', name: 'Sommet' };
+  f.save(0, { labels: [internal, guarded, top], defaultId: internal.id });
+  f.publish(1);
+  f.init('new');
+  const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+  assert.equal(auto(0, guarded.id).changed, true);
+  assert.equal(auto(1, top.id).changed, true);
+  const shown = () => { const { id, restrictReplication } = f.service.label('new', 'org-a'); return [id, restrictReplication]; };
+  assert.deepEqual(shown(), [top.id, true]);
+  auto(2, null);
+  assert.deepEqual(shown(), [guarded.id, true]);
 });

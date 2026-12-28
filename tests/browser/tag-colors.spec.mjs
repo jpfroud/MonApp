@@ -246,8 +246,11 @@ test('survoler une étiquette montre son nom entier sans ouvrir le post-it', asy
   await expect(hovered(page).first()).toHaveCSS('background-color', 'rgb(47, 102, 232)');
   await hoverTags(page, many, 122);
   await expect(hovered(page)).toHaveText(['Recherche utilisateur', 'Idée']);
+  // Sans couleur, chaque étiquette a aussi sa puce.
   await hoverTags(page, plain, 40);
-  await expect(hovered(page)).toHaveText(['Atelier', 'Mardi']);
+  await expect(hovered(page)).toHaveText(['Atelier']);
+  await hoverTags(page, plain, 90);
+  await expect(hovered(page)).toHaveText(['Mardi']);
   await expect(button(page, 'Étiquettes du post-it')).toHaveCount(0);
   // Tourné d’un demi-tour, le post-it porte sa puce en haut à droite ; rien ne s’ouvre là où elle serait sans rotation.
   await hoverTags(page, turned, 30);

@@ -354,12 +354,15 @@ test('PDF publication rejects stale sources and saturated transfers before consu
       result(await pausedInsert(f, owner, file, ownerScope), 429, 'attachment_transfer_busy');
       result(await pausedInsert(f, editor, file, editorScope, async () => {
         result(await pausedInsert(f, peer, file, peerScope, async () => {
-          result(await pausedInsert(f, editor, file, editorScope), 429, 'attachment_transfer_busy');
+          // Quatre transferts d’autres personnes ne ferment pas le service.
+          result(await pausedInsert(f, editor, file, editorScope, async () => {
+            result(await pausedInsert(f, editor, file, editorScope), 429, 'attachment_transfer_busy');
+          }), 201);
         }), 201);
       }), 201);
     }), 201);
   }), 201);
-  assert.equal((await f.snapshot()).revision, 16);
+  assert.equal((await f.snapshot()).revision, 20);
   result(await f.insert(owner, file.id, ownerScope, file.version, placement()), 201);
 });
 

@@ -56,12 +56,13 @@ export function readEmojiFamilies(draws: (emoji: string) => boolean): readonly E
 
 /** Un mot tapé commence un des mots de l’émoji. Son nom passe devant, puis un mot entier : « chat » trouve le chat avant le château. */
 export function findEmojis(query: string, among = emojiFamilies()) {
-  const asked = plainWords(query).split(/[\s']+/u).filter(Boolean);
+  const spaced = (text: string) => ` ${plainWords(text)} `.replace(/['-]/gu, ' ');
+  const asked = spaced(query).split(/\s+/u).filter(Boolean);
   const found: { emoji: Emoji; rank: number }[] = [];
   for (const { emojis } of among) for (const emoji of emojis) {
-    const words = ` ${emoji.words} `.replaceAll('\'', ' ');
+    const words = ` ${emoji.words} `.replace(/['-]/gu, ' ');
     if (!asked.every(word => words.includes(` ${word}`))) continue;
-    const name = ` ${plainWords(emoji.label)} `.replaceAll('\'', ' ');
+    const name = spaced(emoji.label);
     const rank = name.startsWith(` ${asked[0]} `) ? 0 : asked.every(word => name.includes(` ${word} `)) ? 1 : asked.every(word => words.includes(` ${word} `)) ? 2 : 3;
     found.push({ emoji, rank });
   }

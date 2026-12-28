@@ -1,3 +1,5 @@
+import { avifPixels } from './avif-size.mjs';
+
 /** Une image de quelques kilo-octets peut annoncer un milliard de pixels : chaque navigateur qui l’affiche les réserverait. */
 export const picturePixelLimit = 20_000_000;
 
@@ -51,19 +53,6 @@ function webpPixels(bytes) {
   return kind === 'VP8L' ? ((packed & 0x3fff) + 1) * ((packed >>> 14 & 0x3fff) + 1) : 0;
 }
 
-/** AVIF et HEIC annoncent la taille de chaque image dans une boîte « ispe », celle d’une animation dans sa piste « av01 ». */
-function isoPixels(bytes, text) {
-  const view = new DataView(bytes.buffer);
-  let largest = 0;
-  for (let at = text.indexOf('ispe'); at >= 0 && at + 16 <= bytes.length; at = text.indexOf('ispe', at + 4)) {
-    largest = Math.max(largest, view.getUint32(at + 8) * view.getUint32(at + 12));
-  }
-  for (let at = text.indexOf('av01\0\0\0\0\0\0'); at >= 0 && at + 32 <= bytes.length; at = text.indexOf('av01\0\0\0\0\0\0', at + 4)) {
-    if (view.getUint16(at + 10) === 1) largest = Math.max(largest, view.getUint16(at + 28) * view.getUint16(at + 30));
-  }
-  return largest;
-}
-
 const foreign = ['BM', '\0\0\x01\0', '\0\0\x02\0', 'II*\0', 'MM\0*', '\xff\x0a', '\0\0\0\x0cJXL '];
 
 /**
@@ -82,7 +71,7 @@ export function oversizedPicture(url) {
   else if (text.startsWith('GIF8')) pixels = gifPixels(bytes);
   else if (text.startsWith('\xff\xd8')) pixels = jpegPixels(bytes);
   else if (text.startsWith('RIFF')) pixels = webpPixels(bytes);
-  else if (text.startsWith('ftyp', 4)) pixels = isoPixels(bytes, text);
+  else if (text.startsWith('ftyp', 4)) pixels = avifPixels(bytes, text);
   else if (foreign.some(start => text.startsWith(start))) return true;
   return pixels > picturePixelLimit;
 }

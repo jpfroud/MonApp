@@ -301,3 +301,59 @@ test('un nœud de carte mentale décalé quand quelqu’un en ajoute un autre : 
     expect((await f.read()).map(({ text }) => text)).toEqual(['Sujet']);
   } finally { await f.close(); }
 });
+
+test('une branche accrochée par quelqu’un d’autre retient le nœud dont on annule l’ajout', async ({ page, browser, baseURL }) => {
+  const root = { ...note(-300), type: 'rect', w: 160, h: 60, text: 'Racine', mindMapParentId: null };
+  const f = await pair({ page, browser, baseURL }, [root]);
+  try {
+    await page.mouse.click(...f.at(-220, -50));
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await f.read()).length).toBe(2);
+    await page.keyboard.press('Escape');
+    const mine = (await f.read()).find(({ id }) => id !== root.id);
+    await f.write({ kind: 'create', object: { ...root, id: randomUUID(), x: 300, text: 'Sous Bruno', mindMapParentId: mine.id } });
+    await f.undo();
+    await expect(said(page)).toBeVisible();
+    expect((await f.read()).length).toBe(3);
+  } finally { await f.close(); }
+});
+
+for (const [name, change] of [['déplacé', id => ({ kind: 'update', objectId: id, patch: { y: 200 } })], ['supprimé', id => ({ kind: 'delete', objectId: id })]]) {
+  test(`la couleur d’un lot s’annule quand quelqu’un a ${name} un des post-it`, async ({ page, browser, baseURL }) => {
+    const notes = [-480, -200, 80].map(x => note(x));
+    const f = await pair({ page, browser, baseURL }, notes);
+    const grey = async () => (await f.read()).filter(({ fill }) => fill === '#c9d3e1').length;
+    try {
+      await page.mouse.click(...f.at(-400));
+      await page.keyboard.press('Control+a');
+      await page.getByRole('button', { name: 'Couleur du post-it', exact: true }).or(page.getByRole('button', { name: 'Couleur des post-it', exact: true })).first().click();
+      await page.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true }).click();
+      await expect.poll(grey).toBe(3);
+      await f.write(change(notes[1].id));
+      await f.undo();
+      await expect.poll(grey).toBe(0);
+    } finally { await f.close(); }
+  });
+}
+
+test('un nœud de carte mentale que quelqu’un a rangé depuis reste où il est quand on annule son déplacement', async ({ page, browser, baseURL }) => {
+  const root = { ...note(-400), type: 'rect', w: 160, h: 60, text: 'Racine', mindMapParentId: null };
+  const branch = { ...root, id: randomUUID(), x: 0, text: 'Nœud', mindMapParentId: root.id };
+  const f = await pair({ page, browser, baseURL }, [root, branch]);
+  const y = async () => Math.round((await f.read()).find(({ id }) => id === branch.id).y);
+  try {
+    await page.mouse.move(...f.at(80, -50));
+    await page.mouse.down();
+    await page.mouse.move(...f.at(80, 100), { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(y).not.toBe(-80);
+    await f.write({ kind: 'update', objectId: branch.id, patch: { x: 200, y: -200 } });
+    await f.undo();
+    await page.waitForTimeout(600);
+    expect(await y()).toBe(-200);
+    await expect(page.getByText(/a changé/u).first()).toBeVisible();
+    await page.waitForTimeout(300);
+    await f.undo().catch(() => {});
+    expect(await y()).toBe(-200);
+  } finally { await f.close(); }
+});

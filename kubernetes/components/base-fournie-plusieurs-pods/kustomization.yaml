@@ -1,0 +1,35 @@
+# Comme base-fournie, avec plusieurs pods : à placer après une surcouche « -plusieurs-pods ». Le Job canevif-schema prépare la base, à la place de l’init.
+# Une surcouche donne la vraie adresse aux mêmes trois endroits. La base doit accepter 16 connexions par pod.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components: [../base-fournie-commun]
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: canevif }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: canevif
+                env: [{ name: CANEVIF_DB, value: 'postgres://canevif@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt' }]
+  - patch: |
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: canevif-schema }
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: attente
+                env: [{ name: CANEVIF_POSTGRES_OWNER, value: 'postgres://canevif_proprietaire@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' }]
+            containers:
+              - name: schema
+                env: [{ name: CANEVIF_POSTGRES_OWNER, value: 'postgres://canevif_proprietaire@base.example.test:5432/canevif?passwordFile=/run/secrets/canevif-schema/owner-password&ca=/run/config/canevif-postgres/ca.crt' }]
+            volumes:
+              - { name: canevif-postgres-ca, secret: null, configMap: { name: autorite-base, optional: false, defaultMode: 0444, items: [{ key: ca.crt, path: ca.crt }] } }
+  - target: { kind: NetworkPolicy, name: canevif-schema }
+    patch: | # L’adresse de cette base n’est pas connue ici : la sortie du Job reste ouverte, son entrée fermée.
+      - { op: replace, path: /spec/policyTypes, value: [Ingress] }
+      - { op: remove, path: /spec/egress }

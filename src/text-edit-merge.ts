@@ -46,7 +46,9 @@ export function mergeTextEdits(base: string, local: string, confirmed: string): 
   } else {
     const [first, second] = theirs.end <= mine.start ? [theirs, mine] : [mine, theirs];
     if (first.end > second.start) return null;
-    merged = base.slice(0, first.start) + first.text + base.slice(first.end, second.start) + second.text + base.slice(second.end);
+    const before = base.slice(0, first.start) + first.text, after = second.text + base.slice(second.end);
+    // L’un a remplacé jusqu’à l’espace où l’autre ajoutait : il n’en reste plus entre leurs mots.
+    merged = first.end === second.start ? joinAdditions(before, after, false) : before + base.slice(first.end, second.start) + after;
   }
   return merged.length <= objectTextLimit ? merged : null;
 }

@@ -105,8 +105,11 @@ test('une valeur se change dans la cellule selon son type, et la colonne se trie
   await button(page, 'Trier par Tâche, ordre inverse').click();
   await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'c', 'b', 'a']);
   await button(page, 'Type de Tâche : Texte').click();
-  await page.getByRole('menuitemradio', { name: 'Date' }).click();
-  await expect(button(page, 'Type de Tâche : Date')).toBeVisible();
+  // Ces textes ne sont pas des dates : le type est grisé et rien ne change.
+  await expect(page.getByRole('menuitemradio', { name: /^Date/u })).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('menuitemradio', { name: /^Date/u }).click({ force: true });
+  await page.getByRole('menuitemradio', { name: 'Personne' }).click();
+  await expect(button(page, 'Type de Tâche : Personne')).toBeVisible();
   await shot(page, 'types');
   await button(page, 'Plus d’actions pour Équipe').click();
   const download = page.waitForEvent('download');
@@ -246,6 +249,24 @@ test('un texte dans une colonne de cases ne se perd ni d’un clic, ni à la pre
   await page.keyboard.type('à revoir demain');
   await page.keyboard.press('Control+Enter');
   await expect.poll(async () => (await rows(page, id))[2][3]).toBe('à revoir demain');
+});
+
+test('un texte tapé juste après avoir décoché, avant que la case soit partie, s’enregistre sans refus', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', '', '', '☑'], ['Salle', '', '', '']])]);
+  let release;
+  const free = new Promise(resolve => { release = resolve; });
+  await page.route('**/table-fields/**', async route => { await free; await route.continue().catch(() => {}); });
+  await page.keyboard.press('Escape');
+  await cell(page, 0, 0, { rows: 3, columns: 4 });
+  await cell(page, 0, 3, { rows: 3, columns: 4 });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.keyboard.type('à revoir demain');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(200);
+  release();
+  await expect.poll(async () => (await rows(page, id))[1][3]).toBe('à revoir demain');
+  await expect(page.getByText(/modifiée par quelqu’un d’autre/u)).toHaveCount(0);
 });
 
 test('à la dernière ligne, taper après Entrée n’efface pas ce qui vient d’être écrit', async ({ page }) => {
@@ -556,4 +577,26 @@ test('le clic droit sur un en-tête ou sur la barre ouvre le menu du tableau ; d
   await button(page, 'Renommer le tableau Équipe').click();
   await page.getByRole('textbox', { name: 'Nom du tableau', exact: true }).click({ button: 'right' });
   expect(await page.evaluate(() => window.browserMenus)).toBe(1);
+});
+
+test('un clic sur le nom d’une colonne ouvre ses commandes, et taper le renomme', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['a', 'À faire', 'Zoé', ''], ['b', 'Fait', '', '☑']])]);
+  const size = { rows: 3, columns: 4 }, menu = page.getByTestId('table-column-menu');
+  await cell(page, 0, 0, size);
+  await cell(page, 0, 0, size);
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Déplacer à gauche', exact: true })).toBeDisabled();
+  await shot(page, 'menu-colonne');
+  await menu.getByRole('button', { name: 'Déplacer à droite', exact: true }).click();
+  await expect.poll(async () => (await rows(page, id))[0]).toEqual(['État', 'Tâche', 'Qui', 'Vu']);
+  await expect(button(page, 'Type de État : Choix')).toBeVisible();
+  await cell(page, 0, 1, size);
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(menu.getByRole('button', { name: 'Changer le type', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await cell(page, 0, 1, size);
+  await page.keyboard.type('Action');
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await rows(page, id))[0]).toEqual(['État', 'Action', 'Qui', 'Vu']);
 });

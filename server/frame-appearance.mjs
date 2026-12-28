@@ -6,7 +6,7 @@ export const newFrameStyle = Object.freeze({ shape: 'rectangle', fill: '#ffffff'
 export function frameAppearance(object) {
   return {
     fill: object.fill ?? '#ffffffc9',
-    stroke: object.stroke ?? (object.gridArea ? '#78b8b2' : '#cfd2e4'),
+    stroke: object.stroke ?? '#cfd2e4',
     strokeWidth: object.strokeWidth ?? 1,
     linePattern: object.linePattern ?? 'solid',
     fontSize: object.fontSize ?? 14,

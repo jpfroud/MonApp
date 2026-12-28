@@ -315,6 +315,8 @@ export type InboxNotification = {
   boardName: string;
   authorName: string;
   snippet: string;
+  /** Une étape masquée le cache : le serveur n’en donne pas le texte. */
+  concealed?: true;
   createdAt: string;
   read: boolean;
 } & (
@@ -904,6 +906,8 @@ export interface CanvasProps {
   richTextEditRequest?: { id: string };
   connectionLabelEditRequest?: { object: BoardObject };
   layoutObjects?: readonly BoardObject[];
+  /** Nœuds repliés, hors de ceux que cache une étape du plan. */
+  foldedNodes?: ReadonlySet<string>;
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;

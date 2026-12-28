@@ -1,3 +1,5 @@
+import { commentCurtain, curtainHolds } from './comment-curtains.mjs';
+import { decodeCommentPoint } from './comment-places.mjs';
 import { transactionState } from './database.mjs';
 import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
@@ -107,6 +109,20 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
         source = from;
         const object = source(objectId);
         return !object || curtains.hides(object);
+      };
+    },
+    /** Vrai pour la place d’un fil, objet ou point du canevas, qu’une étape masquée cache. Rien si aucune n’est masquée. */
+    placeCurtain(boardId) {
+      if (!hasCurtain.get(boardId)) return null;
+      const read = reader(boardId);
+      const steps = readSteps(boardId);
+      const curtains = drawCurtains(steps, read);
+      const areas = steps.map(commentCurtain);
+      return place => {
+        const point = decodeCommentPoint(place);
+        if (point) return areas.some(area => curtainHolds(area, point));
+        const object = read(place);
+        return Boolean(object) && curtains.hides(object);
       };
     },
     /** Étapes masquées dont l’objet est supprimé : le plan les garde, sans les montrer, pour le jour où l’on annule. */
