@@ -11,6 +11,10 @@
     "one": "One column hidden in Excel isn’t imported.",
     "other": "{count} columns hidden in Excel aren’t imported."
   },
+  "{count} graphique n’est pas repris. Pour l’avoir sur le tableau, collez-le en image depuis PowerPoint. | {count} graphiques ne sont pas repris. Pour les avoir sur le tableau, collez-les en image depuis PowerPoint.": {
+    "one": "{count} chart isn’t imported. To have it on the board, paste it as an image from PowerPoint.",
+    "other": "{count} charts aren’t imported. To have them on the board, paste them as images from PowerPoint."
+  },
   "{count} diapositive masquée dans PowerPoint n’est pas importée. | {count} diapositives masquées dans PowerPoint ne sont pas importées.": {
     "one": "{count} slide hidden in PowerPoint isn’t imported.",
     "other": "{count} slides hidden in PowerPoint aren’t imported."
@@ -1127,5 +1131,11 @@
   "{count} note | {count} notes": {
     "one": "{count} note",
     "other": "{count} notes"
-  }
+  },
+  "Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.": "This image is only a link to another site. Save it to your device, then add the file.",
+  "Cette image vient d’être verrouillée : elle n’a pas été remplacée.": "This image has just been locked, so it wasn’t replaced.",
+  "L’extraction des pages s’est arrêtée : la connexion ou vos droits ont changé. Recommencez quand le tableau est « En direct ».": "Page extraction stopped because the connection or your permissions changed. Try again when the board is “Live”.",
+  "Terminez le mode privé pour récupérer des objets.": "End private mode to recover objects.",
+  "Les fichiers joints et les vidéos ne sont pas gardés dans une version : leur place reste, vide.": "Attached files and videos aren’t kept in a version: their place stays, empty.",
+  "Le fichier de ce tableau est abîmé ou incomplet. Relancez l’outil d’extraction pour le reprendre.": "This board’s file is damaged or incomplete. Run the extraction tool again to retrieve it."
 }

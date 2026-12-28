@@ -73,9 +73,9 @@ function svgRoot(source: string) {
 }
 
 /** Longueur en pixels ; un pourcentage ou une unité relative ne dit rien de la taille du dessin. */
-function pixels(value: string | null) {
-  const match = /^\s*(\d*\.?\d+(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in)?\s*$/iu.exec(value ?? '');
-  const length = match ? Number(match[1]) * { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 }[(match[2] ?? 'px').toLowerCase()]! : 0;
+function pixels(value: string | null | undefined) {
+  const match = /^\s*(\d*\.?\d+(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in|em|rem)?\s*(?:!\s*important\s*)?$/iu.exec(value ?? '');
+  const length = match ? Number(match[1]) * { px: 1, em: 16, rem: 16, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 }[(match[2] ?? 'px').toLowerCase()]! : 0;
   return Number.isFinite(length) && length > 0 ? length : undefined;
 }
 
@@ -89,14 +89,18 @@ export function sizedVector(source: string, side: number) {
   if (drawnElements(root) > drawnElementLimit) throw new Error(t('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.'));
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/u).map(Number);
   const boxed = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
-  const givenWidth = pixels(root.getAttribute('width'));
-  const givenHeight = pixels(root.getAttribute('height'));
+  // Comme dans une page, `style` l’emporte sur l’attribut.
+  const given = (name: 'width' | 'height') => pixels(new RegExp(`(?:^|;)\\s*${name}\\s*:([^;]*)`, 'iu').exec(root.getAttribute('style') ?? '')?.[1]) ?? pixels(root.getAttribute(name));
+  const givenWidth = given('width');
+  const givenHeight = given('height');
   const ratio = boxed ? box[2] / box[3] : givenWidth && givenHeight ? givenWidth / givenHeight : 2;
   const width = givenWidth ?? (givenHeight ? givenHeight * ratio : boxed ? box[2] : 300);
   const height = givenHeight ?? width / ratio;
   const scale = side / Math.max(width, height);
   const drawn = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
   if (!boxed) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  const look = root.getAttribute('style')?.replace(/(^|;)\s*(?:width|height)\s*:[^;]*/giu, '$1');
+  if (look !== undefined) root.setAttribute('style', look);
   root.setAttribute('width', String(drawn.width));
   root.setAttribute('height', String(drawn.height));
   // Du HTML dans le dessin interdirait de relire l’image ; les logiciels qui en mettent prévoient un texte de secours.
@@ -109,4 +113,18 @@ export function vectorFromText(text: string): File | undefined {
   const start = text.slice(0, 2048).replace(/^\uFEFF/u, '').trimStart();
   if (!/^(?:<\?xml|<!--|<!DOCTYPE\s+svg|<svg[\s>])/iu.test(start) || !/<\/svg>\s*$/u.test(text.slice(-64)) || text.length > vectorSourceLimit) return;
   return svgRoot(text.replace(/^\uFEFF/u, '').trimStart()) ? new File([text], 'dessin.svg', { type: vectorType }) : undefined;
+}
+
+/** Images que porte un HTML copié : celles qu’il contient deviennent des fichiers ; `linked` dit s’il n’en désigne que par une adresse. */
+export function embeddedImages(html: string): { files: File[]; linked: boolean } {
+  if (!/<img\s/iu.test(html)) return { files: [], linked: false };
+  // Ce document reste inerte : aucune adresse n’est chargée.
+  const sources = [...new DOMParser().parseFromString(html, 'text/html').images].map(image => image.getAttribute('src') ?? '');
+  const files = sources.slice(0, 20).flatMap((source, index) => {
+    const found = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z\d+/=\s]+)$/iu.exec(source);
+    if (!found) return [];
+    try { return [new File([Uint8Array.from(atob(found[2]), character => character.charCodeAt(0))], `image-${index + 1}.${found[1].slice(6)}`, { type: found[1].toLowerCase() })]; }
+    catch { return []; }
+  });
+  return { files, linked: !files.length && sources.some(source => /^(?:https?:)?\/\//iu.test(source)) };
 }

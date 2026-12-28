@@ -108,6 +108,13 @@ test('Excel garde les zéros des codes et le pourcentage, et écarte ce qui est 
   expect(read.refusal).toMatch(/masqué/u);
 });
 
+test('Excel importe une petite feuille à côté d’une longue, dont les textes partagés dépassent 512 Kio', async ({ page }) => {
+  const source = syntheticXlsx({ sheets: [{ name: 'Synthèse', rows: '<row r="1"><c r="A1" t="s"><v>7999</v></c></row>' }],
+    shared: Array.from({ length: 8000 }, (_, index) => `<si><t>${`${index} rue des Peupliers, bâtiment ${index * 7} `.padEnd(70, 'x')}</t></si>`).join('') });
+  const rows = await page.evaluate(async bytes => (await window.TestCanevifExcel.openExcelWorkbook(Uint8Array.from(bytes), new AbortController().signal)).readSheet('1').rows, Array.from(source));
+  expect(rows[0][0]).toMatch(/^7999 rue des Peupliers/u);
+});
+
 test('Excel rejette les éléments ambigus, actifs et hors capacité', async ({ page }) => {
   const cases = [
     [ordinary('<row><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'), /adresses.*répétées/u],

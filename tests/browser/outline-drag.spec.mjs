@@ -294,3 +294,39 @@ test.describe('Plan sur petit écran tactile', () => {
     expect(writes).toEqual([]);
   });
 });
+
+test('une étape se glisse par toute sa ligne ou sa tuile ; un clic la montre toujours', async ({ page }) => {
+  const setup = await prepare(page);
+  const { steps: [a, b, c] } = setup;
+  const { plan } = await setup.open(page);
+  const grab = async (step, target, edge) => {
+    await button(row(plan, step), 'Cadrer ' + step.text).hover();
+    await page.mouse.down();
+    const [x, y] = { bottom: [.5, .8], left: [.2, .25] }[edge];
+    const box = await row(plan, target).boundingBox();
+    await page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 8 });
+    await page.mouse.up();
+  };
+  await grab(a, c, 'bottom');
+  await expectOrder(plan, [b, c, a]);
+  await expect(row(plan, a).locator('[aria-current]')).toHaveCount(0);
+  await button(plan, 'Tuiles').click();
+  await grab(a, b, 'left');
+  await expectOrder(plan, [a, b, c]);
+  await button(row(plan, c), 'Cadrer ' + c.text).click();
+  await expect(row(plan, c).locator('[aria-current]')).toHaveCount(1);
+});
+
+test('un geste rapide déplace l’étape sous laquelle on a appuyé, jamais sa voisine', async ({ page }) => {
+  const setup = await prepare(page);
+  const { steps: [a, b, c] } = setup;
+  const { plan } = await setup.open(page);
+  await button(row(plan, a), 'Cadrer ' + a.text).hover();
+  await page.mouse.down();
+  for (const step of [b, c]) {
+    const box = await button(row(plan, step), 'Cadrer ' + step.text).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .8);
+  }
+  await page.mouse.up();
+  await expectOrder(plan, [b, c, a]);
+});

@@ -67,9 +67,14 @@ for (const [label, from, to] of [['page d’avant, serveur neuf', former, root],
         const { page } = anne;
         const lost = page.getByRole('dialog', { name: /non ajouté/u });
         told('texte rendu', await lost.count());
-        await page.getByLabel('Adresse e-mail').fill(anne.email);
-        await page.getByLabel('Mot de passe').fill(anne.password);
-        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+        // De la 1.0.3 à la 1.0.4, HTTPS redemandait une connexion ; depuis, la session se reprend.
+        const asked = await page.getByLabel('Adresse e-mail').isVisible();
+        told('connexion redemandée', asked);
+        if (asked) {
+          await page.getByLabel('Adresse e-mail').fill(anne.email);
+          await page.getByLabel('Mot de passe').fill(anne.password);
+          await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+        }
         await expect(status(page)).toContainText('En direct', { timeout: 30_000 });
         await page.waitForTimeout(4000);
         const s2 = await stored();

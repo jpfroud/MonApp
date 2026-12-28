@@ -866,5 +866,9 @@
   "écran ordinateur navigateur desktop client": "screen computer browser desktop client",
   "équilibreur load balancer": "balancer load balancing",
   "équipe utilisateurs users": "team users",
-  "événement notification event publish": "event notification publish"
+  "événement notification event publish": "event notification publish",
+  "Reconnectez le tableau avant de couper une zone et son contenu.": "Reconnect the board before cutting an area and its content.",
+  "Les textes écrits hors connexion sur cet objet sont réunis. Relisez-le.": "The texts written offline on this object have been joined. Read it again.",
+  "Crayon et gomme": "Pencil and eraser",
+  "Un objet vient d’y être ajouté. Vérifiez le contenu, puis recommencez.": "An object has just been added to it. Check the content, then try again."
 }

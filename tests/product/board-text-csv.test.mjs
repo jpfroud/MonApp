@@ -15,6 +15,8 @@ const { boardTextCsv, stickyNotesCsv } = await import('../../src/board-text-csv.
 hook.deregister();
 
 const header = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
+/** Les colonnes de texte ; couleur et taille ont leur essai. */
+const textColumns = csv => parseTableCsv(csv).map(row => row.slice(0, header.length));
 const item = (id, type, fields = {}) => ({ id, type, x: 0, y: 0, w: 210, h: 120, ...fields });
 
 test('board CSV preserves item order, accents and literal spreadsheet cells without private fields', () => {
@@ -31,10 +33,10 @@ test('board CSV preserves item order, accents and literal spreadsheet cells with
     item('empty', 'sticky', { text: ' \n\t ', tags: [] }),
   ]);
   const csv = boardTextCsv(objects);
-  assert.ok(csv.startsWith('\uFEFF"Identifiant","Type","Texte","Description","Lien","Étiquettes"\r\n'));
+  assert.ok(csv.startsWith('\uFEFF"Identifiant","Type","Texte","Description","Lien","Étiquettes","Couleur","Largeur","Hauteur"\r\n'));
   // L’export protège les formules ; relu tel quel, il rend le texte.
   assert.ok(csv.includes('"\' =1+2') && csv.includes('"\'@Relire'));
-  assert.deepEqual(parseTableCsv(csv), [
+  assert.deepEqual(textColumns(csv), [
     header,
     ['note', 'Post-it', ' =1+2, "Équipe"\nDécision', '', '', 'Équipe, À faire'],
     ['image-with-link', 'Image', '', '', 'https://example.test/guide', ''],
@@ -65,7 +67,7 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
     item('damaged-grid', 'table', { text: 'canevif/table\nJSON incomplet' }),
   ];
   const csv = boardTextCsv(rich);
-  assert.deepEqual(parseTableCsv(csv), [
+  assert.deepEqual(textColumns(csv), [
     header,
     ['table', 'Grille', 'Mois\tÉtat\n"Avant\tAprès"\t"Relu\n""ici"""', '', '', ''],
     ['document', 'Document', '# Réunion\n\n- [x] Lire le compte rendu\n', '', '', ''],
@@ -74,7 +76,7 @@ test('board CSV projects grids, Markdown, code and charts into readable cells', 
     ['legacy-grid', 'Grille', 'Grille historique', '', '', ''],
   ]);
   assert.ok(!/canevif-(?:table|document|chart)\/|internal-block-identity/u.test(csv));
-  assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([header]));
+  assert.equal(boardTextCsv(rich.slice(5)), tableToCsv([[...header, 'Couleur', 'Largeur', 'Hauteur']]));
 });
 
 test('sticky notes CSV exports the rendered fill and measured dimensions without attribution', () => {
@@ -92,4 +94,9 @@ test('sticky notes CSV exports the rendered fill and measured dimensions without
     ['blank', '', '#fff1a5', '210', '120', '', ''],
   ]);
   assert.doesNotMatch(csv, /attribution-hors-export|Pas une note|javascript:/u);
+});
+
+test('board CSV gives the paper color and the size of each object, and no color where there is none', () => {
+  const rows = parseTableCsv(boardTextCsv([item('note', 'sticky', { text: 'Rose', color: '#ffc0cb' }), item('words', 'text', { text: 'Libre', w: 90.5, fill: '#ffffff' })]));
+  assert.deepEqual(rows.map(row => row.slice(-3)), [['Couleur', 'Largeur', 'Hauteur'], ['#ffc0cb', '210', '120'], ['', '90.5', '120']]);
 });
