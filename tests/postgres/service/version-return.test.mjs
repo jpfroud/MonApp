@@ -15,8 +15,8 @@ import { serve } from './pod-servers.mjs';
 import { folder, query, root, serviceBase, until } from './support.mjs';
 
 const exec = promisify(execFile);
-/** Canevif 1.0.3, tel que publié. */
-const publishedCommit = '46bd670ccdc3c13b269df05910bb5246afe964d1';
+/** Canevif 1.0.4, la version d’avant celle-ci. */
+const publishedCommit = 'f89b4010';
 let former = process.env.CANEVIF_FORMER;
 if (!former) {
   before(async () => {
