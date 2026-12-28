@@ -51,7 +51,8 @@ test('les règles des membres : deux versions côte à côte, retour à la 1.0.4
   const fresh = await serve(t, base.address(), 'pod-neuf');
   const { space } = await ok(fresh, member, `${path}/spaces`, 'POST', { name: 'Salon de Membre' });
   const { board } = await ok(old, member, '/api/boards', 'POST', { name: 'Atelier', spaceId: space.id });
-  const { board: shared } = await ok(fresh, admin, '/api/boards', 'POST', { name: 'Partagé' });
+  const { space: room } = await ok(fresh, admin, `${path}/spaces`, 'POST', { name: 'Salon commun' });
+  const { board: shared } = await ok(fresh, admin, '/api/boards', 'POST', { name: 'Partagé', spaceId: room.id });
   await ok(fresh, admin, `/api/boards/${shared.id}/share`, 'POST', { email: member.email, role: 'editor' });
   const { token } = await ok(fresh, member, `/api/boards/${shared.id}/invite`, 'POST', { role: 'viewer' });
   // L’ancienne version ne sait pas vérifier l’auteur de ce lien : elle le refuse, elle n’ouvre rien.
