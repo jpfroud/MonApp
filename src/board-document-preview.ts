@@ -36,11 +36,15 @@ const fontFamily = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 const measureContext = createTextMeasure();
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
-/** Lignes d’un paragraphe dans cette largeur. Un mot plus long que la carte se coupe. */
-function wrap(text: string, room: number, weight: number, size: number): string[] {
+function measured(weight: number, size: number) {
   const context = measureContext();
   if (context) context.font = `${weight} ${size}px ${fontFamily}`;
-  const fits = (value: string) => (context ? context.measureText(value).width : value.length * size * .56) <= room;
+  return (value: string) => context ? context.measureText(value).width : value.length * size * .56;
+}
+/** Lignes d’un paragraphe dans cette largeur. Un mot plus long que la carte se coupe. */
+function wrap(text: string, room: number, weight: number, size: number): string[] {
+  const width = measured(weight, size);
+  const fits = (value: string) => width(value) <= room;
   const lines: string[] = [];
   let line = '';
   for (const token of lineTokens(text)) {
@@ -92,12 +96,11 @@ function layOut(object: Source & Box): Preview {
     const [weight, size, leading] = row.heading ? [700, 15, 20] : [500, 13, 17];
     // La suite d’une puce ou d’une case s’aligne sur son texte.
     const mark = /^[•✓□] {2}/u.exec(row.text)?.[0] ?? '';
-    const indent = mark ? 17 : 0;
+    const indent = mark ? measured(weight, size)(mark) : 0;
     const words = wrap(row.text.slice(mark.length), clip.w - indent, weight, size);
     for (const [index, text] of words.entries()) {
       if (y > bottom) break;
-      if (mark && !index) lines.push({ x, y, text: mark.trim(), weight, size, color: style.body });
-      lines.push({ x: x + indent, y, text, weight, size, color: row.heading ? style.title : style.body });
+      lines.push({ x: index ? x + indent : x, y, text: index ? text : mark + text, weight, size, color: row.heading ? style.title : style.body });
       y += index === words.length - 1 ? leading + (row.heading ? 3 : 2) : leading;
     }
   }
