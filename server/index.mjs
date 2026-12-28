@@ -3558,12 +3558,14 @@ export function createCanevifServer({
         if (action.action === 'publish' && quizPublisher) {
           const result = await quizPublisher.publish({ boardId, id: action.id, userId: user.id, principal,
             readContext: context, checkSession: () => requirePrincipalSession(request, principal) });
+          live.activitiesChanged(boardId);
           return json(response, 200, result);
         }
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
           return store.presentationQuizzes.change(boardId, user.id, principal, context, action);
         });
+        if (action.action !== 'answer') live.activitiesChanged(boardId);
         if (action.action === 'abandon') quizPublisher?.warm();
         return json(response, 200, snapshot);
       }
@@ -3634,10 +3636,12 @@ export function createCanevifServer({
         }
         await signedIn(limitActivity('member', user.id));
         const input = activityAction(await readJson(request, false, 12 * 1024));
+        let activityChanged = false;
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
-          return store.activities.change(boardId, user.id, input, principal);
+          return store.activities.change(boardId, user.id, input, principal, () => { activityChanged = true; });
         });
+        if (activityChanged) live.activitiesChanged(boardId);
         return json(response, 200, snapshot);
       }
       case 'attachments': {

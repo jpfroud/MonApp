@@ -214,6 +214,8 @@ export async function selectFromSearch(view, name, { properties = false, input =
 const workshopEntries = ['Activités', 'Groupes d’atelier', 'Enregistrer l’écran'];
 
 export async function openFacilitation(view, section) {
+  // Qui lance la manche reçoit la même explication que les autres, et la valide ici aussitôt.
+  if (section === 'Mode privé') await view.evaluate(readPrivateIntro);
   if (workshopEntries.includes(section)) {
     await (await showBoardOptionsGroup(view, 'Atelier')).getByRole('button', { name: section, exact: true }).click();
     return;
@@ -399,8 +401,11 @@ export async function chooseBarCommand(page, name, input = 'click') {
   await act(page.getByRole('menu', { name: 'Autres commandes de présentation', exact: true }).getByRole(/^(Notes|Commentaires|Pointeur)/.test(name) ? 'menuitemcheckbox' : 'menuitem', { name, exact: true }));
 }
 
-/** Ouvre le menu de la barre, vérifie ses commandes, puis le referme. */
+/** Ouvre le menu de la barre, vérifie ses commandes, puis le referme. Une commande seule est dans la barre, sans menu. */
 export async function inBarMenu(page, check) {
+  const region = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
+  await expect(region.getByRole('button', { name: /^(Terminer|Quitter) la présentation$/u })).toBeVisible();
+  if (!await barMenu(page).count()) return check(name => region.getByRole('button', { name, exact: true }));
   await barMenu(page).click();
   const menu = page.getByRole('menu', { name: 'Autres commandes de présentation', exact: true });
   await expect(menu).toBeVisible();
@@ -411,6 +416,8 @@ export async function inBarMenu(page, check) {
 }
 
 export async function leaveFullscreen(page, input) {
+  // Le bouton de la barre ne change de nom qu’une fois le plein écran ouvert.
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
   await chooseBarCommand(page, 'Quitter le plein écran', input);
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
 }
@@ -709,15 +716,16 @@ export async function withoutGuides(page) {
 }
 
 /** Valide la fenêtre d’explication du mode privé dès qu’elle paraît, comme le ferait la personne. Son propre essai s’en passe. */
-export function acknowledgePrivateMode(context) {
-  return context.addInitScript(() => setInterval(() => {
+export const acknowledgePrivateMode = context => context.addInitScript(readPrivateIntro);
+function readPrivateIntro() {
+  return setInterval(() => {
     const { dataset } = document.documentElement;
     if (!document.querySelector('.private-bar')) delete dataset.privateModeRead;
     const confirm = [...document.querySelectorAll('dialog[open] button')].find(({ textContent }) => textContent === 'J’ai compris');
     if (!confirm) return;
     confirm.click();
     dataset.privateModeRead = 'true';
-  }, 50));
+  }, 50);
 }
 
 /** Attend que cette personne, qui n’écrit pas, ait lu et validé l’explication de la manche en cours. */

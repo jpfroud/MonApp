@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { openingHash, plainText, uuid } from './activities.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
-import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
+import { acceptsVote, cutText, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
 import { phrase } from './phrase.mjs';
 
 /**
@@ -268,9 +268,11 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
         for (const id of new Set(votes)) totals.get(id).voters++;
       }
     }
+    // Le texte gardé survit à l’objet : celui d’une étape masquée n’y entre pas, sinon sa suppression le montrerait.
+    const hides = curtain(boardId);
     const ranked = [...totals].map(([objectId, { count, voters }]) => {
       const object = JSON.parse(payloadById.get(boardId, objectId).payload);
-      return { label: voteText(object).slice(0, labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
+      return { label: hides?.(objectId) ? 'Contenu masqué' : cutText(voteText(object), labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
       // L’égalité se départage par l’identifiant, jamais par l’ordre d’arrivée des bulletins.
     }).sort((left, right) => right.count - left.count || right.voters - left.voters || (left.objectId < right.objectId ? -1 : 1));
     const omitted = Math.max(0, ranked.length - resultEntryLimit);

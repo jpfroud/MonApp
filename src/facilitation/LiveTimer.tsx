@@ -20,6 +20,15 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
   return remaining > 0 ? { endsAt: timer.endsAt, deadline: performance.now() + remaining, sound: timer.sound } : null;
 }
 
+/** Le même minuteur, relu après sa fin ou pour un autre son, garde son échéance : « Temps écoulé » reste affiché. */
+export function followTimer(shown: WorkshopLiveDeadline | null, timer?: WorkshopTimerState): WorkshopLiveDeadline | null {
+  // Écoulé, le serveur ne donne plus d’échéance.
+  if (shown && 'endsAt' in shown && timer && timer.endsAt === null && !timer.pausedRemainingMs && timer.serverNow >= shown.endsAt) {
+    return timer.sound === shown.sound ? shown : { ...shown, sound: timer.sound };
+  }
+  return workshopLiveDeadline(timer);
+}
+
 /** Vrai tant qu’un minuteur court, attend en pause ou vient de finir. Écoulé, il reste connu de la page jusqu’à la prochaine action. */
 export function useTimerInUse(timer: WorkshopLiveDeadline | null) {
   const [over, setOver] = useState<WorkshopLiveDeadline>();

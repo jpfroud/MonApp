@@ -183,7 +183,14 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       if (!client.followControls) return;
       if (room.follow.cursorsHidden) send(client, JSON.stringify({ type: 'cursor-policy', animatorsOnly: true }));
       const hold = activeHold(room);
-      if (!hold || userOf(hold.client).id === id) return;
+      if (!hold) return;
+      if (userOf(hold.client).id === id) {
+        // Revenu par un autre réseau avant que l’ancienne liaison ne tombe : le même onglet garde sa place sur la nouvelle.
+        if (hold.client === client || client.tab === undefined || hold.client.tab !== client.tab || !client.animator) return;
+        client.view ??= hold.client.view;
+        room.follow.hold = { client, pingedAt: hold.pingedAt };
+        return;
+      }
       const guide = userOf(hold.client);
       send(client, JSON.stringify({ type: 'focus-request', userId: guide.id, name: guide.name, mode: 'gather' }));
     },

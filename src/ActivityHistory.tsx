@@ -207,7 +207,7 @@ function HistoryPanel({ boardId, accountId, renderActivity, onClose, panelId }: 
             onClick={() => setSelection(entry.id)}>
             <span id={promptId} className="activity-history-prompt">{entry.prompt}</span>
             <span id={summaryId} className="activity-history-meta">
-              {kinds[entry.kind]} · <time dateTime={closedAt.toISOString()}>{dateFormat.format(closedAt)}</time> · {plural(entry.responseCount, '1 réponse', '{count} réponses', { count: entry.responseCount })}
+              {kinds[entry.kind]} · <time dateTime={closedAt.toISOString()}>{dateFormat.format(closedAt)}</time> · {plural(entry.responseCount, '{count} réponse', '{count} réponses', { count: entry.responseCount })}
             </span>
           </button>
         </li>;

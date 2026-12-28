@@ -8,18 +8,6 @@
     "one": "1 of {total} rounds closed.",
     "other": "{closed} of {total} rounds closed."
   },
-  "1 post-it d’origine | {count} post-it d’origine": {
-    "one": "1 original sticky note",
-    "other": "{count} original sticky notes"
-  },
-  "1 note | {count} notes": {
-    "one": "1 rating",
-    "other": "{count} ratings"
-  },
-  "1 occurrence | {count} occurrences": {
-    "one": "1 mention",
-    "other": "{count} mentions"
-  },
   "1 personne affectée | {count} personnes affectées": {
     "one": "1 person assigned",
     "other": "{count} people assigned"
@@ -28,17 +16,13 @@
     "one": "1 person is still voting",
     "other": "{count} people are still voting"
   },
-  "1 point | {count} points": {
-    "one": "1 point",
-    "other": "{count} points"
+  "1 post-it d’origine | {count} post-it d’origine": {
+    "one": "1 original sticky note",
+    "other": "{count} original sticky notes"
   },
   "1 réaction | {count} réactions": {
     "one": "1 reaction",
     "other": "{count} reactions"
-  },
-  "1 réponse | {count} réponses": {
-    "one": "1 response",
-    "other": "{count} responses"
   },
   "1 voix exprimée | {count} voix exprimées": {
     "one": "1 vote cast",
@@ -62,6 +46,7 @@
   "Actions de l’étape": "Step actions",
   "Actions pour {label}": "Actions for {label}",
   "Activer le son de {name}": "Turn on {name}’s sound",
+  "Activité ouverte : {prompt}": "Activity open: {prompt}",
   "Activités clôturées": "Closed activities",
   "Activités plus anciennes": "Older activities",
   "Activités plus récentes": "Newer activities",
@@ -90,11 +75,11 @@
   "Ajouter les résultats en post-it": "Add the results as sticky notes",
   "Ajouter un choix": "Add a choice",
   "Ajouter un post-it": "Add a sticky note",
+  "Ajouter un post-it privé": "Add a private sticky note",
   "Ajouter une colonne": "Add a column",
   "Ajouter une condition": "Add a condition",
   "Ajouter une ligne": "Add a row",
   "Ajouter une minute": "Add one minute",
-  "Ajouter un post-it privé": "Add a private sticky note",
   "Ajouter une option": "Add an option",
   "Ajouter une réaction": "Add a reaction",
   "Ajouter une étape": "Add a step",
@@ -184,6 +169,7 @@
   "Barème du quiz": "Quiz scoring",
   "Barème fixe": "Fixed points",
   "Barème fixe · {quizPoints}": "Fixed points · {quizPoints}",
+  "Bibliothèque de contenu et modèles": "Content library and templates",
   "Bonne réponse · {answer} ({correct}/{total})": "Correct answer · {answer} ({correct}/{total})",
   "Bonus de vitesse": "Speed bonus",
   "Brouillon gardé : il revient au prochain commentaire.": "Draft saved. You’ll find it in your next comment.",
@@ -289,9 +275,9 @@
   "Commentaire publié.": "Comment posted.",
   "Commentaire supprimé": "Comment deleted",
   "Commentaires affichés.": "Comments shown.",
-  "Commentaires du post-it": "Comments on the sticky note",
   "Commentaires de la zone": "Comments on the area",
   "Commentaires des participants": "Participants’ comments",
+  "Commentaires du post-it": "Comments on the sticky note",
   "Commentaires masqués pour vous. Maj+C les affiche de nouveau.": "Comments hidden for you. Shift+C shows them again.",
   "Comptage des réponses": "Response count",
   "Compte {id}": "Account {id}",
@@ -313,8 +299,10 @@
   "Consigne effacée.": "Instructions cleared.",
   "Consigne enregistrée.": "Instructions saved.",
   "Consigne · {label}": "Instructions · {label}",
+  "Contenu d’un autre tableau, non gardé par le vote": "Content from another board, not kept by the vote",
   "Continuer": "Continue",
   "Contour": "Outline",
+  "Copie liée {number}": "Linked copy {number}",
   "Copier le code": "Copy the code",
   "Copier le lien de cet écran": "Copy this screen’s link",
   "Copier le lien de participation": "Copy the participation link",
@@ -553,6 +541,7 @@
   "Le minuteur est indisponible.": "The timer isn’t available.",
   "Le mode privé a commencé : les traits de votre croquis sont devenus des dessins privés.": "Private mode has started: the strokes of your sketch are now private drawings.",
   "Le mode privé a commencé : votre croquis est devenu des dessins privés, posés ailleurs. Leur place aurait dit que vous en êtes l’auteur.": "Private mode has started: your sketch is now private drawings, placed elsewhere. Their position would have shown that they’re yours.",
+  "Le mode privé a commencé. Terminez votre présentation pour y participer.": "Private mode has started. End your presentation to take part.",
   "Le mode privé est en cours.": "Private mode is on.",
   "Le mode privé est terminé": "Private mode has ended",
   "Le mode privé se prépare. Réessayez dans un instant.": "Private mode is getting ready. Try again in a moment.",
@@ -721,6 +710,7 @@
   "Masquer le minuteur": "Hide the timer",
   "Masquer les commentaires": "Hide comments",
   "Masquer les votes": "Hide votes",
+  "Masquer l’invitation à répondre": "Hide the invitation to answer",
   "Masquer l’étape sur le tableau": "Hide the step on the board",
   "Masquer {name}": "Hide {name}",
   "Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.": "Hidden here. A token or a version published earlier still shows it.",
@@ -766,12 +756,8 @@
   "Nombre de copies": "Number of copies",
   "Nombre de niveaux": "Number of levels",
   "Non lu": "Unread",
-  "Post-it {number}": "Sticky note {number}",
-  "Post-it d’origine déplacés": "Original sticky notes moved",
   "Notes enregistrées.": "Notes saved.",
   "Notes privées de la zone": "Private notes for the area",
-  "Post-it regroupés": "Clustered sticky notes",
-  "Post-it à rattacher": "Sticky notes to attach",
   "Nouveau classement de quiz": "New quiz ranking",
   "Nouveau commentaire": "New comment",
   "Nouveau message · dernier envoi de {name}, {date}. | {count} nouveaux messages · dernier envoi de {name}, {date}.": {
@@ -855,11 +841,15 @@
   "Position {number} sur {count}": "Position {number} of {count}",
   "Possible après le vote en cours": "Available after the current voting session",
   "Post-it carré": "Square sticky note",
+  "Post-it d’origine déplacés": "Original sticky notes moved",
   "Post-it privé": "Private sticky note",
   "Post-it rectangulaire": "Rectangular sticky note",
+  "Post-it regroupés": "Clustered sticky notes",
   "Post-it rond": "Round sticky note",
   "Post-it sans auteur : les noms restent cachés.": "Sticky note without an author: names stay hidden.",
   "Post-it sans texte": "Sticky note without text",
+  "Post-it {number}": "Sticky note {number}",
+  "Post-it à rattacher": "Sticky notes to attach",
   "Post-it ⟦pluriel⟧": "Sticky notes",
   "Pour annuler le regroupement, retirez d’abord l’étape du plan. Rétablir recréera seulement la zone.": "To undo the clustering, first remove the step from the outline. Redo will only bring back the area.",
   "Pour figurer au classement sous un pseudonyme, inscrivez-vous avant votre première réponse. Vous pouvez aussi répondre sans vous inscrire.": "To appear in the ranking under a nickname, register before your first answer. You can also answer without registering.",
@@ -945,8 +935,8 @@
   "Retirer choix {number}": "Remove choice {number}",
   "Retirer colonne {number}": "Remove column {number}",
   "Retirer du plan": "Remove from the outline",
-  "Retirer le post-it {number}": "Remove sticky note {number}",
   "Retirer la protection ({facilitator})": "Remove protection ({facilitator})",
+  "Retirer le post-it {number}": "Remove sticky note {number}",
   "Retirer ligne {number}": "Remove row {number}",
   "Retirer l’invitation": "Remove the invitation",
   "Retirer l’option {number}": "Remove option {number}",
@@ -1035,6 +1025,7 @@
   "Supprimer ce vote": "Delete this voting session",
   "Supprimer ce vote ?": "Delete this voting session?",
   "Supprimer des votes": "Delete voting sessions",
+  "Supprimer définitivement": "Delete permanently",
   "Supprimer la forme {number}": "Delete shape {number}",
   "Supprimer le commentaire": "Delete the comment",
   "Supprimer le dessin {number}": "Delete drawing {number}",
@@ -1063,6 +1054,7 @@
   "Temps écoulé": "Time’s up",
   "Temps écoulé. Les réponses sont arrêtées.": "Time’s up. No more answers are accepted.",
   "Terminer": "End",
+  "Terminer le mode privé ?": "End private mode?",
   "Terminer le vote ?": "End the voting session?",
   "Terminer les groupes": "End the groups",
   "Terminez la réflexion privée avant de créer une zone.": "End private mode before you create an area.",
@@ -1104,8 +1096,6 @@
   "Tout le tableau": "Whole board",
   "Tout membre": "Any member",
   "Tout remplacer": "Replace all",
-  "Tout révéler": "Reveal all",
-  "Tout révéler ?": "Reveal everything?",
   "Tout sélectionner": "Select all",
   "Tout à fait": "Completely",
   "Toute personne qui modifie le tableau": "Anyone who can edit the board",
@@ -1130,6 +1120,9 @@
   "Un objet privé contient 1 000 caractères au plus.": "A private object can have up to 1,000 characters.",
   "Un objet privé n’est pas encore enregistré. Attendez le retour de la connexion avant de quitter le tableau.": "A private object hasn’t been saved yet. Wait until you’re back online before you leave the board.",
   "Un objet privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.": "A private object hasn’t been saved yet. Wait a moment, or remove it, before you leave the board.",
+  "Un post-it a changé depuis le calcul de l’aperçu.": "A sticky note has changed since the preview was calculated.",
+  "Un post-it ayant plusieurs étiquettes est déplacé dans une zone et copié dans les autres.": "A sticky note with several tags is moved into one area and copied into the others.",
+  "Un post-it est verrouillé. Déverrouillez-le ou choisissez d’autres post-it, puis créez un nouvel aperçu.": "A sticky note is locked. Unlock it or choose other sticky notes, then create a new preview.",
   "Un propriétaire ou un éditeur peut ouvrir un appel.": "An owner or an editor can start a call.",
   "Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.": "There’s still text from private mode to copy. Copy it or close its message before you leave the board.",
   "Un vote accepte {votingSelectionLimit} objets choisis au plus.": "A voting session can include up to {votingSelectionLimit} chosen objects.",
@@ -1141,9 +1134,6 @@
     "one": "A linked copy can’t be read.",
     "other": "{number} linked copies can’t be read."
   },
-  "Un post-it a changé depuis le calcul de l’aperçu.": "A sticky note has changed since the preview was calculated.",
-  "Un post-it ayant plusieurs étiquettes est déplacé dans une zone et copié dans les autres.": "A sticky note with several tags is moved into one area and copied into the others.",
-  "Un post-it est verrouillé. Déverrouillez-le ou choisissez d’autres post-it, puis créez un nouvel aperçu.": "A sticky note is locked. Unlock it or choose other sticky notes, then create a new preview.",
   "Une partie du tableau": "Part of the board",
   "Une partie du tableau ({count})": "Part of the board ({count})",
   "Une préparation plus récente a été enregistrée.": "A newer preparation has been saved.",
@@ -1225,6 +1215,7 @@
   "Vous ne pouvez plus modifier le plan de présentation. Vérifiez vos droits avant de réessayer.": "You can no longer edit the outline. Check your permissions before you try again.",
   "Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.": "You can’t edit the outline right now. Your text stays here: copy it if you need it.",
   "Vous ne pouvez plus écrire": "You can no longer write",
+  "Vous n’animez plus ce tableau. Votre réglage reste ici tant que cette fenêtre est ouverte.": "You no longer facilitate this board. Your settings stay here as long as this window is open.",
   "Vous n’avez encore rien posé en privé.": "You haven’t added anything in private yet.",
   "Vous n’avez pas de rang pour ce quiz.": "You have no rank for this quiz.",
   "Vous participez au classement sous un pseudonyme.": "You’re in the ranking under a nickname.",
@@ -1265,10 +1256,6 @@
     "other": "{count} other people still have votes to place."
   },
   "{count} caractères : la consigne en accepte {limit}.": "{count} characters: instructions can have up to {limit}.",
-  "{count} post-it | {count} post-it": {
-    "one": "{count} sticky note",
-    "other": "{count} sticky notes"
-  },
   "{count} objet : tout le monde pourra les voir et le mode privé s’arrêtera. | {count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.": {
     "one": "{count} object: everyone will be able to see it and private mode will end.",
     "other": "{count} objects: everyone will be able to see them and private mode will end."
@@ -1300,6 +1287,18 @@
   "{count} objet à vous | {count} objets à vous": {
     "one": "{count} object of yours",
     "other": "{count} objects of yours"
+  },
+  "{count} occurrence | {count} occurrences": {
+    "one": "{count} occurrence",
+    "other": "{count} occurrences"
+  },
+  "{count} point | {count} points": {
+    "one": "{count} point",
+    "other": "{count} points"
+  },
+  "{count} post-it | {count} post-it": {
+    "one": "{count} sticky note",
+    "other": "{count} sticky notes"
   },
   "{count} réponse | {count} réponses": {
     "one": "{count} reply",
@@ -1360,6 +1359,7 @@
     "one": "{pseudonym}, rank {rank}, {points} point.",
     "other": "{pseudonym}, rank {rank}, {points} points."
   },
+  "{question} Ses résultats seront perdus pour tout le monde.": "{question} Everyone will lose its results.",
   "{rank} sur {count}<hidden> : fil de {name}</hidden>": "{rank} of {count}<hidden>: {name}’s thread</hidden>",
   "{reason} Gardez votre texte avant de fermer.": "{reason} Save your text before you close.",
   "{reason} Le texte est gardé en brouillon.": "{reason} Your text is saved as a draft.",

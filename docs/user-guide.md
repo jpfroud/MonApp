@@ -773,7 +773,7 @@ Everyone adds sticky notes, text, shapes, lines, images and tables without seein
 
 **Reveal**
 
-- A facilitator clicks “Reveal all”: all the objects appear at the same time.
+- A facilitator clicks “End”, then “Reveal”: all the objects appear at the same time.
 - “Reveal mine” shows yours before the end, if the facilitator allowed it.
 
 *Who can do this: Private mode is started by a facilitator. To write in it, you need to be able to edit the board.*

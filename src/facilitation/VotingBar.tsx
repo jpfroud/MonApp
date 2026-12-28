@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ListChecks, Minus, Plus, Vote as VoteIcon, X } from 'lucide-react';
 import { writesInField } from '../typing/typed-keys';
 import { acceptsVote, votableKind, voteText } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
+import { linkedPlaceholder } from '../board-accessibility';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
 import type { ShownVotes } from './use-shown-votes';
@@ -14,18 +15,25 @@ import { locale, plural, t } from '../i18n/text.ts';
 const listLimit = 200;
 
 /** Même vote sans viser le tableau : au clavier, au lecteur d’écran ou sur un petit écran. */
-function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voting: Voting }) {
+function VotingList({ objects, covered, voting }: { objects: readonly BoardObject[]; covered: ReadonlySet<string>; voting: Voting }) {
   const [query, setQuery] = useState('');
   const { round, mine } = voting;
   if (!round) return null;
   const counts = new Map<string, number>();
   for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);
   const needle = query.trim().toLocaleLowerCase(locale);
-  const candidates = objects.filter(object => acceptsVote(round, object)).map(object => ({ object, text: voteText(object) }))
+  // Masqué depuis, un objet ne montre rien de lui ; ses votes se reprennent quand même.
+  const veiled = needle ? [] : [...counts].filter(([id]) => covered.has(id));
+  let copies = 0;
+  const candidates = objects.filter(object => acceptsVote(round, object))
+    // Le contenu d’une copie liée appartient à un autre tableau : il n’entre pas dans le vote.
+    .map(object => ({ object, text: linkedPlaceholder(object) ? t('Copie liée {number}', { number: ++copies }) : voteText(object) }))
     .filter(({ text }) => !needle || text.toLocaleLowerCase(locale).includes(needle));
   return <>
     <input type="search" className="voting-list__search" aria-label={t('Rechercher un objet')} placeholder={t('Rechercher')} value={query} onChange={event => setQuery(event.target.value)}/>
-    <ul className="voting-list">{candidates.slice(0, listLimit).map(({ object, text }) => {
+    <ul className="voting-list">{veiled.map(([id, count]) => <li key={id} data-voted><span>{t('Contenu masqué')}</span>
+      <button type="button" className="facilitation-icon" aria-label={t('Retirer un vote à « {label} »', { label: t('Contenu masqué') })} onClick={() => voting.press(id, true)}><Minus size={16} aria-hidden="true"/></button>
+      <output aria-label={t('Mes votes')}>{count}</output></li>)}{candidates.slice(0, listLimit).map(({ object, text }) => {
       const kind = votableKind(object);
       const label = text || t('{kind} sans texte', { kind: kind ? voteKindLabels[kind] : t('Objet') });
       const count = counts.get(object.id) ?? 0;
@@ -34,18 +42,22 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
         <output aria-label={t('Mes votes')}>{count}</output>
         <button type="button" className="facilitation-icon" aria-label={t('Voter pour « {label} »', { label })} disabled={mine.length >= round.votes} onClick={() => voting.press(object.id, false)}><Plus size={16} aria-hidden="true"/></button></li>;
     })}</ul>
-    {!candidates.length && <p className="field-hint">{t('Aucun objet ne correspond.')}</p>}
+    {!candidates.length && !veiled.length && <p className="field-hint">{t('Aucun objet ne correspond.')}</p>}
     {candidates.length > listLimit && <p className="field-hint">{t('Les {listLimit} premiers objets sont affichés. Précisez la recherche.', { listLimit })}</p>}
   </>;
 }
 
 /** Bande du vote, visible de tous : invitation, session en cours, puis votes posés sur le tableau. */
-export default function VotingBar({ voting, votes, objects, touch, live = true, openResults }: {
+export default function VotingBar({ voting, votes, objects, covered, touch, onBand, live = true, openResults }: {
   voting: Voting;
   votes: Pick<ShownVotes, 'page' | 'withheld' | 'closes' | 'shown' | 'sessions' | 'settled' | 'show' | 'hide'>;
-  objects: readonly BoardObject[]; touch: boolean;
+  objects: readonly BoardObject[];
+  /** Objets d’une étape masquée, absents de `objects`. */
+  covered: ReadonlySet<string>; touch: boolean;
   /** Page en direct : le serveur la compte alors parmi les personnes présentes. */
   live?: boolean;
+  /** Bande affichée, ou `null` : une présentation cadre ses étapes dessous. */
+  onBand?: (band: HTMLElement | null) => void;
   openResults?: (id?: string) => void;
 }) {
   const [listAnchor, setListAnchor] = useState<HTMLElement | null>(null);
@@ -53,6 +65,9 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
   const { round, joined, mine, ended, busy, error } = voting;
   const { shown, sessions, hide } = votes;
   const bar = useRef<HTMLElement>(null);
+  const roundId = round?.id;
+  useLayoutEffect(() => { onBand?.(roundId ? bar.current : null); }, [joined, onBand, roundId]);
+  useLayoutEffect(() => () => onBand?.(null), [onBand]);
   const moveFocus = useRef(false);
   // La barre change de forme : ses fenêtres se ferment et le clavier ne reste pas sur un bouton devenu un autre.
   useEffect(() => {
@@ -138,7 +153,7 @@ export default function VotingBar({ voting, votes, objects, touch, live = true, 
     </div>
     {failed}
     {closing}
-    {listAnchor && <FacilitationWindow anchor={listAnchor} title={t('Mes votes')} align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
+    {listAnchor && <FacilitationWindow anchor={listAnchor} title={t('Mes votes')} align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} covered={covered} voting={voting}/></FacilitationWindow>}
   </section>;
   const unconfirmed = ended?.unconfirmed && (!shown || shown.id === ended.id) && `. ${t('Vos derniers votes n’ont pas pu être confirmés.')}`;
   if (shown) {

@@ -257,8 +257,8 @@ for (const size of Object.keys(sizes)) {
       for (const view of [member, visitor]) await expect(view.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
       await expect(member.getByRole('region', { name: 'Résultat du vote', exact: true })).toHaveCount(0);
       await expect(outcome).toHaveCount(0);
-      await button(owner, 'Tout révéler').click();
-      await button(owner.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+      await button(owner, 'Terminer').click();
+      await button(owner.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
       await expect(outcome).toBeVisible();
       await button(member, 'Résultats').click();
       const reading = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
@@ -333,7 +333,8 @@ test('a vote limited to a selection is replayed, shows the totals of a single vo
     await expect(results.getByRole('row')).toHaveCount(0);
     await expect(button(results, 'Exporter en CSV')).toHaveCount(0);
     await button(results, 'Supprimer ce vote').click();
-    await button(results, 'Supprimer ce vote').click();
+    await expect(results.getByText('Supprimer ce vote ? Ses résultats seront perdus pour tout le monde.')).toBeVisible();
+    await button(results, 'Supprimer définitivement').click();
     await expect(results).toContainText('Aucun vote terminé');
     expect((await (await owner.request.get(`${path}/voting/history`, { headers: account })).json()).sessions).toEqual([]);
   } finally { for (const step of cleanup.reverse()) await step(); }
@@ -588,7 +589,7 @@ test('a traced part limits the vote, a click on its own mark gives a vote back, 
     await button(shown, 'Résultats').click();
     for (const name of ['Colonne de gauche', 'Deuxième tour']) await results.getByLabel(`Cocher « ${name} »`).check();
     await button(results, 'Supprimer 2 votes').click();
-    await button(results.getByRole('group', { name: 'Supprimer 2 votes ?', exact: true }), 'Supprimer 2 votes').click();
+    await button(results.getByRole('group', { name: 'Supprimer 2 votes ?', exact: true }), 'Supprimer définitivement').click();
     await expect(results).toContainText('Aucun vote terminé');
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
@@ -845,7 +846,7 @@ test('les voix restent sur les objets pour chacun, après un rechargement et pou
     const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
     for (const name of ['Lancé par erreur', 'Second tour']) await results.getByLabel(`Cocher « ${name} »`).check();
     await button(results, 'Supprimer 2 votes').click();
-    await button(results.getByRole('group', { name: 'Supprimer 2 votes ?', exact: true }), 'Supprimer 2 votes').click();
+    await button(results.getByRole('group', { name: 'Supprimer 2 votes ?', exact: true }), 'Supprimer définitivement').click();
     await expect(results.getByRole('button', { name: /^Second tour/u })).toHaveCount(0);
     await button(results, 'Fermer').click();
     for (const view of [owner, member, late]) await expect(mark(view, home)).toHaveText('2');

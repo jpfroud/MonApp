@@ -69,7 +69,7 @@ test('cursor chat reaches readers and keeps drafts outside the board and private
     await page.keyboard.press('Escape');
     await expect(presence(page)).toHaveCount(0);
     await expect(remote).toHaveCount(0);
-    await page.getByRole('button', { name: 'Tout révéler', exact: true }).click();
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click();
     await page.getByRole('button', { name: 'Révéler', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
     await openPresence(page, 'Alexis Moreau');

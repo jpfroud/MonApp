@@ -59,14 +59,14 @@ function PrivateListItem({ note, index, mode, removed }: { note: PrivateNote; in
   const before = useRef<PrivateNote>(undefined);
   const { endTyping } = mode;
   // Une saisie s’annule d’un bloc, même si la fenêtre se ferme avant de quitter le champ.
-  const finish = () => { if (before.current) endTyping(note.id, before.current); before.current = undefined; };
+  const finish = () => { mode.pastedDone(); if (before.current) endTyping(note.id, before.current); before.current = undefined; };
   const finishing = useRef(finish);
   finishing.current = finish;
   useEffect(() => () => finishing.current(), []);
   const { kind, field, remove } = listed(note, index + 1);
   return <li style={{ borderColor: note.object ? note.object.stroke ?? note.object.color ?? '#33404b' : note.color }}>
     {!isWritable(note) ? <p>{privateWords(note) ? t('{kind} : {words}', { kind, words: privateWords(note) }) : kind}</p> : <textarea rows={2} aria-label={field} placeholder={t('Écrire ici')} maxLength={privateNoteLimits.text} value={note.text}
-      onFocus={() => { before.current = note; }} onBlur={finish} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>}
+      onPaste={event => mode.pasted(event.currentTarget, event.clipboardData.getData('text/plain'))} onFocus={() => { before.current = note; }} onBlur={finish} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>}
     <button type="button" className="facilitation-icon" aria-label={remove} onClick={() => { mode.remove(note.id); removed(); }}><Trash2 size={16} aria-hidden="true"/></button>
   </li>;
 }
@@ -129,20 +129,20 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   if (!round || !permissions?.canSubmit) return <PrivateNotice detail={round && outlines.length ? plural(outlines.length, '{count} objet à découvrir à la fin', '{count} objets à découvrir à la fin', { count: outlines.length }) : t('Tout apparaîtra à la fin')}/>;
   const canReveal = permissions.canRevealOwn && notes.length > 0 && round.allowSelfReveal;
   const close = (restore = true) => { if (restore) confirming?.anchor.focus(); setConfirming(undefined); };
-  return <section className="voting-bar private-bar" data-wide={permissions.canClose || canReveal || undefined} data-joined aria-label={t('Mode privé en cours')}>
+  return <section className="voting-bar voting-band private-bar private-band" data-wide={permissions.canClose || canReveal || undefined} aria-label={t('Mode privé en cours')}>
     <VenetianMask size={20} aria-hidden="true"/>
     <p><strong>{t('Mode privé')}</strong><span>{`${plural(notes.length, '{count} objet à vous', '{count} objets à vous', { count: notes.length })} · ${others}`}</span></p>
     <div>
       <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label={t('Mes objets en liste')} title={t('Mes objets en liste')} aria-haspopup="dialog" onClick={event => setList(event.currentTarget)}><ListChecks size={18} aria-hidden="true"/></button>
       {canReveal && <button type="button" className="voting-bar__quiet" aria-haspopup="dialog" onClick={event => setConfirming({ anchor: event.currentTarget, action: 'reveal-own' })}>{t('Révéler les miens')}</button>}
-      {permissions.canClose && <button type="button" className="voting-bar__main" aria-haspopup="dialog" onClick={event => setConfirming({ anchor: event.currentTarget, action: 'close' })}>{t('Tout révéler')}</button>}
+      {permissions.canClose && <button type="button" className="voting-bar__main" aria-haspopup="dialog" onClick={event => setConfirming({ anchor: event.currentTarget, action: 'close' })}>{t('Terminer')}</button>}
     </div>
     {error && !confirming && !list ? <p className="voting-bar__hint" role="alert">{error}</p>
       : mode.offline ? <p className="voting-bar__hint" role="status">{t('Connexion interrompue. Gardez cette page ouverte : vos derniers changements partiront dès son retour.')}</p>
       : <p className="voting-bar__hint">{t('Personne d’autre ne voit vos objets avant la fin.')}
         {!round.anonymous && ` ${t('Les auteurs seront affichés.')}`}</p>}
-    {!permissions.canConfigure && !notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
-    {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? t('Tout révéler ?') : t('Révéler vos objets ?')} align="center" close={close}>
+    {!notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
+    {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? t('Terminer le mode privé ?') : t('Révéler vos objets ?')} align="center" close={close}>
       <p className="field-hint">{confirming.action === 'close' ? plural(notes.length + outlines.length, '{count} objet : tout le monde pourra les voir et le mode privé s’arrêtera.', '{count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.', { count: notes.length + outlines.length }) : plural(notes.length, '{count} objet : tout le monde pourra les voir. Le mode privé continue.', '{count} objets : tout le monde pourra les voir. Le mode privé continue.', { count: notes.length })}
         {' '}{round.anonymous ? t('Les auteurs ne seront pas affichés.') : t('Le nom de chaque auteur sera affiché.')}</p>
       {confirming.action === 'reveal-own' && round.anonymous && <p className="field-hint">{t('Vos objets apparaîtront ensemble : on pourra deviner qu’ils viennent de la même personne.')}</p>}

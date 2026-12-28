@@ -5363,6 +5363,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (editing.current && !editing.current.rich && heldByCut(editing.current)) notifyRichDraftDirty(true);
   }, [props.tool, props.canEdit, props.writingReturns]);
   // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
+  // Droit retiré, ou manche privée qui suspend un visiteur : l’objet que l’on traçait ne se posera pas, et cela se dit.
+  useLayoutEffect(() => {
+    if (props.canEdit || interaction.current?.kind !== 'create') return;
+    if (surface.current) resetCameraGesture(surface.current);
+    requestDraw();
+    current.current.onInteractionError?.(t('Votre tracé n’a pas été gardé : vous ne pouvez plus écrire sur ce tableau pour le moment.'));
+  }, [props.canEdit]);
+
   useEffect(() => {
     if (props.canEdit && editing.current && !keepsEditorOpen(editor.current?.ownerDocument.activeElement ?? null)) stopEditing(true);
   }, [props.canEdit]);
@@ -5505,7 +5513,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (!h || event.defaultPrevented || !keyboardLaser || !canLaser) return;
       const target = event.target;
-      if (target !== canvas && target !== document.body && !(target instanceof HTMLElement
+      // Un bouton qui garde le focus après son clic n’écrit rien : la touche reste au laser, sauf dans une fenêtre ou un menu.
+      const onButton = keyboardLaser === 'board' && target instanceof HTMLElement && target.matches('button, .side-panel')
+        && !target.closest('dialog, [role="dialog"], [role="menu"], .board-popover');
+      if (target !== canvas && target !== document.body && !onButton && !(target instanceof HTMLElement
         && target.closest('.canvas-area') === canvas.closest('.canvas-area')
         && target.matches(keyboardLaser === 'presentation' ? '.presentation, .presentation__controls > button' : '.board-toolbar button[aria-pressed]'))) return;
       event.preventDefault();

@@ -1244,7 +1244,9 @@ test('the owner changes the duration or the passphrase without a new address', {
   assert.equal(longer.status, 200);
   assert.equal(longer.data.link.id, link.id);
   assert.ok(Date.parse(longer.data.link.expiresAt) - Date.now() > 167 * 3_600_000);
-  assert.equal((await visit(guest.cookie)).status, 200, 'prolonger ne coupe personne');
+  const prolonged = await visit(guest.cookie);
+  assert.equal(prolonged.status, 200, 'prolonger ne coupe personne');
+  assert.ok(Date.parse(prolonged.data.expiresAt) - Date.now() > 160 * 3_600_000, 'une visite ouverte dure avec son lien');
 
   // Une phrase ajoutée vaut aussi pour les visites déjà ouvertes et pour l’adresse déjà diffusée.
   const [first, second] = ['Une première phrase secrète', 'Une deuxième phrase secrète'];
