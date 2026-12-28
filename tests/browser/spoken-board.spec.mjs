@@ -82,6 +82,13 @@ test('un connecteur dit ce qu’il relie, un tableau dynamique son titre, un obj
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await page.keyboard.press('Alt+d');
   await expect(spoken(page)).toHaveText('Post-it, couleur jaune. ici. Position -400, 0. Dernier éditeur : Anne Clavier.');
+  // Une demande plus récente passe devant : le nom, encore en route, ne la coupe pas.
+  await page.route('**/note-last-editors*', async route => { await new Promise(done => { setTimeout(done, 250); }); await route.continue(); });
+  await page.keyboard.press('Alt+d');
+  await page.keyboard.press('Alt+i');
+  await expect(spoken(page)).toHaveText(/dans cette vue/u);
+  await page.waitForTimeout(700);
+  await expect(spoken(page)).toHaveText(/dans cette vue/u);
 });
 
 /** Touches telles qu’un Mac les envoie. Émulé : à confirmer sur un vrai Mac. */
@@ -124,7 +131,7 @@ test('Mac : Option change le signe, pas le raccourci ; Firefox y annonce AltGr (
   await expect.poll(() => page.evaluate(() => document.activeElement.matches('.canevif-canvas__surface, [data-typing-field]'))).toBe(true);
 });
 
-test('un connecteur ne nomme pas un bout caché, et rien ne se lit sous le voile d’une projection', async ({ page }) => {
+test('un connecteur ne nomme pas un bout caché', async ({ page }) => {
   const from = note('Accueil', -400), secret = note('Surprise', 0, { opacity: 0 });
   await board(page, [from, secret, { id: randomUUID(), type: 'connector', x: -240, y: 80, w: 240, h: 1, fromId: from.id, toId: secret.id }]);
   const texts = [];

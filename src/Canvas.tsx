@@ -2898,7 +2898,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   paintOn(props.background);
   const anchoredLines = useRef(0);
   const mindMapBranches = useRef<BoardObject[]>([]);
-  const mindMapBranchPress = useRef<{ childId: string; screen: Vector } | null>(null);
+  const mindMapBranchPress = useRef<{ childId: string; screen: Vector; finger: boolean } | null>(null);
   const editedRequest = useRef<string | null>(null);
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
@@ -9892,7 +9892,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const child = objectsById.current.get(branch.toId);
         const parent = branch.fromId && objectsById.current.get(branch.fromId);
         if (isMindMapNode(child) && parent && !child.locked && !parent.locked) {
-          mindMapBranchPress.current = { childId: child.id, screen };
+          mindMapBranchPress.current = { childId: child.id, screen, finger: touching };
           if (fingerPans) interaction.current = { kind: 'pan', screen, origin: viewport.current, resting: true };
           event.preventDefault();
           return;
@@ -10224,6 +10224,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action?.kind === 'pan' && action.resting) {
       if (distance(action.screen, screen) <= fingerSlop) return;
       action.resting = false;
+      action.screen = screen;
     }
     if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
@@ -11752,7 +11753,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         onClick={(event) => {
           const branchPress = mindMapBranchPress.current;
           mindMapBranchPress.current = null;
-          if (branchPress && distance(branchPress.screen, localPoint(event, event.currentTarget)) <= 3) {
+          if (branchPress && distance(branchPress.screen, localPoint(event, event.currentTarget)) <= (branchPress.finger ? fingerSlop : 3)) {
             current.current.onMindMapBranchSelection?.(branchPress.childId);
             backgroundClick.current = false;
           }

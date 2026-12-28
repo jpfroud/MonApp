@@ -4219,6 +4219,8 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 
 /** Au-delà, attendre le nom du dernier éditeur ferait croire que la touche n’a rien fait. */
 const lastEditorPatience = 500;
+/** Réponses après lesquelles la page renvoie l’écriture d’elle-même. */
+const resentCodes = new Set(['rate_limited', 'internal_error']);
 const outlinePageSize = 48;
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return t('Aucun objet accessible dans cette vue.');
@@ -5419,6 +5421,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [writtenSketch, setWrittenSketch] = useState<string>();
   const [lockedGesture, setLockedGesture] = useState<{ ids: string[]; message: string }>();
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
+  /** Description demandée dont le dernier éditeur se lit encore : toute annonce plus récente la remplace. */
+  const describing = useRef<AbortController>(undefined);
+  const announceOnBoard = useCallback((text: string) => {
+    describing.current?.abort();
+    setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+  }, []);
   const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory, undoHistoryShown] = useShownState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
@@ -6018,8 +6026,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
   const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
     ? `${noteEditorScope}/${everyEditor ? 'every' : nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
-  /** Description demandée dont le dernier éditeur se lit encore. */
-  const describing = useRef<AbortController>(undefined);
   /**
    * Dit la description et le dernier éditeur d’une seule phrase : une seconde annonce couperait la première. Sans réponse rapide, la
    * description part seule. Rien en mode privé ; faux s’il n’y a personne à demander.
@@ -6034,7 +6040,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (reading.signal.aborted) return;
       const editor = surfaceShown.current && snapshot ? readObjectEditors(snapshot, [object], { linkedCopyIds, bounds: declaredCanvasBounds }).get(object.id) : undefined;
       const text = editor && editor.key !== 'unknown' ? `${described} ${t('Dernier éditeur\u00a0: {name}', { name: editor.name })}.` : described;
-      setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+      announceOnBoard(text);
     });
     return true;
   }
@@ -6284,8 +6290,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return hasPresenterDraft() ? t('Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.')
       : t('Attendez la synchronisation des modifications avant de quitter le tableau.');
   }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, privateLeaveNotice, sync]);
-  /** Reste-t-il seulement des réponses du serveur à attendre ? Rien d’ouvert, rien que la personne doive décider. */
-  const onlySaving = useCallback(() => replication.current.connected && !hasSketch() && !hasConnectorStepWork() && !hasPrivateWork() && !hasPresenterDraft() && !heldImagesRef.current
+  /** Reste-t-il seulement de simples changements à confirmer ? Rien d’ouvert, rien que la personne doive décider, aucune commande dont le refus se dirait après coup. */
+  const onlySaving = useCallback(() => replication.current.connected && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current && !gridAreaWriting.current
+    && !noteClusterWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && !hasSketch() && !hasConnectorStepWork() && !hasPrivateWork() && !hasPresenterDraft() && !heldImagesRef.current
     && !writingOpen() && !textOpenOnBoard() && !cellDraftDirty.current && !richTextDraftDirty.current && !richCellDraftDirty.current, [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasSketch]);
   const awaitedLeave = useRef<() => void>(undefined);
   const shownNotice = useRef(notice);
@@ -6298,7 +6305,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (leave && onlySaving()) {
       const { current: refusals } = writeRefusals, { current: said } = shownNotice;
       awaitedLeave.current = leaveOnceSaved({ saved: () => !leaveObstacle(), waits: onlySaving, leave, refuse: () => setNotice(leaveObstacle() ?? ''),
-        failed: () => sync.terminal || refusedTextShown.current || writeRefusals.current !== refusals || Boolean(shownNotice.current) && shownNotice.current !== said });
+        failed: () => sync.terminal || refusedTextShown.current || writeRefusals.current !== refusals || Boolean(shownNotice.current) && shownNotice.current !== said,
+        told: () => sync.terminal || refusedTextShown.current || Boolean(shownNotice.current) && shownNotice.current !== said || !leaveObstacle() });
     }
     else setNotice(obstacle);
     return false;
@@ -7866,7 +7874,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const receive = (event: MessageEvent) => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error') writeRefusals.current++; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if ((data.type === 'error' || data.type === 'batch-error') && !resentCodes.has(data.code ?? '')) writeRefusals.current++; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         if (!data.type.startsWith('call-') && departure.holds(refusesText(data), () => receive(event))) return;
         switch (data.type) {
@@ -13819,7 +13827,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const spokenSteps = (history: HistoryEntry[]) => history.map(({ order, follows, undo, redo, scenePlacement, workshopShapeCopy }) =>
     ({ order, follows, undo, redo, placed: scenePlacement?.scene.objects, copies: workshopShapeCopy?.sourceIds.length }));
   useSpokenHistory(useMemo(() => spokenSteps(undoHistory), [undoHistory]), useMemo(() => spokenSteps(redoHistory), [redoHistory]), id => getProjectedObject(sync, id),
-    text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text })));
+    text => announceOnBoard(text));
   useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
 
   async function recoverHistoryObject(entry: ActivityEntry, operationId: string, together?: RecoveryBatch) {
@@ -16570,7 +16578,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (event.key === 'Escape' && walkedKind) {
         setWalkedKind(undefined);
-        setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Tous les objets.') }));
+        announceOnBoard(t('Tous les objets.'));
         return;
       }
       if (event.key === 'Escape') { tapSelection.stop(); if (!viewHeld.current) resumeNavigation(); else if (!selectedIds.length) leaveHeldView(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
@@ -22203,7 +22211,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         run={() => {
           if (placeableTarget) { startNotePlacement(placeableTarget); return; }
           focusBoardSurface();
-          setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Déplacez avec les flèches, plus vite avec Maj.') }));
+          announceOnBoard(t('Déplacez avec les flèches, plus vite avec Maj.'));
         }}/>}
       {lock}
     </BarGroup>;
@@ -23282,10 +23290,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           toolPanelFooter={canEdit && <button type="button" className="tool-panel__disclosure" onClick={openStickyBatch}>{t('Ajouter des post-it en série')}</button>}
           placement={canvasPlacement} onPaletteChoice={rememberChoice} onUndo={performUndo} onRedo={performRedo} connectorStyle={connectorChoice.style} connectionPoints={connectionPoints}
           containerNavigationScope={containerNavigationScope}
-          onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
+          onKeyboardNavigationAnnouncement={text => announceOnBoard(text)}
           onSummarizeCanvas={scope => {
             const text = projectionVeiled ? t('Projection en pause.') : accessibleCanvasSummary(scope);
-            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+            announceOnBoard(text);
           }}
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
@@ -23294,7 +23302,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setTool('select');
               if (scoped.announcement) {
                 const text = scoped.announcement;
-                setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+                announceOnBoard(text);
               }
               return true;
             }
@@ -23310,7 +23318,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
             describing.current?.abort();
-            if (projectionVeiled) { setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Projection en pause.') })); return; }
+            if (projectionVeiled) { announceOnBoard(t('Projection en pause.')); return; }
             let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');
             if (object) {
               const displayed = resolveCardMirror(object, shownCards);
@@ -23329,7 +23337,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               // Demandée exprès, la description finit par le dernier éditeur, si le serveur le dit vite.
               if (!unavailable && spoken?.whole === false && sayWithLastEditor(object, text)) return;
             }
-            setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+            announceOnBoard(text);
           }}/>
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">
           {!accessLost && !loggingOut && canvasObjectAnnouncement && <span key={canvasObjectAnnouncement.attempt}>{canvasObjectAnnouncement.text}</span>}

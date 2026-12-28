@@ -9,8 +9,8 @@ const modifiers = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsL
  * refus est arrivé ou l’accès a changé. La page reste alors, avec le texte rendu et son avis. Un autre geste, une saisie rouverte ou une
  * réponse trop longue rendent la main, et `refuse` dit pourquoi. Rend de quoi abandonner l’attente sans un mot.
  */
-export function leaveOnceSaved({ saved, waits, failed, leave, refuse }: {
-  saved: () => boolean; waits: () => boolean; failed: () => boolean; leave: () => void; refuse: () => void;
+export function leaveOnceSaved({ saved, waits, failed, told, leave, refuse }: {
+  saved: () => boolean; waits: () => boolean; failed: () => boolean; /** Un avis ou un texte rendu le dit déjà, ou il n’y a plus rien à attendre. */ told: () => boolean; leave: () => void; refuse: () => void;
 }) {
   const started = performance.now();
   /** Un refus vide la file avant de s’afficher : l’accord doit durer un tour de plus. */
@@ -26,7 +26,12 @@ export function leaveOnceSaved({ saved, waits, failed, leave, refuse }: {
     giveUp();
   };
   const timer = window.setInterval(() => {
-    if (failed()) { stop(); return; }
+    if (failed()) {
+      stop();
+      // Un texte réuni avec celui d’un autre repart sans rien dire : la page explique alors pourquoi elle reste.
+      window.setTimeout(() => { if (!told()) refuse(); }, 100);
+      return;
+    }
     if (saved()) { if (++settled > 1) { stop(); leave(); } return; }
     settled = 0;
     if (!waits() || performance.now() - started > patience) giveUp();
