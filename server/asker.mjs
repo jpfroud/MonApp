@@ -52,6 +52,8 @@ export function readAt(epoch) {
   const request = context.getStore();
   if (request?.open) request.began = epoch;
 }
+/** Les demandes que sert le travail en cours, pour les nommer plus tard à `unasked`. */
+export const servedRequests = () => served(context.getStore());
 /** La réponse de la demande en cours, ou de celles que sert un travail commun, attend `promise`. */
 export function holds(promise) {
   for (const request of served(context.getStore())) (request.removals ??= []).push(promise);

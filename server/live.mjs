@@ -2338,10 +2338,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCell = input.type === 'op-rich-cell';
       const textBackground = input.type === 'op-text-background';
       if (input.type !== 'op' && !diagramMove && !documentMerge && !richText && !richCell && !textBackground) {
-        settleRoom(client.room);
-        if (breakoutTypes.has(input.type)) return breakouts.handle(client, input, raw.length, time);
-        if (sharedPresentationTypes.has(input.type)) return presentations.handle(client, input, raw.length, time);
-        throw invalid('Message inconnu.');
+        // Le type et le droit d’abord, puis sa place derrière les gestes déjà reçus.
+        const director = breakoutTypes.has(input.type) ? breakouts : sharedPresentationTypes.has(input.type) ? presentations : undefined;
+        if (!director) throw invalid('Message inconnu.');
+        director.admit(client, input, raw.length);
+        if (client.closed) return;
+        return inTurn(client, () => director.handle(client, input, raw.length, time));
       }
       if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
       if (diagramMove) {
@@ -2449,6 +2451,31 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function applyAlone(client, operation, scope) {
     requireCascadeCredit(client, operation);
     writeAlone(client, operation, scope, false);
+  }
+  /**
+   * Joue `work` à sa place derrière les gestes déjà reçus du tableau, une fois ceux-ci enregistrés et publiés. Le fil principal n’attend pas ;
+   * les messages suivants de cette connexion, si.
+   */
+  function inTurn(client, work) {
+    const { room, boardId } = client;
+    pushWrites(room, true);
+    if (!desks.parallel) return work();
+    room.group = undefined;
+    client.apart++;
+    saving(client);
+    if (!client.inbox) {
+      client.inbox = [];
+      client.inboxBytes = 0;
+    }
+    room.alone++;
+    desks.turn(boardId, () => {
+      room.alone--;
+      client.apart--;
+      try {
+        if (!client.closed && !client.accessRevoked && (!organizationSsoActive || leaseCurrent(client)) && client.session.expiresAt > Date.now()) work();
+      } catch (error) { sendOperationError(client, error); }
+      saved(client);
+    });
   }
   /** `front` : à la place d’un envoi groupé qui vient de l’écarter, avant ce qui attend. */
   function writeAlone(client, operation, scope, front) {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectBoardFocused } from './support.mjs';
 import { canvasStage, enterVisit, newId, phoneContext, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -126,8 +127,10 @@ test('a tag someone else adds at the same moment stays, and the same tag in anot
     await field.fill('PRIORITÉ');
     await field.press('Enter');
     await expect(field).toHaveValue('');
+    // Ouvert à la souris, le panneau rend le clavier au tableau.
     await guest.keyboard.press('Escape');
-    await expect(open).toBeFocused();
+    await expect(field).toHaveCount(0);
+    await expectBoardFocused(guest);
     await expect.poll(() => writes.length).toBe(count);
     // Annuler rend la liste d’avant ce geste, sans l’étiquette de l’invité.
     await stage.canvas.press('Control+z');

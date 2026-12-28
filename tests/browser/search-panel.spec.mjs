@@ -235,8 +235,12 @@ test('the filters keep plain keys away from the board, even when a pressed butto
   await field.fill('');
   await typeFrom(button(panel, 'Remplacer du texte'));
 
-  // Depuis les résultats, les mêmes touches agissent sur la sélection.
+  // Un résultat choisit l’objet sans mettre le tableau sous les doigts : Suppr attend que la personne y revienne.
   await rows(panel).filter({ hasText: 'Lot B' }).getByRole('button').first().click();
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(400);
+  expect(await read()).toEqual(ids);
+  await page.keyboard.press('Alt+Equal');
   await page.keyboard.press('Delete');
   await expect.poll(read).toEqual(ids.filter(id => id !== objects[1].id));
 });

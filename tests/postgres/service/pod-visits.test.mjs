@@ -115,6 +115,29 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     }
   });
 
+  test('visite quittée ou remplacée par l’autre pod : la réponse attend que le pod du tableau ait coupé la page', options, async t => {
+    const { servers: [a, b], owner, board, visits } = await open(t);
+    await member(a, board, owner.cookie);
+    const { data: { board: { id: elsewhere } } } = await call(b, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Ailleurs' } });
+    const { data: { token } } = await call(b, `/api/boards/${elsewhere}/visitor-link`, { ...owner.access, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+    for (const depart of [
+      guest => call(b, '/api/visitors/session', { method: 'DELETE', cookie: guest.cookie, headers: { 'X-Canevif-Visit': guest.linkId } }),
+      guest => call(b, '/api/visitors/redeem', { method: 'POST', cookie: guest.cookie, body: { token } }),
+    ]) {
+      const guest = await enter(b, visits);
+      const page = await visit(a, guest);
+      let answered = false;
+      a.child.kill('SIGSTOP');
+      const answer = depart(guest).finally(() => { answered = true; });
+      try {
+        await pause(900);
+        assert.equal(answered, false, 'répondu avant que la page soit coupée');
+      } finally { a.child.kill('SIGCONT'); }
+      await ok(answer);
+      assert.ok([1006, 1008].includes(await page.closed));
+    }
+  });
+
   test('lien passé en lecture seule : plus une écriture, d’où qu’elle vienne', options, async t => {
     const { base, servers: [a, b], owner, board, visits } = await open(t);
     await member(a, board, owner.cookie);

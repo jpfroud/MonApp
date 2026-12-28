@@ -12,6 +12,11 @@ let tail: Tail | undefined;
 /** Le champ où la dernière lettre s’est écrite. */
 let field: Element | null = null;
 const pressed = new Set<string>();
+/** Dernier champ où la personne était. Disparu sans qu’elle l’ait quitté, il laisse Suppr et Retour arrière sans effet jusqu’à son prochain geste. */
+let writing: Element | null = null;
+/** Champ que la personne vient de quitter : une commande qui lui rend un instant le clavier avant de le fermer n’y change rien. */
+let quitted: Element | null = null;
+function quit() { quitted = writing ?? quitted; writing = null; }
 
 /** Vrai si la personne écrivait encore dans un champ il y a moins de `delay`. */
 export const typedWithin = (delay: number) => performance.now() - last < delay;
@@ -46,7 +51,8 @@ function takesText(element: Element | null) {
 
 function forget() { last = Number.NEGATIVE_INFINITY; field = null; }
 /** Encore là et ouvert, il n’a pas été fermé : la personne, ou son lecteur d’écran, est simplement allée ailleurs. */
-const closed = () => !field?.isConnected || !takesText(field) || !field.checkVisibility();
+const gone = (element: Element | null) => !element?.isConnected || !takesText(element) || !element.checkVisibility();
+const closed = () => gone(field);
 
 export function watchUnaskedClose() {
   function swallow(event: KeyboardEvent) {
@@ -67,13 +73,15 @@ export function watchUnaskedClose() {
     const leaves = /^(?:Escape|Tab|F\d+)$/u.test(key);
     if (takesText(document.activeElement)) {
       endTail();
+      if (written || /^(?:Arrow.*|Home|End|Page.*)$/u.test(key)) writing = document.activeElement;
+      else quit();
       // Entrée, Tab, Échap et les commandes ferment un champ parce que la personne le demande. Une lettre tenue peut être un geste, pas du texte.
       if (!written) forget();
       else if (!event.repeat) { last = performance.now(); field = document.activeElement; }
       return;
     }
     if (tail) {
-      if (leaves) { endTail(); forget(); return; }
+      if (leaves) { endTail(); forget(); quit(); return; }
       // Coller : l’événement qui suit donne le contenu.
       if (command && key.toLowerCase() === 'v') return;
       if (letter) extendTail(tail, tail.text + key);
@@ -82,11 +90,18 @@ export function watchUnaskedClose() {
       swallow(event);
       return;
     }
-    if (!typedWithin(pause)) return;
+    if (!typedWithin(pause)) {
+      // En lecture seule, le champ de plusieurs cellules choisies reçoit encore les touches.
+      if (writing && (!gone(writing) || writing === document.activeElement)) quit();
+      if (!writing) return;
+      if (key === 'Delete' || key === 'Backspace') swallow(event);
+      else quit();
+      return;
+    }
     // Le champ est resté ouvert : la personne en est sortie d’elle-même, et ce qui le fermera ensuite viendra d’elle.
-    if (!closed()) { forget(); return; }
+    if (!closed()) { forget(); quit(); return; }
     // Coller, annuler ou avancer d’une lettre visaient aussi le champ : sur le tableau, ils colleraient, déferaient ou déplaceraient.
-    if (leaves) { forget(); return; }
+    if (leaves) { forget(); quit(); return; }
     // Seule la frappe prolonge l’attente : qui passe aux flèches ou aux commandes retrouve le tableau après 700 ms.
     if (written && !event.repeat) last = performance.now();
     swallow(event);
@@ -104,6 +119,18 @@ export function watchUnaskedClose() {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  window.addEventListener('pointerdown', () => { endTail(); forget(); }, true);
+  // Le clavier quitte un champ encore ouvert : la personne est allée ailleurs, ou a changé de fenêtre. Un champ retiré, lui, n’est plus là juste après.
+  window.addEventListener('focusout', event => {
+    const left = event.target;
+    if (left === field) queueMicrotask(() => { if (left === field && !closed()) forget(); });
+    if (left === writing) queueMicrotask(() => { if (left === writing && !gone(writing)) quit(); });
+  }, true);
+  window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) writing = event.target; }, true);
+  window.addEventListener('pointerdown', ({ target }) => {
+    endTail();
+    forget();
+    quit();
+    if (quitted === target) quitted = null;
+  }, true);
   window.addEventListener('blur', () => pressed.clear());
 }
