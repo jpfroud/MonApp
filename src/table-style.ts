@@ -4,7 +4,7 @@ import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { t } from './i18n/text.ts';
 import { readTableExtras, writeTableExtras, type TableExtras } from '../server/table-extras.mjs';
-import { placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
+import { mergedCellWords, placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
 import { extrasFit, extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
@@ -198,6 +198,15 @@ export function mergeCells(style: TableStyle, range: TableRange): TableStyle {
 
 export function splitCells(style: TableStyle, range: TableRange): TableStyle {
   return { ...style, merges: style.merges.filter(merge => !rangesMeet(merge, range)) };
+}
+
+/** Fusionne ces cellules avec leur texte et leurs mots mis en forme ; rend la raison d’un refus. */
+export function mergedTable(style: TableStyle, rows: TableRows, range: TableRange): { rows: TableRows; style: TableStyle } | string {
+  const words = mergedCellWords(style.words, rangeCells(range).map(({ row, column }) => ({ place: cellKey(row, column), text: rows[row]?.[column] ?? '' })));
+  if (words === null) return t('Ces cellules ont trop de mots mis en forme pour n’en faire qu’une.');
+  if (words !== style.words && !roomForWords(style, words)) return fullOfWords();
+  const { words: _, ...merged } = mergeCells(style, range);
+  return { rows: mergedRows(rows, range), style: { ...merged, ...(words && { words }) } };
 }
 
 /** Le texte des cellules fusionnées se rejoint dans la première : rien ne disparaît. */

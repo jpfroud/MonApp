@@ -1,4 +1,4 @@
-import { visitorTablePatch, withoutWordLinks } from './table-extras.mjs';
+import { requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -192,6 +192,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
   areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
+  const tablesOf = db.prepare(`SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'table'`);
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
   // Un croquis se complète trait après trait : son groupe reste ouvert aux traits, tant qu’il n’a rien d’autre ni aucun verrou.
@@ -416,6 +417,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return carried;
   }
 
+  const linkedWords = () => new RequestError(409, 'visitor_rich_text_read_only', 'Ce texte contient un lien : seul son style peut changer pendant la visite.');
+
   function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds, scaledIds) {
     const { id: boardId } = session;
     const moves = visitorGeometryFields.some(field => has(patch, field));
@@ -554,8 +557,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') return create(guarded, revision, operationId, withoutWordLinks(object), { shared, format: format ?? undefined });
-      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object), frameParentId, carried, scaled);
+      if (kind === 'create') requireKnownWordLinks(object, () => tablesOf.all(boardId).map(({ payload }) => JSON.parse(payload)), linkedWords);
+      if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object, linkedWords), frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);

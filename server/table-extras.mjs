@@ -29,7 +29,7 @@ export function readTableExtras(points) {
     const found = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
     const record = value => value && typeof value === 'object' && !Array.isArray(value), list = value => Array.isArray(value) ? value : [];
     // Un bloc importé peut porter n’importe quoi : seules les formes attendues entrent.
-    return { extras: { w: list(found?.w).filter(Array.isArray), c: list(found?.c).map(column => record(column) ? column : null), v: list(found?.v).filter(record).map(({ s, f, h, ...view }) => ({ ...view,
+    return { extras: { w: list(found?.w).filter(cell => Array.isArray(cell) && Number.isInteger(cell[0]) && cell[0] >= 0 && Number.isInteger(cell[1]) && cell[1] >= 0 && typeof cell[2] === 'string' && Array.isArray(cell[3])).map(([row, column, hash, runs]) => [row, column, hash, runs.filter(Array.isArray)]), c: list(found?.c).map(column => record(column) ? column : null), v: list(found?.v).filter(record).map(({ s, f, h, ...view }) => ({ ...view,
       ...(Array.isArray(s) && { s }), ...(Array.isArray(f) && { f: f.filter(Array.isArray) }), ...(Array.isArray(h) && { h }) })) } };
   } catch { return {}; }
 }
@@ -44,9 +44,9 @@ export function writeTableExtras({ c = [], v = [], w = [] }) {
 }
 
 /** Les réglages suivent leurs colonnes. `columns` : pour chaque colonne d’arrivée, son rang d’origine, ou null si elle est neuve. */
-export function reorderTableExtras({ c = [], v = [], w = [] }, columns, rows) {
-  const to = rank => columns.indexOf(rank), line = rank => rows ? rows.indexOf(rank) : rank;
-  return { ...(w.length && { w: w.filter(cell => to(cell[1]) >= 0 && line(cell[0]) >= 0).map(([row, column, ...words]) => [line(row), to(column), ...words]) }), c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
+export function reorderTableExtras({ c = [], v = [] }, columns) {
+  const to = rank => columns.indexOf(rank);
+  return { c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
     ...(to(g) >= 0 && { g: to(g) }), ...(Array.isArray(s) && to(s[0]) >= 0 && { s: [to(s[0]), s[1]] }),
     ...(Array.isArray(f) && { f: f.filter(entry => to(entry?.[0]) >= 0).map(([column, ...test]) => [to(column), ...test]) }),
     ...(Array.isArray(h) && { h: h.map(to).filter(rank => rank >= 0) }) })) };
@@ -66,7 +66,52 @@ function lineOrder(before, after, titles) {
 }
 const turned = rows => rows[0].map((_, column) => rows.map(row => row[column]));
 
-/** Une page 1.0.5 récrit `points` sans ce bloc : le serveur le lui rend, chaque réglage avec sa colonne. */
+/** Place de chaque cellule en mots : là où elle a été notée, sinon la seule de sa colonne qui porte encore ce texte. */
+export function placeWords(w, rows) {
+  const placed = new Map(), lost = [];
+  for (const entry of w) {
+    const [row, column, hash] = entry, text = rows[row]?.[column];
+    if (typeof text === 'string' && text && textHash(text) === hash) { if (!placed.has(`${row}:${column}`)) placed.set(`${row}:${column}`, entry); } else lost.push(entry);
+  }
+  for (const entry of lost) {
+    const [, column, hash] = entry, found = rows.flatMap((cells, row) => cells[column] && textHash(cells[column]) === hash ? [row] : []);
+    if (found.length === 1 && !placed.has(`${found[0]}:${column}`)) placed.set(`${found[0]}:${column}`, [found[0], ...entry.slice(1)]);
+  }
+  return [...placed.values()];
+}
+
+/** Plages d’un texte corrigé d’un seul tenant : ce qui l’entoure garde son style, ce qu’on écrit dans une plage le prend. */
+function followRuns(runs, before, after) {
+  let start = 0, end = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (start < shortest && before[start] === after[start]) start++;
+  while (end < shortest - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  const until = before.length - end, shift = after.length - before.length;
+  return runs.flatMap(([from, to, ...style]) => {
+    if (until <= from) return [[from + shift, to + shift, ...style]];
+    if (start >= to) return [[from, to, ...style]];
+    // Corrigée en partie, une plage prend le texte neuf ; remplacée tout entière, elle disparaît.
+    if (from <= start && until <= to && to - from > until - start) return to + shift > from ? [[from, to + shift, ...style]] : [];
+    // Le reste d’un mot remplacé n’est plus ce mot.
+    const splits = at => /[\p{L}\p{N}]/u.test(before[at - 1] ?? '') && /[\p{L}\p{N}]/u.test(before[at] ?? '');
+    if (from < start ? splits(start) && to <= until && !/\s/u.test(before.slice(from, start)) : to > until && splits(until) && !/\s/u.test(before.slice(until, to))) return [];
+    const left = from < start ? from : until + shift, right = to > until ? to + shift : start;
+    return right > left ? [[left, right, ...style]] : [];
+  });
+}
+
+/** Mots de ce tableau après une écriture qui ne les connaît pas. `rows` et `columns` : rang d’origine de chaque ligne et de chaque colonne d’arrivée. */
+export function followWords(w, before, after, rows, columns) {
+  return placeWords(w, before).flatMap(([row, column, , runs]) => {
+    const line = rows ? rows.indexOf(row) : row, rank = columns ? columns.indexOf(column) : column;
+    const old = before[row][column], text = after[line]?.[rank];
+    if (!text) return [];
+    const kept = text === old ? runs : followRuns(runs, old, text);
+    return kept.length ? [[line, rank, textHash(text), kept]] : [];
+  });
+}
+
+/** Une page 1.0.5 récrit `points` sans ce bloc, ou seulement le texte : le serveur le lui rend, chaque réglage avec sa colonne et chaque mot avec son texte. */
 export function keepTableExtras(operation, readObject) {
   const { kind, patch, objectId } = operation;
   if (kind !== 'update' || patch.points === undefined && patch.text === undefined || patch.points?.some(isTableExtra)) return operation;
@@ -80,11 +125,11 @@ export function keepTableExtras(operation, readObject) {
     const order = lineOrder(turned(before), turned(after), true);
     // Les lignes se comparent colonnes remises en place : une colonne ajoutée ne les fait pas toutes changer.
     const rows = lineOrder(before.map(row => order.map(from => from === null ? '' : row[from])), after.map(row => row.map((cell, column) => order[column] === null ? '' : cell)));
-    const still = (ranks, count) => ranks.length === count && ranks.every((from, index) => from === index);
-    const same = still(order, before[0].length) && still(rows, before.length);
-    if (same && patch.points === undefined) return operation;
-    const block = table.points.filter(isTableExtra);
-    try { kept = same ? block : writeTableExtras(reorderTableExtras(extras, order, rows)); } catch { kept = block; }
+    const block = table.points.filter(isTableExtra), same = order.length === before[0].length && order.every((from, index) => from === index);
+    const w = extras.w.length && patch.text !== undefined ? followWords(extras.w, before, after, rows, order) : extras.w;
+    const still = same && JSON.stringify(w) === JSON.stringify(extras.w);
+    if (still && patch.points === undefined) return operation;
+    try { kept = still ? block : writeTableExtras({ ...(same ? extras : reorderTableExtras(extras, order)), w }); } catch { kept = block; }
   }
   return { ...operation, patch: { ...patch, points: [...(patch.points ?? table.points.filter(point => !isTableExtra(point))), ...kept] } };
 }
@@ -106,31 +151,32 @@ export function checkTableExtras({ expectedTableExtras: expected, patch }, table
   }
 }
 
-const styleOf = ([, , flags, color, link]) => JSON.stringify([flags, color ?? '', link ?? '']);
-const runsOf = (w, rows) => w.flatMap(([row, column, , runs]) => (Array.isArray(runs) ? runs : []).filter(Array.isArray).map(run => ({ style: styleOf(run), link: run[4], text: String(rows[row]?.[column] ?? '').slice(run[0], run[1]) })));
-
 /**
- * Un visiteur écrit dans les cellules sans régler types, choix, vues ni mots mis en forme. Sa page fait suivre les mots quand il tape autour :
- * n’entrent que des styles déjà présents, et un lien seulement sous le même mot. Le reste vient du tableau enregistré.
+ * Un visiteur écrit dans les cellules sans régler types, choix, vues ni mots mis en forme : tout vient du tableau enregistré, quoi que sa page envoie.
+ * Le texte d’un mot en lien ne change pas de sa main : l’adresse posée par un membre passerait sous un autre mot, ou se perdrait.
  */
-export function visitorTablePatch(patch, table) {
+export function visitorTablePatch(patch, table, refuse) {
   if (table.type !== 'table' || patch.points === undefined && patch.text === undefined) return patch;
-  const asked = (patch.points ?? []).filter(isTableExtra);
   const plain = { ...patch, ...(patch.points && { points: patch.points.filter(point => !isTableExtra(point)) }) };
   const kept = keepTableExtras({ kind: 'update', objectId: table.id, patch: plain }, () => table).patch;
-  const sent = asked.length ? readTableExtras(asked).extras : undefined, own = readTableExtras(kept.points ?? table.points).extras;
-  if (!sent?.w.length || !own?.w.length) return kept;
-  const known = runsOf(readTableExtras(table.points).extras?.w ?? [], parseTableText(table.text)), rows = parseTableText(patch.text ?? table.text);
-  const w = sent.w.filter(cell => runsOf([cell], rows).every(run => known.some(other => other.style === run.style && (!run.link || other.text === run.text))));
-  try { return { ...kept, points: [...(kept.points ?? table.points).filter(point => !isTableExtra(point)), ...writeTableExtras({ ...own, w })] }; } catch { return kept; }
+  if (patch.text === undefined) return kept;
+  const linksOf = (points, text) => {
+    const rows = parseTableText(text);
+    return placeWords(readTableExtras(points).extras?.w ?? [], rows).flatMap(([row, column]) => wordLinks({ points }, row, column, rows).map(({ start, end, href }) => JSON.stringify([rows[row][column].slice(start, end), href]))).sort();
+  };
+  const before = linksOf(table.points, table.text);
+  if (before.length && JSON.stringify(before) !== JSON.stringify(linksOf(kept.points ?? table.points, patch.text))) throw refuse();
+  return kept;
 }
 
-/** Un tableau qu’un visiteur crée ou colle n’apporte pas de lien caché sous un mot. */
-export function withoutWordLinks(object) {
-  const extras = object.type === 'table' && object.points?.some(isTableExtra) ? readTableExtras(object.points).extras : undefined;
-  if (!extras?.w.some(([, , , runs]) => Array.isArray(runs) && runs.some(run => Array.isArray(run) && run.length > 4))) return object;
-  const w = extras.w.map(([row, column, hash, runs]) => [row, column, hash, (Array.isArray(runs) ? runs : []).filter(Array.isArray).map(run => run.slice(0, 4))]);
-  return { ...object, points: [...object.points.filter(point => !isTableExtra(point)), ...writeTableExtras({ ...extras, w })] };
+const sameWords = ([, , hash, runs]) => JSON.stringify([hash, runs]);
+
+/** Un tableau qu’un visiteur duplique garde ses liens ; il n’en crée pas : chaque cellule en lien existe déjà, identique, dans `tables`. */
+export function requireKnownWordLinks(object, tables, refuse) {
+  const linked = object.type === 'table' ? (readTableExtras(object.points).extras?.w ?? []).filter(([, , , runs]) => runs.some(run => run.length > 4)) : [];
+  if (!linked.length) return;
+  const known = new Set(tables().flatMap(({ points }) => readTableExtras(points).extras?.w.map(sameWords) ?? []));
+  if (!linked.every(entry => known.has(sameWords(entry)))) throw refuse();
 }
 
 /** Empreinte du texte d’une cellule, notée avec ses mots mis en forme. */
@@ -141,9 +187,10 @@ export function textHash(text) {
 }
 
 /** Liens posés sur des mots de cette cellule. Un lien douteux écarte toute sa mise en forme, comme à l’écran. */
-export function wordLinks({ points }, column, text) {
-  const hash = textHash(text), entry = readTableExtras(points).extras?.w.find(cell => cell[1] === column && cell[2] === hash && Array.isArray(cell[3]));
-  const runs = entry?.[3].filter(Array.isArray).flatMap(([start, end, , , link]) => link ? [{ start, end, link }] : []) ?? [];
+export function wordLinks({ points }, row, column, rows) {
+  const text = rows[row]?.[column], entry = placeWords(readTableExtras(points).extras?.w ?? [], rows).find(cell => cell[0] === row && cell[1] === column);
+  if (typeof text !== 'string' || !Array.isArray(entry?.[3])) return [];
+  const runs = entry[3].filter(Array.isArray).flatMap(([start, end, , , link]) => link ? [{ start, end, link }] : []);
   if (!runs.length) return [];
   try { return readBoardRichTextLinks(text, normalizeBoardTextFormat({ version: 1, label: { basis: text, runs } }, { kind: 'label', text })); }
   catch { return []; }

@@ -127,9 +127,9 @@ function readViews(found: readonly unknown[], lanes: boolean, group: number | un
 export function extrasOf({ columns, views }: DynamicStyle): TableExtras {
   return { c: Array.from(columns, column => {
     const added = addedKinds.some(kind => kind === column?.kind);
-    return column && (added || column.options) ? { ...(added && { k: column.kind }), ...(column.options && { o: column.options.map(({ name, color }): [string, string] => [name, color]) }) } : null;
+    return column && (added || column.options) ? { ...(added && { k: column.kind }), ...(column.options && { o: column.options.map(({ name, color }): [string, string?] => color ? [name, color] : [name]) }) } : null;
   }), v: (views ?? []).map(({ id, type, name, group, sort, filters, hidden }) => ({ i: id, t: type === 'lanes' ? 'l' as const : 't' as const, ...(name && { n: name }), ...(group !== undefined && { g: group }),
-    ...(sort && { s: [sort.column, sort.direction] as [number, 1 | -1] }), ...(filters.length && { f: filters.map(({ column, test, value }): [number, string, string] => [column, test, value]) }), ...(hidden.length && { h: [...hidden] }) })) };
+    ...(sort && { s: [sort.column, sort.direction] as [number, 1 | -1] }), ...(filters.length && { f: filters.map(({ column, test, value }): [number, string, string?] => value ? [column, test, value] : [column, test]) }), ...(hidden.length && { h: [...hidden] }) })) };
 }
 
 /**

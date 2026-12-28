@@ -50,3 +50,14 @@ test('annuler une correction autour d’un mot en gras garde ce que quelqu’un 
   assert.equal(body.expectedTableExtras, tableExtrasMark(now.points));
   assert.deepEqual([...readTableStyle(body.patch.points).words].map(([place, { runs }]) => [place, runs[0].start, runs[0].end]).sort(), [['1:0', 8, 13], ['1:1', 0, 4]]);
 });
+
+test('annuler sa saisie garde le lien que quelqu’un a posé depuis dans la même cellule', () => {
+  const points = (value, runs) => writeTableExtras({ w: writeStyledWords(new Map([['1:0', { hash: textHash(value), runs }]])) });
+  const first = 'Voir le guide', second = 'Voir vite le guide', grid = value => text([['A'], [value]]);
+  const undo = [{ kind: 'update', objectId: 'table', patch: { text: grid(first), points: points(first, [{ start: 8, end: 13, bold: true }]) }, expectedText: grid(second) }];
+  const redo = [{ kind: 'update', objectId: 'table', patch: { text: grid(second), points: points(second, [{ start: 13, end: 18, bold: true }]) }, expectedText: grid(first) }];
+  const now = table([['A'], [second]], { points: points(second, [{ start: 0, end: 4, link: 'https://exemple.fr/' }, { start: 13, end: 18, bold: true }]) });
+  const body = replayedCells(undo, redo, () => now);
+  assert.equal(body.patch.text, grid(first));
+  assert.deepEqual(readTableStyle(body.patch.points).words.get('1:0').runs, [{ start: 0, end: 4, link: 'https://exemple.fr/' }, { start: 8, end: 13, bold: true }]);
+});

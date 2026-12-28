@@ -1,5 +1,5 @@
 import { boardRichTextLimits, normalizeBoardTextFormat, readBoardRichTextLinks, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextRun } from '../../server/board-rich-text.mjs';
-import { readTableExtras, textHash, type TableExtraWords } from '../../server/table-extras.mjs';
+import { placeWords, readTableExtras, textHash, type TableExtraWords } from '../../server/table-extras.mjs';
 import { tableCellLimit, tableColumnLimit, tableRowLimit } from '../../server/table-text.mjs';
 import type { Point } from '../model';
 import { rebaseBoardRichTextDraft } from '../board-rich-text-draft.ts';
@@ -58,16 +58,8 @@ function labelOf(text: string, { runs }: CellWords): BoardLabelTextFormat | unde
 /** Place de chaque cellule en mots : là où elle a été notée, sinon la seule de sa colonne qui porte encore ce texte (une ligne ajoutée par une page plus ancienne). */
 export function placeStyledWords(rows: Rows, words: StyledWords | undefined): StyledWords | undefined {
   if (!words) return;
-  const placed = new Map<string, CellWords>(), lost: [number, CellWords][] = [];
-  for (const [place, entry] of words) {
-    const [row, column] = place.split(':').map(Number), text = rows[row]?.[column];
-    if (text && textHash(text) === entry.hash) placed.set(place, entry);
-    else lost.push([column, entry]);
-  }
-  for (const [column, entry] of lost) {
-    const found = rows.flatMap((cells, row) => cells[column] && textHash(cells[column]) === entry.hash ? [row] : []);
-    if (found.length === 1 && !placed.has(`${found[0]}:${column}`)) placed.set(`${found[0]}:${column}`, entry);
-  }
+  const noted = [...words].map(([place, entry]) => { const [row, column] = place.split(':').map(Number); return [row, column, entry.hash, entry] as const; });
+  const placed = new Map(placeWords(noted, rows).map(([row, column, , entry]) => [`${row}:${column}`, entry]));
   return placed.size ? placed : undefined;
 }
 
@@ -147,4 +139,21 @@ export function pointWords(rows: Rows, points: readonly Point[] | undefined): Ta
     const [row, column] = place.split(':').map(Number), label = wordsLabel(rows[row][column], entry);
     return label ? [[place, withWrittenLinks(rows[row][column], label)] as const] : [];
   }));
+}
+
+/** Mots des cellules qu’une fusion réunit, à leur place dans le texte joint : chaque texte non vide y occupe une ligne. Rend `null` quand il y en a trop pour une cellule. */
+export function mergedCellWords(words: StyledWords | undefined, cells: readonly { place: string; text: string }[]): StyledWords | undefined | null {
+  if (!words || !cells.some(({ place }) => words.has(place))) return words;
+  const next = new Map(words), runs: BoardRichTextRun[] = [];
+  let offset = 0;
+  for (const { place, text } of cells) {
+    next.delete(place);
+    if (!text.trim()) continue;
+    const entry = words.get(place);
+    if (entry && textHash(text) === entry.hash) runs.push(...entry.runs.map(run => ({ ...run, start: run.start + offset, end: run.end + offset })));
+    offset += text.length + 1;
+  }
+  if (runs.length > boardRichTextLimits.runs) return null;
+  if (runs.length) next.set(cells[0].place, { hash: textHash(cells.map(({ text }) => text).filter(text => text.trim()).join('\n')), runs });
+  return next.size ? next : undefined;
 }

@@ -275,6 +275,7 @@
   "Cellules {first} à {last}": "Cells {first} to {last}",
   "Centrer le texte": "Center text",
   "Ces cellules ne se touchent pas : copiez-les une plage à la fois.": "These cells are not next to each other: copy one range at a time.",
+  "Ces cellules ont trop de mots mis en forme pour n’en faire qu’une.": "These cells have too many formatted words to become one.",
   "Ces changements seront partagés après l’enregistrement.": "These changes will be shared once saved.",
   "Ces mots ne peuvent pas prendre cette mise en forme.": "These words cannot take this formatting.",
   "Ces réglages valent pour tout le monde, dans cette vue seulement. ⟦réglages d’une vue⟧": "These settings apply to everyone, in this view only.",

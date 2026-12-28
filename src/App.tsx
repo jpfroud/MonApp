@@ -35,7 +35,7 @@ import { pasteInCell } from './table-cells/cell-clipboard';
 import { followCellWords, type CellWordFormats } from './table-cells/cell-word-formats';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
-import { scaledTable, tableWithWords, type SettledTable } from './table-size';
+import { losesLater, scaledTable, tableWithWords, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
 import { setTableCapacity } from './table-capacity';
 import { tableTextLimit } from '../server/table-text.mjs';
@@ -14923,6 +14923,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const typedWords = answered.words && state?.fields && state.rowLayout ? { ...state, fields: state.fields, rowLayout: state.rowLayout } : undefined;
       const asked = answered.words && !typedWords ? tableWithWords(table, answered.words) : answered;
       if (typeof asked === 'string') return refuse(asked);
+      if (losesLater(table, asked)) return refuse(t('Rechargez la page : ce tableau a été réglé avec une version plus récente.'));
       const worded = typedWords && wordedCell(id, table, rows, typedWords, answered.words!);
       if (typeof worded === 'string') return refuse(worded);
       if (worded === null) return action.done(true);
@@ -21747,9 +21748,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function tableControls(object: BoardObject) {
     const busy = tableWrites > 0 || sync.pendingByObject.has(object.id);
-    const change = (change: TableContentChange) => {
+    const change = (change: TableContentChange | string) => {
       void changeTable(object.id, table => table.text === object.text && JSON.stringify(table.points) === JSON.stringify(object.points)
         ? change : t('Le tableau vient de changer. Réessayez.'));
+      if (typeof change === 'string') return;
       if (change.order) setOpenedCells(null);
       else if (cellSelection && change.rows) {
         const { row, column } = tableRange(layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h }).style, cellSelection.anchor, cellSelection.focus);

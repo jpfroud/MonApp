@@ -193,7 +193,10 @@ export function fittedTable(table: BoardObject, room?: { w: number; h: number })
 
 /** Le tableau tel qu’il sera après un changement, pour le montrer avant de l’écrire. */
 export function previewTable(table: BoardObject, settled: SettledTable, points: (style: TableStyle) => Point[]): BoardObject {
-  return { ...table, ...settled.look, ...settled.box, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) };
+  const shown = { ...table, ...settled.look, ...settled.box };
+  // Un aperçu ne fait jamais tomber la page : ce qui ne tiendrait pas se refuse à l’écriture, avec la raison.
+  try { return { ...shown, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) }; }
+  catch { return shown; }
 }
 
 /** Un tableau mis à cette taille : chaque rang en garde sa part. */
@@ -212,3 +215,6 @@ export function squeezedTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w
   const box = settleTable(table, change, measure).box ?? {};
   return (box.w ?? table.w) > w + 1 || (box.h ?? table.h) > h + 1 ? change : undefined;
 }
+
+/** Une version plus récente a réglé ce tableau par colonne : les changer de rang ici perdrait ses réglages. */
+export const losesLater = (table: BoardObject, { style, order }: TableContentChange) => Boolean(order && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style.later && !style?.later);

@@ -180,7 +180,7 @@ export function resolveSyncedCellLink(projection, copyId, { witness, row, column
   const format = formats?.find(value => value.row === row && value.column === column)?.format;
   const here = link => link.start === start && link.end === end;
   const shown = typeof text === 'string' ? text.slice(start, end) : '';
-  const link = typeof text === 'string' && (readBoardRichTextLinks(text, format).find(here) ?? (format ? undefined : wordLinks(table, column, text).find(here))
+  const link = typeof text === 'string' && (readBoardRichTextLinks(text, format).find(here) ?? (format ? undefined : wordLinks(table, row, column, parseTableText(table.text)).find(here))
     // Une adresse écrite à côté de mots mis en forme : elle ne mène qu’à ce qu’on lit.
     ?? (/^https?:\/\/\S+$/u.test(shown) && normalizeObjectLink(shown) ? { href: normalizeObjectLink(shown) } : undefined));
   if (!link) throw changed();

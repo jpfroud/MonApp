@@ -29,7 +29,7 @@
 - Le `snapshot` annonce `tableColumns` ; sans lui, la page n’offre rien de neuf.
 - À deux, une page dit sur quel état elle a calculé ses réglages (`expectedTableExtras`) ; dépassé, l’envoi est refusé dans la transaction, puis recalculé.
 - **Retour à la 1.0.5** : aucune valeur de cellule ne se perd. Depuis `ee1a3213`, la 1.0.5 garde ce bloc quand un style change ; elle le perd si des colonnes changent de rang. Une page 1.0.4 l’efface toujours en changeant un style.
-- **Mots mis en forme** : dans le même bloc, avec l’empreinte de leur texte. Si une page 1.0.5 change ce texte, les mots redeviennent ordinaires. Un tableau aux colonnes typées dans ses propriétés garde les siens sur le serveur, comme avant ce lot ; ils l’emportent dans leur cellule.
+- **Mots mis en forme** : dans le même bloc, avec l’empreinte de leur texte. Si une page 1.0.5 change ce texte, le serveur les fait suivre ; un mot réécrit perd son style. Un tableau aux colonnes typées dans ses propriétés garde les siens sur le serveur, comme avant ce lot ; ils l’emportent dans leur cellule.
 
 ## Décisions prises en autonomie
 
@@ -58,9 +58,11 @@ Seconde relecture, sur les corrections : huit constats, dont un bloquant (colonn
 
 Troisième relecture, neuve : dix constats, dont trois bloquants, tous dus aux identifiants de colonnes créés par le premier mot mis en forme (tableau figé à 24 lignes, annulation coupée, visiteurs empêchés d’écrire). Le rangement a été changé, ce qui retire la cause. Les autres sont corrigés : versions passées, ligne cachée, adresse écrite à côté d’un mot, lien à corriger, cellule récrite sans saisie.
 
-Quatrième relecture, sur le nouveau rangement : huit constats, dont un bloquant (un visiteur pouvait, par l’API, cacher un lien trompeur sous un mot). Tous corrigés : le serveur ne reprend d’un visiteur que des styles déjà présents, et un lien seulement sous le même mot. Pas de cinquième relecture. Sans essai propre : le lien d’un mot ouvert depuis une copie liée, la fusion dont on retire la première ligne, le réglage simultané dans un tableau aux colonnes typées.
+Quatrième relecture, sur le nouveau rangement : huit constats, dont un bloquant (un visiteur pouvait, par l’API, cacher un lien trompeur sous un mot). Tous corrigés : le serveur ne reprend d’un visiteur que des styles déjà présents, et un lien seulement sous le même mot. Les trois corrections restées sans essai en ont un, vu en échec sans la correction.
 
-Quand la place manque, une saisie passe toujours : les derniers mots mis en forme du tableau redeviennent ordinaires, sans message.
+Aucune mise en forme ne se retire en silence : chaque mot réserve d’avance la place qu’il peut prendre au plus. Quand elle manque, le nouveau mot, la copie de ligne ou la fusion se refuse, avec la raison.
+
+Cinquième relecture, sécurité et données : huit constats, dont deux bloquants (annuler sa saisie effaçait le lien posé depuis par une autre personne ; corriger depuis une copie liée effaçait les mots de l’original). Tous corrigés. Le serveur fait maintenant suivre les mots lui-même pour un visiteur, une copie liée et une page 1.0.5. Un visiteur ne change pas le texte d’un mot en lien : refus avec le message déjà employé pour les post-it.
 
 ## Mesure
 

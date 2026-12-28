@@ -58,14 +58,18 @@ export function replayedCells(step: readonly Bodies[], opposite: readonly Bodies
   const target = parseTableText(body.patch.text!), written = parseTableText(body.expectedText!), now = parseTableText(table.text);
   const next = now.map(cells => [...cells]);
   const fields = body.expectedTableFields?.fields, { style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
-  const words = new Map(style.words), given = body.patch.points ? readTableStyle(body.patch.points).words : undefined;
+  const words = new Map(style.words), wordsOf = (points: readonly Point[] | null | undefined) => points ? readTableStyle(points).words : undefined;
+  const [other] = opposite, given = wordsOf(body.patch.points), left = other.kind === 'update' ? wordsOf(other.patch.points) : undefined;
   for (const [row, cells] of target.entries()) for (const [column, value] of cells.entries()) {
     if (value === written[row][column] || row && fields?.[column]?.formula) continue;
     const place = followCell(written, now, { row, column });
     if (!place || now[place.row][place.column] !== written[row][column]) return 'lost';
     next[place.row][place.column] = value;
-    const entry = given?.get(cellKey(row, column));
-    if (entry) words.set(cellKey(place.row, place.column), entry);
+    // Quelqu’un a mis d’autres mots en forme ici depuis : les siens restent, et suivent le texte rendu.
+    const from = cellKey(row, column), to = cellKey(place.row, place.column), entry = given?.get(from);
+    if (JSON.stringify(left?.get(from)) !== JSON.stringify(style.words?.get(to))) continue;
+    if (entry) words.set(to, entry);
+    else words.delete(to);
   }
   const { words: _, ...plain } = style;
   const settled = settleTable(table, { rows: fields ? applyTableFormulas(next, fields) : next, ...((given || style.words) && { style: { ...plain, ...(words.size && { words }) } }) });

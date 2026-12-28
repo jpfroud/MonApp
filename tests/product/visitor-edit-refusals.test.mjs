@@ -462,21 +462,25 @@ test('un visiteur ne glisse ni lien caché sous un mot, ni choix, ni vue dans un
   const rows = [['Projet', 'Note'], ['Voir le guide', '']], own = [1, 0, textHash('Voir le guide'), [[8, 13, 3, '', 'https://exemple.fr/']]];
   const settings = { c: [null, { k: 'number' }], v: [{ i: 'v1', t: 't', n: 'Chers' }] }, marker = { x: 9500 * 256 + 1, y: 1 };
   const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: serializeTableText(rows), points: [marker, ...writeTableExtras({ ...settings, w: [own] })] };
-  const { guest, update, current } = await stage(t, [table]);
+  const { guest, update, current, refused } = await stage(t, [table]);
   const block = async id => readTableExtras((await current(id)).points).extras;
   const trap = [1, 0, textHash('Voir le guide'), [[8, 13, 3, '', 'https://piege.example/']]];
   await accepted(guest.edit([await update(table, { points: [marker, ...writeTableExtras({ w: [trap] })] })]));
-  assert.deepEqual(await block(table.id), { c: settings.c, v: settings.v, w: [] }, 'le lien du piège n’entre pas, et rien d’autre ne change');
+  assert.deepEqual(await block(table.id), { c: settings.c, v: settings.v, w: [own] }, 'rien ne change');
   const second = { ...table, id: randomUUID(), x: 600 };
-  await accepted(guest.edit([create({ ...second, points: [marker, ...writeTableExtras({ w: [trap] })] })]));
-  assert.equal(JSON.stringify(await block(second.id)).includes('piege'), false);
+  await refused(() => guest.edit([create({ ...second, points: [marker, ...writeTableExtras({ w: [trap] })] })]), 'visitor_rich_text_read_only');
+  // Dupliquer un tableau garde le lien posé par un membre.
+  await accepted(guest.edit([create({ ...second, points: [marker, ...writeTableExtras({ w: [own] })] })]));
+  assert.deepEqual((await block(second.id)).w, [own]);
 });
 
 test('un visiteur qui écrit autour d’un mot en lien garde ce lien', async t => {
   const { textHash } = await import('../../src/table-cells/table-words.ts');
   const word = (value, start) => [1, 0, textHash(value), [[start, start + 5, 3, '', 'https://exemple.fr/']]];
   const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: serializeTableText([['Projet'], ['Voir le guide']]), points: writeTableExtras({ w: [word('Voir le guide', 8)] }) };
-  const { guest, update, current } = await stage(t, [table]);
+  const { guest, update, current, refused } = await stage(t, [table]);
+  // Changer le mot lui-même mettrait l’adresse d’un membre sous un autre mot.
+  await refused(async () => guest.edit([await update(table, { text: serializeTableText([['Projet'], ['Voir le guXide']]) })]), 'visitor_rich_text_read_only');
   await accepted(guest.edit([await update(table, { text: serializeTableText([['Projet'], ['Voir vite le guide']]), points: writeTableExtras({ w: [word('Voir vite le guide', 13)] }) })]));
   assert.deepEqual(readTableExtras((await current(table.id)).points).extras.w, [word('Voir vite le guide', 13)]);
 });

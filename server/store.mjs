@@ -80,7 +80,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
-import { checkTableExtras } from './table-extras.mjs';
+import { checkTableExtras, keepTableExtras } from './table-extras.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -8106,9 +8106,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (table.text !== expectedText) throw textChanged();
           if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();
           validateSyncedTableEditText(expectedText, text);
+          // La copie n’envoie que le contenu : les mots mis en forme de l’original suivent leur texte.
+          const original = JSON.parse(statement.objectById.get(source.id, sourceObjectId).payload);
+          const { points } = keepTableExtras({ kind: 'update', objectId: sourceObjectId, patch: { text } }, () => original).patch;
           const op = operationInput({
             id, kind: 'update', objectId: sourceObjectId, expectedText, expectedTableFields,
-            patch: { text, tableFields: table.columnFields.fields,
+            patch: { text, ...(points && { points }), tableFields: table.columnFields.fields,
               ...(table.columnFields.rowLayout && { tableRowLayout: table.columnFields.rowLayout }) },
           });
           const { payload, previous } = operationEntry(source.id, userId, op, source.draft_scope);
@@ -8119,7 +8122,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           boardSyncedCopies.recordTableEdit(userId, id, boardId, objectId, digest, revision);
           return {
             table: { ...table, text, columnFields: changes.tableFields }, revision, sourceBoardId: source.id, ssoLease,
-            commit: { op: { id, kind: 'update', objectId: sourceObjectId, patch: { text } }, revision, userId, tableFields: changes.tableFields },
+            commit: { op: { id, kind: 'update', objectId: sourceObjectId, patch: { text, ...(points && { points }) } }, revision, userId, tableFields: changes.tableFields },
           };
         });
       },

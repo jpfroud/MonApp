@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isTableExtra, keepTableExtras } from '../../server/table-extras.mjs';
+import { resolveSyncedCellLink } from '../../server/board-synced-copies.mjs';
+import { followWords, isTableExtra, keepTableExtras, textHash } from '../../server/table-extras.mjs';
 import { tableCellLinks } from '../../src/table-cells/table-cell-links.ts';
 import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } from '../../src/table-structure.ts';
-import { settleTable, tableWithWords } from '../../src/table-size.ts';
-import { layoutTable, writeTableStyle } from '../../src/table-style.ts';
+import { losesLater, settleTable, tableWithWords } from '../../src/table-size.ts';
+import { layoutTable, mergedTable, writeTableStyle } from '../../src/table-style.ts';
 
 const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const lines = [['Tâche', 'Note'], ['Voir le guide', 'x'], ['Affiche', 'y']];
@@ -40,6 +41,7 @@ test('une page 1.0.5 qui ajoute une ligne ou change le texte ne peint rien de tr
   const older = rows => ({ ...object, ...keepTableExtras({ kind: 'update', objectId: 't', patch: { text: text(rows), points: [] } }, () => object).patch });
   assert.deepEqual(words(older([lines[0], ['Neuve', ''], ...lines.slice(1)])), { '2:0': 'guide' });
   assert.deepEqual(words(older([lines[0], ['Voir la page', 'x'], lines[2]])), {});
+  assert.deepEqual(words(older([lines[0], ['Voir vite le guide', 'x'], lines[2]])), { '1:0': 'guide' }, 'une correction à côté du mot le garde');
 });
 
 test('un mot plus large agrandit sa ligne au lieu de cacher du texte', () => {
@@ -87,4 +89,38 @@ test('une page 1.0.5 qui trie laisse les mots à leur ligne, même entre deux te
   const older = next => ({ ...object, ...keepTableExtras({ kind: 'update', objectId: 't', patch: { text: text(next), points: [] } }, () => object).patch });
   assert.deepEqual(words(older([rows[0], rows[2], rows[1]])), { '2:0': 'OK' });
   assert.deepEqual(words(older([rows[0], ['OK', ''], rows[1], rows[2]])), { '2:0': 'OK' });
+});
+
+test('le serveur fait suivre les mots comme la page', () => {
+  const runs = [[8, 13, 3]], follow = after => followWords([[1, 0, textHash('Voir le guide'), runs]], [['A'], ['Voir le guide']], [['A'], [after]])[0]?.[3].map(([from, to]) => after.slice(from, to));
+  assert.deepEqual(follow('Voir vite le guide'), ['guide']);
+  assert.deepEqual(follow('Voir le guide ici'), ['guide']);
+  assert.deepEqual(follow('Voir le guides'), ['guide']);
+  assert.deepEqual(follow('Voir le guXide'), ['guXide']);
+  assert.deepEqual(follow('Voir le de'), ['de']);
+  assert.deepEqual(follow('Voir guide'), ['guide']);
+  assert.equal(follow('Voir la page'), undefined);
+  assert.equal(follow(''), undefined);
+});
+
+test('fusionner des cellules garde les mots de chacune, même après une cellule vide', () => {
+  const rows = [['A', 'B', 'C'], ['', 'Voir le guide', 'Projet neuf']];
+  const object = bold(bold(table(rows), 1, 1, 8, 13), 1, 2, 7, 11), { style } = layoutTable(object, { x: 0, y: 0, width: 480, height: 168 });
+  const merged = after(object, mergedTable(style, rows, { row: 1, column: 0, rows: 1, columns: 3 }));
+  assert.deepEqual(words(merged), { '1:0': 'guide|neuf' });
+});
+
+test('deux lignes de même texte gardent chacune leur lien, pour la page comme pour une copie liée', () => {
+  const rows = [['A'], ['Ouvrir'], ['Ouvrir']], linked = (object, row, href) => after(object, tableWithWords(object, { row, column: 0, change: (_, value) => format(value, { start: 0, end: 6, link: href }) }));
+  const object = linked(linked(table(rows), 1, 'https://un.fr/'), 2, 'https://deux.fr/');
+  const materials = { m: { content: { ...object } } }, projection = { etag: 'e', copies: [{ id: 'c', material: 'm' }], materials };
+  const open = row => resolveSyncedCellLink(projection, 'c', { witness: 'e', row, column: 0, start: 0, end: 6 });
+  assert.deepEqual([1, 2].map(open), ['https://un.fr/', 'https://deux.fr/']);
+  assert.deepEqual(tableCellLinks(object).map(({ href }) => href), ['https://un.fr/', 'https://deux.fr/']);
+});
+
+test('un tableau réglé par une version plus récente refuse qu’on change ses colonnes de rang', () => {
+  const object = { ...table(), points: [{ x: 40_000 * 256 + 1, y: 2 + 16 * 2 }, { x: 40_001 * 256 + 1, y: 0x7b7d00 }] };
+  assert.equal(losesLater(object, moveTableLine(object, 'column', 0, 2)), true);
+  assert.equal(losesLater(object, insertTableLine(object, 'row', 1)), false);
 });

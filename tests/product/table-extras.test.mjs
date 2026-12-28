@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { isTableExtra, keepTableExtras, readTableExtras, reorderTableExtras, tableExtrasMark, writeTableExtras } from '../../server/table-extras.mjs';
+import { isTableExtra, keepTableExtras, readTableExtras, reorderTableExtras, tableExtrasMark, textHash, writeTableExtras } from '../../server/table-extras.mjs';
 import { addLanes, addView, changeOptions, changeView, columnChoices, dynamicStyleOf, misfits, moveView, multiValues, numberOf, overlayView, removeView, separated, setColumnKind, shownViewName, tableViews } from '../../src/dynamic-table/dynamic-table.ts';
 import { exportedTable } from '../../src/dynamic-table/exported-table.ts';
 import { viewGroups, viewRows } from '../../src/dynamic-table/table-views.ts';
@@ -186,4 +186,24 @@ test('un réglage calculé sur un état dépassé se refuse, un envoi rejoué pa
   assert.equal(await send(first, start, id), undefined);
   const { points } = (await request(app.url, `/api/boards/${board.id}`, { cookie: owner.cookie })).data.objects[0];
   assert.deepEqual(points.filter(isTableExtra), second);
+});
+
+test('corriger une cellule depuis une copie liée garde les mots en forme et les liens de l’original', async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const owner = await account(app.url, 'Inès'), send = (path, method, body, headers = {}) => request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id, ...headers } });
+  const words = (value, start) => ({ w: [[1, 0, textHash(value), [[start, start + 5, 3, '', 'https://exemple.fr/']]]] });
+  const rows = [['Tâche', 'Note'], ['Voir le guide', '']], object = { ...table(rows), points: [...table(rows).points, ...writeTableExtras(words('Voir le guide', 8))] };
+  const { data: { board: source } } = await send('/api/boards/import', 'POST', { name: 'Original', objects: [object] });
+  const { data: { board: target } } = await send('/api/boards', 'POST', { name: 'Copie' }), id = randomUUID();
+  const scope = async () => (await send(`/api/boards/${target.id}`, 'GET')).data.draftScope;
+  assert.equal((await send(`/api/boards/${target.id}/synced-copies`, 'POST', { id, sourceBoardId: source.id, sourceObjectId: object.id, draftScope: await scope(), x: 0, y: 0 })).status, 201);
+  const path = `/api/boards/${target.id}/synced-copies/${id}?view=table`, view = (await send(path, 'GET', undefined, { 'X-Canevif-Table-Relations': '1' })).data.table;
+  const next = view.text.replace('Voir le guide', 'Voir vite le guide');
+  const answer = await send(path, 'PATCH', { id: randomUUID(), draftScope: await scope(), expectedText: view.text, expectedTableFields: view.columnFields, text: next });
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  const now = (await send(`/api/boards/${source.id}`, 'GET')).data.objects[0];
+  assert.equal(now.text, next);
+  assert.deepEqual(readTableExtras(now.points).extras.w, words('Voir vite le guide', 13).w);
 });
