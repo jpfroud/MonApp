@@ -43,6 +43,18 @@ test('rendu, le texte reste celui d’un tableau protégé tant qu’on ne quitt
   assert.deepEqual(lostWriting.read(), ['ailleurs']);
 });
 
+test('autre compte entré : ce qui se ferme ensuite de ce tableau s’oublie, jusqu’à la prochaine entrée', () => {
+  lostWriting.hide(place);
+  lostWriting.add(['avant']);
+  lostWriting.erase(place);
+  lostWriting.add(['après']);
+  assert.equal(lostWriting.hidden(), undefined);
+  lostWriting.open('anne');
+  lostWriting.hide(place);
+  lostWriting.add(['nouveau']);
+  assert.deepEqual(opened(place).texts, ['nouveau']);
+});
+
 test('déconnexion voulue, autre compte et abandon effacent', () => {
   const hide = () => { lostWriting.hide(place); lostWriting.add(['secret']); };
   hide();

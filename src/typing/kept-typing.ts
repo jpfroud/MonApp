@@ -141,6 +141,7 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
   let erasing = false;
   let failures = 0;
   let failed = false;
+  let written: KeptText | undefined;
   let closed = false;
   /** Verrous des saisies lues ici : les rendre permet de les relire à la prochaine ouverture du tableau. */
   const borrowed = new Set<() => void>();
@@ -186,6 +187,7 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
           departure.onsuccess = () => { if (started === era && !(departure.result >= since)) texts.put({ ...head, ciphertext }); };
         });
         failed = false;
+        written = kept;
         if (started === era) await settle();
       }
     } catch { failed = true; /* Sans clé ou sans stockage, la page demande toujours avant de se fermer. */ } finally { running = false; }
@@ -229,8 +231,10 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
       privateRound = active;
       if (active) forget();
     },
-    /** L’appareil garde cette saisie, ou va le faire. Faux : la page est seule à la tenir. */
-    keeps: () => !stopped && !failed && place !== undefined,
+    /** L’appareil a cette saisie, jusqu’au dernier mot. Faux : la page est seule à la tenir. */
+    keeps: () => !stopped && place !== undefined && written === place,
+    /** L’appareil la garde, ou va le faire. */
+    willKeep: () => !stopped && !failed && place !== undefined,
     /** Cette saisie vient d’être rouverte dans son champ. */
     replaces(forgetOld: (() => Promise<void>) | undefined) { replaced = forgetOld; },
     /** Le tableau se ferme avec un champ ouvert, session expirée par exemple : la saisie reste, et la prochaine ouverture peut la reprendre. */

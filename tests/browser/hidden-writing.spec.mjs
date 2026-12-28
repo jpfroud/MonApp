@@ -29,7 +29,8 @@ async function guarded(page) {
       }
       if (window.denied && /^\/api\/boards\/[^/]+(\/activities)?$/u.test(pathname)) {
         window.denials = (window.denials ?? 0) + 1;
-        return Promise.resolve(Response.json({ code: 'organization_sso_required', error: 'Preuve requise' }, { status: 403 }));
+        const [status, code] = window.denied === true ? [403, 'organization_sso_required'] : window.denied;
+        return Promise.resolve(Response.json({ code, error: 'Refus de recette' }, { status }));
       }
       return network(input, init);
     };
@@ -185,7 +186,26 @@ test('texte caché, retour à l’accueil : il se dit, mène à son tableau, et 
   await expect(returned(page)).toHaveCount(0);
 });
 
-test('atelier protégé : la réponse commencée se cache avec la preuve, et revient avec elle', async ({ page }) => {
+test('étiquette commencée sur un tableau protégé, puis un autre tableau : elle ne s’y montre pas', async ({ page }) => {
+  const board = await guarded(page);
+  const { board: { id: other } } = await (await page.request.post('/api/boards/import', { data: { name: 'Autre', objects: [] } })).json();
+  await page.mouse.click(...board.at());
+  await exactly(page, 'Étiquettes du post-it').click();
+  await page.getByRole('textbox', { name: 'Nouvelle étiquette', exact: true }).fill('Fusion secrète');
+  // Fermée par l’adresse, sans geste dans la page : son auteur doit la retrouver.
+  await page.waitForTimeout(1200);
+  const go = id => page.evaluate(address => { history.pushState(null, '', address); window.dispatchEvent(new PopStateEvent('popstate')); }, `/?board=${id}`);
+  await go(other);
+  await expect(page.getByTestId('board-canvas')).toBeVisible();
+  await expect(live(page)).toBeAttached();
+  await expect(returned(page)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Fusion secrète');
+  await go(board.id);
+  await expect(given(page)).toHaveValue('Fusion secrète');
+});
+
+for (const [name, denied, comesBack] of [['preuve expirée', true, true], ['session finie', [401, 'unauthenticated'], true],
+  ['autre compte entré', [403, 'activity_account_changed'], false]]) test(`atelier, ${name} : la réponse commencée se cache${comesBack ? ', puis revient' : ' et s’efface'}`, async ({ page }) => {
   const board = await guarded(page);
   const started = await page.request.post(`/api/boards/${board.id}/activities`, { headers: { 'X-Canevif-Account': board.user.id },
     data: { action: 'start', id: randomUUID(), kind: 'text', prompt: 'Que garder ?', settings: {} } });
@@ -193,11 +213,13 @@ test('atelier protégé : la réponse commencée se cache avec la preuve, et rev
   await page.goto(`/?atelier=${board.id}`);
   const answer = page.getByRole('main').getByRole('textbox').first();
   await answer.fill('Réponse confidentielle');
-  await page.evaluate(() => { window.denied = true; });
-  await expect(page.getByText('Vérifiez votre identité d’organisation pour revenir à cet atelier.')).toBeVisible({ timeout: 15_000 });
-  await expect(waiting(page)).toBeVisible();
+  await page.evaluate(value => { window.denied = value; }, denied);
+  await expect(page.getByText('Votre session ou votre identité d’organisation est à vérifier pour revenir à cet atelier.')).toBeVisible({ timeout: 15_000 });
+  await expect(waiting(page)).toHaveCount(comesBack ? 1 : 0);
   await expect(returned(page)).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Réponse confidentielle');
   await page.evaluate(() => { window.denied = false; window.dispatchEvent(new Event('focus')); });
-  await expect(given(page)).toHaveValue('Réponse confidentielle', { timeout: 20_000 });
+  await expect(page.getByText('Que garder ?')).toBeVisible({ timeout: 20_000 });
+  if (comesBack) await expect(given(page)).toHaveValue('Réponse confidentielle');
+  else await expect(returned(page)).toHaveCount(0);
 });

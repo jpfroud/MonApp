@@ -230,7 +230,7 @@ import { announceIdentity, HiddenWriting, watchIdentity, type Association, Autom
   takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
 import InvitationConsent from './sharing/InvitationConsent';
 import { forgetInvitationSignIn, holdInvitationForConsent, invitationAwaitsConsent, rememberInvitationSignIn, takeInvitationSignIn } from './sharing/invitation-sign-in';
-import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, isOrganizationSsoDenial,
+import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, organizationProofMissing, isOrganizationSsoDenial,
   isVerificationBoardId, sameInvitation, verifiedBoardDestination, type IdentityInvitation, type IdentityInvitationIntent } from './identity-verification-intent';
 import InboxAssignmentPreferences from './InboxAssignmentPreferences';
 import Kanban, { CardAssigneePicker, CardFieldsEditor, type CardUpdate } from './Kanban';
@@ -941,7 +941,7 @@ export default function App() {
     return () => window.removeEventListener('pageshow', thaw);
   }, []);
   // Le tableau quitté, par l’adresse ou par une commande : ce qui se ferme ensuite ne vient plus de lui.
-  useLayoutEffect(() => () => lostWriting.leave(), [boardId]);
+  useLayoutEffect(() => () => lostWriting.leave(), [boardId, participation]);
 
   const registerLeaveGuard = useCallback((guard: () => boolean) => {
     boardLeaveGuard.current = guard;
@@ -7129,14 +7129,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     const place = { accountId: user.id, boardId: initialBoard.id };
     /** Les textes rendus d’un tableau protégé ne restent pas à l’écran au-delà de la preuve, même l’accès déjà perdu. */
-    function hideReturnedTexts() {
+    function hideReturnedTexts(last = false) {
       window.clearTimeout(organizationProofTimer);
       if (!alive || !organizationProofDeadline.current) return;
       if (remainingOrganizationProof() > 0) {
         organizationProofTimer = window.setTimeout(hideReturnedTexts, Math.min(1_000, Math.ceil(remainingOrganizationProof())));
         return;
       }
-      if (!returnedTexts.current.length) return;
+      if (!returnedTexts.current.length) {
+        // Rendus à l’instant, ils ne sont pas encore affichés : un dernier regard ensuite.
+        if (!last) organizationProofTimer = window.setTimeout(hideReturnedTexts, 200, true);
+        return;
+      }
       lostWriting.hide(place);
       lostWriting.add(returnedTexts.current);
       onOrganizationVerificationRequired(initialBoard.id, user.id);
@@ -7151,7 +7155,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []]);
       presenterDrafts.current.clear();
       returnedTexts.current = [];
-      if (hidden) typing.keeper.finish();
+      if (hidden || lone) typing.keeper.finish();
     }
 
     /** Le tableau se démonte avec la session : ce qu’il tenait encore attend sur l’écran de connexion. `changed` : un autre compte est entré. */
@@ -7159,7 +7163,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Tableau protégé : hors session, rien ne prouve plus qui regarde l’écran.
       const hidden = Boolean(organizationProofDeadline.current) || lostWriting.guards(place);
       gatherWriting(hidden);
-      if (changed) lostWriting.drop(place);
+      if (changed && hidden) lostWriting.erase(place);
       loseAccess(false);
       onSessionEnded();
     }
@@ -7975,6 +7979,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 wall: Math.min(start.wall + budget, previous?.wall ?? Infinity),
               };
               // Protégé pendant la frappe : ce que l’appareil gardait déjà s’efface, la page le tient seule.
+              lostWriting.guard(place);
               if (!previous) { typing.keeper.finish(); for (const [id, held] of state.heldTexts) heldTextKeepers.current?.keep(id, held); }
               scheduleProofCheck();
               if (state.terminal) return;
@@ -8960,6 +8965,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     window.addEventListener('offline', networkLost);
     window.addEventListener('online', networkBack);
     document.addEventListener('visibilitychange', scheduleProofCheck);
+    const proofMissing = (event: Event) => { if ((event as CustomEvent<string>).detail === initialBoard.id) requireOrganizationVerification(); };
+    window.addEventListener(organizationProofMissing, proofMissing);
     scheduleProofCheck();
     setPeers(state.peers);
     connect();
@@ -8971,6 +8978,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       clearPresence();
       window.removeEventListener('focus', scheduleProofCheck);
       window.removeEventListener('pageshow', scheduleProofCheck);
+      window.removeEventListener(organizationProofMissing, proofMissing);
       window.removeEventListener('online', scheduleProofCheck);
       window.removeEventListener('offline', networkLost);
       window.removeEventListener('online', networkBack);
@@ -12046,7 +12054,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if ((canSendNow() || !formatted) && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
     const text = after.text === (before.text ?? '') ? before.text : after.text;
     setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format }, ...(submit && !known && { submit }) });
-    if (!canSendNow()) setNotice(heldKeepers.keeps(objectId) ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
+    if (!canSendNow()) setNotice(heldKeepers.willKeep(objectId) ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
       : t('Ce texte partira au retour de la liaison. D’ici là, gardez cette page ouverte.'));
     publishScene();
     return true;

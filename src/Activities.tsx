@@ -6,7 +6,7 @@ import { participationLink } from './activity-participation';
 import { getApiError, type Point, type Role } from './model';
 import './activities.css';
 import { locale, plural, t } from './i18n/text.ts';
-import { isOrganizationSsoDenial } from './identity-verification-intent';
+import { isOrganizationSsoDenial, organizationProofMissing } from './identity-verification-intent';
 import { lostWriting, type ProtectedPlace, useUnsavedWriting } from './unsaved-writing';
 
 type Kind = 'scale' | 'text' | 'words' | 'rank' | 'matrix' | 'quiz' | 'poll';
@@ -75,7 +75,7 @@ const quizPoints = (speedBonus: boolean) => speedBonus
 const activityClock = (): ActivityClock => ({ monotonic: performance.now(), wall: Date.now() });
 
 class ActivityRequestError extends Error {
-  constructor(readonly status: number, message: string, readonly proofMissing = false) { super(message); }
+  constructor(readonly status: number, message: string, readonly proofMissing = false, readonly accountChanged = false) { super(message); }
 }
 
 async function requestActivities(path: string, headers: Record<string, string>, signal: AbortSignal, command?: ActivityCommand): Promise<Snapshot | null> {
@@ -85,7 +85,8 @@ async function requestActivities(path: string, headers: Record<string, string>, 
   });
   if (!command && headers['If-None-Match'] && response.status === 304) return null;
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, t('Les activités sont indisponibles.')), isOrganizationSsoDenial(response.status, data));
+  if (!response.ok || !data) throw new ActivityRequestError(response.status, getApiError(data, t('Les activités sont indisponibles.')), isOrganizationSsoDenial(response.status, data),
+    !!data && typeof data === 'object' && 'code' in data && data.code === 'activity_account_changed');
   return data as Snapshot;
 }
 
@@ -169,10 +170,13 @@ function useActivities(path: string, header: string, scope: string, audience: bo
 
     function accessRevoked(error?: unknown) {
       const { place, onProof } = protection.current;
-      if (place && error instanceof ActivityRequestError && error.proofMissing) {
-        // Preuve d’identité expirée : la réponse commencée attend sans se montrer.
-        lostWriting.hide(place);
-        onProof?.(false);
+      if (place && error instanceof ActivityRequestError && (error.proofMissing || error.accountChanged || error.status === 401)) {
+        // Preuve expirée, session finie ou autre compte : rien ne dit plus qui regarde. La réponse commencée attend sans se montrer.
+        if (onProof) {
+          lostWriting.hide(place);
+          onProof(false);
+          if (error.accountChanged) lostWriting.erase(place);
+        } else if (error.proofMissing) window.dispatchEvent(new CustomEvent(organizationProofMissing, { detail: place.boardId }));
       }
       closedTag = null;
       setSnapshot(null);

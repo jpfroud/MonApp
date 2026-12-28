@@ -281,7 +281,7 @@ export function HiddenWriting({ boardId, bar = false }: { boardId?: string; bar?
           window.history.pushState(null, '', event.currentTarget.href);
           window.dispatchEvent(new PopStateEvent('popstate'));
         }}>{t('Ouvrir son tableau')}</a>}
-      <button type="button" className="button button-secondary" onClick={() => lostWriting.drop()}>{t('Oublier ce texte')}</button>
+      <button type="button" className="button button-secondary" onClick={() => lostWriting.drop(place)}>{t('Oublier ce texte')}</button>
     </div>
   </div>;
 }

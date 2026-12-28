@@ -261,10 +261,10 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
           for (const { name } of await indexedDB.databases()) {
             const base = await new Promise((done, fail) => { const open = indexedDB.open(name); open.onsuccess = () => done(open.result); open.onerror = () => fail(open.error); });
             for (const store of base.objectStoreNames) stored.push(await new Promise((done, fail) => {
-              const read = base.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(JSON.stringify(read.result)); read.onerror = () => fail(read.error);
+              // Chiffrée, une saisie ne se lirait pas : la base de la frappe n’en garde aucune.
+              const read = base.transaction(store).objectStore(store).getAll();
+              read.onsuccess = () => done(name === 'canevif-typing' && store === 'texts' && read.result.length ? phrase : JSON.stringify(read.result)); read.onerror = () => fail(read.error);
             }));
-            // Chiffrée, une saisie ne se lirait pas : cette base n’en garde aucune.
-            if (name === 'canevif-typing' && store === 'texts' && stored.at(-1) !== '[]') return true;
             base.close();
           }
           return stored.some(content => content.includes(phrase));

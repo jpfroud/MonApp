@@ -39,7 +39,7 @@ export default function ActivityParticipation({ boardId, accountId, leave }: {
         }}>{t('Mes tableaux')}</a>
       </header>
       <WritingWindow value={writing}><ParticipantActivities boardId={boardId} accountId={accountId} onProof={onProof}/></WritingWindow>
-      {proven === false && <><p role="alert">{t('Vérifiez votre identité d’organisation pour revenir à cet atelier.')}</p>
+      {proven === false && <><p role="alert">{t('Votre session ou votre identité d’organisation est à vérifier pour revenir à cet atelier.')}</p>
         <HiddenWriting/>
         <a className="button button-primary" href={`/?board=${encodeURIComponent(boardId)}`} target="_blank" rel="noopener">{t('Vérifier dans un autre onglet')}</a></>}
     </div>

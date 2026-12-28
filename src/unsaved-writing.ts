@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 /** Une saisie en cours, telle que la page la voit : son texte, vide quand il n’y a rien à perdre. */
 type Entry = { text: string; taken: boolean; brief?: boolean;
   /** Texte parti avec le dernier envoi : le tableau le montre déjà, un refus doit pourtant le rendre. */
-  sent?: string };
+  sent?: string;
+  /** Tableau protégé où elle s’écrit : fermée après lui, elle reste la sienne. */
+  place?: ProtectedPlace };
 
 /**
  * Le garde commun des saisies. Une fenêtre demande avant de fermer, le tableau avant de partir, et une saisie fermée
@@ -25,6 +27,7 @@ if (typeof window !== 'undefined') {
 const closedByAuthor = () => performance.now() - asked < 1000;
 
 let receive: ((text: string) => void) | undefined;
+let receiving: ProtectedPlace | undefined;
 /** Le compte et le tableau protégé d’où vient un texte. */
 export type ProtectedPlace = { accountId: string; boardId: string };
 type Kept = { text: string; place?: ProtectedPlace };
@@ -41,6 +44,10 @@ const watchers = new Set<() => void>();
 let closed = false;
 /** Tableau protégé qui vient de se cacher : ce qui se ferme avec lui lui appartient. */
 let hiding: ProtectedPlace | undefined;
+/** Tableau protégé ouvert en ce moment : les saisies qui s’y ouvrent lui appartiennent. */
+let guarding: ProtectedPlace | undefined;
+/** Un autre compte est entré : ce qui se ferme encore de ce tableau s’oublie. */
+let erased: ProtectedPlace | undefined;
 function warnHidden(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = true;
@@ -58,20 +65,25 @@ function keep(next: readonly Kept[]) {
 /** L’écran de connexion rend ces textes ; une déconnexion voulue les oublie. */
 export const lostWriting = {
   read: () => waiting,
-  add: (texts: readonly string[]) => {
-    const written = texts.filter(text => text.trim()).map(text => ({ text, place: hiding }));
+  add: (texts: readonly string[], place = hiding) => {
+    if (samePlace(place, erased)) return;
+    const written = texts.filter(text => text.trim()).map(text => ({ text, place }));
     if (written.length) keep([...kept, ...written]);
   },
   watch: (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; },
   forget: () => { if (waiting.length) keep(kept.filter(item => item.place)); },
   /** Le tableau protégé se cache : ses textes, ceux de ses fenêtres compris, attendent sans se montrer. */
-  hide: (place: ProtectedPlace) => { hiding = place; receive = undefined; },
+  hide: (place: ProtectedPlace) => { hiding = place; erased = undefined; receive = undefined; },
+  /** Le tableau ouvert se dit protégé. */
+  guard: (place: ProtectedPlace) => { guarding = place; for (const entry of open) entry.place = place; },
   /** Le tableau du premier texte qui attend sans se montrer. */
   hidden: () => kept.find(item => item.place)?.place,
   /** Ce tableau s’est caché dans cette page, et elle lui a rendu ses textes : il est protégé, même avant de le redire. */
   guards: (place: ProtectedPlace) => samePlace(hiding, place),
   /** Son auteur renonce à ses textes cachés ; `place` : à ceux de ce tableau. */
   drop: (place?: ProtectedPlace) => { if (lostWriting.hidden()) keep(kept.filter(item => item.place && place ? !samePlace(item.place, place) : !item.place)); },
+  /** Un autre compte a pris la place : les textes de ce tableau s’effacent, ceux qui se ferment ensuite aussi. */
+  erase: (place: ProtectedPlace) => { erased = place; lostWriting.drop(place); },
   /** Ce navigateur appartient maintenant à ce compte : les textes cachés des autres s’effacent. */
   keepOnly: (accountId: string | undefined) => {
     if (kept.some(item => item.place && item.place.accountId !== accountId)) keep(kept.filter(item => !item.place || item.place.accountId === accountId));
@@ -81,15 +93,17 @@ export const lostWriting = {
   /** Un compte entre : il ne reçoit rien de ce qui précède, sauf ses propres textes cachés, qui attendent encore leur tableau. */
   open: (accountId: string) => {
     closed = false;
+    erased = undefined;
     if (hiding?.accountId !== accountId) hiding = undefined;
     keep(kept.filter(item => item.place?.accountId === accountId));
   },
   /** Le tableau protégé est quitté : ce qui se ferme ensuite ne vient plus de lui. */
-  leave: () => { hiding = undefined; },
+  leave: () => { hiding = guarding = undefined; },
 };
 /** Le tableau ouvert reçoit les saisies fermées par autre chose que leur auteur. `place` : le sien, que le serveur vient d’ouvrir à ce compte. */
 export function receiveWriting(next: (text: string) => void, place?: ProtectedPlace) {
   receive = next;
+  receiving = place;
   const mine = kept.filter(item => !item.place || samePlace(item.place, place));
   // Rendus, ils restent ceux d’un tableau protégé : la session peut finir avant que le direct le redise.
   if (mine.some(item => item.place)) hiding = place;
@@ -100,7 +114,8 @@ export function receiveWriting(next: (text: string) => void, place?: ProtectedPl
 }
 function give(entry: Entry) {
   entry.taken = true;
-  giveWriting(entry.text);
+  if (entry.place && !(receive && samePlace(receiving, entry.place))) lostWriting.add([entry.text], entry.place);
+  else giveWriting(entry.text);
 }
 /** Un texte envoyé par un champ déjà fermé, puis refusé : son auteur le retrouve. */
 export function giveWriting(text: string) {
@@ -139,6 +154,7 @@ export function useUnsavedWriting(text: string, { brief = false } = {}) {
   }, [text]);
   useLayoutEffect(() => {
     const own = entry.current;
+    own.place = guarding;
     open.add(own);
     home?.entries.add(own);
     return () => {
