@@ -64,6 +64,10 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
     ['DELETE FROM users WHERE id = ?', 'taken'],
     ['DELETE FROM boards WHERE id = ?', 'taken'],
     ['UPDATE boards SET archived = 1 WHERE id = ?', 'taken'],
+    ['UPDATE boards SET archived = 2 WHERE id = ?', 'taken'],
+    ['UPDATE boards SET archived = 0 WHERE id = ? OR archived = 2', 'taken'],
+    ['UPDATE boards SET archived = 0 WHERE id = ? AND archived = 2', undefined],
+    ['DELETE FROM boards WHERE id = ? AND archived = 2', undefined],
     ['UPDATE boards SET name = ? WHERE id = ?', undefined],
     ['UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?', undefined],
     ['UPDATE users SET name = ? WHERE id = ?', undefined],
@@ -71,4 +75,8 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
     ['INSERT INTO comments (id, board_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)', undefined],
     ['WITH gone AS (SELECT ? AS id) DELETE FROM sessions WHERE user_id IN (SELECT id FROM gone)', 'taken'],
   ]) assert.equal(change(sql), expected, sql);
+  // Publié, un tableau préparé vaut un tableau qui naît : ses membres, écrits ensuite, ne s’annoncent pas non plus.
+  const born = sql => footprints.rights(sql).born;
+  assert.equal(born('UPDATE boards SET name = ?, archived = 0 WHERE id = ? AND owner_id = ? AND archived = 2'), 1);
+  assert.equal(born('UPDATE boards SET archived = 0 WHERE id = ?'), undefined);
 });
