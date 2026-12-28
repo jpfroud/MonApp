@@ -208,7 +208,7 @@ function Verifier-Moteur($etat, [bool]$lu) {
     $nom = if ($lieu) { @("$($lieu.Value)" -split '[\\/]' | Where-Object { $_ })[-1] } else { '' }
     $autre = @($etat.actuelle, $etat.avant, $etat.encours) -notcontains $nom
   }
-  if ($autre) { throw "L'installation de ce PC est dans un autre Docker. Celui-ci, « $(if ($env:DOCKER_HOST) { $env:DOCKER_HOST } else { $env:DOCKER_CONTEXT }) », peut avoir son propre Canevif : rien n'y a été fait. Voir « docker context ls », revenir au bon avec « docker context use NOM », puis relancer. Pour installer quand même dans celui-ci, renommer d'abord le dossier $racine." }
+  if ($autre) { throw "L'installation de ce PC est dans un autre Docker. Celui-ci, « $(if ($env:DOCKER_HOST) { $env:DOCKER_HOST } else { $env:DOCKER_CONTEXT }) », peut avoir son propre Canevif : rien n'y a été fait. Voir « docker context ls », revenir au bon avec « docker context use NOM », puis relancer. Pour installer quand même dans celui-ci, renommer d'abord le dossier $racine ; vos copies restent dans son sous-dossier « copies »." }
   if ($ici) { $etat.moteur = $ici }
 }
 function Lire-Etat {
@@ -716,7 +716,16 @@ function Revenir {
 }
 
 # Laquelle est en place, quel que soit son nom d'hier : PostgreSQL garde ce numéro quand une base change de nom. Vide : il ne le dit pas.
+# Un disque plein peut le faire repartir : lui laisser une minute.
 function Base-En-Place([string]$cote) {
+  $fin = (Get-Date).AddSeconds(60)
+  while ($true) {
+    $lu = Lire-Numero $cote
+    if ($lu -or (Get-Date) -gt $fin) { return $lu }
+    Start-Sleep -Seconds 2
+  }
+}
+function Lire-Numero([string]$cote) {
   $lu = Compose $cote @('exec', '-T', 'postgres', 'psql', '--no-psqlrc', '-q', '-At', '-v', 'ON_ERROR_STOP=1', 'postgres', '-c', "SELECT oid FROM pg_database WHERE datname = 'canevif'") -Tolerer
   if ($LASTEXITCODE -eq 0 -and $lu -match '^\d+$') { return $lu } else { return '' }
 }
@@ -727,7 +736,7 @@ function Restaurer-Copie($etat) {
   if ($trouvees.Count -ne 1 -or $lieu -like '*.incomplete') { throw "Donner le dossier d'une copie, avec son fichier canevif-….dump. Vos copies sont dans $copies. Rien n'a changé." }
   $cote = $etat.actuelle
   $ouverte = -not $etat.restauration
-  $suite = "Relancer la même commande, ou, pour garder les données d'avant, donner à -Restaurer le dossier « canevif-avant-restauration-… » le plus récent de $copies."
+  $suite = "S'il manque de la place, en libérer d'abord. Relancer la même commande, ou, pour garder les données d'avant, donner à -Restaurer le dossier « canevif-avant-restauration-… » le plus récent de $copies."
   # Un nom à elle : une archive du même nom, déjà dans le volume, n'est ni remplacée ni effacée.
   $archive = "restauration-$([Guid]::NewGuid().ToString('N')).dump"
   Dire "À LIRE : vos comptes et vos tableaux reviennent à la date de cette copie, $($trouvees[0].Name) (heure UTC). Ce qui a été fait depuis n'y sera pas."
@@ -747,16 +756,19 @@ function Restaurer-Copie($etat) {
   } catch {
     $raison = $_.Exception.Message
     Effacer-Archives $cote @($archive)
-    throw "Cette copie ne peut pas être remise : elle est abîmée, ou la place manque. La base n'a pas changé. $(if (-not $ouverte) { "Canevif reste arrêté, comme la fois d'avant. $suite " })$raison"
+    throw "Cette copie ne peut pas être remise : elle est abîmée, ou la place manque. La base n'a pas changé. $(if (-not $ouverte) { "Canevif reste arrêté, comme la fois d'avant. $suite " } elseif (-not (En-Service)) { "Canevif est arrêté ; pour le relancer : $(Commande '') " })$raison"
   }
-  Arreter-Canevif $cote
+  # Jusqu'à ce que l'état la nomme, la base d'aujourd'hui est en place : Ctrl+C pendant la copie la remet en service.
+  if ($ouverte) { $script:defaire = $etat.Clone() }
   $deLaVeille = ''
   $avant = ''
   $change = $false
   try {
+    Arreter-Canevif $cote
     # Reprise après une coupure, la base peut déjà être celle de la copie : elle se copie quand même, sous son propre nom.
     $deLaVeille = Copier-Donnees $cote $(if ($ouverte) { 'avant-restauration' } else { 'reprise-restauration' })
     $avant = Base-En-Place $cote
+    $script:defaire = $null
     $etat.restauration = $lieu
     Ecrire-Etat $etat
     $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $archive)
@@ -764,10 +776,13 @@ function Restaurer-Copie($etat) {
     Servir $cote
   } catch {
     $raison = $_.Exception.Message
+    $script:defaire = $null
     # Échec avant l'échange, disque plein par exemple : la même base est toujours en place, elle sert de nouveau.
     $intacte = -not $change -and $ouverte -and $avant -and (Base-En-Place $cote) -ceq $avant
     # Sinon, rien ne dit laquelle est en place : ne rien annoncer ni servir.
     if ($etat.restauration -and -not $intacte -and (-not $change -or -not $ouverte)) { throw "La copie n'a pas été remise, ou pas entièrement. Canevif est arrêté, et rien n'est effacé. $suite $raison" }
+    # Ce que la restauration ratée a commencé garderait la place ; aucune donnée n'est que là.
+    if ($intacte) { Compose $cote @('exec', '-T', 'postgres', 'psql', '--no-psqlrc', '-q', 'postgres', '-c', 'DROP DATABASE IF EXISTS canevif_neuve') -Tolerer | Out-Null }
     if ($change) {
       # Une copie faite par une version plus récente, par exemple : la base d'avant revient.
       Dire 'Canevif ne démarre pas sur cette copie : la base d''avant revient…'

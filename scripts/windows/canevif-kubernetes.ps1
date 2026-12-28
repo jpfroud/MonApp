@@ -269,17 +269,24 @@ function Schema-Pret([string]$famille) {
 function Retirer([string[]]$noms) {
   Kube @('-n', $espace, 'delete', 'deployment,statefulset,horizontalpodautoscaler,poddisruptionbudget,cronjob,job,service,networkpolicy,configmap,rolebinding,role,serviceaccount', '-l', "app.kubernetes.io/name in ($($noms -join ','))", '--wait=true') | Out-Null
 }
+# Effacé à la main pendant que la base tourne, son volume ne tient plus que par elle : l'arrêter perdrait tout. À appeler avant tout retrait.
+# L'archive s'écrit dans le pod de la base : le volume des sauvegardes, effacé du même geste, peut ne plus être là.
+function Bases-Presentes {
+  foreach ($famille in @($ancienNom, $nouveauNom)) {
+    $volume = Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$famille-postgres")
+    if (-not $volume) { continue }
+    if ($volume.metadata.PSObject.Properties['deletionTimestamp']) {
+      $pod = "$famille-postgres-0"
+      throw "Quelqu'un a demandé l'effacement du volume « $famille-postgres » : il disparaîtra dès que sa base s'arrêtera. Rien n'a été fait, et ne rien arrêter. Copier d'abord les données sur ce PC, avec ces deux commandes : « kubectl --context $Contexte -n $espace exec $pod -c postgres -- pg_dump --format=custom --no-owner --no-privileges --file=/var/lib/pgsql/data/canevif.dump canevif », puis « kubectl --context $Contexte -n $espace cp -c postgres ${pod}:/var/lib/pgsql/data/canevif.dump canevif.dump »."
+    }
+    $famille
+  }
+}
 # Sous quel nom sont les données d'aujourd'hui : écrit sur l'espace du cluster, qui survit au dossier de ce PC. Vide : aucune donnée.
 function Donnees-Chez {
   $lieu = Kube-Objet @('get', 'namespace', $espace)
   if (-not $lieu) { return '' }
-  $presents = @(foreach ($famille in @($ancienNom, $nouveauNom)) {
-    $volume = Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$famille-postgres")
-    if (-not $volume) { continue }
-    # Effacé à la main pendant que la base tourne, il ne tient plus que par elle : l'arrêter perdrait tout.
-    if ($volume.metadata.PSObject.Properties['deletionTimestamp']) { throw "Quelqu'un a demandé l'effacement du volume « $famille-postgres » : il disparaîtra dès que sa base s'arrêtera. Rien n'a été fait, et ne rien arrêter. Copier d'abord les données : canevif-kubernetes.ps1$option -Sauvegarder, puis sortir l'archive du cluster." }
-    $famille
-  })
+  $presents = @(Bases-Presentes)
   if ($lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']) {
     $notee = $lieu.metadata.annotations.'canevif/donnees'
     if ($presents -contains $notee) { return $notee }
@@ -802,6 +809,7 @@ function Revenir {
 }
 
 function Desinstaller {
+  Bases-Presentes | Out-Null
   if (-not (En-Place) -and -not (Donnees-Chez)) { Dire 'Canevif n''est pas installé dans ce cluster : rien à retirer.'; return }
   Retirer @($ancienNom, "$ancienNom-postgres", "$ancienNom-postgres-sauvegarde", "$ancienNom-schema", $nouveauNom, "$nouveauNom-postgres", "$nouveauNom-postgres-sauvegarde", "$nouveauNom-schema", 'canevif-reglages', 'canevif-cles')
   Dire 'Canevif est retiré du cluster. Ses données et ses mots de passe y restent : relancer le script sans option les reprend.'

@@ -91,10 +91,12 @@ function compose(rest) {
     return finish(`Sauvegarde : ${name}`);
   }
   // PostgreSQL garde le numéro d’une base qui change de nom ; une archive tronquée, ou d’ailleurs, se voit à la relecture.
+  if (line.includes('SELECT oid') && all.enReprise > 0) { all.enReprise -= 1; return finish('the database system is in recovery mode', 1); }
+  if (line.includes('canevif_neuve')) return finish();
   if (line.includes('SELECT oid')) return finish(String(all.numero ?? 16386));
   if (line.includes('pg_restore --file=/dev/null')) return finish(all.copies[basename(command.at(-1))].tronquee ? 'could not read from input file: end of file' : '', all.copies[basename(command.at(-1))].tronquee ? 1 : 0);
   if (line.includes('pg_restore --list')) return finish(`; Archive\n217; 1259 16400 TABLE public ${all.copies[basename(command.at(-1))].etrangere ? 'autre' : 'cv_schema'} canevif_proprietaire`);
-  if (line.includes('restaurer.sh') && all.restaurationRatee === 'avant') return finish('disque plein', 1);
+  if (line.includes('restaurer.sh') && all.restaurationRatee === 'avant') { all.enReprise = all.repriseLongue ?? 0; return finish('disque plein', 1); }
   if (line.includes('restaurer.sh')) { all.avant = all.base; all.base = structuredClone(all.copies[command.at(-1)]); all.numero = (all.numero ?? 16386) + 1000; if (all.restaurationRatee) return finish('lien coupé', 1); return finish('L’ancienne base : canevif_avant_20260101_000000\nFermés : sessions : 2.'); }
   if (line.includes('ALTER DATABASE canevif_avant_')) { all.base = all.avant; all.numero -= 1000; return finish(); }
   if (line.includes('count(*) FROM users')) return finish(all.comptes === undefined ? '2|5' : all.comptes, all.comptes === '' ? 1 : 0);

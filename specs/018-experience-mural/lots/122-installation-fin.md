@@ -4,7 +4,7 @@ Suite du [lot 118](118-installation.md). Partie A pour la 1.0.5 : regard neuf su
 
 ## A. Résultat
 
-Aucune suite d’événements jouée n’a perdu une donnée. Cinq défauts trouvés, tous corrigés, chacun avec un essai rouge avant :
+Aucune suite d’événements jouée n’a perdu une donnée. Six défauts trouvés, tous corrigés. Les cinq premiers ont été vus en vrai ou par un essai rouge ; `-Desinstaller` et le dernier viennent de la relecture :
 
 | Défaut | Correction |
 |---|---|
@@ -12,7 +12,8 @@ Aucune suite d’événements jouée n’a perdu une donnée. Cinq défauts trou
 | Une copie tronquée ou d’une autre application, ou un disque plein, laissait Canevif arrêté. La sortie de secours fermait liens et jetons pour rien | La copie est relue en entier pendant que Canevif sert encore. Après un échec, le numéro de la base dit si elle a changé : sinon, elle sert de nouveau telle quelle |
 | Linux : deux mises à jour lancées ensemble travaillaient toutes les deux sur la même base | Une seule à la fois par dossier ; l’autre s’arrête |
 | `CANEVIF_SAUVEGARDES_JOURS` à « 0 » ou « -1 » effaçait toutes les archives sauf trois ; deux sauvegardes de la même seconde se gênaient | Autre chose qu’un nombre de jours n’efface rien, et le dit. Chaque sauvegarde écrit sous son propre nom provisoire |
-| Kubernetes : deux versions en place sans note, l’une était choisie d’office ; un volume dont l’effacement est demandé partait au premier arrêt de la base | Dans les deux cas, arrêt sans rien toucher, et la marche à suivre |
+| Kubernetes : deux versions en place sans note, l’une était choisie d’office ; un volume dont l’effacement est demandé partait au premier arrêt de la base, `-Desinstaller` compris | Dans les deux cas, arrêt sans rien toucher, et la marche à suivre |
+| Ctrl+C pendant la copie qui précède `-Restaurer` laissait Canevif arrêté sans le dire | Il sert de nouveau. Fenêtre tuée net : la commande suivante le dit et donne celle qui relance |
 
 Aussi : un second essai de restauration avec `oc` ne bute plus sur le fichier `fermer.sql` du premier.
 
@@ -23,6 +24,8 @@ Aussi : un second essai de restauration avec `oc` ne bute plus sur le fichier `f
 - **PowerShell tué après chaque commande docker**, puis la même commande relancée : première installation, mise à jour (21 commandes), `-Retour` (16), `-Restaurer` (27). Aucune perte.
 - **Disques vraiment pleins** : volume de la base, volume des sauvegardes, disque du PC. Canevif sert encore, aucune copie trompeuse.
 - Copie tronquée de moitié, de dix octets, vide, d’une autre application : refusée, contenu et liens inchangés.
+- Ctrl+C à trois moments de `-Restaurer`.
+- Relecture indépendante des corrections : un point bloquant, trois importants, tous corrigés ; les essais qui les touchent sont rejoués.
 - `mise-a-jour-linux.sh` sur un vrai Docker. Blocs `oc` du guide : le SQL joué sur un vrai PostgreSQL ; chaque échec arrête la suite, avec un `oc` imité.
 - Essais contraires ajoutés : purge par âge, restes de téléchargement, image nommée par le seul Kubernetes, blocs `oc`.
 - **Pas joué** : vrai cluster (kind ne démarre pas dans ce conteneur), Windows PowerShell 5.1 (la CI joue la suite avec un docker imité), Docker Desktop, OpenShift.

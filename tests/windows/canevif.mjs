@@ -445,11 +445,19 @@ test('-Restaurer : copie tronquée ou d’une autre application, disque plein av
     assert.ok(!calls().some(call => / stop\b|restaurer\.sh/u.test(call)), 'Canevif n’est pas arrêté');
     assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
   }
-  change({ restaurationRatee: 'avant' });
+  // PostgreSQL repart, disque plein : il répond après un moment.
+  change({ restaurationRatee: 'avant', repriseLongue: 3 });
   assert.match(await fails('aaaaaaa', ['-Restaurer', good, '-Oui']), /sert de nouveau vos données d'avant/u);
   assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
   // Après une coupure, la base peut déjà être celle de la copie : une mauvaise copie ne remet rien en service.
-  change({ restaurationRatee: '', couper: 'restaurer.sh' });
+  // Tué pendant la copie préalable : la commande qui suit dit que Canevif est arrêté, et comment le relancer.
+  change({ restaurationRatee: '', couper: 'sauvegarder.sh' });
+  await play('aaaaaaa', ['-Restaurer', good, '-Oui']);
+  assert.deepEqual([serves(), state().restauration], ['', '']);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /Canevif est arrêté ; pour le relancer/u);
+  await succeeds('aaaaaaa');
+  assert.deepEqual([serves(), fake().base.ecrits], ['aaaaaaa', ['depuis']]);
+  change({ copies: {}, couper: 'restaurer.sh' });
   await play('aaaaaaa', ['-Restaurer', good, '-Oui']);
   assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /reste arrêté[^]*canevif-avant-restauration/u);
   assert.equal(serves(), '');
