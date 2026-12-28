@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { acknowledgePrivateMode, openAtStartView, openBoardMenu, openFacilitation, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, choosePaletteCommand, openAtStartView, openBoardMenu, openFacilitation, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', actionTimeout: 10_000, reducedMotion: 'reduce' });
 const canvas = page => page.getByTestId('board-canvas');
@@ -155,4 +155,80 @@ test('valider un mot japonais ne lance pas l’action, sous Safari (H87, émulé
   await expect(actions).toBeVisible();
   await field.press('Enter');
   await expect(actions).toHaveCount(0);
+});
+
+test('« Gérer les personnes » n’annonce pas de fenêtre, et rend le clavier (H64) ; la copie liée le rend à « Plus d’outils » (H65)', async ({ page, context }) => {
+  await board(page);
+  await context.route('**/#personnes*', route => route.fulfill({ body: '' }));
+  const options = page.getByRole('button', { name: 'Options du tableau', exact: true });
+  const menu = await openBoardMenu(page);
+  await menu.getByRole('button', { name: 'Options', exact: true }).press('Enter');
+  const people = page.getByRole('button', { name: 'Gérer les personnes', exact: true });
+  await expect(people).not.toHaveAttribute('aria-haspopup', 'dialog');
+  const [tab] = await Promise.all([context.waitForEvent('page'), people.press('Enter')]);
+  await tab.close();
+  await expect(options).toBeFocused();
+  const more = page.getByRole('button', { name: /^Plus d’outils/u });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Copie liée/u }).press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Insérer une copie liée', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+});
+
+test('à 320 px, l’éditeur de document et « Réagir » gardent leurs marges ; le bord d’un champ se voit (H51, H86, H117)', async ({ page }) => {
+  const document = { id: randomUUID(), type: 'document', x: -150, y: -150, w: 300, h: 300, text: encodeBoardDocument({ title: 'Notes', blocks: [{ id: randomUUID(), kind: 'paragraph', text: 'Un paragraphe' }] }) };
+  await board(page, [document]);
+  await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
+  const [border, paper] = await page.locator('.comment-form textarea').first().evaluate(field => { const style = getComputedStyle(field); return [style.borderTopColor, style.backgroundColor].map(color => color.match(/\d+/gu).slice(0, 3).map(Number)); });
+  expect(contrast(border, paper)).toBeGreaterThan(3);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 320, height: 640 });
+  const inside = async dialog => {
+    const [outer, items] = await dialog.evaluate(element => [element.getBoundingClientRect().right, [...element.querySelectorAll('button, input, textarea, [contenteditable="true"]')]
+      .map(item => item.getBoundingClientRect()).filter(({ width }) => width > 1).map(({ right }) => right)]);
+    for (const right of items) expect(right).toBeLessThanOrEqual(outer - 8);
+  };
+  await canvas(page).focus();
+  await page.keyboard.press('Alt+Home');
+  await page.keyboard.press('Enter');
+  const editor = page.locator('dialog[open]');
+  await expect(editor).toBeVisible();
+  await inside(editor);
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await choosePaletteCommand(page, 'Réagir');
+  const reactions = page.getByRole('dialog', { name: 'Réagir', exact: true });
+  await inside(reactions);
+  for (const word of await reactions.locator('.reaction-choice > span:last-child').all()) expect(await word.evaluate(element => element.scrollWidth <= element.clientWidth + 1 && element.getBoundingClientRect().right <= element.closest('button').getBoundingClientRect().right)).toBe(true);
+});
+
+test.describe('en anglais', () => {
+  test.use({ locale: 'en-US' });
+  test('les pourcentages et les angles s’écrivent à l’anglaise (H33, H84)', async ({ page }) => {
+    await registerByApi(page, 'Ana Stone');
+    const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Numbers', objects: [{ id: randomUUID(), type: 'rect', x: -80, y: -60, w: 160, h: 120, text: '' }] } })).json();
+    await page.addInitScript(() => {
+      window.painted = [];
+      const { fillText } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillText = function (value, ...rest) { window.painted.push(value); return fillText.call(this, value, ...rest); };
+    });
+    await openAtStartView(page, id);
+    const box = await canvas(page).boundingBox(), center = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(center[0] + 50, center[1] + 40);
+    await page.getByRole('button', { name: /^Zoom level/u }).click();
+    await expect(page.getByRole('menuitemradio', { name: '50%', exact: true }).or(page.getByRole('menuitemcheckbox', { name: '50%', exact: true })).or(page.getByRole('menuitem', { name: '50%', exact: true })).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    // Un coin tiré par l’extérieur tourne la forme ; l’angle suit le pointeur.
+    await page.mouse.move(center[0] + 80 + 14, center[1] - 60 - 14);
+    await page.mouse.down();
+    await page.mouse.move(center[0] + 80 + 22, center[1] - 60 - 1, { steps: 5 });
+    await page.waitForTimeout(150);
+    const angles = (await page.evaluate(() => window.painted)).filter(text => text.endsWith('°'));
+    await page.mouse.up();
+    expect(angles.length).toBeGreaterThan(0);
+    expect(angles.some(text => text.includes('.')), angles.join()).toBe(true);
+    expect(angles.some(text => text.includes(','))).toBe(false);
+  });
 });
