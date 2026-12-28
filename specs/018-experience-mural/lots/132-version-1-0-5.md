@@ -26,6 +26,17 @@ Trois agents neufs en lecture seule, serveur, page et sécurité. **Aucun bloqua
 
 **Une seule cause pour les quatre premiers.** Le lot 113 (B7) détachait les liaisons dans la même étape que la suppression, que le lot 112 ne reconnaissait plus comme une suppression. L’étape ne contient plus que la suppression. La liaison prend à part les points où on la voit, sans perdre son lien ; ses points d’avant reviennent avec l’objet.
 
+### Second passage : lots 116, 121, 122 et 126
+
+Un agent neuf, page et scripts réunis. **Aucun bloquant** : un important et un mineur, reproduits puis corrigés. Les cinq corrections du lot 126 jamais relues tiennent.
+
+| Corrigé | Déjà en 1.0.4 | Essai rouge sans le correctif |
+|---|---|---|
+| Accent ou texte composé commencé avant la réponse du serveur, puis clic sur le tableau : le texte composé disparaissait sans message | Non | `composed-typing` |
+| Étiquette renommée ou supprimée, premier post-it retiré par quelqu’un, « Annuler » : l’étiquette revenait sans sa couleur | Pas sous cette forme | `undo-left-alone` |
+
+Les deux corrections du lot 126 sans essai en ont un : style collé et verrou d’animation (`undo-left-alone`), rouges sans elles, sous les trois moteurs.
+
 ## Rouges de CI, causes établies
 
 | Rouge | Cause |
@@ -40,6 +51,7 @@ Trois agents neufs en lecture seule, serveur, page et sécurité. **Aucun bloqua
 | `board-svg` | Une couleur prise à une autre adresse est refusée à l’import (lot 111) |
 | `draft-history` | Un retrait trop grand vaut un niveau de liste (lot 116). Quatre vrais niveaux restent refusés |
 | `canvas-rich-text:837`, Firefox, une fois sur deux | L’essai, et pas depuis la 1.0.5 : 6 rouges sur 12 aussi avec la vraie 1.0.4. La saisie simulée passe par une composition, qui cache le panneau de format un instant ; l’essai le croyait fermé et envoyait un Échap de moins. Le texte n’est jamais perdu. Corrigé : 12 verts sur 12 |
+| `docker-windows`, interrompu | La suite a grandi : 11 min 40 par PowerShell, l’une après l’autre dans 20 minutes. Elles passent côte à côte |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
@@ -61,6 +73,13 @@ Vraie 1.0.4 (`314df6d0`) et tête du 28 décembre au soir. À rejouer sur le com
 - **HTTPS, dans les deux sens** (`pages-croisees`) : déplacer, supprimer et écrire pendant l’arrêt, tout s’enregistre sur l’autre version. La session se reprend sans nouvelle connexion, contrairement au passage de la 1.0.3 à la 1.0.4.
 - Direct, annulation, puis série privée de 60 post-it, révélée et vue par l’autre personne : réussis dans les deux sens.
 - **Deux pods de versions différentes**, pages et pannes au hasard : graines 13221 à 13223, sans défaut.
+
+## Liaisons coudées déjà posées
+
+La vraie 1.0.4 et la 1.0.5 ouvrent les mêmes tableaux :
+
+- **Trois modèles de Canevif** (« Processus par couloirs », « Cinq pourquoi », « Parcours usager »), quinze liaisons coudées et des courbes : aucun pixel ne change.
+- **Un schéma tout en coudes**, fait pour montrer les cas : les deux crochets entre objets presque alignés deviennent des traits droits, l’aller et le retour confondus se séparent et montrent chacun leur texte, un texte coupé s’affiche en entier. [Avant et après](132/liaisons.png).
 
 ## Décisions prises en autonomie
 
