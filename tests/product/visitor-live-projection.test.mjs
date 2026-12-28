@@ -513,19 +513,22 @@ test('visitors waiting for the same change are read together, and one whose righ
 
 test('during a long pass, a withdrawn visit is cut within the usual bound, served or not', { timeout: 20_000 }, async t => {
   const f = await fixture(t);
-  const actors = Array.from({ length: 100 }, () => f.enter());
+  const actors = Array.from({ length: 200 }, () => f.enter());
   const peers = [];
   for (const actor of actors) peers.push(await f.connect(actor));
   for (const peer of peers) peer.send(baseAck((await f.attest(peer)).projectionBasis));
   await delay(600);
+  f.batches.length = 0;
   f.slow(45); // Chaque lecture d’ensemble dépasse la part d’un passage.
   f.advance();
   await delay(120);
   const from = performance.now();
-  for (const actor of actors) f.revoke(actor);
-  await Promise.all(peers.map(peer => peer.next(isType('ended'), 5_000)));
+  f.revoke(actors.at(-1));
+  await peers.at(-1).next(isType('ended'), 5_000);
   const lasted = performance.now() - from;
   assert.ok(lasted < 450, `${Math.round(lasted)} ms`);
+  await Promise.all(peers.slice(0, -1).map(peer => peer.next(isType('projection-delta'), 5_000)));
+  assert.ok(f.batches.length <= 20, `${f.batches.length} lectures pour 199 visites : une suite lue part, sans se relire`);
 });
 
 test('a reading that fails for one visitor leaves the others served', async t => {

@@ -333,3 +333,36 @@ test('a restore that would be refused prepares nothing', { timeout: 60_000 }, as
   assert.equal((await written()).statements, 0);
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 2'))[0].n, 0);
 });
+
+test('a favourite and a grid of notes wait for the board in their own turn, and the service answers', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const notes = [note(0), note(1)];
+  const id = await f.board(notes);
+  const { draftScope } = await f.join(f.owner, id);
+  await f.stalled('board_operations', () => f.call(f.owner, `/api/boards/${id}/grid-areas`, 'POST', { id: randomUUID(), draftScope, observedRevision: 0,
+    areas: [{ id: 'grille', expected: null, next: { x: 0, y: 0, w: 400, text: '', noteIds: notes.map(one => one.id) } }],
+    notes: notes.map(({ id: noteId, x, y, w, h }) => ({ id: noteId, expected: { x, y, w, h, parentId: null } })) }));
+  assert.deepEqual(await f.stalled('board_favorites', () => f.call(f.editor, `/api/boards/${id}/favorite`, 'PUT')), { favorite: true });
+});
+
+test('contents placed and withdrawn on several boards at once keep their own texts and never block each other', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const boards = await Promise.all(Array.from({ length: 4 }, async (_, n) => {
+    const person = n % 2 ? f.editor : f.owner;
+    const { board: { id } } = await f.call(person, '/api/boards', 'POST', { name: `Pose ${n}` });
+    const { draftScope } = await f.join(person, id);
+    return { id, person, word: `motdu${'abcd'[n]}`, send: body => f.call(person, `/api/boards/${id}/scene-placements`, 'POST', { draftScope, ...body }) };
+  }));
+  const found = async ({ person, word }) => (await f.call(person, '/api/search', 'POST', { query: word })).results.filter(({ kind }) => kind === 'object');
+  for (let round = 0; round < 2; round++) {
+    const places = boards.map(() => randomUUID());
+    await Promise.all(boards.map(({ send, word }, n) => send({ action: 'place', id: places[n], scene: { objects: Array.from({ length: 60 }, (_, rank) => note(rank, { text: `${word} ${rank}` })) } })));
+    for (const board of boards) {
+      const results = await found(board);
+      assert.ok(results.length && results.every(({ boardId }) => boardId === board.id), board.word);
+    }
+    await Promise.all(boards.map(({ send }, n) => send({ action: 'undo', id: randomUUID(), previousId: places[n] })));
+    for (const board of boards) assert.deepEqual(await found(board), []);
+  }
+  assert.equal((await query(f.base, "SELECT count(*)::int AS n FROM library_search_documents WHERE kind = 'object'"))[0].n, 0);
+});

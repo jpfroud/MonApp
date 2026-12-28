@@ -470,7 +470,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       timer = setTimeout(refresh, Math.min(lasted, longestPassMs)).unref();
     };
     for (const [index, { client, state }] of admitted.entries()) {
-      if (index && performance.now() - began > longestPassMs) return pause([...admitted.slice(index).map(next => next.client), ...later]);
+      // Une suite déjà lue part tout de suite : la relire coûterait plus que l’envoyer.
+      if (index && !ahead.has(client) && performance.now() - began > longestPassMs) return pause([...admitted.slice(index).map(next => next.client), ...later]);
       const { revision, writable, scope, contribution } = state;
       const participants = boards.get(state.boardId).size;
       const previous = client.lastNotice;

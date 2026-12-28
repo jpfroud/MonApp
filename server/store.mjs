@@ -3532,7 +3532,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   /** Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge. */
   function forsakeHidden(boardId) {
-    try { transaction(() => hiddenBoards.forsake(boardId)); } catch { /* L’échéance suffit. */ }
+    // La personne a pu se déconnecter : ce ménage n’est pas son geste.
+    try { unasked(() => transaction(() => hiddenBoards.forsake(boardId))); } catch { /* L’échéance suffit. */ }
   }
 
   function archivedBoard(boardId, userId, principal) {

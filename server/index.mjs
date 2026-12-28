@@ -29,7 +29,7 @@ import { organizationVisitorOptionsInput } from './organization-visitor-options.
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
-import { reads, visits } from './asker.mjs';
+import { readAt, reads, visits } from './asker.mjs';
 import { createAuth, passwordRegistrationOpen, publicSessionId, sessionCookieName, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput } from './board-appearance.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -1930,6 +1930,7 @@ export function createCanevifServer({
       const query = notificationQuery(url.searchParams);
       // Lu ici et envoyé aussitôt, droits compris ; quarante relevés demandés ensemble laissent passer le reste entre deux.
       return void await inboxTurn(() => {
+        readAt(podRights?.withdrawn() ?? 0); // Tout se relit ici : un retrait survenu pendant l’attente ne coupe pas la réponse.
         requirePrincipalSession(request, principal);
         const page = store.notifications.list(user.id, query, principal);
         // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
@@ -2818,9 +2819,10 @@ export function createCanevifServer({
         const layout = section === 'area-layouts';
         const input = layout ? areaLayoutInput(body) : gridAreaPlanInput(body);
         requirePrincipalSession(request, principal);
-        const { receipt, commits } = layout ? store.writeAreaLayout(boardId, user.id, input, principal)
-          : store.writeGridAreaPlan(boardId, user.id, input, principal);
-        if (commits.length) live.publishOperations(boardId, commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
+        const { receipt } = await boardRequests.write(boardId, layout ? 'areaLayout' : 'gridAreaPlan', member, [input, principal], result => {
+          if (result.commits.length) live.publishOperations(boardId, result.commits.map(commit => ({ ...commit, op: publicOperation(commit.op) })));
+          return result;
+        });
         return json(response, 200, { receipt });
       }
       case 'connector-steps': {
@@ -3410,7 +3412,7 @@ export function createCanevifServer({
       case 'favorite':
         if (!itemId && (method === 'PUT' || method === 'DELETE')) {
           const principal = organizationMemberPrincipal(request, user, hash);
-          return json(response, 200, { favorite: store.setFavorite(boardId, user.id, method === 'PUT', principal) });
+          return json(response, 200, { favorite: await boardRequests.write(boardId, 'favorite', member, [method === 'PUT', principal]) });
         }
         break;
       case 'scene-placements': {
