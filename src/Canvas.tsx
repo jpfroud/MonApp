@@ -7810,7 +7810,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if ('away' in patch || 'format' in patch || 'conflicted' in patch) requestDraw();
   }
 
-  function applyListChange(result: ReturnType<typeof changeBoardRichTextListWithKey>) {
+  /** `mark` : fin du « - » qui vient de devenir une puce. Le gras choisi avant lui est parti avec lui : il revient à la frappe. */
+  function applyListChange(result: ReturnType<typeof changeBoardRichTextListWithKey>, mark?: number) {
     const active = editing.current;
     if (!result || !active?.rich || active.rich.saving || richComposition.current) return false;
     if (!result.ok) {
@@ -7819,7 +7820,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return false;
     }
     if ('full' in result) current.current.onInteractionError?.(t('La liste est pleine\u00a0: la ligne suivante est hors de la liste.'));
-    return applyRichInputChange(result);
+    const run = mark === undefined ? undefined : active.rich.format?.label.runs?.find(({ start, end }) => start < mark && end >= mark);
+    if (!applyRichInputChange(result)) return false;
+    if (run) {
+      const { start: _start, end: _end, link: _link, ...typing } = run;
+      updateRichEdit({ typing });
+    }
+    return true;
   }
 
   function applyRichInputChange({ value, format, selection }: { value: string; format: BoardLabelTextFormat | null; selection: TextSelection }) {
@@ -11869,15 +11876,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 const lineBreak = input.inputType === 'insertLineBreak' || input.inputType === 'insertParagraph';
                 if ((space || lineBreak) && value === active.value.slice(0, before.start) + (space ? ' ' : '\n') + active.value.slice(before.end)) {
                   const list = changeBoardRichTextListWithKey(active.value, active.rich.format, before, space ? ' ' : 'Enter');
-                  if (list) {
-                    // Le gras choisi avant « - » est parti avec le tiret : il revient à la frappe.
-                    const mark = space ? active.rich.format?.label.runs?.find(run => run.start < before.start && run.end >= before.start) : undefined;
-                    if (applyListChange(list) && mark) {
-                      const { start: _start, end: _end, link: _link, ...typing } = mark;
-                      updateRichEdit({ typing });
-                    }
-                    return;
-                  }
+                  if (list) { applyListChange(list, space ? before.start : undefined); return; }
                 }
               }
               const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
@@ -11966,7 +11965,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ' || key === 'Backspace')) {
               const selection = textSelection(event.currentTarget);
               const result = changeBoardRichTextListWithKey(active.value, active.rich.format, selection, key, shiftKey);
-              if (applyListChange(result)) { event.preventDefault(); return; }
+              if (applyListChange(result, key === ' ' ? selection.start : undefined)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               // Retrait impossible : ni départ vers la barre, ni note suivante. Un nœud garde Tab pour son enfant.
               if (key === 'Tab' && !shiftKey && (result || (!(isMindMapNode(field.object) && current.current.onMindMapBranch)

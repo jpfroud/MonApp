@@ -44,14 +44,14 @@ test('renommer une étiquette que l’autre vient de renommer est refusé, sans 
 test('la recherche filtrée par une étiquette suit son nouveau nom (A48)', async ({ page }) => {
   const { items: [note], at, tags } = await open(page, [{ text: 'Un', x: -200, tags: ['Urgent'] }, { text: 'Deux', x: 0 }]);
   const panel = await openBoardSearch(page);
-  await searchChoice(panel, 'Étiquette', 'Urgent').click();
+  await searchChoice(panel, 'Étiquettes', 'Urgent').click();
   await page.mouse.click(...at(note));
   await button(page, 'Étiquettes du post-it').click();
   await editTag(page, 'Urgent');
   await box(page, 'Nom de l’étiquette').fill('Prioritaire');
   await button(page, 'Enregistrer').click();
   await expect.poll(async () => (await tags()).map(({ label }) => label)).toContain('Prioritaire');
-  await expect(searchChoice(panel, 'Étiquette', 'Prioritaire')).toHaveAttribute('aria-pressed', 'true');
+  await expect(searchChoice(panel, 'Étiquettes', 'Prioritaire')).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.locator('.outline-row')).toHaveCount(1);
 });
 

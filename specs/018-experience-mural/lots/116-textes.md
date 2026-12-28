@@ -17,10 +17,10 @@
 | Collage (A17, A57, A78, A18, A46, A47, A41, A55) | Puces ôtées s’il le faut, texte tel qu’il est écrit, niveaux gardés, signes de code gardés, image posée après la saisie, message en français |
 | Long document (K2) | Au-delà de cent paragraphes ou d’un paragraphe trop long, il se colle en plusieurs textes d’environ 1 500 caractères, annulés d’un coup ; la fenêtre dit combien |
 | « Ranger en grille » mélange une rangée posée à la main (A19, K54) | Même ordre de lecture que les zones |
-| Couleur et forme d’un post-it voisin (K60) | Reprises jusqu’à une note et demie de distance |
+| Couleur et forme d’un post-it voisin (K60) | Reprises jusqu’à une note et demie de distance ; une note presque touchée seulement, d’une zone à l’autre |
 | Recherche (A35, A21, A22), nom de modèle (A39), clavier russe (A36) | Corrigés |
 
-Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous rouges sur `7b15e13`. **Sans essai propre** : A27, A31, A48, A21, A39, A55, l’écran d’A11, et le texte rendu quand la portée change pendant l’enregistrement d’un post-it quitté par Tab.
+Essais : `writing-and-tags` (produit et navigateur), `writing-together`, `typing-together:347`, et pour le complément `external-board-paste`, `arrange`, `sticky-proximity` et `visitor-text`. Ceux des lignes ci-dessus échouent sur la branche sans le lot. Le premier correctif d’A31 ne marchait pas : son essai l’a montré, il est refait.
 
 ## Non reproduits, ou déjà corrigés
 
@@ -35,14 +35,16 @@ Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous r
 - **`__mot__`** : un seul mot en minuscules ASCII garde ses signes ; `__Deux mots__` devient gras.
 - **Clic pendant l’attente** : il finit le texte, et ne fait que cela.
 - **Quatre niveaux de liste** : toujours refusés, avec le message exact ; une liste décalée d’un bloc est acceptée.
-- **Essais modifiés** : liste décalée, puce au milieu d’un mot, bandeau d’étiquettes et couleur d’une étiquette connue décrivaient l’ancien comportement.
+- **Essais modifiés** : liste décalée, puce au milieu d’un mot, bandeau d’étiquettes et couleur d’une étiquette connue, rayon du voisin et rangement en grille d’objets inégaux décrivaient l’ancien comportement.
 
 ## Contrôles
 
-- Relecture indépendante : un important et huit mineurs, tous corrigés ; ces dernières corrections n’ont pas été relues.
+- Relecture indépendante : un important et huit mineurs, tous corrigés.
+- Seconde relecture, limitée à K2, K54 et K60 : un bloquant ancien (un visiteur ne pouvait pas coller un texte avec un lien), cinq importants et trois mineurs. Tous corrigés sauf un mineur : dans un long document réparti, un titre garde son gras mais pas sa taille. Ces dernières corrections n’ont pas été relues.
 - `writing-together` : neuf sur neuf sous les trois moteurs, après ces corrections.
 - Après fusion de la branche : 19 fichiers de parcours sous Chromium (204 verts, un essai de l’ancien comportement, adapté) ; 134 fichiers produit, un échec corrigé (`template-reading`), puis les fichiers touchés rejoués, verts.
-- `canvas-sticky-text-scale:57`, WebKit : un échec dans une passe chargée, quatre reprises vertes seul. Cause non établie.
+- `canvas-sticky-text-scale:57`, WebKit : un échec dans une passe chargée ; ensuite vingt sur vingt avec le lot, vingt sur vingt sur `6251081a`. Cause non établie.
+- Huit étiquettes longues sur des post-it de 72 à 180 unités, à 1440 et 390 px, avant et après : même taille et même place du texte, première étiquette raccourcie puis « +7 », comme avant.
 - Post-it, étiquettes et formes regardés à 1440 et 390 px. Ce regard a trouvé un « « » resté seul en fin de ligne ; corrigé, avec son essai.
 
 ## Reprise
