@@ -407,7 +407,6 @@
   "Le déplacement est indisponible pendant la synchronisation.": "Moving isn’t available while the board is syncing.",
   "Le fichier n’est pas un document JSON valide.": "The file isn’t a valid JSON document.",
   "Le gestionnaire de couverture n’a pas pu être chargé.": "The cover manager couldn’t be loaded.",
-  "Le masquer suspend aussi le chat du curseur": "Hiding it also pauses cursor chat",
   "Le nouveau salon du tableau n’a pas pu être confirmé.": "The board’s new room couldn’t be confirmed.",
   "Le parcours partagé n’a pas pu être chargé.": "The shared path couldn’t be loaded.",
   "Le prototype n’a pas pu être chargé.": "The prototype couldn’t be loaded.",
@@ -866,5 +865,8 @@
   "écran ordinateur navigateur desktop client": "screen computer browser desktop client",
   "équilibreur load balancer": "balancer load balancing",
   "équipe utilisateurs users": "team users",
-  "événement notification event publish": "event notification publish"
+  "événement notification event publish": "event notification publish",
+  "Les réactions sont suspendues pendant le mode privé.": "Reactions are paused during private mode.",
+  "Le masquer suspend aussi le chat du curseur. Le pointeur laser reste visible de tous.": "Hiding it also pauses cursor chat. Everyone still sees the laser pointer.",
+  "Les éditeurs peuvent inviter<small>Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.</small>": "Editors can invite people<small>With no more access than their own. Otherwise, only the owner invites, and their pending links stop working.</small>"
 }

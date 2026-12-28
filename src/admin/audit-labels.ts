@@ -32,6 +32,7 @@ export const auditLabels: Record<string, string> = {
   'organization.visitor_duration.changed': t('Durée maximale des liens visiteurs modifiée'),
   'organization.ai_policy.changed': t('Réglage de l’IA modifié'),
   'organization.file_policy.changed': t('Fichiers ouverts aux invités modifiés'),
+  'organization.member_rules.changed': t('Droits des membres modifiés'),
   'organization.color_palette.changed': t('Couleurs de l’espace modifiées'),
   'board.activity_audience.issued': t('Invitation à une activité ouverte'),
   'board.activity_audience.advanced': t('Invitation passée à l’activité suivante'),

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { visitorAnimals, visitorName, visitorThemes } from '../../server/visitor-identity.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const original = { version: 0, avatars: 'animals', linkContent: true };
+const original = { version: 0, avatars: 'animals', linkContent: true, editorsInvite: true };
 
 test('the owner changes the shared settings, and only pages that know them hear about it', async t => {
   const db = await temporaryDatabase();
@@ -51,12 +51,12 @@ test('the owner changes the shared settings, and only pages that know them hear 
   for (const wrong of [{}, { avatars: 'robots' }, { avatars: '__proto__' }, { linkContent: 'non' }, { avatars: 'music', other: 1 }, { avatars: 'music', expectedVersion: -1 }]) {
     assert.equal((await save(owner, wrong)).status, 400, JSON.stringify(wrong));
   }
-  const saved = { version: 1, avatars: 'music', linkContent: true };
+  const saved = { version: 1, avatars: 'music', linkContent: true, editorsInvite: true };
   assert.deepEqual((await save(owner, { avatars: 'music' })).data.settings, saved);
   assert.deepEqual(await colleague.connection.next(item => item.type === 'board-settings'), { type: 'board-settings', settings: saved });
   assert.equal((await save(owner, { linkContent: false })).data.code, 'board_settings_changed');
   assert.deepEqual((await save(owner, { avatars: 'music', expectedVersion: 1 })).data.settings, saved, 'le même choix ne compte pas comme un changement');
-  const final = { version: 2, avatars: 'music', linkContent: false };
+  const final = { version: 2, avatars: 'music', linkContent: false, editorsInvite: true };
   assert.deepEqual((await save(owner, { linkContent: false, expectedVersion: 1 })).data.settings, final);
 
   // La ligne masquée ne se lit pas comme un objet, et survit à un redémarrage.

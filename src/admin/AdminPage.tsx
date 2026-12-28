@@ -16,6 +16,7 @@ import AdminOverview, { type Overview } from './AdminOverview';
 import AuditLog from './AuditLog';
 import AiPolicy from './AiPolicy';
 import GuestFiles from './GuestFiles';
+import MemberRules from './MemberRules';
 import { accountRequest, useRead } from './shared';
 import SpaceOpening from './SpaceOpening';
 import SpaceColorSettings from './SpaceColorSettings';
@@ -73,6 +74,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       <OrganizationSsoPreflight path={`${path}/sso/preflight`} request={request} onVerifyIdentity={onVerifyIdentity}/>
     </Kept>
     <Kept open={section === 'partage'}>
+      <MemberRules path={`${path}/member-rules`} accountId={accountId} open={section === 'partage'}/>
       {organization.administrators && <GuestFiles path={`${path}/file-policy`} accountId={accountId} open={section === 'partage'}/>}
       {organization.role !== 'owner' && <p className="field-hint">{t('Seul le propriétaire de l’espace modifie les réglages suivants.')}</p>}
       <fieldset className="admin-reserved" disabled={organization.role !== 'owner'}>

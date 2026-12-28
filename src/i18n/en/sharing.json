@@ -417,5 +417,6 @@
   "« {wrong} » n’est ni une personne proposée, ni une adresse e-mail complète.": "“{wrong}” is neither a suggested person nor a complete email address.",
   "Écrire": "Write",
   "à {email}": "to {email}",
-  "« {role} », {until}": "“{role}”, {until}"
+  "« {role} », {until}": "“{role}”, {until}",
+  "Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.": "You can give no more access than your own. After that, only the owner can change someone’s access."
 }

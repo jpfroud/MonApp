@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from '../model';
 import { Dialog } from '../ui';
-import { administers, proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
+import { createsRooms, proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
 import { createBoardFromTemplate, templateMessage, type BoardTemplate } from '../templates/template-data';
 import TemplatesWindow from '../templates/TemplatesWindow';
 import { organizationsPath, request as workspaceRequest, useWorkspaces } from './workspace-api';
@@ -153,7 +153,7 @@ function useCreation(close: () => void) {
   return { busy, error, run };
 }
 
-/** Un salon a besoin d’un espace de travail : sans aucun à soi, la même fenêtre demande son nom et crée les deux. */
+/** Un salon a besoin d’un espace de travail : la même fenêtre n’en crée un que pour qui n’est membre d’aucun. */
 export function CreateRoomDialog({ accountId, userName, organizations, organizationId, restoreFocus, close, spaceCreated, created }: {
   accountId: string; userName: string; organizations: readonly Organization[]; organizationId: string; restoreFocus?: HTMLElement | null; close: () => void;
   /** L’espace existe dès cet instant, même si le salon échoue ensuite. */ spaceCreated: (organization: Organization) => void; created: (room: RoomRecord) => void;
@@ -163,10 +163,12 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
   const opened = useRef<Organization | undefined>(undefined);
   const name = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useCreation(close);
-  const owned = organizations.filter(administers);
+  const owned = organizations.filter(createsRooms);
+  const reserved = !owned.length && organizations.some(({ role }) => role !== 'guest');
   const [chosen, setChosen] = useState(owned.some(item => item.id === organizationId) ? organizationId : owned[0]?.id ?? '');
   return <Dialog title={t('Nouveau salon')} icon="lock" initialFocus={name} restoreFocus={restoreFocus} onClose={close}>
-    <form className="stack-form" onSubmit={event => {
+    {reserved ? <><p>{t('Votre espace de travail réserve la création de salons aux personnes qui l’administrent. Demandez-leur ce salon.')}</p>
+      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={close}>{t('Fermer')}</button></div></> : <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       const title = name.current?.value.trim();
       const spaceName = space.current?.value.trim();
@@ -185,12 +187,12 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
         {owned.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         : <label>{t('Nom de l’espace de travail')}<input ref={space} required maxLength={120} defaultValue={proposedSpaceName(userName)} readOnly={busy || Boolean(opened.current)}
           autoComplete="off"/></label>}
-      <p className="field-hint">{t('Un salon est privé : seules les personnes que vous y ajoutez voient ses tableaux.')}
+      <p className="field-hint">{t('Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous pourrez y écrire.')}
         {!chosen && t(' Il se range dans un espace de travail, créé en même temps.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={busy}>{busy ? t('Création…') : t('Créer le salon')}</button></div>
-    </form>
+    </form>}
   </Dialog>;
 }
 

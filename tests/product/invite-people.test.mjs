@@ -62,7 +62,11 @@ for (const secure of [true, false]) test(`the owner adds a workspace member by n
   assert.equal((await ok(zoe, `/api/boards/${board.id}?metadata=1`)).board.role, 'editor', 'inviter de nouveau ne baisse aucun droit');
 
   for (const response of [await search(zoe, 'luc'), await add(zoe, luc.id), await call(zoe, at(board, 'invite')), await call(zoe, at(board, 'invite'), 'POST', { role: 'viewer' })]) {
-    assert.equal(response.status, 403, 'un éditeur n’invite pas');
+    assert.notEqual(response.status, 403, 'un éditeur invite, depuis le 28 décembre 2026');
+  }
+  await ok(owner, at(board, 'share'), 'PATCH', { userId: zoe.id, role: 'commenter', expectedRole: 'editor' });
+  for (const response of [await search(zoe, 'luc'), await add(zoe, luc.id), await call(zoe, at(board, 'invite')), await call(zoe, at(board, 'invite'), 'POST', { role: 'viewer' })]) {
+    assert.equal(response.status, 403, 'un commentateur n’invite pas');
   }
   if (secure) assert.equal((await call(owner, at(board, 'share'), 'POST', { email: luc.email, role: 'viewer' })).data.code, 'invite_required');
 });

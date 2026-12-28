@@ -30,7 +30,7 @@ export type GeneralSettings = {
   sound?: { read: (signal: AbortSignal) => Promise<TimerSound>; save: (sound: TimerSound) => Promise<void> };
   shared?: { value: SharedSettings; save: (patch: Partial<Omit<SharedSettings, 'version'>>, expectedVersion: number) => Promise<void> };
 };
-type Draft = { name?: string; background?: BoardBackground; bounded?: boolean; width?: string; height?: string; sound?: TimerSound; avatars?: VisitorTheme; linkContent?: boolean };
+type Draft = { name?: string; background?: BoardBackground; bounded?: boolean; width?: string; height?: string; sound?: TimerSound; avatars?: VisitorTheme; linkContent?: boolean; editorsInvite?: boolean };
 
 /** Une seule fenêtre : les réglages communs, enregistrés ensemble, puis les commandes moins courantes, rangées par famille. */
 export default function BoardSettings({ general, groups, section, showSection, restoreFocus, close }: {
@@ -62,7 +62,7 @@ export default function BoardSettings({ general, groups, section, showSection, r
 
   const edit = (patch: Draft) => {
     if ('bounded' in patch) seen.current.bounds ??= bounds?.state.version;
-    if ('avatars' in patch || 'linkContent' in patch) seen.current.shared ??= shared?.value.version;
+    if ('avatars' in patch || 'linkContent' in patch || 'editorsInvite' in patch) seen.current.shared ??= shared?.value.version;
     setDraft(current => ({ ...current, ...patch })); setError('');
   };
   const nameValue = draft.name ?? name?.value ?? '';
@@ -79,6 +79,7 @@ export default function BoardSettings({ general, groups, section, showSection, r
   const soundValue = draft.sound ?? commonSound;
   const avatars = draft.avatars ?? shared?.value.avatars;
   const linkContent = draft.linkContent ?? shared?.value.linkContent;
+  const editorsInvite = draft.editorsInvite ?? shared?.value.editorsInvite;
 
   const changes: (() => Promise<void>)[] = [];
   if (name && nameValue.trim() !== name.value) changes.push(() => name.save(nameValue.trim()));
@@ -86,7 +87,8 @@ export default function BoardSettings({ general, groups, section, showSection, r
   if (bounds && resized) changes.push(() => bounds.save(bounded ? frame : null, seen.current.bounds ?? bounds.state.version));
   if (sound && soundValue && commonSound && soundValue !== commonSound) changes.push(async () => { await sound.save(soundValue); setCommonSound(soundValue); });
   if (shared && avatars && linkContent !== undefined) {
-    const patch = { ...(avatars !== shared.value.avatars && { avatars }), ...(linkContent !== shared.value.linkContent && { linkContent }) };
+    const patch = { ...(avatars !== shared.value.avatars && { avatars }), ...(linkContent !== shared.value.linkContent && { linkContent }),
+      ...(editorsInvite !== shared.value.editorsInvite && { editorsInvite }) };
     if (Object.keys(patch).length) changes.push(() => shared.save(patch, seen.current.shared ?? shared.value.version));
   }
   const ready = changes.length > 0 && sized && (!name || Boolean(nameValue.trim()));
@@ -158,6 +160,8 @@ export default function BoardSettings({ general, groups, section, showSection, r
             </fieldset>}
             {shared && <label className="board-settings__check"><input type="checkbox" checked={linkContent} disabled={busy} onChange={event => edit({ linkContent: event.target.checked })}/>
               <span>{rich('Transformer les liens collés en contenu<small>Une adresse collée devient une carte. Sinon, elle reste un texte.</small>', { small: text => <small>{text}</small> })}</span></label>}
+            {shared && editorsInvite !== undefined && <label className="board-settings__check"><input type="checkbox" checked={editorsInvite} disabled={busy} onChange={event => edit({ editorsInvite: event.target.checked })}/>
+              <span>{rich('Les éditeurs peuvent inviter<small>Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.</small>', { small: text => <small>{text}</small> })}</span></label>}
           </form>}
       </div>
       {!group && <div className="board-settings__footer">{error && <p className="form-error" role="alert">{error}</p>}

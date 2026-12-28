@@ -36,7 +36,7 @@ export const eventTypes = new Set([
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed', 'organization.visitor_sso.allowed', 'organization.visitor_sso.closed',
-  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
+  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.member_rules.changed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
@@ -75,6 +75,7 @@ const countedPerDayTogether = 2_000;
 const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
+const roomsPerDay = 5;
 /** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
 const roomTextEvents = ['space.renamed', 'space.described'];
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type) && !roomTextEvents.includes(type));
@@ -228,6 +229,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
       WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')}) AND a.subject_id IS NOT a.actor_id`,
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
+    recentRooms: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND actor_id = ? AND type = 'space.created' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
@@ -337,6 +339,12 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       if (statement.recentDepartures.get(organizationId, userId, since).count >= departuresPerDay) {
         throw new RequestError(429, 'organization_return_limited', 'Vous avez quitté cet espace plusieurs fois aujourd’hui. Réessayez demain avec le même lien.');
+      }
+    },
+    /** Un membre sans responsabilité ne remplit pas à lui seul les salons de l’espace. */
+    admitRoom(organizationId, userId) {
+      if (statement.recentRooms.get(organizationId, userId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count >= roomsPerDay) {
+        throw new RequestError(429, 'room_creation_limited', 'Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.');
       }
     },
     /** Entrées libres du dernier jour, tous comptes confondus. */

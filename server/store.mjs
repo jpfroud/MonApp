@@ -24,6 +24,8 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   from './visitor-note-operations.mjs';
 import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
+import { createOrganizationMemberRules, organizationMemberRulesSchema } from './organization-member-rules.mjs';
+import { createBoardInviters, signedInvite } from './board-inviters.mjs';
 import { createBoardAi } from './ai/board-ai.mjs';
 import { planNoteThemeClusters } from './note-theme-cluster-layout.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
@@ -602,6 +604,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   });
   db.exec(boardInviteSchema);
   db.exec(liveWorkshopsSchema);
+  db.exec(organizationMemberRulesSchema);
 }
 
 /** Le schéma que déclare le produit, dans une base jetable : scripts/postgres-schema.mjs en tire les étapes figées. */
@@ -3209,6 +3212,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardTags = createBoardTags(db, boardId => privateWorkshop.isActive(boardId));
   const boardSettings = createBoardSettings(db, { transaction, requireWriteBoard: requireWriteBoardWithSso });
+  const boardInviters = createBoardInviters(db, {
+    requireBoard: requireBoardWithSso, access, accountActive, roleLevels: () => roleLevels,
+    isGuest: (boardId, userId) => organizations.isBoardGuest(boardId, userId),
+    boardAllows: boardId => boardSettings.read(boardId).editorsInvite,
+    spaceAllows: boardId => {
+      const scope = organizations.boardScope(boardId);
+      return !scope || organizationMemberRules.current(scope.organization_id).editorsInvite;
+    },
+  });
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const stickyUnlockAll = createStickyUnlockAll(db, {
     canvasBounds: boardCanvasBounds.read, linkedCopies: boardId => boardSyncedCopies.links(boardId),
@@ -3771,9 +3783,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
-  const inviteCount = db.prepare(`SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
-  const findInvite = db.prepare(`SELECT i.board_id, i.role, b.owner_id, b.name FROM board_invites i
-    JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
   const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
   const revokeBoardReadGrants = db.prepare('DELETE FROM board_read_grants WHERE board_id = ?');
@@ -3795,7 +3804,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister: createJoinRegister(db, () => spaceOpeningsInstalled),
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended, memberRules: organizationId => organizationMemberRules.current(organizationId), joinRegister: createJoinRegister(db, () => spaceOpeningsInstalled),
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
     mayCreateSpace: userId => applicationRules.allowsSpaceCreation(userId),
   });
@@ -4266,6 +4275,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const organizationFilePolicy = createOrganizationFilePolicy(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
+  });
+  const organizationMemberRules = createOrganizationMemberRules(db, {
+    transaction, requireMembership: organizations.requireMembership, requireCurrentSession, recordEvent: organizationAudit.record,
   });
   const organizationColorPalette = createOrganizationColorPalette(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
@@ -6792,6 +6804,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return {
       board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(metadataOnly && lastEditorOf(board)), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
+      // Quel que soit le rôle du moment : promu éditeur en direct, on n’a rien à relire. Le réglage du tableau arrive avec les autres.
+      ...(boardInviters.spaceAllows(boardId, userId) && { editorsInvite: true, ...(metadataOnly && { boardSettings: boardSettings.read(boardId) }) }),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       ...(visitorRefusals && { visitorRefusals: { ...visitorRefusals, ...(board.organization_id && organizations.roleOf(board.organization_id, userId) === 'owner' && { manages: true }) } }),
       visitorNoteComments: true,
@@ -7352,6 +7366,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizationVisitorPolicy,
     organizationColorPalette,
     organizationFilePolicy,
+    organizationMemberRules,
     commitActivityRequests,
     attachments: {
       list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,
@@ -7387,8 +7402,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     generalAccess,
     unprovenAddresses: createUnprovenAddresses(db),
     accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
+    boardInviters,
     boardInvitees: createBoardInvitees(db, {
-      requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
+      inviters: boardInviters, boardScope: boardId => organizations.boardScope(boardId),
       canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
     }),
     boardPeople: createBoardPeople(db, {
@@ -7396,7 +7412,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       accountActive: memberId => Boolean(accountActive(memberId)), transaction, boardsOf,
     }),
     boardSharing: createBoardSharing(db, {
-      requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
+      requireBoard: requireBoardWithSso, inviters: boardInviters, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
       restrictGeneralAccess: generalAccess.restrict,
     }),
     versionManagement: createVersionManagement(db, {
@@ -8651,29 +8667,32 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     grant(boardId, userId, email, role, principal) {
       return transaction(() => {
-        requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);
+        const { role: ownRole } = boardInviters.require(boardId, userId, principal, role);
         const member = statement.userByEmail.get(email);
         if (!member || !organizations.canJoinBoard(boardId, member.id)) {
           throw new RequestError(404, 'user_not_found', 'Aucun compte accessible ne correspond à cette adresse.');
         }
-        if (member.id === userId) throw forbidden();
+        // Un éditeur fait entrer quelqu’un ; changer un droit déjà donné revient au propriétaire.
+        if (member.id === userId || ownRole !== 'owner' && access(boardId, member.id)) throw forbidden();
         updateMembership(boardId, member.id, role, { auditActorId: userId });
-        return members(boardId, userId, 'owner');
+        return members(boardId, userId, ownRole);
       });
     },
     createInvite(boardId, userId, role, tokenHash, expiresAt, principal) {
       return transaction(() => {
-        requireBoardWithSso(boardId, userId, (value) => value === 'owner', principal);
+        const byOwner = boardInviters.require(boardId, userId, principal, role).role === 'owner';
         clearInvites.run(Date.now());
-        if (inviteCount.get(boardId).count >= 50) throw new RequestError(409, 'invite_limit', 'Ce tableau a déjà 50 invitations actives.');
-        insertInvite.run(tokenHash, boardId, role, expiresAt);
+        boardInviters.requireRoom(boardId, byOwner);
+        const stored = byOwner ? tokenHash : signedInvite(tokenHash, userId);
+        insertInvite.run(stored, boardId, role, expiresAt);
         recordBoardEvent(boardId, 'board.invite.created', userId, { role });
+        return stored;
       });
     },
     /** Ce que l’invitation ouvrirait à ce compte, sans rien accepter ni consommer. Le jeton prouve déjà que l’on a reçu le lien. */
     previewInvite(tokenHash, userId, principal) {
       return transaction(() => {
-        const invite = findInvite.get(tokenHash, Date.now());
+        const invite = boardInviters.find(tokenHash, Date.now());
         if (!invite || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
           throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
         }
@@ -8688,7 +8707,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {
-        const invite = findInvite.get(tokenHash, Date.now());
+        const invite = boardInviters.find(tokenHash, Date.now());
         if (!invite || !organizations.canJoinBoard(invite.board_id, userId) || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
           throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
         }
@@ -8702,7 +8721,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
           updateMembership(invite.board_id, userId, invite.role);
         }
-        useInvite.run(tokenHash);
+        useInvite.run(invite.token_hash);
         if (!member) noticeArrival(invite.board_id, 'invitation-used', userId);
         const updated = access(invite.board_id, userId);
         recordBoardEvent(invite.board_id, 'board.invite.redeemed', userId, {
@@ -9583,6 +9602,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         else commentFollows.notifyRoot(boardId, userId, recipients);
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
+        if (!parent) commentFollows.followOwn(boardId, id, userId);
         librarySearch.setComment(boardId, id, text);
         notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
         return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };

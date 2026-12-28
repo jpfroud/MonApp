@@ -1,0 +1,2 @@
+-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.
+CREATE TABLE organization_member_rules (organization_id text PRIMARY KEY NOT NULL, revision bigint NOT NULL CHECK ((revision BETWEEN 1 AND 9007199254740991)), editors_invite bigint NOT NULL CHECK ((editors_invite IN (0, 1))), members_create_rooms bigint NOT NULL CHECK ((members_create_rooms IN (0, 1))), changed_by text NOT NULL, changed_at bigint NOT NULL CHECK ((changed_at >= 0)));

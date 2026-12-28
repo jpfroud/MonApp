@@ -2,27 +2,29 @@ import { identifier, invalid, requireRecord, RequestError } from './validation.m
 import { visitorThemes } from './visitor-identity.mjs';
 
 /**
- * Réglages communs d’un tableau : `{ version, avatars, linkContent }`.
- * `avatars` : thème des avatars de visiteurs ; `linkContent` : une adresse collée devient une carte.
+ * Réglages communs d’un tableau : `{ version, avatars, linkContent, editorsInvite }`.
+ * `avatars` : thème des avatars de visiteurs ; `linkContent` : une adresse collée devient une carte ; `editorsInvite` : un éditeur peut inviter.
  *
  * Le schéma SQLite est figé : ils occupent une ligne masquée de `board_objects`, comme les étiquettes (`board-tags.mjs`).
  * Une version plus ancienne garde la ligne sans la voir, et montre les réglages d’origine.
  */
 export const boardSettingsRow = ':settings';
-const defaults = { avatars: 'animals', linkContent: true };
+const defaults = { avatars: 'animals', linkContent: true, editorsInvite: true };
+const switches = ['linkContent', 'editorsInvite'];
 const isTheme = value => typeof value === 'string' && Object.hasOwn(visitorThemes, value);
 
 export function isBoardSettings(value) {
   return Boolean(value && typeof value === 'object' && Number.isSafeInteger(value.version) && value.version >= 0
-    && isTheme(value.avatars) && typeof value.linkContent === 'boolean');
+    && isTheme(value.avatars) && typeof value.linkContent === 'boolean'
+    && (value.editorsInvite === undefined || typeof value.editorsInvite === 'boolean')); // Absent d’un serveur plus ancien.
 }
 
 export function boardSettingsInput(value) {
   const { expectedVersion, draftScope, ...settings } = requireRecord(value);
   const fields = Object.keys(settings);
-  if (!fields.length || fields.some(field => field !== 'avatars' && field !== 'linkContent') || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0
+  if (!fields.length || fields.some(field => field !== 'avatars' && !switches.includes(field)) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0
     || settings.avatars !== undefined && !isTheme(settings.avatars)
-    || settings.linkContent !== undefined && typeof settings.linkContent !== 'boolean') throw invalid('Les réglages du tableau sont invalides.');
+    || switches.some(field => settings[field] !== undefined && typeof settings[field] !== 'boolean')) throw invalid('Les réglages du tableau sont invalides.');
   return { settings, expectedVersion, draftScope: identifier(draftScope) };
 }
 
@@ -38,7 +40,7 @@ export function createBoardSettings(db, { transaction, requireWriteBoard }) {
 
   function visible(stored) {
     // Un thème ajouté par une version plus récente se lit ici comme le thème d’origine.
-    return { version: stored?.version ?? 0, avatars: isTheme(stored?.avatars) ? stored.avatars : defaults.avatars, linkContent: stored?.linkContent ?? defaults.linkContent };
+    return { version: stored?.version ?? 0, avatars: isTheme(stored?.avatars) ? stored.avatars : defaults.avatars, linkContent: stored?.linkContent ?? defaults.linkContent, editorsInvite: stored?.editorsInvite ?? defaults.editorsInvite };
   }
 
   const read = boardId => visible(stored(boardId));

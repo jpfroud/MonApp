@@ -1,0 +1,5 @@
+{
+ "statements": [
+  "CREATE TABLE organization_member_rules (\n    organization_id TEXT PRIMARY KEY NOT NULL,\n    revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),\n    editors_invite INTEGER NOT NULL CHECK (editors_invite IN (0, 1)),\n    members_create_rooms INTEGER NOT NULL CHECK (members_create_rooms IN (0, 1)),\n    changed_by TEXT NOT NULL,\n    changed_at INTEGER NOT NULL CHECK (changed_at >= 0)\n  ) STRICT, WITHOUT ROWID"
+ ]
+}

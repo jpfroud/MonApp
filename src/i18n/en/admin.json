@@ -1162,5 +1162,12 @@
   "État": "Status",
   "État de la connexion et de l’annuaire": "Sign-in and directory status",
   "État de l’analyse": "Scan status",
-  "Post-it ⟦plusieurs⟧": "Sticky notes"
+  "Post-it ⟦plusieurs⟧": "Sticky notes",
+  "Droits des membres modifiés": "Member permissions changed",
+  "Ce que les membres peuvent faire": "What members can do",
+  "Créer des salons": "Create rooms",
+  "Sinon, seules les personnes qui administrent l’espace en créent.": "Otherwise, only workspace administrators create them.",
+  "Inviter sur les tableaux qu’ils modifient": "Invite people to boards they edit",
+  "Au plus avec leur propre droit. Sinon, seul le propriétaire du tableau invite.": "With no more access than their own. Otherwise, only the board owner invites.",
+  "Les invités de l’espace ne peuvent faire ni l’un ni l’autre.": "Workspace guests can do neither."
 }

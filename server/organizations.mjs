@@ -81,7 +81,7 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, memberRules, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -404,7 +404,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return { changed: true, ...refreshMember(statement.organizationBoards.all(userId, organizationId), userId, { onlyEffectiveChanges: true }) };
     },
     list(userId, principal) {
-      return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');
+      return transaction(() => listOrganizations(userId, principal).map(organization => ({ ...organizationSummary(organization),
+        ...(organization.role !== 'guest' && (administers(organization.role) || memberRules(organization.id).membersCreateRooms) && { createsRooms: true }) })), 'DEFERRED');
     },
     /** Dans une transaction déjà ouverte : ses espaces, avec son rôle dans chacun. */
     visibleTo: listOrganizations,
@@ -581,14 +582,24 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     createSpace(organizationId, userId, name, principal) {
       return transaction(() => {
-        requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const { role } = requireOrganizationWithSso(organizationId, userId, principal);
+        refuseGuest(role);
+        if (!administers(role)) {
+          if (!memberRules(organizationId).membersCreateRooms) {
+            throw new RequestError(403, 'room_creation_reserved', 'Cet espace réserve la création de salons aux personnes qui l’administrent.');
+          }
+          audit.admitRoom(organizationId, userId);
+        }
         if (statement.spaceCount.get(organizationId).count >= spaceLimit) {
           throw limited('Cette organisation a atteint sa limite de salons.');
         }
         const id = randomUUID();
         statement.createSpace.run(id, organizationId, name);
         audit.record(organizationId, { type: 'space.created', actorId: userId, spaceId: id });
-        return { id, organizationId, name, role: null };
+        // Le salon est vide : y écrire n’ouvre aucun tableau existant.
+        statement.setSpaceMember.run(organizationId, id, userId, 'editor');
+        audit.record(organizationId, { type: 'space.member.role_changed', actorId: userId, subjectId: userId, spaceId: id, role: 'editor' });
+        return { id, organizationId, name, role: 'editor' };
       });
     },
     spaceMembers(spaceId, userId, principal) {

@@ -989,6 +989,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
     const reaction = liveReactionInput(input);
     const { room, session: { user } } = client;
+    // Elle porte un nom : un applaudissement au moment d’écrire désignerait son auteur.
+    if (room.privateRoundActive) throw new RequestError(403, 'reactions_paused', 'Les réactions sont suspendues pendant le mode privé.');
     const pace = paceReaction(room.reactionTimes.get(user.id), reaction.kind, time);
     if (!pace) {
       throw new RequestError(429, 'reaction_rate_limited', 'Patientez avant de réagir de nouveau.');
@@ -1700,6 +1702,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (room.cursorChat.idle) room.cursorChat = undefined;
         if (frame) broadcast(room, frame, true);
       }
+      if (room.privateRoundActive) room.reactions.clear();
       if (room.reactions.size) {
         const reactions = Array.from(room.reactions.values());
         room.reactions.clear();

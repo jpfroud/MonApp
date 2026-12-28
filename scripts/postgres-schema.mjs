@@ -15,6 +15,7 @@ import { facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { facilitatorLockClaimSchema } from '../server/facilitator-locks.mjs';
 import { objectHoldGuard } from '../server/object-holds.mjs';
 import { liveWorkshopsSchema } from '../server/live-workshops.mjs';
+import { organizationMemberRulesSchema } from '../server/organization-member-rules.mjs';
 import { organizationSsoPolicySchema } from '../server/organization-sso-policy.mjs';
 import { visitorOptionsSchema } from '../server/organization-visitor-options-schema.mjs';
 import { schemaOf } from '../server/postgres/frozen.mjs';
@@ -42,6 +43,7 @@ const evolutions = {
   '0004-ateliers': { sql: liveWorkshopsSchema },
   '0005-places': { service: readFileSync(new URL('../server/postgres/seats.sql', import.meta.url), 'utf8') },
   '0006-historique-visiteurs': { sql: visitorHistoryAuthorIndexes },
+  '0007-regles-des-membres': { sql: organizationMemberRulesSchema },
 };
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,

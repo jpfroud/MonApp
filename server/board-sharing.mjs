@@ -5,11 +5,9 @@ import { RequestError } from './validation.mjs';
 const isOwner = role => role === 'owner';
 
 /** Ce que le propriétaire change aux accès déjà donnés : le droit d’une personne présente, ou une invitation qui n’a pas servi. */
-export function createBoardSharing(db, { requireBoard, members, canJoinBoard, updateMembership, transaction, recordEvent, restrictGeneralAccess }) {
+export function createBoardSharing(db, { requireBoard, inviters, members, canJoinBoard, updateMembership, transaction, recordEvent, restrictGeneralAccess }) {
   const expire = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const cancelOne = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND token_hash = ?');
-  const cancelAll = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
-
   const inviteHashes = db.prepare(`SELECT token_hash FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
 
   return {
@@ -30,12 +28,16 @@ export function createBoardSharing(db, { requireBoard, members, canJoinBoard, up
     /** Annule une invitation, ou toutes celles du tableau. Rend leur nombre : 0 si elles ont servi ou expiré. */
     cancelInvites(boardId, userId, { tokenHash, id } = {}, principal) {
       return transaction(() => {
-        requireBoard(boardId, userId, isOwner, principal);
+        // Annuler ses propres liens reste possible quand inviter ne l’est plus.
+        const board = requireBoard(boardId, userId, role => role === 'owner' || role === 'editor', principal);
         expire.run(Date.now());
-        const target = id === undefined ? tokenHash : inviteHashes.all(boardId).find(row => invitationId(row.token_hash) === id)?.token_hash ?? '';
-        const { changes } = target === undefined ? cancelAll.run(boardId) : cancelOne.run(boardId, target);
-        for (let index = 0; index < changes; index++) recordEvent(boardId, 'board.invite.cancelled', userId);
-        return Number(changes);
+        const targets = inviteHashes.all(boardId).map(row => row.token_hash).filter(stored => inviters.concerns(board, userId, stored)
+          && (id !== undefined ? invitationId(stored) === id : tokenHash === undefined || stored.slice(0, 64) === tokenHash));
+        for (const stored of targets) {
+          cancelOne.run(boardId, stored);
+          recordEvent(boardId, 'board.invite.cancelled', userId);
+        }
+        return targets.length;
       });
     },
   };

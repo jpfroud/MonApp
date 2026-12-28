@@ -20,6 +20,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { organizationMemberRulesInput } from './organization-member-rules.mjs';
 import { httpsConfig, prepareHttps } from './https.mjs';
 import { createAssistant } from './ai/assistant.mjs';
 import { features as aiFeatures } from './ai/features.mjs';
@@ -1444,7 +1445,7 @@ export function createCanevifServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|member-rules|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1583,6 +1584,14 @@ export function createCanevifServer({
         for (const boardId of boardIds) live.broadcast(boardId, { type: 'attachments-changed' });
         if (boardIds.length) podEcho.space(organizationId, 'files');
         return json(response, 200, { policy });
+      }
+      if (section === 'member-rules') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { rules: store.organizationMemberRules.read(organizationId, principal) });
+        const input = organizationMemberRulesInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { rules: store.organizationMemberRules.change(organizationId, principal, input) });
       }
       if (section === 'color-palette') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -2546,8 +2555,8 @@ export function createCanevifServer({
           if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
           const token = randomBytes(32).toString('hex');
           const expiry = Date.now() + invitationLifetime(durationHours);
-          store.createInvite(boardId, user.id, role, inviteDigest(token), expiry, principal);
-          return json(response, 201, { token, id: invitationId(inviteDigest(token)), expiresAt: new Date(expiry).toISOString() });
+          const stored = store.createInvite(boardId, user.id, role, inviteDigest(token), expiry, principal);
+          return json(response, 201, { token, id: invitationId(stored), expiresAt: new Date(expiry).toISOString() });
         }
         if (method === 'GET' && !itemId && !url.search) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });

@@ -38,7 +38,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Arrange**
 
-- A room brings together a team’s boards and who can open them. “Access and settings”, at the top of the room, is where you add people from the organization.
+- A room brings together a team’s boards and who can open them. “Access and settings”, at the top of the room, is where you add people from the organization. Any workspace member can create rooms and edit in them. Workspace administrators can reserve this: “What members can do”, in its sharing settings.
 - A board’s … menu lets you rename it, duplicate it, manage its access or archive it. An organization’s board can also move to another room.
 - `Ctrl/⌘` + click selects several boards, `Shift` + click takes everything in between. You can then add them to your favorites or download their backups. `Esc` clears the selection.
 - On the board, “Board options” has “Details”: who, when and where. “Board information”, in the same place, is where you describe it. “Board cover”, in “Board settings” under “Display”, sets its image.
@@ -58,7 +58,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 - “My account”, at the top right, contains “Account settings”: your name, your password, mouse or trackpad, notifications and your workspaces, with a page for each. “Manage my sessions” closes the ones you left open elsewhere. On a board, “My profile” changes your name without leaving it. A person’s page shows the boards you have in common: click the avatar on a tile, then “See their boards”. “Sign out” is in the same place.
 
-*Who can do this: Renaming, duplicating, moving, archiving and choosing the cover are up to the board’s owner. Access to a room is up to the organization’s owner.*
+*Who can do this: Only the board owner can rename, duplicate, move or archive a board, or choose its cover. Workspace administrators manage access to rooms.*
 
 See also: [Share a board](#share-a-board), [Import](#import).
 
@@ -586,6 +586,7 @@ Give each person the access they need.
 
 - In “Share”, type the name of a workspace member and choose them: they’re in right away. For anyone else, type their email address, choose an access level, then “Invite”.
 - Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The line that counts who has access then lists pending invitations and can cancel them.
+- An editor invites the same way. They see and cancel only their own invitations, which stop working if they lose that right. “Les éditeurs peuvent inviter”, in “Board settings”, reserves this for the owner.
 - If you don’t know the address, use “Advanced settings”, “Invitations” tab: “Create an invitation link”.
 - To invite a team, “Choose a CSV file”, in the same place, takes a column of up to 50 addresses, with one access level for all. You see the lines set aside before you invite, then the outcome for each address.
 
@@ -609,7 +610,7 @@ Give each person the access they need.
 - The list next to a name changes its access level. The trash can removes the person’s access; their objects stay on the board.
 - “Transfer ownership”, in “Advanced settings”, “Board” tab, hands the board over to someone else. You become an editor.
 
-*Who can do this: Only the owner gives or removes access.*
+*Who can do this: The owner gives, changes and removes access. An editor can invite people, with no more access than their own, unless the board or the workspace reserves this for the owner.*
 
 See also: [See who’s here and follow each other](#see-whos-here-and-follow-each-other), [Comments and chat](#comments-and-chat).
 
@@ -631,6 +632,7 @@ The people on the board appear at the bottom, and their cursors on the board.
 **Cursors**
 
 - In “Board settings”, under “Display”: “Show cursors” for other people’s, “Share my cursor” for yours. Your avatar, at the bottom, has them too.
+- The laser pointer stays visible to everyone, even while your cursor is hidden.
 - With nothing selected, `,` opens a bubble next to your cursor: write, and everyone reads it.
 
 *Who can do this: Writing next to your cursor or offering your view requires being able to edit. Bringing others to your view is for facilitators.*
@@ -652,7 +654,7 @@ Talk about an object or a place on the board, without writing on it.
 
 - Hover over a pin to read the beginning, click it to reply right there. The arrows go to the neighboring thread.
 - The check mark resolves a thread and removes its pin. The “Resolved” tab in “Comments” keeps it and lets you reopen it. A commenter can only resolve the threads they started.
-- A message’s … menu edits or deletes yours and copies its link. “Follow the thread”, in the same place, notifies you of replies. “Board notifications”, in “Board settings” under “Access and collaboration”, makes you follow every thread.
+- A message’s … menu edits or deletes yours and copies its link. “Follow the thread”, in the same place, notifies you of replies. You follow the threads you start automatically; “Stop following the thread” stops that. “Board notifications”, in “Board settings” under “Access and collaboration”, makes you follow every thread.
 - A blue dot marks a thread where someone has written since you last read it, in this browser. Right-click a pin to resolve the thread, mark it as unread, copy its link or hide comments for yourself. `Shift`+`C` hides and shows them.
 - “Activity”, under “My account”, brings together what concerns you across all your boards.
 
@@ -672,6 +674,7 @@ Say what you think with one gesture, without interrupting anyone.
 
 - “React”, at the bottom, sends up an emoji that everyone sees for a few seconds. Click several times to send more.
 - Facilitators launch confetti from their avatar, at the bottom.
+- They stop during private mode: clapping while writing would give away the author.
 - “Turn off reactions”, in the same place for everyone, hides other people’s on your screen only.
 - “Sticky note reactions”, in a sticky note’s toolbar, leaves one on it, with a counter. Click the counter to add or remove yours.
 - With the mouse, hover over a sticky note: the button at its corner opens the same reactions without selecting it.

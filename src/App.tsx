@@ -332,7 +332,7 @@ import TemplatesWindow from './templates/TemplatesWindow';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import WelcomePanel, { expectWelcome, welcomeDone, welcomeExpected } from './home/WelcomePanel';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
-import { administers, countBoards, filterRooms, homeSections, matchesBoard, openedFirst, openedBoards, readOpenings, recentRoomsFirst, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter, type SuspendedSpace } from './home/home-data';
+import { administers, countBoards, createsRooms, filterRooms, homeSections, matchesBoard, openedFirst, openedBoards, readOpenings, recentRoomsFirst, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter, type SuspendedSpace } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
 import { isBackToBoard } from './keyboard/back-to-board';
@@ -1553,7 +1553,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
-  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} memberInvitations={data.memberInvitations === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
+  if (kind === 'share') return <ShareDialog canInvite={board.role === 'editor' && data.editorsInvite === true && data.boardSettings?.editorsInvite !== false} board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} memberInvitations={data.memberInvitations === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
       directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? t('Propriété transférée. Vous avez le rôle éditeur.') : ''); trigger.focus({ preventScroll: true }); }}
       onMembers={next => setData(current => current && { ...current, members: next })} notify={() => {}}
@@ -2382,7 +2382,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       restoreFocus={creation.trigger} close={() => setCreation(null)} spaceCreated={addOrganization} created={room => {
         addRoom(room);
         // Un espace créé avec son salon devient l’espace choisi : le prochain tableau y va.
-        const madeSpace = !organizations.items?.some(item => administers(item) && item.id !== room.organizationId);
+        const madeSpace = !organizations.items?.some(item => createsRooms(item) && item.id !== room.organizationId);
         go('room', { organizationId: place.organizationId || madeSpace ? room.organizationId : '', roomId: room.id });
       }}/>}
     {creation?.kind === 'organization' && <CreateOrganizationDialog accountId={user.id} restoreFocus={creation.trigger} close={() => setCreation(null)} created={created => {
@@ -5972,6 +5972,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
   const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && facilitating && status === 'live' && !privateRoundActive
     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
+  /** Une réaction porte un nom : pendant une manche privée, elle désignerait qui vient d’écrire. */
+  const canReact = canComment && status === 'live' && !privateRoundActive;
   const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting && !ownCursorHidden;
   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
   const presentationOutlinePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-outline`;
@@ -10206,6 +10208,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, reactionBursts);
   function sendReaction(kind: LiveReactionKind) {
     const connection = socket.current;
+    if (privateRoundActive) {
+      setReactionError(t('Les réactions sont suspendues pendant le mode privé.'));
+      return false;
+    }
     if (!canComment || !sync.ready || connection?.readyState !== WebSocket.OPEN) {
       setReactionError(t('La connexion au tableau est nécessaire pour réagir.'));
       return false;
@@ -22134,7 +22140,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           { label: t('Afficher la grille'), checked: gridVisible, run: toggleGrid },
           { label: t('Afficher les curseurs'), checked: showCursors, run: () => setShowCursors(value => !value) },
           { label: t('Couper les réactions'), checked: reactionsMuted, title: t('Sur votre écran seulement'), run: () => setReactionsMuted(value => !value) },
-          { label: t('Partager mon curseur'), checked: !ownCursorHidden, title: t('Le masquer suspend aussi le chat du curseur'), run: toggleOwnCursor },
+          { label: t('Partager mon curseur'), checked: !ownCursorHidden, title: t('Le masquer suspend aussi le chat du curseur. Le pointeur laser reste visible de tous.'), run: toggleOwnCursor },
           boardComments.canHide && { label: t('Afficher les commentaires'), checked: !boardComments.hidden, run: boardComments.toggleHidden },
           canvasBounds?.bounds && !sharedCanvas && !navigationFrame && { label: t('Voir hors limites'), checked: showOutsideCanvas, run: () => {
             setRevealOutsideCanvas(!showOutsideCanvas);
@@ -22283,14 +22289,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(canGather && peers.length ? [{ label: t('Rassembler les participants ici'), icon: <Megaphone size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
     { label: t('Couper les réactions'), icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
-    ...(facilitating && canComment ? [{ label: t('Lancer des confettis'), icon: <PartyPopper size={16}/>, disabled: status !== 'live', run: () => sendReaction('confetti') }] : []),
+    ...(facilitating && canComment ? [{ label: t('Lancer des confettis'), icon: <PartyPopper size={16}/>, disabled: !canReact, run: () => sendReaction('confetti') }] : []),
     { label: cursorsMasked ? t('Curseur masqué par l’animation') : t('Partager mon curseur'), icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
       checkType: 'checkbox', disabled: cursorsMasked, run: toggleOwnCursor },
     { label: t('Afficher les curseurs'), icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox', run: () => setShowCursors(value => !value) },
     ...(facilitating && followControls.available ? [{ label: t('Masquer les curseurs des participants'), icon: <EyeOff size={16}/>, disabled: status !== 'live',
       checked: followControls.cursorsRestricted, checkType: 'checkbox' as const,
       run: () => sendFollowControl({ type: 'cursor-policy', animatorsOnly: !followControls.cursorsRestricted }) }] : []),
-    ...(canComment ? [{ label: t('Réagir'), icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
+    ...(canComment ? [{ label: t('Réagir'), icon: <SmilePlus size={16}/>, disabled: !canReact, submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
       label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
     ...(canChat ? [{ label: t('Chat du curseur'), icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
   ] };
@@ -22883,7 +22889,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           plan={planPresentation && (!activeShared || canDriveShared) ? { open: desktopOutlineOpen || dialogOutlineOpen,
             toggle: origin => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(origin) } : undefined}
           renderTimer={liveTimer} onTimer={facilitating ? origin => openFacilitationTool('timer', origin) : undefined} busy={Boolean(facilitation)}
-          onCelebrate={canComment && status === 'live' ? () => void sendReaction('confetti') : undefined}
+          onCelebrate={canReact ? () => void sendReaction('confetti') : undefined}
           renderInstruction={frame => {
             const step = planSteps?.find(item => item.id === frame.id);
             return step?.instructionPreview && !coveredSteps.hidden.has(step.id) && <StepInstruction key={`${step.id}:${step.generation}`} id={step.id} generation={step.generation}
@@ -22936,7 +22942,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         done={() => { setTool('select'); focusBoardSurface(); }}/>}
       {!presenting && <div className="board-bottom" ref={bottomBars}>
         <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={() => togglePanel('people')} allShown={panel === 'people'} invite={() => setDialog('share')}
-          reactions={canComment ? { disabled: status !== 'live', error: reactionError || undefined, send: sendReaction } : undefined}
+          reactions={canComment ? { disabled: !canReact, error: reactionError || undefined, send: sendReaction } : undefined}
           call={boardCallStatus ? { active: boardCallStatus.active, open: boardCallOpen, ref: boardCallTrigger,
             toggle: () => boardCallOpen ? dismissBoardCall() : setBoardCallOpen(true) } : undefined}/>
         <NavigationBar percent={zoomPercent} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
@@ -23273,7 +23279,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>{t('Déverrouiller')}</button>
     </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || t('Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
     {(dialog === 'share' || dialog === 'people') && <ShareDialog people={dialog === 'people'} board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} memberInvitations={initialSnapshot.memberInvitations === true}
-      embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
+      embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canInvite={board.role === 'editor' && initialSnapshot.editorsInvite === true && sharedSettings?.editorsInvite !== false} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(current => ({ ...next, favorite: current.favorite }));

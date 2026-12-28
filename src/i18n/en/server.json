@@ -2070,5 +2070,12 @@
   "Cette modification ne passe pas dans une liste.": "This change cannot be sent in a list.",
   "Révision vue invalide.": "Invalid seen revision.",
   "Une autre personne a changé cet objet depuis. Il est gardé.": "Someone else has changed this object since. It has been kept.",
-  "Une autre personne a verrouillé cet objet depuis. Il est gardé.": "Someone else has locked this object since. It has been kept."
+  "Une autre personne a verrouillé cet objet depuis. Il est gardé.": "Someone else has locked this object since. It has been kept.",
+  "Les réactions sont suspendues pendant le mode privé.": "Reactions are paused during private mode.",
+  "Seul le propriétaire invite sur ce tableau.": "Only the owner can invite people to this board.",
+  "Vous ne pouvez pas donner plus de droits que les vôtres.": "You can’t give more access than you have.",
+  "Le réglage des membres est invalide.": "The member settings are invalid.",
+  "Le réglage des membres a changé. Vérifiez-le avant d’enregistrer de nouveau.": "The member settings have changed. Check them before saving again.",
+  "Cet espace réserve la création de salons aux personnes qui l’administrent.": "This workspace lets only its administrators create rooms.",
+  "Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.": "You’ve created several rooms today. Try again tomorrow, or ask a workspace administrator."
 }

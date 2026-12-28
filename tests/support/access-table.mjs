@@ -11,20 +11,20 @@ export const boardRoutes = `
 GET /api/boards/{board} viewer
 PATCH /api/boards/{board} owner
 DELETE /api/boards/{board} owner
-POST /api/boards/{board}/share owner
+POST /api/boards/{board}/share editor
 PATCH /api/boards/{board}/share owner
 DELETE /api/boards/{board}/share?email={address} owner
-POST /api/boards/{board}/share/members owner
-POST /api/boards/{board}/share/candidates owner
+POST /api/boards/{board}/share/members editor
+POST /api/boards/{board}/share/candidates editor
 GET /api/boards/{board}/group-grants owner
 PUT /api/boards/{board}/group-grants/{group} owner
 GET /api/boards/{board}/space-colors editor
 GET /api/boards/{board}/general-access viewer
 PUT /api/boards/{board}/general-access owner
 POST /api/boards/{board}/general-access account
-POST /api/boards/{board}/invite owner
-GET /api/boards/{board}/invite owner
-DELETE /api/boards/{board}/invite owner
+POST /api/boards/{board}/invite editor
+GET /api/boards/{board}/invite editor
+DELETE /api/boards/{board}/invite editor
 GET /api/boards/{board}/visitor-link owner
 POST /api/boards/{board}/visitor-link owner
 PATCH /api/boards/{board}/visitor-link/{link} owner
@@ -203,7 +203,7 @@ GET /api/organizations/{org}/members administrator
 GET /api/organizations/{org}/members?details=1 administrator
 GET /api/organizations/{org}/members/{member}?heir={administrator} administrator
 GET /api/organizations/{org}/spaces member
-POST /api/organizations/{org}/spaces administrator
+POST /api/organizations/{org}/spaces member
 GET /api/organizations/{org}/invites administrator
 POST /api/organizations/{org}/invites administrator
 DELETE /api/organizations/{org}/invites/{missing} administrator
@@ -239,6 +239,8 @@ GET /api/organizations/{org}/ai-policy administrator
 PUT /api/organizations/{org}/ai-policy holder
 GET /api/organizations/{org}/file-policy administrator
 PUT /api/organizations/{org}/file-policy administrator
+GET /api/organizations/{org}/member-rules administrator
+PUT /api/organizations/{org}/member-rules administrator
 GET /api/organizations/{org}/color-palette administrator
 PUT /api/organizations/{org}/color-palette administrator
 GET /api/organizations/{org}/membership member
@@ -459,6 +461,7 @@ export const bodies = {
   'PUT /api/organizations/{org}/visitor-link-policy': { mode: 'closed', expectedVersion: 1, allowedLabelIds: [] },
   'PUT /api/organizations/{org}/ai-policy': { enabled: false, blockedLabels: [], expectedRevision: 0 },
   'PUT /api/organizations/{org}/file-policy': { mode: 'all', kinds: [], expectedRevision: 0 },
+  'PUT /api/organizations/{org}/member-rules': { editorsInvite: true, membersCreateRooms: true, expectedRevision: 0 },
   'PUT /api/organizations/{org}/color-palette': { colors: ['#112233'], revision: 0 },
   'POST /api/organizations/{org}/suspensions': ({ ids }) => ({ userIds: [ids.member] }),
   'POST /api/organizations/{org}/openings/{missing}': { action: 'decline' },
