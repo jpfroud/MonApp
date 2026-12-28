@@ -24,6 +24,10 @@ test('a returning area takes back what stayed there, wherever it sits inside now
   const carried = carryAttachments(changes, reader([still, { ...moved, x: 200, y: 150 }, { ...out, x: 900 },
     { ...filed, frameParentId: 'ailleurs' }, { ...locked, locked: true }]));
   assert.deepEqual(names(carried), ['zone', 'a', 'b']);
+  // Verrouillé, il revient sur demande s’il tient en entier dans la zone ; l’application réessaie sans lui si le serveur le retient.
+  const held = at => names(carryAttachments([changes[0], changes[6]], reader([{ ...locked, ...at, locked: true }]), true));
+  assert.deepEqual(held({}), ['zone', 'f']);
+  assert.deepEqual(held({ x: 5000 }), ['zone']);
   assert.equal(carried[1], changes[1], 'un objet qui n’a pas bougé garde sa comparaison');
   assert.deepEqual(carried[2].expectedFrameLayout, { x: 200, y: 150, parentId: null });
 });

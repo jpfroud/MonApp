@@ -147,6 +147,13 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
+/** Une zone rangée dans une autre s’ajoute sous elle : la zone qui la tient est au plan, deux niveaux plus haut au plus. */
+function holdsNested(outline, parentId, options) {
+  if (!options.nesting) return false;
+  const parent = outline.steps.find(step => step.id === parentId && step.kind === 'frame');
+  return Boolean(parent) && !outline.steps.find(step => step.id === parent.parentId)?.parentId;
+}
+
 export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged, announceRestored }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
@@ -162,8 +169,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ORDER BY rank.key
   `);
   const oneStep = db.prepare(`
-    SELECT /* board ?0 */ ${stepColumns}, ${sketchGroup} FROM board_objects item
-    WHERE item.board_id = ? AND item.id = ? AND ${eligibleRoot}
+    SELECT /* board ?0 */ ${stepColumns}, json_extract(item.payload, '$.frameParentId') AS parentId, ${sketchGroup} FROM board_objects item
+    WHERE item.board_id = ? AND item.id = ? AND ${eligiblePin}
   `);
   const sketches = createOutlineSketches(db);
   const pinnedObject = db.prepare(`
@@ -269,7 +276,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         nestedStepCount: live.filter(step => step.eligible && step.kind === 'frame' && step.parentId === null && roots.has(step.id)).length,
         append(generation) {
           const frame = oneStep.get(boardId, input.requestId);
-          if (frame?.kind !== 'frame' || frame.generation !== generation || linkedCopy(boardId, frame.id, generation)) {
+          if (frame?.kind !== 'frame' || frame.parentId !== null || frame.generation !== generation || linkedCopy(boardId, frame.id, generation)) {
             throw outlineObjectChanged();
           }
           saveOutline(boardId, [...live, frame]);
@@ -376,6 +383,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         if (!candidate || candidate.generation > observedRevision || observedRevision > board.revision
           || !supportsKind(candidate.kind ?? 'sticky', options) || (kind && kind !== (candidate.kind ?? 'sticky'))
           || candidate.sketch && !sketches.isSketch(boardId, candidate.sketch)
+          || candidate !== pinned && candidate.kind === 'frame' && candidate.parentId !== null && !holdsNested(current, candidate.parentId, options)
           || linkedCopy(boardId, objectId, candidate.generation)) {
           throw outlineObjectChanged();
         }

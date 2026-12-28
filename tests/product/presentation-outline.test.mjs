@@ -385,7 +385,9 @@ test('nesting requires HTTP negotiation and only projects two generations of eli
   assert.deepEqual(outline.steps, [root, { ...chapter, parentId: 'root' }, { ...leaf, parentId: 'chapter' },
     { ...sibling, parentId: 'root' }, other, { ...extra, parentId: 'other' }, sticky, text]);
   assert.notEqual(outline.version, roots.version);
-  await status(f.patch(outline, 'add', 'chapter', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
+  // Une page qui ne connaît pas l’emboîtement ne peut pas y ajouter une zone rangée dans une autre.
+  await status(f.patch(roots, 'add', 'chapter', { kind: 'frame' }, flat), 409, 'presentation_outline_object_changed');
+  assert.deepEqual((await f.edit(outline, 'add', 'chapter', { kind: 'frame' })).steps, outline.steps);
   await status(f.patch(outline, 'add', 'deep', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
   await status(f.patch(outline, 'remove', 'deep'), 409, 'presentation_outline_object_changed');
   await f.attach('deep', 'root', 'leaf');
@@ -466,7 +468,7 @@ test('outline descendants retain titles and instructions while their parents are
   await status(f.instruction(leaf), 409, 'presentation_outline_object_changed');
 });
 
-test('a restored nested area must be detached and pinned again under its new generation', async t => {
+test('a nested area is pinned again under its new generation, only while the area that holds it is in the plan', async t => {
   const f = await nestedFixture(t);
   await f.attach('chapter', 'root');
   const previous = await f.read();
@@ -479,11 +481,15 @@ test('a restored nested area must be detached and pinned again under its new gen
   await status(f.instruction(chapter), 409, 'presentation_outline_object_changed');
   await status(f.patch(previous, 'remove', chapter.id), 409, 'presentation_outline_changed');
   const add = async () => f.patch(after, 'add', chapter.id, { kind: 'frame', observedRevision: (await f.scene()).revision });
-  await status(add(), 409, 'presentation_outline_object_changed');
-  await f.attach(chapter.id, null, 'root');
   await status(f.patch(after, 'add', chapter.id, { kind: 'frame' }), 409, 'presentation_outline_object_changed');
   const { outline } = await status(add(), 200);
-  assert.ok(outline.steps.at(-1).generation > chapter.generation);
+  const again = outline.steps.find(({ id }) => id === chapter.id);
+  assert.ok(again.generation > chapter.generation);
+  assert.equal(again.parentId, 'root');
+  // Sans la zone qui la tient, elle n’aurait pas de place au plan.
+  const seen = { observedRevision: (await f.scene()).revision };
+  const alone = await f.edit(await f.edit(outline, 'remove', chapter.id, seen), 'remove', 'root', seen);
+  await status(f.patch(alone, 'add', chapter.id, { kind: 'frame', ...seen }), 409, 'presentation_outline_object_changed');
 });
 
 test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {
