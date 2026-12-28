@@ -35,7 +35,7 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
     const { crowded } = pace;
     accrue(time);
     return [...active].filter(place => place.cut && time - place.started > crowded.graceMs
-      && (time - place.last > crowded.silentMs || !place.bytes || place.bytes < place.reached)).sort((left, right) => rate(left, time) - rate(right, time))[0];
+      && (time - place.last > crowded.silentMs || place.bytes < place.reached)).sort((left, right) => rate(left, time) - rate(right, time))[0];
   }
   function stop(place) {
     const { cut } = place;

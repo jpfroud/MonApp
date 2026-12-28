@@ -52,17 +52,22 @@ function gone(socket) {
 export function watchPresence(websocket, { floor = 8 * 1024, now = Date.now } = {}) {
   let expected, sent = gone(websocket._socket), beatAt = now(), aliveAt = now();
   const alive = () => { aliveAt = now(); };
+  /** Des octets partis depuis la dernière mesure, assez vite. */
+  function measure() {
+    const time = now(), bytes = gone(websocket._socket);
+    if (bytes - sent >= floor * Math.max(1, (time - beatAt) / 1000)) alive();
+    sent = bytes;
+    beatAt = time;
+  }
   websocket.on('pong', data => { if (expected && data.equals(expected)) { expected = undefined; alive(); } });
   return {
     /** Un message reçu ne prouve rien tant que des octets attendent d’être lus. */
     heard() { if (!websocket.bufferedAmount) alive(); },
     silentFor: () => now() - aliveAt,
     aliveAt: () => aliveAt,
+    measure,
     beat() {
-      const time = now(), bytes = gone(websocket._socket);
-      if (bytes - sent >= floor * Math.max(1, (time - beatAt) / 1000)) alive();
-      sent = bytes;
-      beatAt = time;
+      measure();
       // Tant qu’un battement attend sa réponse, le même repart : une liaison lente peut répondre au premier.
       expected ??= randomBytes(8);
       websocket.ping(expected);

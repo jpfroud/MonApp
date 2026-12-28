@@ -102,11 +102,11 @@ test('une page silencieuse garde sa liaison ; une rafale de contrôles la ferme 
   other.on('message', raw => { if (JSON.parse(raw).type === 'error') answers++; });
   other.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
   for (let round = 0; round < 20; round++) {
-    for (let index = 0; index < 8; index++) other.send('{"type":"inconnu"}');
+    for (let index = 0; index < 12; index++) other.send(JSON.stringify({ type: 'inconnu', contenu: 'x'.repeat(200) }));
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   while (refused < 36) { assert.equal(busy.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
-  while (answers < 161) { assert.equal(other.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
+  while (answers < 241) { assert.equal(other.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
 });
 
 test('un compte au plafond : une arrivée attend sans recevoir de tableau, un onglet sans file reste ouvert', { timeout: 30_000 }, async t => {
@@ -134,4 +134,32 @@ test('un compte au plafond : une arrivée attend sans recevoir de tableau, un on
   assert.equal(calm.socket.readyState, 1);
   const back = connectBoard(app.url, id, owner.cookie);
   await back.next(({ type }) => type === 'snapshot');
+});
+
+test('un compte en dette : une liaison neuve attend, puis des retenues courtes gardent le crédit d’une longue, et ce crédit s’oublie', { timeout: 60_000 }, async t => {
+  const { path, close } = await temporaryDatabase();
+  const app = await startServer(path);
+  t.after(async () => { await app.close(); await close(); });
+  const owner = await account(app.url, 'Propriétaire');
+  const { data } = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Dette' } });
+  const id = data.board?.id ?? data.id;
+  const open = async () => { const page = connectBoard(app.url, id, owner.cookie); await once(page.socket, 'open'); return page.socket; };
+  const heavy = await Promise.all(Array.from({ length: 28 }, open));
+  for (let round = 0; round < 2; round++) for (const socket of heavy) socket.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const fresh = await open();
+  let answers = 0, firstAt;
+  fresh.on('message', raw => { if (JSON.parse(raw).type === 'error') { answers++; firstAt ??= performance.now(); } });
+  const from = performance.now();
+  // Deux fois la limite d’une seconde, moins que ce que la retenue a duré.
+  for (let index = 0; index < 240; index++) fresh.send(JSON.stringify({ type: 'inconnu', contenu: 'x'.repeat(6_000) }));
+  while (!firstAt) await new Promise(resolve => setTimeout(resolve, 20));
+  const held = firstAt - from;
+  t.diagnostic(`retenue de ${Math.round(held)} ms`);
+  assert.ok(held > 1_100, `${Math.round(held)} ms`);
+  while (answers < 240) { assert.equal(fresh.readyState, 1); await new Promise(resolve => setTimeout(resolve, 20)); }
+  await new Promise(resolve => setTimeout(resolve, 11_000));
+  const ended = once(fresh, 'close');
+  for (let index = 0; index < 400; index++) fresh.ping();
+  await ended;
 });

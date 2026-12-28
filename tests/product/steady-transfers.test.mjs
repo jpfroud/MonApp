@@ -24,7 +24,8 @@ test('8 Mio à 1 Mbit/s passent, même quand toutes les places sont prises et de
   for (let sent = 0, step = 0; sent < 8 * 1024 * 1024; step++) {
     await later(1_000);
     if (step % 9 === 8) { slow.moved(9 * 122_000); sent += 9 * 122_000; }
-    if (step > 20 && step % 5 === 0) {
+    // Le premier paquet n’arrive qu’à neuf secondes.
+    if (step > 4 && step % 5 === 0) {
       const other = take(`autre-${step}`);
       assert.throws(() => take(`de-trop-${step}`), /occupé/u);
       other();

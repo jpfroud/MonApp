@@ -1405,7 +1405,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     if (++client.messages <= messagesPerSecond || standstill.forgives(client.standstill)) return false;
     // Ce que l’autre bout a envoyé pendant une retenue arrive d’un coup.
-    if (!(client.heldCredit >= 1)) return true;
+    if (!(client.heldCredit >= 1) || performance.now() > client.heldUntil) return true;
     client.heldCredit--;
     return false;
   }
@@ -1415,7 +1415,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const since = performance.now();
     client.held = setTimeout(() => {
       client.held = undefined;
-      client.heldCredit = Math.min(longestHold, performance.now() - since) * messagesPerSecond / 1000;
+      // Une courte retenue s’ajoute à la précédente, dont la file n’est pas toujours lue ; sans suite, ce crédit s’oublie.
+      const now = performance.now();
+      const former = now > client.heldUntil ? 0 : client.heldCredit ?? 0;
+      client.heldCredit = Math.min(longestHold * messagesPerSecond / 1000, former + (now - since) * messagesPerSecond / 1000);
+      client.heldUntil = now + 10_000;
       client.socket.resume();
     }, Math.min(waitMs, longestHold)).unref();
     client.socket.pause();
@@ -2991,6 +2995,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (ssoLease) setSsoLease(client, ssoLease);
     // Avant d’envoyer le tableau : une arrivée refusée ne laisse rien en attente, et sa page espace ses retours.
     if (!relieve(user.id)) return disconnect(client, 'Account busy', 1013, true, true);
+    hold(client, received.spend(user.id, 0)); // Une liaison neuve n’efface pas la dette du compte.
     sendSnapshot(client, snapshot, opening);
     sendCursorChatPolicy(client);
     followControl.attach(client, animator);
@@ -3006,10 +3011,18 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
    */
   function relieve(userId) {
     const own = [...connectedUsers.get(userId) ?? []];
-    let waiting = own.reduce((total, { socket }) => total + socket.bufferedAmount, 0);
+    // Les liaisons déjà fermées dont la file n’est pas partie comptent encore, et cèdent d’abord.
+    const closing = [...unsent].filter(({ session }) => session.user.id === userId);
+    let waiting = [...own, ...closing].reduce((total, { socket }) => total + socket.bufferedAmount, 0);
     if (waiting <= liveBytes.waiting) return true;
+    for (const { socket } of closing) {
+      waiting -= socket.bufferedAmount;
+      socket.terminate();
+      if (waiting <= liveBytes.waiting) return true;
+    }
+    for (const { health } of own) health.measure();
     // Une page partie dont les écritures s’enregistrent encore reste : plus personne ne les renverrait.
-    const stopped = own.filter(({ socket, health, departing }) => socket.bufferedAmount && !departing && health.silentFor() > heartbeatInterval * 1.5);
+    const stopped = own.filter(({ socket, health, departing, held }) => socket.bufferedAmount && !departing && !held && health.silentFor() > heartbeatInterval * 1.5);
     for (const client of stopped.sort((left, right) => left.health.aliveAt() - right.health.aliveAt())) {
       waiting -= client.socket.bufferedAmount;
       detach(client, true, true);

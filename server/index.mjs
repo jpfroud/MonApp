@@ -4073,7 +4073,7 @@ export function createCanevifServer({
       server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
-    clearTimeout(nextVisitorPart);
+      clearTimeout(nextVisitorPart);
       clearInterval(audienceCleanup);
       clearInterval(embedCleanup);
       clearInterval(liveEmbedCleanup);

@@ -39,7 +39,7 @@ Non mesurés : le stockage et la vérification des sessions avec beaucoup de lig
 
 ## Relectures de sécurité
 
-Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupée), deux importants (place d’archive perdue, fichier copié compté plusieurs fois), sept mineurs. Seconde, sur ces corrections : un bloquant (arrivée refusée après l’envoi du tableau), trois importants (onglets au repos, reprise après une retenue, débit partagé), un mineur. Tous corrigés. Les corrections de la seconde n’ont pas été relues à leur tour.
+Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupée), deux importants (place d’archive perdue, fichier copié compté plusieurs fois), sept mineurs. Seconde, sur ces corrections : un bloquant (arrivée refusée après l’envoi du tableau), trois importants (onglets au repos, reprise après une retenue, débit partagé), un mineur. Tous corrigés. Troisième, neuve, sur ces dernières corrections : aucun bloquant, deux importants (retenues courtes qui effaçaient le crédit d’une longue, files de liaisons déjà fermées hors du compte à plusieurs pods), quatre mineurs. Tous corrigés ; essais ajoutés pour le crédit, son oubli, la dette d’une liaison neuve et le premier paquet tardif. Les files à plusieurs pods et l’avance mesurée au plafond n’ont pas d’essai. Ces dernières corrections n’ont pas été relues.
 
 ## Reste
 
@@ -51,6 +51,7 @@ Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupé
 
 - `pnpm check`, `pnpm build`, schéma figé, détection de secrets : bons.
 - Domaines touchés, sur PostgreSQL : 53 fichiers, 405 essais, 401 réussis, 3 ignorés, 1 échec dans un essai nouveau dont la mise en scène coupait l’onglet témoin ; corrigé, rejoué trois fois avec succès. Archives et gros tableaux : 13 sur 13.
+- 450 Mio posés par un seul espace en 1.0.3, puis dépôts en 1.0.5 : acceptés ; la part ne joue qu’une fois qu’un autre espace a un fichier (`files-storage.test.mjs`).
 - La 1.0.3 et la 1.0.4 redémarrent sur la base munie de l’index, sans commande ; deux pods y écrivent pendant la pose (`visitor-history-index.test.mjs`).
 - `damaged policy rows…` (`organization-sso-policy-registry`) échoue sous le pont d’essai, avec le lot comme sans lui.
 - Non joués : suite entière et parcours navigateur sous les trois moteurs ; ils reviennent à la CI après le push.
