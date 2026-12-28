@@ -367,7 +367,8 @@ import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLo
 import { heldFrameOrder } from './frame-order';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
 import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOperations, reversedStickyClear, stickyContent, withoutStickyLook, type StickyClear } from './sticky-clear';
-import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent, selectionRichFontMessage, selectionRichFontOperations,
+import type { BoardRichTextSelectionPatch } from './board-rich-text-selection';
+import { changesRichFont, wholeLabelMark, effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent, selectionRichFontMessage, selectionRichFontOperations,
   reverseSelectionRichFont, type SelectionRichFont } from './mind-map-rich-font';
 import { arrange, arrangementUnitCount, foldedBranches, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
@@ -393,7 +394,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, ownInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
 import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, mapParents, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog, type AreaRemoval } from './board-shell/AreaRemovalDialog';
@@ -2753,6 +2754,7 @@ type TableIndependentCopyAttempt = {
   timer?: number;
 };
 type RichTextValue = { text: string | null; format: BoardLabelTextFormat | null };
+type CopiedStyle = { style: BoardObjectStyle; marks?: Pick<BoardRichTextSelectionPatch, 'family' | 'underline' | 'strikethrough'>; scope: string; epoch: number };
 type RichTextReceipt = RichTextValue & { revision: number };
 type RichTextConflict = 'rich_text_changed' | 'object_replaced' | 'object_not_found';
 type RichTextIntent = 'draft' | 'undo' | 'redo';
@@ -3031,6 +3033,8 @@ interface SyncState {
   mindMapRichFontBatches: boolean;
   stickyRichFontBatches: boolean;
   objectRichFontBatches: boolean;
+  /** Gras, couleur et autres styles du texte entier de plusieurs objets, passages compris. */
+  richMarkBatches: boolean;
   connectionStyleBatches: boolean;
   stickyAppearance: boolean;
   shapeRotation: boolean;
@@ -3794,7 +3798,7 @@ const mindMapStyleUnavailable = t('Reconnectez le tableau à un serveur compatib
 const stickyRichFontUnavailable = t('Reconnectez le tableau à un serveur compatible avec la police de plusieurs post-it.');
 const objectRichFontUnavailable = t('Reconnectez le tableau à un serveur compatible avec la police de plusieurs textes et formes.');
 function supportsSelectionRichFont(state: SyncState, font: SelectionRichFont) {
-  return font.target === 'objects' ? state.objectRichFontBatches : font.target === 'sticky' ? state.stickyRichFontBatches : state.mindMapRichFontBatches;
+  return font.target === 'objects' ? font.guard.marks ? state.richMarkBatches : state.objectRichFontBatches : font.target === 'sticky' ? state.stickyRichFontBatches : state.mindMapRichFontBatches;
 }
 
 function selectionRichFontUnavailable(font: SelectionRichFont) {
@@ -4964,7 +4968,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Contenus de tableau en cours de lecture ou d’envoi : la commande suivante de la barre les attend.
   const [tableWrites, setTableWrites] = useState(0);
   latestOpenedCells.current = cellSelection;
-  const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
+  const [styleClipboard, setStyleClipboard] = useState<CopiedStyle | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useCompactBoard();
   const phoneBoard = usePhoneBoard();
@@ -5594,7 +5598,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, facilitatorLockV3Release: false, facilitatorLockV3Placement: false, connectedShapeActions: false, connectorDropActions: false, connectorDropLines: false, lineEndRelease: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
     stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false, commentPlaces: false,
-    stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyRichFontBatches: false, objectRichFontBatches: false,
+    stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyRichFontBatches: false, objectRichFontBatches: false, richMarkBatches: false,
     connectionStyleBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineObjects: false, presentationOutlineSketches: false, presentationOutlineFocus: false,
@@ -8064,7 +8068,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.mindMapRichFontBatches = richTextLists && richTextLinks && supportsShapeLabels(state) && data.mindMapRichFontBatches === true;
             state.stickyRichFontBatches = richTextLists && richTextLinks && richTextTypes.includes('sticky') && data.stickyRichFontBatches === true;
             state.objectRichFontBatches = richTextLists && richTextLinks && richTextTypes.includes('text') && supportsShapeLabels(state) && data.objectRichFontBatches === true;
-            if (!state.mindMapRichFontBatches || !state.stickyRichFontBatches || !state.objectRichFontBatches) {
+            state.richMarkBatches = state.objectRichFontBatches && data.richMarkBatches === true;
+            if (!state.mindMapRichFontBatches || !state.stickyRichFontBatches || !state.richMarkBatches) {
               const supported = (entry: HistoryEntry) => !entry.selectionRichFont || supportsSelectionRichFont(state, entry.selectionRichFont);
               setUndoHistory(entries => entries.filter(supported));
               setRedoHistory(entries => entries.filter(supported));
@@ -13110,7 +13115,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!sent) finished?.(t('Attendez la synchronisation du post-it avant de réessayer.'));
   }, [enqueueOperations, publishScene, sync]);
 
-  const sendSelectionRichFont = useCallback((font: SelectionRichFont, direction: 'apply' | 'undo' | 'redo', previous?: HistoryEntry) => {
+  /** `follows` : geste que ce style complète ; une même annulation défait les deux. */
+  const sendSelectionRichFont = useCallback((font: SelectionRichFont, direction: 'apply' | 'undo' | 'redo', previous?: HistoryEntry, follows?: number) => {
     const undoing = direction === 'undo';
     const from = undoing ? setUndoHistory : setRedoHistory;
     const retire = () => { if (previous) from(history => history.filter(candidate => candidate !== previous)); };
@@ -13119,13 +13125,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(selectionRichFontUnavailable(font));
       return;
     }
+    const led = follows ?? (previous?.follows === undefined ? undefined : undoing ? previous.follows : sync.historyOrder);
     const order = undoing ? sync.historyOrder : ++sync.historyOrder;
     enqueueOperations(selectionRichFontOperations(font), false, {
       selectionRichFont: font,
       accept: afterRevision => {
         publishScene();
         retire();
-        const entry: HistoryEntry = { order: undoing && previous ? previous.order : order, undo: [], redo: [], atomic: true, afterRevision,
+        const entry: HistoryEntry = { order: undoing && previous ? previous.order : order, undo: [], redo: [], atomic: true, afterRevision, ...(led !== undefined && { follows: led }),
           selectionRichFont: { ...font, guard: { ...font.guard, observedRevision: afterRevision } } };
         if (undoing) {
           if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
@@ -13829,13 +13836,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!access || selectedIds.length !== 1) return;
     const source = getProjectedObject(sync, selectedIds[0]);
     if (!styleObject(source)) return;
-    const style = copyBoardObjectStyle(source, background);
-    if (!style) return;
-    setStyleClipboard({ style, ...access });
+    const copied = copyBoardObjectStyle(source, background);
+    if (!copied) return;
+    if (copied.kind === 'connection') setStyleClipboard({ style: copied, ...access });
+    else {
+      // Ce que tout le texte partage : un mot en gras au milieu ne fait pas un style.
+      const format = sync.richTextFormats.get(source.id) ?? null;
+      const shared = <Mark extends Parameters<typeof wholeLabelMark>[2]>(mark: Mark) => { const value = wholeLabelMark(source, format, mark); return value === 'mixed' ? undefined : value; };
+      const [bold, italic, ink] = [shared('bold'), shared('italic'), shared('color')];
+      const style = { ...copied, ...(bold !== undefined && { fontWeight: bold ? 'bold' as const : 'normal' as const }),
+        ...(italic !== undefined && { fontStyle: italic ? 'italic' as const : 'normal' as const }), ...(ink && ink !== ownInk(source)?.toLowerCase() && { textColor: String(ink) }) };
+      const [family, underline, strikethrough] = [shared('family'), shared('underline'), shared('strikethrough')];
+      const marks = { ...(family !== undefined && { family: (family || null) as BoardRichTextFamily | null }), ...(underline !== undefined && { underline: Boolean(underline) }),
+        ...(strikethrough !== undefined && { strikethrough: Boolean(strikethrough) }) };
+      setStyleClipboard({ style, ...(source.text?.trim() && { marks }), ...access });
+    }
     setNotice(t('Style copié.'));
   }, [background, selectedIds, selectionReplicationAccess, styleObject, sync]);
 
-  const applyStyleNow = useCallback((styleClipboard: { style: BoardObjectStyle; scope: string; epoch: number } | null) => {
+  const applyStyleNow = useCallback((styleClipboard: CopiedStyle | null) => {
     const access = selectionReplicationAccess();
     if (!access || !styleClipboard || styleClipboard.scope !== access.scope || styleClipboard.epoch !== access.epoch) return;
     const operations: BoardOperation[] = [];
@@ -13858,9 +13877,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         } }));
       } else operations.push(newOperation({ kind: 'update', objectId: target.id, patch }));
     }
-    if (!operations.length) return;
-    enqueueOperations(operations, true, { styleBackground: background, accept: () => setNotice(t('Style appliqué.')) });
-  }, [background, enqueueOperations, selectedIds, selectionReplicationAccess, styleObject, sync]);
+    // Police, souligné et barré vivent avec la mise en forme du texte : une seconde commande, qui s’annule avec la première.
+    const { marks } = styleClipboard;
+    const written = !marks || !Object.keys(marks).length ? [] : selectedIds.filter(id => {
+      const target = getProjectedObject(sync, id);
+      return styleObject(target) && !target.locked && !isConnectionLine(target) && !isMindMapNode(target) && target.prototypeControl == null
+        && target.opacity !== 0 && (target.type === 'sticky') === (styleClipboard.style.kind === 'sticky');
+    });
+    const writeMarks = async (follows?: number) => {
+      const scope = sync.draftScope;
+      if (!marks || !scope || !sync.richMarkBatches) return;
+      for (const id of written) if (!await objectSettled(sync, id)) return;
+      const targets = written.flatMap(id => sync.objects.get(id) ?? []);
+      if (scope !== sync.draftScope || !targets.length) return;
+      try {
+        const font = selectionRichFontIntent('objects', targets, sync.richTextFormats, scope, sync.revision, marks);
+        if (changesRichFont(font)) sendSelectionRichFont(font, 'apply', undefined, follows);
+        if (follows === undefined) setNotice(t('Style appliqué.'));
+      } catch (error) { setNotice(errorText(error)); }
+    };
+    if (!operations.length) { if (written.length) void writeMarks(); return; }
+    let order = 0;
+    if (enqueueOperations(operations, true, { styleBackground: background, accept: () => { setNotice(t('Style appliqué.')); void writeMarks(order); } })) order = sync.historyOrder;
+  }, [background, enqueueOperations, selectedIds, selectionReplicationAccess, sendSelectionRichFont, styleObject, sync]);
   const applyStyle = useQueued(commands, applyStyleNow, () => selectionRule());
   const applySelectionStyle = useCallback(() => applyStyle(styleClipboard), [applyStyle, styleClipboard]);
 
@@ -14551,6 +14590,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }), [commands, enqueueOperations, followingSticky, linkedCopyIds, sync]);
 
+  /** Un texte que cette personne vient de poser et qu’elle referme vide : il part, avec son étape d’historique. */
+  const dropEmptyText = useCallback((id: string) => {
+    const text = getProjectedObject(sync, id);
+    const placed = ({ undo }: HistoryEntry) => undo.length === 1 && undo[0].kind === 'delete' && undo[0].objectId === id;
+    if (text?.type !== 'text' || text.text?.trim() || text.locked || text.linkUrl || sync.textBackgrounds.get(id) || !undoHistory.some(placed)
+      || typing.control.overlay.byObject.has(id)) return;
+    if (!enqueueOperations([newOperation({ kind: 'delete', objectId: id })], false)) return;
+    setUndoHistory(history => history.filter(entry => !placed(entry)));
+    if (selectionContext.current.selectedIds.includes(id)) onSelection(selectionContext.current.selectedIds.filter(selected => selected !== id));
+  }, [enqueueOperations, onSelection, sync, typing, undoHistory]);
   const forgetStickyFollower = useCallback((sourceId: string) => { pendingStickyFollowers.current.delete(sourceId); }, []);
   const awaitsGridFollower = useCallback((sourceId: string) => pendingGridStickyFollowers.current.has(sourceId), []);
   const prepareGridStickyFollower = useCallback<NonNullable<CanvasProps['prepareGridStickyFollower']>>((sourceId, areaId, savedText, observedRevision) => {
@@ -16094,9 +16143,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const session = contextWriteSession.current;
         const scope = sync.draftScope;
         if (!session || !scope || !sync.ready || !sync.writeAllowed || !checkOrganizationProof.current()) {
-          throw new Error(t('Rouvrez le tableau en édition pour choisir un format de collage.'));
+          throw new Error(status === 'live' ? t('Rouvrez le tableau en édition pour choisir un format de collage.')
+            : t('Sans liaison, ce contenu ne peut pas se coller. Collez-le de nouveau au retour de la liaison.'));
         }
         if (cursorChatPrivate.current) {
+          // Des lignes : un post-it privé chacune, sans choix de forme.
+          const kind = 'modes' in plan && !spreadsheet ? 'row-notes' : undefined;
+          const lines = kind && 'modes' in plan ? plan.modes.find(mode => mode.kind === kind) : undefined;
+          const tooMany = kind && 'modes' in plan ? plan.refused.find(refusal => refusal.kind === kind)?.reason : undefined;
+          if (tooMany) throw new Error(t('En mode privé, chaque ligne devient un post-it : {reason}.', { reason: tooMany }));
+          if (lines) {
+            if (!workshopToolAllowed('sticky')) throw new Error(workshopToolUnavailable);
+            const { made, show } = landing.land(point, at => placeExternalBoardPaste(lines, at, defaultStickyColor), ({ objects }) => objects);
+            if (createObjects(made.objects)) { reportMasked(); show(); }
+            return true;
+          }
           // Des cellules copiées d’un tableur : un tableau privé, sans choix de forme.
           const table = spreadsheet && 'modes' in plan && workshopToolAllowed('tables') ? plan.modes.find(mode => mode.kind === 'table' && 'text' in mode) : undefined;
           if (!table) throw new Error(t('Terminez la réflexion privée avant de coller ces données dans le tableau.'));
@@ -17280,7 +17341,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, { ...snapshot.sequence, frames: inPlanOrder(
           projectPresentationFrames(snapshot.objects.filter(object => object.frameParentId == null), snapshot.sequence).map(({ frame, omitted }) => ({ id: frame.id, omitted })), steps) },
           new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds),
-          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])));
+          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])), tagColors);
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
@@ -18409,6 +18470,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function replaceMatchingText(all: boolean) {
     const { pattern } = searchedText;
+    // Un second clic aussitôt après : tout est déjà remplacé, et le message du premier le dit.
+    if (canEdit && pattern && all && !replaceable.length) return;
     if (!canEdit || !pattern || !replaceable.length) return false;
     // Hors ligne, la commande n’attend pas : elle dit pourquoi rien ne change.
     if (syncingBatch) { setNotice(dropNotices.late); return; }
@@ -19577,10 +19640,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canStyleNotes = canFormatStickySelection && sync.stickyTypographyBatches;
   const noteAlignments = canStyleNotes ? new Set(lockSelection.map(note => note.textAlign ?? 'center')) : undefined;
 
-  function noteStyleState(field: 'fontWeight' | 'fontStyle') {
-    const values = new Set(lockSelection.map(note => note[field] ?? 'normal'));
-    return values.size > 1 ? 'mixed' as const : !values.has('normal');
-  }
 
   function applyStickyTypography<K extends StickyTypographyField>(field: K, value: NonNullable<BoardObject[K]>) {
     if (!canStyleNotes || !hasCurrentStickySelection()
@@ -19628,6 +19687,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const objectFamilies = canChooseObjectFamily ? new Set(lockSelection.flatMap(object =>
     [...effectiveLabelFamilies(scene.richTextFormats?.get(object.id) ?? null)])) : new Set<BoardRichTextFamily>();
   const objectFamily = objectFamilies.size === 1 ? objectFamilies.values().next().value ?? '' : '';
+
+  /** Des passages portent déjà ce réglage : écrit sur les objets, il ne les atteindrait pas. */
+  function applyGroupMarks(objects: readonly BoardObject[], patch: BoardRichTextSelectionPatch) {
+    const marks = Object.keys(patch) as (keyof BoardRichTextSelectionPatch)[];
+    if (!sync.richMarkBatches || !sync.draftScope || objects.length > 200 || !marks.every(mark => mark !== 'highlight')
+      || !objects.some(({ id }) => sync.richTextFormats.get(id)?.label.runs?.some(run => marks.some(mark => run[mark] !== undefined)))) return false;
+    if (selectionContext.current.selectedIds !== selectedIds || objects.some(({ id }) => sync.pendingByObject.has(id))) return true;
+    try {
+      const font = selectionRichFontIntent('objects', objects.map(({ id }) => sync.objects.get(id)!).filter(Boolean), sync.richTextFormats, sync.draftScope, sync.revision, patch);
+      if (changesRichFont(font)) sendSelectionRichFont(font, 'apply');
+    } catch (error) { setNotice(errorText(error)); }
+    return true;
+  }
+  /** Réglage commun à tous les textes d’une sélection, passages compris. */
+  function groupMark(objects: readonly BoardObject[], mark: 'bold' | 'italic') {
+    const values = new Set(objects.map(object => wholeLabelMark(object, scene.richTextFormats?.get(object.id) ?? null, mark)));
+    return values.size === 1 ? values.values().next().value! : 'mixed';
+  }
 
   function applyObjectFamily(family: BoardRichTextFamily) {
     if (!canChooseObjectFamily || !sync.draftScope || objectFamilyPending || objectFamily === family || selectionContext.current.selectedIds !== selectedIds
@@ -21868,11 +21945,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const several = selectionTextSizes && selectionTextSizes.size > 1;
     return <>
       <TextControls whole={canStyleNotes || canChooseStickyFamily ? styledTextTarget({ busy: selectionFormatPending,
-        bold: canStyleNotes ? noteStyleState('fontWeight') : undefined, italic: canStyleNotes ? noteStyleState('fontStyle') : undefined,
+        bold: canStyleNotes ? groupMark(notes, 'bold') : undefined, italic: canStyleNotes ? groupMark(notes, 'italic') : undefined,
         family: canChooseStickyFamily ? stickyFamily || 'mixed' : undefined,
         apply: ({ bold, italic, family }) => {
-          if (bold !== undefined) applyStickyTypography('fontWeight', bold ? 'bold' : 'normal');
-          if (italic !== undefined) applyStickyTypography('fontStyle', italic ? 'italic' : 'normal');
+          if (bold !== undefined && !applyGroupMarks(notes, { bold })) applyStickyTypography('fontWeight', bold ? 'bold' : 'normal');
+          if (italic !== undefined && !applyGroupMarks(notes, { italic })) applyStickyTypography('fontStyle', italic ? 'italic' : 'normal');
           if (family) applyStickyFamily(family);
         } }) : undefined}
         size={selectionTextSizes && <FontSizeControl label={t('Taille du texte des post-it sélectionnés')} auto mixed={several} busy={selectionFormatPending}
@@ -21950,15 +22027,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const shownSize = (object: BoardObject) => object.type === 'sticky' ? stickyFontSize(object) : textStyle(object).fontSize;
     const automaticSizes = objects.every(object => object.type === 'sticky' || takesAutomaticSize(object));
     const size = common(automaticSizes ? object => object.fontSize : shownSize);
-    const color = common(object => canonicalFillColor(labelInkAppearance(object, paperOf(object)).foreground));
-    const bold = common(object => object.fontWeight === 'bold');
-    const italic = common(object => object.fontStyle === 'italic');
+    const inked = objects.map(object => wholeLabelMark(object, scene.richTextFormats?.get(object.id) ?? null, 'color'));
+    const color = objects.some((object, index) => inked[index] !== (ownInk(object)?.toLowerCase() ?? '')) ? inked.every(ink => ink === inked[0]) && inked[0] !== 'mixed' ? String(inked[0]) : null
+      : common(object => canonicalFillColor(labelInkAppearance(object, paperOf(object)).foreground));
     return <>
-      {written && <TextControls ink={noted ? undefined : color} whole={styledTextTarget({ busy: groupBusy, bold: bold ?? 'mixed', italic: italic ?? 'mixed',
-        color: noted ? undefined : objects.every(hasAutomaticInk) ? '' : color ?? 'mixed', family: canChooseObjectFamily ? objectFamily || 'mixed' : undefined,
+      {written && <TextControls ink={noted ? undefined : color} whole={styledTextTarget({ busy: groupBusy, bold: groupMark(objects, 'bold'), italic: groupMark(objects, 'italic'),
+        color: noted ? undefined : inked.every(ink => ink === '') && objects.every(hasAutomaticInk) ? '' : color ?? 'mixed', family: canChooseObjectFamily ? objectFamily || 'mixed' : undefined,
         apply: patch => {
           if (patch.family) applyObjectFamily(patch.family);
-          else formatObjects(() => labelStylePatch(patch));
+          else if (formatGroup && !applyGroupMarks(formatGroup, patch)) formatObjects(() => labelStylePatch(patch));
         } })}
         size={<FontSizeControl label={t('Taille du texte')} auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null} busy={groupBusy}
           change={fontSize => { if (fontSize !== null || automaticSizes) formatObjects(() => ({ fontSize })); }}
@@ -23123,7 +23200,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           authorizeTextClipboardCopy={authorizeTextClipboardCopy}
           textStyleClipboard={richTextScope && canReplicateSelection ? { hasStyle: Boolean(textStyleClipboard),
             copy: copySelectionTextStyle, read: readSelectionTextStyle } : undefined}
-          submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined} holdRichText={holdRichText}
+          onEmptyText={dropEmptyText} submitRichText={richTextScope ? submitRichText : undefined} beginRichText={richTextScope ? beginRichText : undefined} holdRichText={holdRichText}
           appendSticky={richTextScope && canEdit && status === 'live' && !dialog && !presenting && offered('sticky') ? appendSticky : undefined}
           appendStickyOffline={canEdit && status !== 'live' && !dialog && !presenting && offered('sticky') ? appendStickyOffline : undefined}
           onBlankFollower={forgetStickyFollower} awaitsGridFollower={awaitsGridFollower} prepareGridStickyFollower={prepareGridStickyFollower}

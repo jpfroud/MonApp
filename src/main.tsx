@@ -8,12 +8,14 @@ import { t } from './i18n/text.ts';
 import NewRelease from './NewRelease.tsx';
 import { watchBoardPlace } from './keyboard/board-keys.ts';
 import { readShortcutsInLatin } from './keyboard/latin-shortcuts.ts';
+import { watchCompositionEnd } from './typing/composition-end.ts';
 import { watchUnaskedClose } from './typing/unasked-close.ts';
 import './app.css';
 
 // Lu par /reprise.js : dès maintenant, recharger perdrait le lien ou le code que cette page va retirer de son adresse.
 document.documentElement.dataset.canevif = 'lance';
 // Avant tout autre écouteur : une touche retenue ne doit atteindre personne.
+watchCompositionEnd();
 watchUnaskedClose();
 readShortcutsInLatin();
 watchBoardPlace();

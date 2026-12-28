@@ -32,6 +32,8 @@ export interface EditableBoardPresentationShape {
   paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
   /** Titre d’une colonne de planificateur : il appartient à la colonne et ne compte pas comme un objet de plus. */
   caption?: true;
+  /** Lien associé à l’objet : toute sa forme y mène. */
+  link?: string;
 }
 
 export interface EditableBoardPresentationSlide {
@@ -262,23 +264,24 @@ function solidFill(color: string | null | undefined, allowAlpha = true) {
 // Use the corresponding installed Office fonts so the runs remain editable.
 const editableTypefaces = { sans: 'Arial', serif: 'Georgia', mono: 'Courier New' } as const;
 
+function linkMarkup(link: string, links: Map<string, string>) {
+  const target = normalizeObjectLink(link);
+  if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
+  let id = links.get(target);
+  if (id === undefined) {
+    id = `rId${links.size + 2}`; // rId1 is always the slide layout.
+    links.set(target, id);
+  }
+  return `<a:hlinkClick r:id="${id}"/>`;
+}
+
 function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fontSize: number, links: Map<string, string>) {
   const marks = `${run.fontWeight >= 700 ? ' b="1"' : ''}${run.fontStyle === 'italic' ? ' i="1"' : ''}`
     + `${run.underline ? ' u="sng"' : ''}${run.strikethrough ? ' strike="sngStrike"' : ''}`;
   const family = run.family && editableTypefaces[run.family];
   const typeface = family ? `<a:latin typeface="${family}"/>` : '';
   const highlight = run.highlight && /^#[\da-f]{6}$/iu.test(run.highlight) ? `<a:highlight><a:srgbClr val="${run.highlight.slice(1).toUpperCase()}"/></a:highlight>` : '';
-  let hyperlink = '';
-  if (run.link !== undefined) {
-    const target = normalizeObjectLink(run.link);
-    if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
-    let id = links.get(target);
-    if (id === undefined) {
-      id = `rId${links.size + 2}`; // rId1 is always the slide layout.
-      links.set(target, id);
-    }
-    hyperlink = `<a:hlinkClick r:id="${id}"/>`;
-  }
+  const hyperlink = run.link === undefined ? '' : linkMarkup(run.link, links);
   return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${highlight}${typeface}${hyperlink}</a:rPr>`
     + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
@@ -371,7 +374,7 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
   const textbox = kind === 'text' ? ' txBox="1"' : '';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"${shape.link === undefined ? '/>' : `>${linkMarkup(shape.link, links)}</p:cNvPr>`}<p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
     + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }

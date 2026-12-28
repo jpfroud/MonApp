@@ -1595,7 +1595,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
-  function checkSelectionRichFontBatch(board, { observedRevision, items }, target = 'mindMap') {
+  function checkSelectionRichFontBatch(board, { observedRevision, items, marks }, target = 'mindMap') {
     if (observedRevision > board.revision) throw objectReplaced();
     const bounds = boardCanvasBounds.read(board.id).bounds;
     const objects = [];
@@ -1605,7 +1605,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || statement.objectTypeConvertedSince.get(board.id, item.objectId, observedRevision)) throw objectReplaced();
       const object = JSON.parse(current.payload);
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
-      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type)
+      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type) && !(marks && object.type === 'sticky')
         || object.mindMapParentId !== undefined || object.prototypeControl != null
         || (object.shape ?? null) !== item.shape || (object.rotation ?? null) !== item.rotation || (object.rotationActive ?? null) !== item.rotationActive
         : target === 'sticky' ? object.type !== 'sticky' : object.type !== 'rect' || object.mindMapParentId !== item.mindMapParentId;

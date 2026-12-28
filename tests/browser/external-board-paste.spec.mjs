@@ -283,14 +283,14 @@ test('a sparse or merged Excel range always requires confirmation, and becomes a
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
-  // Des lignes de texte deviendraient des post-it publics : elles restent refusées.
-  expect(await paste(canvas, 'Un\nDeux')).toBe(true);
-  await expect(page.getByText('Terminez la réflexion privée avant de coller ces données dans le tableau.', { exact: true })).toBeVisible();
-  // Une plage de tableur devient un tableau privé, sans choix de forme.
+  // Des lignes de texte deviennent des post-it privés : rien ne s’en montre aux autres.
   const held = page.locator('.private-note');
-  await expect(held).toHaveCount(0);
+  expect(await paste(canvas, 'Un\nDeux')).toBe(true);
+  await expect(held).toHaveCount(2);
+  expect((await snapshot(page, id)).objects).toEqual([]);
+  // Une plage de tableur devient un tableau privé, sans choix de forme.
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);
-  await expect(held).toHaveCount(1);
+  await expect(held).toHaveCount(3);
   await expect(windowOf(page)).toHaveCount(0);
   expect((await snapshot(page, id)).objects).toEqual([]);
 });

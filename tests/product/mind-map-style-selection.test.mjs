@@ -861,3 +861,30 @@ for (const variable of ['CANEVIF_MIND_MAP_STYLE_PREVIOUS_55', 'CANEVIF_MIND_MAP_
     assert.deepEqual(await f.scene(), beforeUndo);
   });
 }
+
+test('le style de tout le texte change sur des textes et post-it mêlés, sans toucher liens ni listes', async t => {
+  const link = 'https://example.test/guide';
+  const text = label('text', 'Un mot'), sticky = note('Idée', { x: 200 });
+  const format = { version: 1, label: { basis: text.text, runs: [{ start: 0, end: 2, bold: true, link }], list: [{ start: 0, kind: 'bullet', depth: 1 }] } };
+  const f = await fixture(t, [text, sticky], [{ objectId: text.id, format }]);
+  const writer = await f.open(f.owner, objectFont);
+  assert.equal(writer.snapshot.richMarkBatches, true);
+  const before = await f.scene();
+  const command = (after, { marks = true, only } = {}) => {
+    const objects = before.objects.filter(({ id }) => !only || id === only);
+    const batch = objectFontCommand(before, objects, new Map([[text.id, format]]), 'mono');
+    for (const item of batch.objectRichFont.items) item.after = after[item.objectId];
+    return { ...batch, objectRichFont: { ...batch.objectRichFont, ...(marks && { marks }) } };
+  };
+  const plain = { version: 1, label: { basis: text.text, runs: [{ start: 0, end: 2, link }], list: format.label.list } };
+  const bold = { version: 1, label: { basis: sticky.text, runs: [{ start: 0, end: 4, bold: true }] } };
+  await reject(writer.client, command({ [text.id]: plain, [sticky.id]: bold }, { marks: false }), 'invalid_request');
+  const { list, ...unlisted } = plain.label;
+  await reject(writer.client, command({ [text.id]: { version: 1, label: unlisted }, [sticky.id]: bold }), 'invalid_request');
+  const unlinked = { version: 1, label: { basis: text.text, list } };
+  await reject(writer.client, command({ [text.id]: unlinked, [sticky.id]: bold }), 'invalid_request');
+  await reject(writer.client, { ...command({ [text.id]: plain, [sticky.id]: bold }), type: stickyRichFontBatchType }, 'invalid_request');
+  await commit(writer.client, command({ [text.id]: plain, [sticky.id]: bold }), before.revision);
+  const formats = new Map((await f.call(f.owner, f.path + '/native-archive')).data.textFormats.map(entry => [entry.objectId, entry.format]));
+  assert.deepEqual([formats.get(text.id), formats.get(sticky.id)], [plain, bold]);
+});

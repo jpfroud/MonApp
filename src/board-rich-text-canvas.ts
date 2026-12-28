@@ -157,12 +157,13 @@ function scaledLayout(layout: Layout, scale: number): Layout {
   return next;
 }
 
-function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper): Layout {
+/** `whole` : toutes les lignes, même celles que l’objet n’a pas la place de montrer. */
+function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper, whole = false): Layout {
   // Même règle que le texte simple : une note « Auto » se compose à une seule échelle.
   const { note, scale } = object.type === 'sticky' ? stickyUnitNote(object) : { note: object, scale: 1 };
   if (scale !== 1) {
     const { width, height } = stickyTextBox(note);
-    return scaledLayout(richCanvasLayout(note, source, format, { x: 0, y: 0, width, height }, ink, paper), scale);
+    return scaledLayout(richCanvasLayout(note, source, format, { x: 0, y: 0, width, height }, ink, paper, whole), scale);
   }
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
@@ -200,7 +201,8 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     return measureText(last ? paintedText(text) : text.replaceAll('\t', '    '), style, size);
   }
   const ratio = sticky ? stickyTextLeading : 1.35;
-  function wrap(size: number, breakWords: WordBreaks = true, strandSigns = true) {
+  const visible = (size: number) => sticky ? Math.max(1, Math.floor(box.height / (size * ratio))) : visibleLines(box.height, size * ratio);
+  function wrap(size: number, breakWords: WordBreaks = true, strandSigns = true, limit = visible(size)) {
     const gap = size * .35;
     const steps = new Map<number, number>();
     const markerWidths = new Map<string, number>();
@@ -223,7 +225,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
       return markerGutter + (item.depth - 1) * Math.min(markerGutter, size * 0.9);
     };
     const wrapping = wrapRichLines(source, paragraphs, paragraph => box.width - (paragraph.list ? indent(paragraph.list) : 0),
-      sticky ? Math.max(1, Math.floor(box.height / (size * ratio))) : visibleLines(box.height, size * ratio), breakWords, strandSigns,
+      limit, breakWords, strandSigns,
       (paragraph, from, to) => paragraph.segments.reduce((width, segment) => {
         const start = Math.max(from, segment.start), end = Math.min(to, segment.end);
         return start < end ? width + measure(start, end, segment.style, size, end === to) : width;
@@ -246,7 +248,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
   const size = sticky ? fitStickyTextSize(fitText, object, box.width, box.height, wrap) : fitShapeText();
   const leading = size * ratio;
-  const wrapping = size > 0 && box.width > 0 && box.height > 0 ? wrap(size) : undefined;
+  const wrapping = size > 0 && box.width > 0 && box.height > 0 ? wrap(size, true, true, whole ? Infinity : undefined) : undefined;
   let ascent = size * 0.8, descent = size * 0.2;
   const seen = new Set<string>();
   function accountForActiveFont() {
@@ -365,7 +367,29 @@ export function fittedTextHeight(object: BoardObject, format?: BoardLabelTextFor
     { x: 0, y: 0, width: object.w - padding * 2, height: Infinity }, textColor).lines.length);
 }
 
+/** Textes ouverts plus longs que leur objet : la partie montrée suit le curseur. */
+const openedLayouts = new WeakMap<BoardObject, Layout>();
+
+/** Fait défiler le texte ouvert de cet objet pour que la ligne du curseur se voie. `first` : première ligne montrée jusqu’ici. Rend la nouvelle. */
+export function followCaret(object: BoardObject, text: string, format: BoardLabelTextFormat, box: Box, ink: string, paper: BoardPaper | undefined,
+  { first, caret }: { first: number; caret?: number }) {
+  const source = normalizeBoardRichTextLines(text);
+  if (format.label.basis !== source) return;
+  const full = richCanvasLayout({ ...object, id: `${object.id}:ouvert` }, source, format, box, ink, paper, true);
+  const shown = Math.max(1, Math.floor(box.height / full.leading + 1e-6));
+  if (caret !== undefined) {
+    const line = lineAt(full, caret);
+    first = Math.max(Math.min(first, line), line - shown + 1);
+  }
+  first = Math.max(0, Math.min(first, full.lines.length - shown));
+  const layout: Layout = { ...full, offset: -first * full.leading, overflows: false };
+  openedLayouts.set(object, layout);
+  return { layout, first };
+}
+
 export function readRichCanvasTextLayout(object: BoardObject, text: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper) {
+  const opened = openedLayouts.get(object);
+  if (opened) return opened;
   const source = normalizeBoardRichTextLines(text);
   return format.label.basis === source ? richCanvasLayout(object, source, format, box, ink, paper) : undefined;
 }
@@ -567,6 +591,7 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
     visitHighlights(layout, box, highlight);
     for (const [index, line] of layout.lines.entries()) {
       const { left, top } = lineBox(layout, box, index);
+      if (top < box.y - layout.leading / 2) continue; // Texte ouvert qui défile : ces lignes sont au-dessus de l’objet.
       for (const { x, width, style } of line.segments) {
         context.fillStyle = style.color;
         drawLineMark(context, left + x, top + layout.baseline, Math.min(width, box.x + box.width - left - x), layout.size);

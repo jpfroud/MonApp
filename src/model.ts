@@ -538,6 +538,7 @@ export interface Snapshot {
   mindMapRichFontBatches?: boolean;
   stickyRichFontBatches?: boolean;
   objectRichFontBatches?: boolean;
+  richMarkBatches?: boolean;
   connectionStyleBatches?: boolean;
   shapeRotation?: boolean;
   /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
@@ -1018,6 +1019,8 @@ export interface CanvasProps {
   onTextFinished?: () => void;
   /** L’écriture est fermée un instant et va se rouvrir : le champ ouvert reste ouvert, la frappe continue, rien ne part d’ici là. */
   writingReturns?: boolean;
+  /** Un texte autonome vient de se refermer vide. */
+  onEmptyText?: (objectId: string) => void;
   /** Faux sans liaison : ce qui se pose attend sur l’appareil. */
   online?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */

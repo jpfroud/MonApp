@@ -298,7 +298,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
       ...(client.stickyRichFontBatches && { stickyRichFontBatches: true }),
-      ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
+      ...(client.objectRichFontBatches && { objectRichFontBatches: true, richMarkBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.followControls && { followControls: true }),

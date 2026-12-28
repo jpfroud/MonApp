@@ -79,7 +79,7 @@ import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide
 import { branchDrag, branchTarget, type BranchDrag } from './mind-map-tools/attach-branch';
 import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
 import { alignedLeft, drawLineMark, drawLineMarks, drawTextLine, forgetLineWidths, lineWidth, remember, writesText } from './distant-text';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, stickyTagTop, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
@@ -105,7 +105,7 @@ import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
-import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
+import { clearRichCanvasLayouts, drawRichCanvasText, followCaret, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   resizedMindMapNode, textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
@@ -4301,7 +4301,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (element.hidden === visible) element.hidden = !visible;
       if (!box || !corner || !visible) continue;
       const inside = box.width >= 60 && box.height >= 48;
-      const transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y)}px) translate(-100%, ${inside ? '-100%' : '0'}) translate(${inside ? '-9px, -9px' : '0, 8px'})`;
+      // Les étiquettes d’un post-it occupent son bas : le bouton se pose au-dessus d’elles.
+      const tags = object?.type === 'sticky' && object.tags?.length ? (object.h - stickyTagTop(object)) * camera.zoom : 0;
+      const raised = inside && tags > 0 && box.height - tags >= 40 ? tags - 5 : 0;
+      const transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y - raised)}px) translate(-100%, ${inside ? '-100%' : '0'}) translate(${inside ? '-9px, -9px' : '0, 8px'})`;
       if (element.style.transform !== transform) element.style.transform = transform;
     }
   }
@@ -7645,6 +7648,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Boolean(bar && selectionToolbarEditsText && selectedIds.length === 1 && selectedIds[0] === active.object.id);
   }
 
+  const leavingToUndo = useRef(false);
+  /** Première ligne montrée d’un texte ouvert plus long que son objet. */
+  const textScroll = useRef<{ id: string; first: number; caret: number; text: string }>(undefined);
   /** Brouillon peint à la place du champ : la mise en forme, les listes et les liens restent visibles pendant la frappe. */
   function draftLabel(zoom: number) {
     const active = editing.current;
@@ -7671,7 +7677,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       object = { ...object, ...grownSize.current.box };
     }
-    return paintedLabel(object, text, format, zoom);
+    const label = paintedLabel(object, text, format, zoom);
+    if (!label?.layout.overflows) { textScroll.current = undefined; return label; }
+    // Texte plus long que son objet : ce que l’on écrit reste sous les yeux.
+    const field = editor.current;
+    const chosen = field && document.activeElement === field ? textSelection(field) : rich.selection;
+    const caret = !chosen ? text.length : chosen.start === chosen.end || field?.selectionDirection !== 'backward' ? chosen.end : chosen.start;
+    const last = textScroll.current?.id === object.id ? textScroll.current : undefined;
+    // Ouvert avec tout son texte choisi, il se montre depuis le début.
+    const moved = last ? last.caret !== caret || last.text !== text : chosen?.start === chosen?.end;
+    const followed = followCaret(object, text, format, label.box, label.ink, label.paper, { first: last?.first ?? 0, ...(moved && { caret }) });
+    if (!followed) return label;
+    textScroll.current = { id: object.id, first: followed.first, caret, text };
+    return { ...label, layout: followed.layout };
   }
 
   function paintedLabel(object: BoardObject, text: string, format: BoardLabelTextFormat, zoom: number) {
@@ -7680,9 +7698,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const written = textBackgrounds?.get(object.id);
     const { box, ink, fontSize } = richLabelArea(object, paper, written);
     if (fontSize !== undefined && fontSize * zoom < 7) return;
-    const layout = readRichCanvasTextLayout(object, text, format, box, ink,
-      object.type === 'text' && written ? { surface: written, ink: textBackgroundInk(written) } : paper);
-    return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink } : undefined;
+    const labelPaper = object.type === 'text' && written ? { surface: written, ink: textBackgroundInk(written) } : paper;
+    const layout = readRichCanvasTextLayout(object, text, format, box, ink, labelPaper);
+    return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink, paper: labelPaper } : undefined;
   }
 
   /** Passage visé dans le texte peint. À côté des lignes : rien pour un clic, la fin du texte pour un double-clic. */
@@ -7706,7 +7724,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const textarea = editor.current;
     const layer = caretLayer.current;
     if (!textarea || !layer) return;
+    const scrolled = textScroll.current?.first;
     const draft = draftLabel(camera.zoom);
+    // Le curseur a fait défiler le texte : le canevas le repeint à sa nouvelle place.
+    if (textScroll.current?.first !== scrolled) requestDraw();
     if (textarea.hasAttribute('data-rich-preview') !== Boolean(draft)) {
       if (draft) textarea.setAttribute('data-rich-preview', 'true');
       else textarea.removeAttribute('data-rich-preview');
@@ -7724,7 +7745,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const focused = document.activeElement === textarea;
     const selection = focused ? textSelection(textarea) : editing.current?.rich?.selection ?? textSelection(textarea);
     const caret = focused && selection.start === selection.end ? richCanvasCaret(layout, box, selection.start) : undefined;
-    const passage = selection.start < selection.end ? richCanvasSelectionBoxes(layout, box, selection).map(local) : [];
+    const passage = selection.start < selection.end ? richCanvasSelectionBoxes(layout, box, selection)
+      .filter(({ y }) => layout.offset >= 0 && !textScroll.current || y > box.y - layout.leading / 2 && y < box.y + box.height - layout.leading / 2).map(local) : [];
     const height = Math.min(layout.leading, layout.ascent + layout.descent);
     paintTextCaret(layer, passage, caret && local({ x: caret.x, y: caret.y + (layout.leading - height) / 2, width: 0, height }), ink);
   }
@@ -8286,6 +8308,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const sameScope = !rich || current.current.richTextScope === rich.session.scope;
+    if (save && sameScope && object.type === 'text' && !value.trim() && !object.text?.trim() && !rich?.saving && current.current.canEdit) {
+      clearRichComposition();
+      beforeTextInput.current = null;
+      richInputSelection.current = null;
+      updateEdit(null);
+      requestDraw();
+      // Refermé vide, il ne se verrait plus : il disparaît, comme s’il n’avait pas été posé.
+      if (!leavingToUndo.current) current.current.onEmptyText?.(object.id);
+      afterSave?.();
+      return;
+    }
     if (save && rich?.conflicted) {
       if (explicit && !afterSave) dropConflicted(active);
       return;
@@ -12065,7 +12098,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             }
             if (onUndo && undoing) {
               event.preventDefault();
+              // Annuler retire lui-même le texte à peine posé.
+              leavingToUndo.current = true;
               leaveEditing();
+              leavingToUndo.current = false;
               surface.current?.focus({ preventScroll: true });
               onUndo();
               return;

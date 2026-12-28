@@ -23,7 +23,7 @@ test('a plain text replaces one cell, a computed column and an oversized text ar
   assert.deepEqual(pasteInCell(target, cell(1, 0), 'un\r\ndeux', '').rows, [['Nom', 'Total'], ['un\ndeux', '3']]);
   assert.match(pasteInCell(target, cell(1, 1), '4', '', [{}, { formula: {} }]), /colonne calculée/u);
   assert.equal(typeof pasteInCell(target, cell(1, 0), 'a'.repeat(100_000), ''), 'string');
-  assert.equal(typeof pasteInCell(target, cell(1, 0), 'a\tb\nc', ''), 'string');
+  assert.equal(typeof pasteInCell(target, cell(1, 0), 'a\tb\nc', '<table></table>'), 'string');
 });
 
 test('hidden columns do not leave with a copied range', () => {
@@ -58,4 +58,10 @@ test('one copied column comes back as a column', () => {
   assert.deepEqual(pastedRows(copiedCells(source, column), copiedCellsHtml(source, column)), { rows: [['a'], ['c <1>'], ['e']] });
   assert.match(copiedCellsHtml(source, column), /c &#60;1&#62;/u);
   assert.equal(copiedCellsHtml(source, { anchor: cell(0, 0), focus: cell(0, 0) }), undefined);
+});
+
+test('un texte indenté par des tabulations reste un texte ; une plage inégale venue d’un tableur se refuse', () => {
+  const code = 'si x :\n\trendre x\n\t\tfin';
+  assert.equal(pastedRows(code, ''), undefined);
+  assert.ok('refused' in pastedRows(code, '<table><tr><td>si</td></tr></table>'));
 });
