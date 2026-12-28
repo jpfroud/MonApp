@@ -52,4 +52,5 @@ Cinq choix, transmis au pilotage par message. Rien n’est construit pour eux.
 ## Contrôles, 28 décembre 2026
 
 - `hidden-content-exports`, `voting`, `export-window` sous Chromium, Firefox et WebKit : 28 réussis par moteur.
+- Suite produit entière : 4 122 essais, 58 ignorés, cinq écarts attendus et deux échecs. Un défaut du lot, corrigé et rejoué ; l’épreuve à plusieurs pods passe, jouée seule. La suite n’est pas rejouée depuis.
 - `pnpm check`, `pnpm build`, `pnpm check:texts`, détection de secrets.
