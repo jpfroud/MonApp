@@ -566,7 +566,7 @@ try {
   assert.ok(joined.every(Boolean), 'Toutes les personnes doivent entrer.');
   report.joinMs = stats(people.map(({ joinMs }) => joinMs));
   if (visitorCount) {
-    const issued = await call(`${path}/visitor-link`, { cookie: owner.cookie, account: owner.id, method: 'POST', body: { durationHours: 24, role: 'contribute' } });
+    const issued = await call(`${path}/visitor-link`, { cookie: owner.cookie, account: owner.id, method: 'POST', body: { durationHours: 24, role: 'contribute', ...(visitorCount > 50 && { maxSessions: 120 }) } });
     assert.equal(issued.status, 201, JSON.stringify(issued.data));
     for (let index = 0; index < visitorCount; index++) {
       const { status, cookie } = await call('/api/visitors/redeem', { method: 'POST', body: { token: issued.data.token } });

@@ -130,7 +130,7 @@ import LeaveBoardDialog from './LeaveBoardDialog';
 import { canvasToolAllowed, creationAllowed, noHiddenTool, hiddenTools, offeredPaste, operationAllowed, workshopToolUnavailable, writtenText, type HiddenTools } from './facilitation/participant-limits';
 import RefusedText from './facilitation/RefusedText';
 import ArchiveDialog from './ArchiveBoardDialog';
-import { catchTypedTail, typedWithin } from './typing/unasked-close.ts';
+import { catchTypedTail, typedWithin, writingNow } from './typing/unasked-close.ts';
 import { lostWriting, receiveWriting, useUnsavedWriting, writingOpen } from './unsaved-writing';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
@@ -831,6 +831,7 @@ export default function App() {
   /** Départ demandé ici : la liaison peut se fermer avant ou après la réponse, sans que ce soit une session perdue. */
   const signedOut = useRef(false);
   const lastUser = useRef<string>(undefined);
+  const endDeparted = useRef(() => {});
   /** Entrée d’un compte. Avant tout affichage : rien de la personne d’avant ne passe à celle qui se connecte. */
   const enter = useCallback((account: User) => { lostWriting.open(); setUser(account); }, []);
   // Déconnexion voulue dans un autre onglet : ce qui était écrit ici s’oublie aussi, au lieu d’attendre sous les yeux de la personne suivante.
@@ -839,6 +840,13 @@ export default function App() {
     signedOut.current = true;
     lostWriting.close();
     setSessionLost(false);
+    // Reconnectée aussitôt dans l’autre onglet, la même personne continue ici : sa saisie compte de nouveau. Sinon, cet onglet se ferme sans attendre.
+    void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
+      if (account !== lastUser.current) return;
+      if (present?.id !== account) return endDeparted.current();
+      signedOut.current = false;
+      lostWriting.open();
+    }).catch(() => {});
   }), []);
   useEffect(() => {
     if (!user) return;
@@ -1372,6 +1380,8 @@ export default function App() {
     setBoardVerification(undefined);
     setPendingInvitation(undefined);
   }, [identityUserId]);
+
+  endDeparted.current = endCurrentSession;
 
   const loseSession = useCallback(() => { if (!signedOut.current) setSessionLost(true); endCurrentSession(); }, [endCurrentSession]);
 
@@ -5716,6 +5726,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const returnedTexts = useRef<readonly string[]>([]);
   returnedTexts.current = refusedText?.texts ?? [];
   refusedTextShown.current = Boolean(refusedText);
+  // Ouverte au milieu d’une phrase, la fenêtre prendrait les lettres suivantes : elle attend une pause, le texte rendu est déjà gardé.
+  const [refusedTextReady, setRefusedTextReady] = useState(false);
+  const returnsText = Boolean(refusedText);
+  useLayoutEffect(() => {
+    setRefusedTextReady(returnsText && !writingNow());
+    if (!returnsText || !writingNow()) return;
+    const timer = window.setInterval(() => { if (!writingNow()) { window.clearInterval(timer); setRefusedTextReady(true); } }, 100);
+    return () => window.clearInterval(timer);
+  }, [returnsText]);
   /** Plusieurs refus peuvent arriver avant le prochain rendu : la fenêtre compte dès maintenant comme ouverte. */
   const setRefusedText = useCallback((next: Parameters<typeof showRefusedText>[0]) => {
     refusedTextShown.current = next !== undefined;
@@ -14472,8 +14491,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const sent = action.write(() => writtenIn(sync, during, () => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(led && { follows: led }), ...ranks, reject: (message, code, kept) => {
             // Un objet à retirer avec sa ligne a changé depuis la question : il reste, et la ligne avec lui.
             const spared = kept && together.some(item => item.kind === 'delete' && kept.has(item.objectId));
-            if (attempts > 1 && !heldPrivate(code) && !spared) void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering, led, during });
-            else refuse(message, order, heldPrivate(code));
+            if (attempts > 1 && !heldPrivate(code) && !spared) {
+              void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering, led, during });
+              return true;
+            }
+            refuse(message, order, heldPrivate(code));
           } })));
           const order = sync.historyOrder;
           if (!sent) refuse(t('Attendez la synchronisation du tableau, puis réessayez.'));
@@ -21614,7 +21636,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : canEdit ? t('Mise en forme de la sélection') : t('Commandes de la sélection')}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
-  const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => {
+  const refusedTextDialog = refusedText && refusedTextReady && !loggingOut && <RefusedText {...refusedText} close={() => {
     setRefusedText(undefined);
     for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
   }}/>;
@@ -24232,24 +24254,35 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
 /** Le texte d’un objet, enregistré en quittant le champ. Un changement venu d’ailleurs n’efface pas la frappe et ne se laisse pas écraser. */
 function PropertyText({ text, editable, paused, save }: { text: string; editable: boolean; /** L’écriture va revenir : la frappe attend sous les yeux. */ paused: boolean; /** `base` : le texte que la personne avait sous les yeux. */ save: (text: string, base: string) => boolean }) {
   /** `sent` : partie, elle reste affichée jusqu’à ce que le tableau la montre. */
-  const [draft, setDraft] = useState<{ value: string; base: string; sent?: boolean }>();
+  /** `awaited` : le texte que le tableau montre encore, le temps d’y voir l’envoi d’avant. Ce n’est celui de personne d’autre. */
+  const [draft, setDraft] = useState<{ value: string; base: string; sent?: boolean; awaited?: string }>();
   const changed = draft !== undefined && !draft.sent && draft.value !== text;
-  const elsewhere = changed && draft.base !== text;
+  const awaiting = changed && draft.awaited === text;
+  const elsewhere = changed && !awaiting && draft.base !== text;
   const writing = useUnsavedWriting(changed ? draft.value : '');
   useLayoutEffect(() => {
     if (!draft || (draft.sent ? draft.base === text : editable || paused)) return;
     if (!draft.sent) writing.giveBack();
     setDraft(undefined);
   }, [draft, editable, paused, text, writing]);
+  // Quitté pendant une pause, ou avant que l’envoi précédent ne se voie, le champ s’enregistre ensuite.
+  const field = useRef<HTMLTextAreaElement>(null);
+  const leftPaused = useRef(false);
+  useEffect(() => {
+    if (!editable || awaiting || !leftPaused.current) return;
+    leftPaused.current = false;
+    if (draft && changed && !elsewhere && document.activeElement !== field.current) send(draft.value);
+  });
   function send(value: string) {
     writing.done();
     if (save(value, text)) setDraft({ value, base: text, sent: true });
     else writing.again();
   }
   return <>
-    <label>{t('Texte')}<textarea value={draft?.value ?? text} maxLength={5000} readOnly={!editable}
-      onChange={event => { const { value } = event.currentTarget; setDraft(current => ({ value, base: current && !current.sent && current.value !== text ? current.base : text })); }}
-      onBlur={() => { if (editable && changed && !elsewhere) send(draft.value); }}/></label>
+    <label>{t('Texte')}<textarea ref={field} value={draft?.value ?? text} maxLength={5000} readOnly={!editable}
+      onChange={event => { const { value } = event.currentTarget; setDraft(current => current?.sent && current.value !== text ? { value, base: current.value, awaited: current.base }
+        : { value, base: current && !current.sent && current.value !== text ? current.base : text, awaited: current?.awaited }); }}
+      onBlur={() => { if (editable && changed && !elsewhere && !awaiting) send(draft.value); else leftPaused.current = paused || awaiting; }}/></label>
     {elsewhere && editable && <ChangedElsewhere reload={() => setDraft(undefined)} keep={() => send(draft.value)}/>}
   </>;
 }
