@@ -105,6 +105,7 @@ import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
+import { directedParts, lineAlign, lineDirections, readsRightToLeft, withDirection, writesRightToLeft } from './bidi';
 import { clearRichCanvasLayouts, drawRichCanvasText, followCaret, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   resizedMindMapNode, textBoxHeight } from './board-rich-text-canvas';
@@ -139,7 +140,7 @@ import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './d
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
 import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
-import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
+import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink, type LinePart } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
@@ -436,7 +437,7 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
   context.fillRect(0, 0, width, height);
 }
 
-type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baseline: number };
+type WrappedLabel = { rtl?: boolean[]; hides: boolean; lines: string[]; widths: number[]; baseline: number };
 const wrappedLabels = new Map<string, WrappedLabel>();
 /** Les longs, à part et moins nombreux : ils pèsent lourd. */
 const longLabels = new Map<string, WrappedLabel>();
@@ -466,21 +467,27 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
+  const label = { lines, rtl: lineDirections(text, lines), hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
-  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox) {
+  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox, chosen?: string) {
   if (!text || box.width <= 0 || box.height <= 0) return;
-  const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
   const kept = cell && cellDrawing(cell);
   const label = kept?.label ?? wrappedLabel(context, font, text, box, size, leading);
   if (kept) kept.label = label;
-  const { lines, widths, baseline: first } = label;
+  const { lines, widths, rtl, baseline: first } = label;
+  const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
+  // Une ligne lue de droite à gauche commence à droite, sauf alignement choisi.
+  const placed = (index: number) => rtl?.[index] && lineAlign(align, chosen, true) !== align ? { align: 'right' as const, x: box.x + box.width } : { align, x };
   const baseline = box.y + first + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
   if (!writesText(size, zoom)) {
-    drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
+    if (!rtl) drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
+    else for (const [index, width] of widths.entries()) {
+      const line = placed(index);
+      drawLineMark(context, alignedLeft(line.x, width, line.align), baseline + index * leading, width, size);
+    }
     return;
   }
   context.save();
@@ -491,8 +498,13 @@ function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: 
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
   for (const [index, line] of lines.entries()) {
-    context.fillText(line, x, baseline + index * leading);
-    if (look?.underline || look?.strikethrough) for (const rule of cellRules(look, size, box, baseline + index * leading, widths[index])) {
+    const at = rtl ? placed(index) : undefined;
+    if (at) {
+      context.direction = rtl![index] ? 'rtl' : 'ltr';
+      context.textAlign = at.align;
+    }
+    context.fillText(line, at?.x ?? x, baseline + index * leading);
+    if (look?.underline || look?.strikethrough) for (const rule of cellRules(at ? { ...look, align: at.align } : look, size, box, baseline + index * leading, widths[index])) {
       context.fillRect(rule.x, rule.y, rule.w, rule.h);
     }
   }
@@ -559,6 +571,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   const top = object.y + layout.paddingTop;
   const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
   const baseline = top + layout.offset + layout.baseline;
+  const { rtl } = layout;
   if (!writesText(layout.size, zoom)) {
     context.fillStyle = textColor;
     drawLineMarks(context, layout.widths, width => alignedLeft(x, width, layout.align), baseline, layout.leading, layout.size);
@@ -575,6 +588,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   context.textBaseline = 'alphabetic';
   context.fillStyle = textColor;
   for (const [index, line] of layout.lines.entries()) {
+    if (rtl) context.direction = rtl[index] ? 'rtl' : 'ltr';
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
@@ -1024,7 +1038,8 @@ function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObj
   context.font = font;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  for (const row of label.rows) context.fillText(row.text, label.center.x, row.y);
+  const rtl = lineDirections(object.text ?? '', label.rows.map(row => row.text));
+  for (const [index, row] of label.rows.entries()) withDirection(context, rtl?.[index], () => context.fillText(row.text, label.center.x, row.y));
 }
 
 type TableCellTextFormats = { scope: string; formats: ReadonlyMap<string, BoardLabelTextFormat> };
@@ -1094,7 +1109,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     }
     const { links } = cellDrawing(cell);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
-    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell);
+    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell, look.natural ? undefined : look.align);
   }
 }
 
@@ -1107,9 +1122,13 @@ function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
   const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
-  return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
+  const lines = plainCanvasLines(text, box, leading, value => context.measureText(value).width);
+  const directions = lineDirections(text, lines);
+  return linkedLines(text, lines, links).flatMap((parts: (LinePart & { rtl?: boolean })[], index) => {
+    if (directions) parts = directedParts(parts, directions[index]);
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
-    let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
+    const align = lineAlign(look.align, look.natural ? undefined : look.align, directions?.[index]);
+    let x = box.x + (align === 'center' ? free / 2 : align === 'right' ? free : 0);
     return parts.map((part, rank) => {
       const placed = { ...part, x, y: box.y + index * leading, width: widths[rank], height: leading, baseline: baseline + index * leading };
       x += widths[rank];
@@ -1130,13 +1149,14 @@ function drawLinkedText(context: CanvasRenderingContext2D, cell: TableCellBox, l
   context.beginPath();
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
-  for (const { text, link, x, width, baseline } of parts) {
+  for (const { text, link, x, width, baseline, rtl } of parts) {
     // Une couleur de texte choisie reste celle du lien, qui garde son soulignement.
     context.fillStyle = look.color ?? (link ? inkOnFill(cell.paper, undefined, cellLinkInk) : INK);
     if (!written) {
       drawLineMark(context, x, baseline, width, font);
       continue;
     }
+    if (rtl !== undefined) context.direction = rtl ? 'rtl' : 'ltr';
     context.fillText(text.replaceAll('\t', '    '), x, baseline);
     for (const rule of cellRules({ ...look, underline: look.underline || Boolean(link), align: 'left' }, font, { x, width }, baseline, width)) {
       context.fillRect(rule.x, rule.y, rule.w, rule.h);
@@ -1388,7 +1408,7 @@ function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject,
     background ? { surface: background, ink: textBackgroundInk(background) } : paper)) return;
   const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => lineWidth(context, font, value)) : text;
   const centered = centersShapeLabel(object);
-  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centered);
+  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centered, undefined, undefined, object.textAlign);
   if (!centered || labelBox.width <= 0 || labelBox.height <= 0) return;
   const { lines, hides } = wrappedLabel(context, font, label, labelBox, fontSize, fontSize * 1.35);
   if (hides) fadeLongText(context, labelBox, lines.length, fontSize * 1.35, objectBodyFill(object));
@@ -1573,7 +1593,7 @@ function drawObject(
     const tagSize = stickyTagBadgeStyle.size * (tag?.scale ?? 1);
     const writeTag = (label: string, x: number, middle: number, limit: number) => {
       const size = tagSize;
-      if (writesText(size, zoom)) context.fillText(label, x, middle, limit);
+      if (writesText(size, zoom)) withDirection(context, writesRightToLeft(label) ? readsRightToLeft(label) : undefined, () => context.fillText(label, x, middle, limit));
       else drawLineMark(context, x, middle + size * 0.26, Math.min(limit, lineWidth(context, `650 ${size}px ${BOARD_FONT}`, label)), size);
     };
     if (chips) {
@@ -7826,7 +7846,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function movePaintedCaret(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     const { shiftKey, ctrlKey, metaKey, altKey } = event;
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return false;
-    const key = metaKey && event.key === 'ArrowLeft' ? 'Home' : metaKey && event.key === 'ArrowRight' ? 'End' : event.key;
+    // Dans un paragraphe lu de droite à gauche, la ligne commence à droite.
+    const { value, selectionStart } = event.currentTarget;
+    const rtl = metaKey && readsRightToLeft(value.slice(value.lastIndexOf('\n', selectionStart - 1) + 1).split('\n', 1)[0]);
+    const key = metaKey && event.key === (rtl ? 'ArrowRight' : 'ArrowLeft') ? 'Home' : metaKey && event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') ? 'End' : event.key;
     if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Home' && key !== 'End') {
       caretColumn.current = undefined;
       return false;
@@ -11990,7 +12013,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           className="canevif-canvas__editor"
           placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
-          data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
+          data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'} dir="auto"
           maxLength={8192}
           ref={editor}
           style={edit ? editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground,

@@ -13,6 +13,7 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
+import { writesRightToLeft } from './bidi.ts';
 import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import type { TagColors } from './board-tags.ts';
@@ -152,9 +153,10 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   }
   const centered = centersShapeLabel(object);
   const placed = centered && { textAnchor: 'center' as const, textInset: shapeLabelInset(shapeLabelArea(object), object.type === 'text' ? 2 : 15) };
+  const natural = !object.textAlign && writesRightToLeft(text) && { naturalAlign: true as const };
   const rawFormat = formats?.get(object.id);
   if (!supportsStyledProjection || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
-    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign, ...placed };
+    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign, ...natural, ...placed };
   }
 
   let format = null;
@@ -164,7 +166,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   }
   const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : shapeLabelFontSize(object, format ?? undefined);
   return {
-    ...shape, text, textColor, fontSize, textAlign: style.textAlign,
+    ...shape, text, textColor, fontSize, textAlign: style.textAlign, ...natural,
     ...(sticky && { textInset: stickyTextBox(object).padding, ...(object.fontSize === undefined && { automaticSize: true }) }),
     ...(sticky && { textAnchor: 'center' }), ...placed,
     paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor, paper),

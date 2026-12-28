@@ -23,7 +23,7 @@ export async function shared(page, browser, baseURL, objects, textFormats = []) 
   const headers = { 'X-Canevif-Account': user.id };
   const created = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 2, name: 'Écrire à deux',
     scene: { objects: items, textFormats: textFormats.map((format, index) => ({ objectId: items[index].id, format })) } } });
-  expect(created.status()).toBe(201);
+  expect(created.status(), await created.text()).toBe(201);
   const { board: { id } } = await created.json();
   await grantByApi(page, id, bruno, 'editor');
   await openAtStartView(page, id);

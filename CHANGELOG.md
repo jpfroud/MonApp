@@ -2,6 +2,24 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.6 · en préparation
+
+### Nouveau
+
+- **Arabe et hébreu** : les textes se lisent, s’écrivent et s’exportent de droite à gauche, mêlés ou non de mots latins et de chiffres.
+
+### Corrigé
+
+- **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
+- **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
+- **Texte plus long que son objet** : la ligne où vous écrivez reste visible.
+- **Texte refermé vide** : il ne reste plus sur le tableau.
+- **Gras, italique ou couleur sur plusieurs textes** : les mots déjà mis en forme suivent.
+- **« Appliquer le style »** : la police, le souligné et le barré suivent aussi.
+- **Lignes collées en mode privé** : chacune devient un post-it privé.
+- **PowerPoint modifiable** : les étiquettes et les liens des objets suivent.
+- **Safari et clavier japonais** : valider un mot ne ferme plus le champ.
+
 ## 1.0.5 · en préparation
 
 ### Nouveau

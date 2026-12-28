@@ -515,7 +515,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onDoubleClick={event => event.stopPropagation()}
       style={{ ...({ '--left': `${inner.x}px`, '--top': `${inner.y}px` } as CSSProperties), left: inner.x, top: inner.y, width: inner.width, height: inner.height,
         color: cell.look.color ?? ink, fontFamily: cellFontFamily(cell.look, fontFamily), fontSize: cell.font, fontStyle: cell.look.italic ? 'italic' : 'normal',
-        fontWeight: cell.look.weight, textAlign: cell.look.align,
+        fontWeight: cell.look.weight, textAlign: cell.look.natural ? 'start' : cell.look.align,
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}

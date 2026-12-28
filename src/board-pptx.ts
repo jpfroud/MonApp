@@ -1,5 +1,6 @@
 import { withFixedSigns } from './french-signs.ts';
 import { boardImageSides } from './board-export/largest-image.ts';
+import { lineAlign, readsRightToLeft } from './bidi.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
 import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
@@ -27,6 +28,8 @@ export interface EditableBoardPresentationShape {
   /** Taille calculée d’un post-it « Auto » : trop petite pour PowerPoint, elle s’y arrête à la plus petite permise. */
   automaticSize?: boolean;
   textAlign?: 'left' | 'center' | 'right';
+  /** Personne n’a choisi l’alignement : une ligne lue de droite à gauche commence à droite. */
+  naturalAlign?: true;
   textInset?: number;
   textAnchor?: 'center';
   paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
@@ -286,9 +289,15 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 
-function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, align: keyof typeof paragraphAlignment,
+/** Alignement et sens d’un paragraphe : PowerPoint range lui-même les mots d’un texte lu de droite à gauche. */
+function paragraphDirection(line: string, align: keyof typeof paragraphAlignment, chosen: boolean) {
+  const rtl = readsRightToLeft(line);
+  return `algn="${paragraphAlignment[lineAlign(align, chosen ? align : undefined, rtl)]}"${rtl ? ' rtl="1"' : ''}`;
+}
+
+function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, direction: string,
   fontSize: number) {
-  let properties = `algn="${paragraphAlignment[align]}"`;
+  let properties = direction;
   let bullet = '<a:buNone/>';
   if (list) {
     const indent = Math.round(fontSize * 127 * 1.1);
@@ -338,13 +347,13 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
         markup.push('<a:br/>' + runs);
       } else {
         const previous = markup.length ? '</a:p>' : '';
-        markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, align, fontSize) + runs);
+        markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, paragraphDirection(lines[markup.length], align, !shape.naturalAlign), fontSize) + runs);
       }
     }
     if (markup.length !== lines.length) throw new Error(t('Un paragraphe PowerPoint est manquant.'));
     paragraphs = markup.join('') + '</a:p>';
   } else {
-    paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
+    paragraphs = text.split('\n').map(line => `<a:p><a:pPr ${paragraphDirection(line, align, !shape.naturalAlign)}/><a:r>`
       + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(withFixedSigns(line)).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
   }
   const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
