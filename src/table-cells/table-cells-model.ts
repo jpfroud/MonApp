@@ -30,7 +30,7 @@ export interface TableCellsControl {
   change: (selection: TableCellSelection | null) => void;
   write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<boolean>;
   /** Change le tableau tel qu’il est au moment d’écrire ; `next` peut être rejoué si quelqu’un a écrit entre-temps. */
-  edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string) => void | Promise<void>;
+  edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string, /** Texte à rendre à la personne si l’écriture est refusée. */ typed?: string) => void | Promise<void>;
   /** Vérifie, au moment de copier, que le contenu peut l’être ; dit pourquoi sinon. */
   canCopy?: () => boolean;
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */

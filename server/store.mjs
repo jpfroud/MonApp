@@ -80,6 +80,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { checkTableExtras } from './table-extras.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -308,7 +309,7 @@ function requirePrototypeBranchVersion(operation, ...branches) {
 }
 
 function operationSignature(input) {
-  const operation = withoutBoardTags(input);
+  const { expectedTableExtras: _, ...operation } = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -1906,6 +1907,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         && boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)) throw syncedCopyReadOnly();
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
+      if (operation.kind === 'update') checkTableExtras(operation, object);
       if (operation.kind === 'delete') {
         // Son texte vient d’entrer ailleurs : celui que quelqu’un corrige au même moment ne disparaît pas avec lui.
         if (operation.expectedText !== undefined && (object.text ?? null) !== operation.expectedText) throw textChanged();

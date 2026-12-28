@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { settleGridArea } from '../../server/grid-area-settle.mjs';
 import { newPlanner } from '../../server/planner.mjs';
+import { isTableExtra, writeTableExtras } from '../../server/table-extras.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { firstIcon } from '../support/icons.mjs';
 import { pick, accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
@@ -444,4 +445,14 @@ test('a grid moves for a guest only with the free area around it, whole and in s
   assert.deepEqual(await places(), before);
   await accepted(guest.history('redo', undone.history.redo));
   assert.deepEqual(await places(), after);
+});
+
+test('une page visiteur ancienne écrit dans un tableau dynamique sans effacer types, choix ni vues', async t => {
+  const extra = writeTableExtras({ c: [null, { k: 'number' }], v: [{ i: 'v1', t: 't', n: 'Chers' }] }), marker = { x: 9500 * 256 + 1, y: 1 };
+  const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: serializeTableText([['Projet', 'Montant'], ['Îlot', '3']]), points: [marker, ...extra] };
+  const { guest, update, current } = await stage(t, [table]);
+  await accepted(guest.edit([await update(table, { text: serializeTableText([['Projet', 'Montant'], ['Îlot', '4']]), points: [marker] })]));
+  const after = await current(table.id);
+  assert.match(after.text, /"4"/u);
+  assert.deepEqual(after.points.filter(isTableExtra), extra);
 });

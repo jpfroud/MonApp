@@ -342,6 +342,12 @@ export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffff
   return layout;
 }
 
+/** Couleur du choix écrit dans la cellule ; un fond posé à la main l’emporte. */
+function optionFill({ dynamic }: TableStyle, row: number, column: number, text: string) {
+  const options = row ? dynamic?.columns[column]?.options : undefined, name = options && text.trim().normalize('NFC');
+  return options?.find(option => option.name === name)?.color || undefined;
+}
+
 function placeTable(object: BoardObject, rows: TableRows, style: TableStyle, box: TableBox, surface: string) {
   const columns = rows[0].length;
   const hidden = { rows: hiddenRanks(style.hidden?.rows, rows.length), columns: hiddenRanks(style.hidden?.columns, columns) };
@@ -357,7 +363,7 @@ function placeTable(object: BoardObject, rows: TableRows, style: TableStyle, box
     const range = style.merges.find(merge => merge.row === row && merge.column === column) ?? { row, column, rows: 1, columns: 1 };
     const padding = paddingOf(row, column);
     const written = cellLook(object, row, style.formats?.get(cellKey(row, column)));
-    const fill = style.fills.get(cellKey(row, column));
+    const fill = style.fills.get(cellKey(row, column)) ?? optionFill(style, row, column, rows[row][column]);
     const paper = fill && overlaidColor(fill, body) || body;
     const ink = written.color ?? inkOnFill(paper);
     const look = ink === canvasInk ? written : { ...written, color: ink };

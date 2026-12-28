@@ -1,3 +1,4 @@
+import { keepTableExtras } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -415,8 +416,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return carried;
   }
 
-  function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds, scaledIds) {
+  function update(session, revision, id, object, createdRevision, asked, proposal, carriedIds, scaledIds) {
     const { id: boardId } = session;
+    // Un visiteur écrit dans les cellules sans régler types, choix ni vues : sa page, même ancienne, ne les efface pas.
+    const { patch } = object.type === 'table' ? keepTableExtras({ kind: 'update', objectId: object.id, patch: asked }, () => object) : { patch: asked };
     const moves = visitorGeometryFields.some(field => has(patch, field));
     const carried = Boolean(carriedIds?.has(object.id));
     if (moves && !carried && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();

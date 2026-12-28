@@ -430,7 +430,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       return;
     }
     // Dans un tableau dynamique, une cellule tient en général sur une ligne : Entrée valide et descend, Maj + Entrée va à la ligne.
-    if (key === 'Enter' && !shiftKey && !event.altKey && !several && dynamicStyleOf(object)) {
+    if (key === 'Enter' && !shiftKey && !event.altKey && !several && dynamicStyleOf(object) && (cell.row === 0 || dynamicStyleOf(object)!.columns[cell.column]?.kind !== 'paragraph')) {
       event.preventDefault();
       const below = neighbourCell(table.cells, cell, 0, 1);
       if (below) go(below, true);

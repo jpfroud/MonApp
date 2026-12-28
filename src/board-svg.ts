@@ -478,7 +478,7 @@ type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; refere
   /** Objets à écrire ; les autres n’entrent pas dans le fichier, même hors du cadre. */
   visible?: (object: BoardObject) => boolean;
   /** Tableaux dynamiques à dessiner en vue « Colonnes ». */
-  lanes?: ReadonlySet<string> };
+  lanes?: ReadonlyMap<string, string> };
 
 const svgFontFiles = {
   sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
