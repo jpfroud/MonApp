@@ -55,7 +55,8 @@ test('a saved starting view opens for readers while a direct object link still t
     await reader.goto('/');
     await reader.evaluate(() => localStorage.clear());
     await reader.goto(link);
-    await expect(reader.locator('.zoom-percent')).toHaveText('5%');
+    // Un contenu très étendu se montre en entier, plus bas que le zoom à la main.
+    await expect(reader.locator('.zoom-percent')).toHaveText('4%');
   } finally { await context.close(); }
 });
 
