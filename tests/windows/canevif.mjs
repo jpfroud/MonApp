@@ -348,6 +348,17 @@ test('image d’avant effacée par un nettoyage : la mise à jour passe ; les im
   assert.deepEqual(fake().images, [...others, 'canevif:1.0.0', 'canevif:1.0.1'], 'seule celle qui sort du retour part');
   await succeeds('1.0.1', ['-Retour']);
   assert.equal(serves(), '1.0.0');
+  // L’installation Kubernetes de ce PC est seule à nommer l’image qui sort : elle reste, et part une fois que plus rien ne la nomme.
+  const cluster = join(profile, 'Canevif-Kubernetes', 'un-cluster', 'plusieurs-pods');
+  mkdirSync(cluster, { recursive: true });
+  writeFileSync(join(cluster, 'etat.json'), JSON.stringify({ actuelle: '1.0.1-8445', avant: 'aaaaaaa-8445' }));
+  const leaving = async kept => {
+    for (const version of ['aaaaaaa', 'bbbbbbb', '1.0.0']) await succeeds(version);
+    assert.equal(fake().images.includes('canevif:aaaaaaa'), kept);
+  };
+  await leaving(true);
+  rmSync(join(profile, 'Canevif-Kubernetes'), { recursive: true });
+  await leaving(false);
 });
 
 test('disque plein pendant la copie, clé illisible : ni archive trompeuse, ni reste ; -Restaurer remet base et clé', async () => {
@@ -406,7 +417,7 @@ test('-Restaurer coupé ou raté pendant l’échange : rien n’est annoncé ni
   write('un');
   await succeeds('aaaaaaa', ['-Sauvegarder']);
   const folder = join(home(), 'copies', copies()[0]);
-  for (const trouble of [{ couper: 'restaurer.sh' }, { restaurationRatee: true }]) {
+  for (const trouble of [{ couper: 'restaurer.sh' }, { restaurationRatee: 'pendant' }]) {
     write('deux');
     change(trouble);
     const stopped = await play('aaaaaaa', ['-Restaurer', folder, '-Oui']);
@@ -419,6 +430,61 @@ test('-Restaurer coupé ou raté pendant l’échange : rien n’est annoncé ni
     await succeeds('aaaaaaa', ['-Restaurer', folder, '-Oui']);
     assert.deepEqual([serves(), fake().base.ecrits, state().restauration], ['aaaaaaa', ['un'], '']);
   }
+});
+
+test('-Restaurer : copie tronquée ou d’une autre application, disque plein avant l’échange : Canevif sert ses données d’aujourd’hui', async () => {
+  await succeeds('aaaaaaa');
+  await succeeds('aaaaaaa', ['-Sauvegarder']);
+  const good = join(home(), 'copies', copies()[0]);
+  write('depuis');
+  const wrong = join(root, `copie-abimee-${count}`);
+  mkdirSync(wrong, { recursive: true });
+  for (const spoiled of [{ tronquee: true }, { etrangere: true }]) {
+    writeFileSync(join(wrong, 'canevif-20260101-000098.dump'), JSON.stringify({ etapes: [], ecrits: [], ...spoiled }));
+    assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /ne peut pas être remise[^]*La base n'a pas changé/u);
+    assert.ok(!calls().some(call => / stop\b|restaurer\.sh/u.test(call)), 'Canevif n’est pas arrêté');
+    assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
+  }
+  change({ restaurationRatee: 'avant' });
+  assert.match(await fails('aaaaaaa', ['-Restaurer', good, '-Oui']), /sert de nouveau vos données d'avant/u);
+  assert.deepEqual([serves(), fake().base.ecrits, state().restauration, fake().copies], ['aaaaaaa', ['depuis'], '', {}]);
+  // Après une coupure, la base peut déjà être celle de la copie : une mauvaise copie ne remet rien en service.
+  change({ restaurationRatee: '', couper: 'restaurer.sh' });
+  await play('aaaaaaa', ['-Restaurer', good, '-Oui']);
+  assert.match(await fails('aaaaaaa', ['-Restaurer', wrong, '-Oui']), /reste arrêté[^]*canevif-avant-restauration/u);
+  assert.equal(serves(), '');
+  await succeeds('aaaaaaa', ['-Restaurer', good, '-Oui']);
+  assert.equal(serves(), 'aaaaaaa');
+});
+
+test('un autre Docker, avec son propre Canevif : aucune commande n’y fait rien', async () => {
+  await succeeds('aaaaaaa');
+  await succeeds('aaaaaaa', ['-Sauvegarder']);
+  await succeeds('bbbbbbb');
+  assert.equal(state().moteur, 'moteur-un');
+  const folder = join(home(), 'copies', copies()[0]), kept = readFileSync(join(home(), 'etat.json'), 'utf8'), { moteur, ...former } = JSON.parse(kept);
+  const every = [[], ['-Restaurer', folder, '-Oui'], ['-Sauvegarder'], ['-Retour', '-Rouvrir'], ['-EffacerAncienNom'], ['-MettreAJour'], ['-Administrer', '-Adresse', 'a@example.test']];
+  const acts = call => /^(load|create|cp|run|start|stop|rm|exec|volume (create|rm)|image rm)|^compose (?!version)/u.test(call);
+  const refused = async label => {
+    for (const options of every) {
+      assert.match(await fails('bbbbbbb', options, 'OUI\n'), /dans un autre Docker/u, `${label} ${options[0]}`);
+      assert.deepEqual(calls().filter(acts), [], `${label} ${options[0]}`);
+    }
+  };
+  change({ moteur: 'moteur-deux' });
+  await refused('noté');
+  // Une mise à jour coupée là-bas ne se défait pas ici.
+  writeFileSync(join(home(), 'etat.json'), JSON.stringify({ ...JSON.parse(kept), encours: state().actuelle }));
+  change({ canevif: { ...fake().canevif, sert: false } });
+  await refused('coupé');
+  // L’état d’une version d’avant ne nomme aucun Docker : la base en place dit de quel dossier elle vient.
+  const own = fake().postgres;
+  writeFileSync(join(home(), 'etat.json'), JSON.stringify(former));
+  change({ postgres: { dossier: join(root, '1.0.0-20250101-000000-1') } });
+  await refused('non noté');
+  change({ postgres: own });
+  await succeeds('bbbbbbb');
+  assert.equal(state().moteur, 'moteur-deux');
 });
 
 test('première installation coupée pendant la création de la base : la relance la refait ; une base servie, jamais', async () => {
@@ -573,6 +639,23 @@ test('-MettreAJour installe la dernière contrôlée avec les mêmes réglages, 
   assert.equal(readFileSync(own, 'utf8'), 'à moi');
   assert.deepEqual([serves(), beside()], ['1.0.1', ['canevif-1.0.1', 'canevif-1.0.1.zip']]);
   rmSync(own);
+});
+
+test('-MettreAJour retire ce qu’un téléchargement coupé a laissé, et rien d’autre', async () => {
+  publishBoth();
+  await succeeds('1.0.0');
+  const digest = 'a'.repeat(32), gone = [`canevif-1.0.1.zip.${digest}.partiel`, 'canevif-1.0.1.neuf-999999999', 'canevif-1.0.1-2.neuf-999999999'];
+  // Un dossier qu’un autre PowerShell, encore là, est en train de remplir ; puis des noms voisins, qui sont à la personne.
+  const kept = [`canevif-1.0.1.neuf-${process.pid}`, 'canevif-1.0.1.zip.partiel', `canevif-notes.zip.${digest}.partiel`, 'canevif-1.0.1.neuf-essai', `mes canevif-1.0.1.zip.${digest}.partiel`];
+  for (const name of [...gone, ...kept]) {
+    if (name.includes('.neuf-')) { mkdirSync(join(root, name)); writeFileSync(join(root, name, 'x'), 'x'); } else writeFileSync(join(root, name), 'x');
+  }
+  try {
+    await succeeds('1.0.0', update);
+    assert.equal(serves(), '1.0.1');
+    for (const name of gone) assert.ok(!existsSync(join(root, name)), `${name} part`);
+    for (const name of kept) assert.ok(existsSync(join(root, name)), `${name} reste`);
+  } finally { for (const name of [...gone, ...kept]) rmSync(join(root, name), { recursive: true, force: true }); }
 });
 
 test('-MettreAJour range les numéros comme des nombres, après toute version d’avant la 1.0.0', async () => {

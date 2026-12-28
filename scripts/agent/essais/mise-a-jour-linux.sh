@@ -43,6 +43,10 @@ docker run -d --name "$project-double" --entrypoint sleep --volume "${project}_p
 ! bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'se sert déjà du volume' sortie; [ "$(docker inspect --format '{{.State.Running}}' "$project-postgres-1")" = false ]; docker rm -f "$project-double" > /dev/null
  bash .git/canevif-mettre-a-jour.sh > sortie 2>&1 || { cat sortie; exit 1; }
 [ "$(settings)" = "$before" ] || { echo 'ÉCHEC : la reprise a changé un réglage.'; exit 1; }
+# Deux lancements ensemble : un seul travaille, l’autre s’arrête avant de rien toucher.
+bash scripts/mettre-a-jour.sh > un 2>&1 & first=$!; two=0; bash scripts/mettre-a-jour.sh > deux 2>&1 || two=1; one=0; wait "$first" || one=1
+[ $((one + two)) = 1 ] && grep -q 'est en cours' un deux || { cat un deux; echo 'ÉCHEC : deux mises à jour ensemble.'; exit 1; }
+rm un deux; [ "$(settings)" = "$before" ] && [ "$(docker ps -q --filter "volume=${project}_postgres-data" | wc -l)" = 1 ]
 # Des fichiers qui mèneraient à un autre volume : refusé, même en acceptant les réglages changés, et ce volume n’est pas créé.
 cp a-moi.yaml gardee; echo "volumes: { postgres-data: { name: $project-autre } }" >> a-moi.yaml
 ! ACCEPTER=1 bash scripts/mettre-a-jour.sh > sortie 2>&1; grep -q 'autre volume' sortie; ! docker volume inspect "$project-autre" > /dev/null 2>&1; mv gardee a-moi.yaml

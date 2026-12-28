@@ -273,7 +273,13 @@ function Retirer([string[]]$noms) {
 function Donnees-Chez {
   $lieu = Kube-Objet @('get', 'namespace', $espace)
   if (-not $lieu) { return '' }
-  $presents = @(@($ancienNom, $nouveauNom) | Where-Object { Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$_-postgres") })
+  $presents = @(foreach ($famille in @($ancienNom, $nouveauNom)) {
+    $volume = Kube-Objet @('-n', $espace, 'get', 'persistentvolumeclaim', "$famille-postgres")
+    if (-not $volume) { continue }
+    # Effacé à la main pendant que la base tourne, il ne tient plus que par elle : l'arrêter perdrait tout.
+    if ($volume.metadata.PSObject.Properties['deletionTimestamp']) { throw "Quelqu'un a demandé l'effacement du volume « $famille-postgres » : il disparaîtra dès que sa base s'arrêtera. Rien n'a été fait, et ne rien arrêter. Copier d'abord les données : canevif-kubernetes.ps1$option -Sauvegarder, puis sortir l'archive du cluster." }
+    $famille
+  })
   if ($lieu.metadata.PSObject.Properties['annotations'] -and $lieu.metadata.annotations -and $lieu.metadata.annotations.PSObject.Properties['canevif/donnees']) {
     $notee = $lieu.metadata.annotations.'canevif/donnees'
     if ($presents -contains $notee) { return $notee }
@@ -283,7 +289,8 @@ function Donnees-Chez {
   if ($presents.Count -eq 1) { return $presents[0] }
   if ($presents.Count) {
     # Sans note, seule la version en place dit laquelle sert.
-    foreach ($famille in $presents) { if (Kube-Objet @('-n', $espace, 'get', 'deployment', $famille)) { return $famille } }
+    $posees = @($presents | Where-Object { Kube-Objet @('-n', $espace, 'get', 'deployment', $_) })
+    if ($posees.Count -eq 1) { return $posees[0] }
     throw "Deux bases sont dans l'espace « $espace », et rien ne dit laquelle est celle d'aujourd'hui : « $ancienNom-postgres » et « $nouveauNom-postgres ». Rien n'a été fait. Choisir : kubectl --context $Contexte annotate namespace $espace canevif/donnees=$nouveauNom"
   }
   return ''

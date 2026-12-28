@@ -22,6 +22,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 **Données et copies**
 
 - **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
+- **Docker réglé sur un autre contexte** : le script Windows s’arrête sans rien toucher à l’autre Canevif, et dit comment revenir au bon.
 - **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
 - **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
 - **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.

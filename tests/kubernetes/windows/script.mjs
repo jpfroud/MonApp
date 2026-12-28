@@ -178,7 +178,8 @@ test('image d’avant effacée, port changé, sauvegarde à la demande, données
   // La note restée, le volume effacé ; puis deux bases sans note : aucune ne se choisit d’office.
   const old = `${formerName}-postgres`;
   for (const [left, reason] of [[{ donnees: 'canevif', volumes: [] }, /base VIDE/u], [{ donnees: 'canevif', volumes: [old] }, /n'est plus dans l'espace[^]*annotate/u],
-    [{ volumes: [old, 'canevif-postgres'] }, /Deux bases[^]*annotate/u]]) {
+    [{ volumes: [old, 'canevif-postgres'] }, /Deux bases[^]*annotate/u], [{ volumes: [old, 'canevif-postgres'], lesDeux: true }, /Deux bases[^]*annotate/u],
+    [{ donnees: 'canevif', volumes: ['canevif-postgres'], efface: 'canevif-postgres' }, /demandé l'effacement du volume « canevif-postgres »[^]*-Sauvegarder/u]]) {
     change({ pose: null, espaces: { canevif: { copies: [], ...left } } });
     const doubtful = await play('bbbbbbb');
     assert.equal(doubtful.code, 1);
