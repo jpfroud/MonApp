@@ -86,6 +86,7 @@ import { createBoardSettings } from './board-settings.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
+import { createVersionExtras } from './version-extras.mjs';
 import { colorBatchHash, isColorBatchTarget } from './text-background-batch.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -5082,6 +5083,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
     JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
+  const versionExtras = createVersionExtras(db);
+
   function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
     if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
@@ -5105,7 +5108,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
     const { tags } = boardTags.read(boardId);
+    const backgrounds = version >= 2 ? currentTextBackgrounds(board) : [];
     return { revision: board.revision, objects,
+      ...(backgrounds.length && { textBackgrounds: backgrounds }),
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
@@ -5140,7 +5145,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas, textBackgrounds } =
       readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
@@ -5149,6 +5154,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
       ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
+      ...(textBackgrounds && { textBackgrounds }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -7416,7 +7422,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versionManagement: createVersionManagement(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
-      forgetHighlights: boardRichText.highlights.forgetVersions,
+      forgetHighlights(boardId) {
+        boardRichText.highlights.forgetVersions(boardId);
+        versionExtras.forget(boardId);
+      },
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
@@ -8666,6 +8675,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
+        startViews.copy(boardId, copy.id);
+        boardCanvasBounds.copy(boardId, copy.id);
+        boardCovers.copy(boardId, copy.id);
         requireSameOrigin(startedIn, authorized().source);
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
         return copy;

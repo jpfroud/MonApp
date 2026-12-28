@@ -1,6 +1,6 @@
 // Deux personnes sur un même tableau : Anne agit et annule dans sa page, Bruno écrit de son côté.
 import { randomUUID } from 'node:crypto';
-import { grantByApi, openAtStartView, redoReady, registerByApi, undoReady, writeAs } from './support.mjs';
+import { facilitateByApi, grantByApi, openAtStartView, redoReady, registerByApi, undoReady, writeAs } from './support.mjs';
 
 export const item = (type, x, y, w, h, fields) => ({ id: randomUUID(), type, x, y, w, h, text: '', color: '#fff1a5', ...fields });
 
@@ -19,6 +19,12 @@ export async function pair({ page, browser, baseURL }, objects) {
     await writeAs(bruno, board.id, body);
     await page.waitForTimeout(300);
   };
-  return { read, write, at: (x, y = 0) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y], close: () => context.close(),
+  /** Bruno anime aussi, dans la page du tableau. */
+  const colleague = async () => {
+    await facilitateByApi(page, board.id, bruno);
+    await openAtStartView(bruno, board.id, undefined, page);
+    return bruno;
+  };
+  return { read, write, colleague, at: (x, y = 0) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y], close: () => context.close(),
     undo: async () => { await undoReady(page); await page.keyboard.press('Control+z'); }, redo: async () => { await redoReady(page); await page.keyboard.press('Control+Shift+z'); } };
 }

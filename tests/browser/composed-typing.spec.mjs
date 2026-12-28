@@ -202,3 +202,18 @@ for (const bold of [false, true]) {
     }
   });
 }
+
+test('un clic sur le tableau au milieu d’un accent, avant la réponse : le texte composé suit la frappe', async ({ page }) => {
+  const { network, at, texts } = await open(page);
+  network.hold();
+  await page.keyboard.press('Tab');
+  await expect(next(page)).toBeFocused();
+  await page.keyboard.type('abc');
+  await circumflex(page, () => page.mouse.click(...at(0, 300)));
+  await expect(next(page)).toHaveValue('');
+  network.resume();
+  // Hors de Chromium, l’accent arrive d’un bloc après le clic : il ne va nulle part, comme avant.
+  const composes = page.context().browser().browserType().name() === 'chromium';
+  await expect.poll(texts).toEqual(['Un', 'Deux', composes ? 'abcê' : 'abc']);
+  await expect(returned(page)).toHaveCount(0);
+});

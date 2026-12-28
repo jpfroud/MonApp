@@ -52,6 +52,9 @@ function checksum(bytes: Uint8Array) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/** Classeur où PowerPoint range les chiffres d’un graphique : seul contenu incorporé admis, sans être ouvert. */
+export const chartDataBook = /^ppt\/embeddings\/[^/]+\.xlsx$/iu;
+
 function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => never) {
   if (bytes.byteLength > officePackageLimits.archiveBytes) throw new Error(t('Le fichier {format} dépasse 32 Mio.', { format }));
   if (bytes.byteLength < 22) invalidArchive();
@@ -67,6 +70,7 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
   if (count === 0 || count > officePackageLimits.entries || directory + long(end + 12) !== end) invalidArchive();
 
   const found = new Map<string, ZipEntry>();
+  const ignored = new Set<string>();
   let offset = directory;
   let total = 0;
   for (let index = 0; index < count; index++) {
@@ -85,7 +89,8 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
     const path = pathOf(bytes.subarray(offset + 46, offset + 46 + filenameSize), invalidArchive);
     const key = path.toLowerCase();
     if (found.has(key)) invalidArchive();
-    if (/(?:^|\/)(?:vbaProject\.bin|vbaData\.xml|activeX|embeddings)(?:\/|$)/iu.test(path)) {
+    const chartData = format === 'PowerPoint' && chartDataBook.test(path);
+    if (!chartData && /(?:^|\/)(?:vbaProject\.bin|vbaData\.xml|activeX|embeddings)(?:\/|$)/iu.test(path)) {
       throw new Error(t('Le fichier contient une macro ou un objet incorporé actif.'));
     }
     if (long(at) !== localFile || word(at + 6) !== flags || word(at + 8) !== method || word(at + 26) !== filenameSize) invalidArchive();
@@ -95,6 +100,7 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
     if (method === 0 && compressed !== expanded || method === 8 && compressed < 2) invalidArchive();
     total += expanded;
     if (total > officePackageLimits.expandedBytes) throw new Error(t('Le contenu décompressé du fichier {format} dépasse 64 Mio.', { format }));
+    if (chartData) ignored.add(key);
     found.set(key, { path, at, data, compressed, expanded, crc, method });
     offset = next;
   }
@@ -103,6 +109,8 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
   for (let i = 1; i < ordered.length; i++) {
     if (ordered[i - 1].data + ordered[i - 1].compressed > ordered[i].at) invalidArchive();
   }
+  // Comme absents : rien ne peut les lire ensuite.
+  for (const key of ignored) found.delete(key);
   return found;
 }
 

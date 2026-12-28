@@ -353,7 +353,7 @@ An idea in the center, and branches growing out of it.
 
 - Move an idea wherever you like: its subtopics follow. `Shift` + an arrow moves it with the keyboard.
 - On the central idea, “Horizontal layout” and “Vertical layout” arrange the whole mind map.
-- The “−” under an idea folds its branch, for you only and until your next visit. Click the number to open it again.
+- The “−” under an idea folds its branch, for you only; it stays folded on your next visit. Click the number to open it again.
 - Deleting an idea deletes its subtopics too. A single undo brings them back.
 
 See also: [Shapes](#shapes), [Arrows and links](#arrows-and-links).

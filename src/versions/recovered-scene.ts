@@ -9,6 +9,8 @@ export const recoveryLimit = 200;
 
 export type RecoveredScene = {
   scene: ClipboardScene;
+  /** Fond des textes repris, par identifiant dans la version. */
+  textBackgrounds?: ReadonlyMap<string, string>;
   w: number;
   h: number;
   /** Ce que la copie ne reprend pas, en phrases prêtes à afficher. */
@@ -32,6 +34,7 @@ export function recoveredScene(content: VersionContent, ids: readonly string[]):
     Math.max(...areas.map(area => area[axis] + area[size])) - Math.min(...areas.map(area => area[axis]));
   return {
     scene: { objects: detached, textFormats: (content.textFormats ?? []).filter(kept), ...(gridAreas && { gridAreas }) },
+    ...(content.textBackgrounds?.some(kept) && { textBackgrounds: new Map(content.textBackgrounds.filter(kept).map(({ objectId, color }) => [objectId, color])) }),
     w: span('x', 'w'), h: span('y', 'h'),
     losses: [
       ...(content.tableFields?.some(kept) || content.tableTextFormats?.some(kept)

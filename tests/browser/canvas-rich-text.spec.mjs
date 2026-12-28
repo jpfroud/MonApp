@@ -871,6 +871,9 @@ test('composition keeps its text and a keyboard line-break event starts the next
   await expect(field).toHaveValue('Café\n');
   await expect(await textFormat(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.insertText('Suite');
+  // Sous Firefox, cette saisie passe par une composition, qui cache le panneau un instant : le fermer demande qu’il soit revenu.
+  await expect(field).toHaveValue('Café\nSuite');
+  await expect(formatPanel(page)).toBeVisible();
   await finishEditing(page);
   const object = await publishedObject(page, boardId, 'sticky', 'Café\nSuite');
   await expect.poll(() => messages.find(message => message.op?.objectId === object.id)?.textFormat?.label.list).toEqual([
