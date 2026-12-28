@@ -1,9 +1,11 @@
+import { csvCell, csvOriginal } from '../server/csv-text.mjs';
 import { plainText } from '../server/plain-text.mjs';
 import { serializeTableText, tableCellLimit, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
 import type { BoardObject, Point } from './model';
 import { cellOrder } from './cell-order.ts';
+import { fittedTable } from './table-size.ts';
 import { locale, t } from './i18n/text.ts';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
@@ -13,14 +15,6 @@ export const fieldKindLabels: Record<FieldKind, string> = { text: t('Texte'), de
 
 export function requiresCsvFormulaEscape(value: string): boolean {
   return /^[\s\u0000-\u001F\u007F\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(value) || /^[\t\r\n]/.test(value);
-}
-
-/** Une apostrophe déjà écrite devant une formule en reçoit une aussi : relue, elle ne se confond pas avec celle de la protection. */
-const takesApostrophe = (value: string) => requiresCsvFormulaEscape(value.replace(/^'+/u, ''));
-
-function csvCell(value: string) {
-  const literal = takesApostrophe(value) ? `'${value}` : value;
-  return `"${literal.replaceAll('"', '""')}"`;
 }
 
 export function tableToCsv(rows: TableRows): string {
@@ -312,8 +306,8 @@ function delimiterEvidence(rows: TableRows) {
 
 /** L’export de Canevif met une apostrophe devant ce qu’un tableur prendrait pour une formule. Un fichier relu tel quel la rend ; tout autre la garde. */
 function withoutOwnEscapes(rows: TableRows, contents: string): TableRows {
-  if (!rows.some(row => row.some(cell => cell[0] === "'"))) return rows;
-  const original = rows.map(row => row.map(cell => cell[0] === "'" && takesApostrophe(cell) ? cell.slice(1) : cell));
+  if (!rows.some(row => row.some(cell => cell.includes("'")))) return rows;
+  const original = rows.map(row => row.map(csvOriginal));
   return tableToCsv(original).slice(1) === contents ? original : rows;
 }
 
@@ -380,5 +374,5 @@ export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'
 function gridObject(rows: TableRows, text: string, center: Point): BoardObject {
   const w = Math.max(280, rows[0].length * 112);
   const h = Math.max(185, rows.length * 36);
-  return { id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text };
+  return fittedTable({ id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text });
 }

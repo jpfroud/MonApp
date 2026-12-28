@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copiedCells, pastedRows, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
+import { copiedCells, copiedCellsHtml, pastedRows, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { hideTableLines } from '../../src/table-view.ts';
 import { mergeCells, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
@@ -51,4 +51,11 @@ test('a spreadsheet keeps its quotes, and one of its cells arrives without a lin
   assert.equal(pastedRows('un\ndeux\n', ''), undefined);
   assert.deepEqual(pasteInCell(table([['a', 'b']]), cell(0, 1), 'Bonjour\r\n', html).rows, [['a', 'Bonjour']]);
   assert.deepEqual(pastedRows('"a\tb', ''), { rows: [['"a', 'b']] });
+});
+
+test('one copied column comes back as a column', () => {
+  const source = table([['a', 'b'], ['c <1>', 'd'], ['e', 'f']]), column = { anchor: cell(0, 0), focus: cell(2, 0) };
+  assert.deepEqual(pastedRows(copiedCells(source, column), copiedCellsHtml(source, column)), { rows: [['a'], ['c <1>'], ['e']] });
+  assert.match(copiedCellsHtml(source, column), /c &#60;1&#62;/u);
+  assert.equal(copiedCellsHtml(source, { anchor: cell(0, 0), focus: cell(0, 0) }), undefined);
 });

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { captureVersionObjects, captureVersionPresentation, captureVersionTableFields, createVersionTextFormatsReader,
   maximumVersionObjects, maximumVersionPresentationBytes, maximumVersionRichTextBytes,
   maximumVersionSnapshotBytes, maximumVersionTableFieldBytes, prepareAutomaticVersionBasis, prepareVersionOwnershipGeneration,
@@ -176,7 +176,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, copyBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -471,23 +471,38 @@ export function createVersions(db, {
         return result;
       });
     },
-    restore(boardId, userId, versionId, name, principal) {
-      return transaction(() => {
+    restore(boardId, userId, versionId, name, principal, requestId, parts) {
+      const digest = requestId && createHash('sha256').update(JSON.stringify(['version', boardId, versionId, name ?? null])).digest('hex');
+      const authorized = () => {
         const source = requireBoard(boardId, userId, isOwner, principal);
-        const version = versionForBoard(boardId, versionId);
+        return { source, version: versionForBoard(boardId, versionId) };
+      };
+      let startedIn;
+      let extras;
+      return createFilledBoard({ check() {
+        const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
+        if (earlier) return earlier;
+        authorized();
+        return undefined;
+      }, content() {
+        const { source, version } = authorized();
+        startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
         const payloads = objects.map(object => JSON.stringify(object));
         const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
         const columnLayouts = tableFields && new Map(tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
-        const extras = versionExtras.read(boardId, version.id, objects);
+        extras = versionExtras.read(boardId, version.id, objects);
         const richTextFormats = new Map(versionRichText(boardId, version, objects).map(({ objectId, format }) => [objectId, format]));
         const richCellFormats = new Map(versionTableTextFormats(version, objects, tableFields).map(({ objectId, format }) => [objectId, format]));
-        const board = copyBoard(userId, copyName, payloads, {
+        return [userId, copyName, payloads, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId), textBackgrounds: extras.textBackgrounds, background: extras.background ?? earlierBackground(version),
-        });
+        }];
+      }, after(board) {
+        const { source, version } = authorized();
+        requireSameOrigin(startedIn, source);
         if (version.kind === 'automatic') {
           if (extras.milestones) restoreTimelineMilestones(board.id, JSON.stringify(extras.milestones));
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
@@ -496,8 +511,9 @@ export function createVersions(db, {
           recordRestore.run(board.id, versionId);
         }
         requireOrganizationSso(source.organization_id, userId, principal);
+        if (requestId) recordBoard(userId, requestId, digest, board.id);
         return board;
-      });
+      } }, parts);
     },
     nextAutomatic(time) { return nextJob.get(time, time)?.board_id; },
     deferAutomatic(boardId, time) { deferJob.run(time, boardId); },

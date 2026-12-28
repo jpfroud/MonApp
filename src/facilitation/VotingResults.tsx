@@ -30,11 +30,13 @@ function Picture({ id, draw }: { id: string; draw: (objectId: string) => Promise
 }
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, changes, initialId, canManage, textOf, voteOpen, exists, covered, picture, removing, close, show, locate, remove }: {
+export default function VotingResults({ access, changes, initialId, canManage, canExport = true, textOf, voteOpen, exists, covered, picture, removing, close, show, locate, remove }: {
   access: VotingAccess;
   /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
   changes: number;
   initialId?: string; canManage: boolean;
+  /** Faux si la classification réserve l’export au propriétaire. */
+  canExport?: boolean;
   /** Visiteur : le serveur ne donne pas le texte des objets, la page lit celui des objets qu’elle a reçus. L’export reste aux membres. */
   textOf?: (objectId: string) => string;
   /** Un vote en cours cache les totaux des précédents sur le tableau. */
@@ -141,7 +143,7 @@ export default function VotingResults({ access, changes, initialId, canManage, t
               <div className="voting-results__actions">
                 {results.entries && results.entries.length > 0 && <>
                   <button type="button" className="button button-secondary" disabled={voteOpen} title={voteOpen ? t('Possible après le vote en cours') : undefined} onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>{t('Afficher sur le tableau')}</button>
-                  {!textOf && <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv({ entries: shownEntries, omitted: results.omitted })], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>{t('Exporter en CSV')}</button>}</>}
+                  {!textOf && canExport && <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv({ entries: shownEntries, omitted: results.omitted })], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>{t('Exporter en CSV')}</button>}</>}
                 {canManage && !checked.size && (confirming ? confirmation
                   : <button type="button" className="facilitation-icon" aria-label={t('Supprimer ce vote')} title={t('Supprimer ce vote')} onClick={() => setConfirming(true)}><Trash2 size={18} aria-hidden="true"/></button>)}
               </div></div>

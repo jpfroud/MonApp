@@ -188,7 +188,7 @@ function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: P
   const label = layoutConnectionLabel(area, text => scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.55);
   if (!label) return '';
   return `<rect ${rect(label, 5)} fill="${connectionLabelBackground}"/>`
-    + `<text x="${n(label.center.x)}" y="${n(label.center.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(label.text)}</text>`;
+    + label.rows.map(row => `<text x="${n(label.center.x)}" y="${n(row.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(label.size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(row.text)}</text>`).join('');
 }
 
 function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
@@ -329,6 +329,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
 
 /** Nom, type des colonnes ou vue « Colonnes » d’un tableau dynamique. */
 function tableMarks({ marks }: ExportedTable, paper: BoardPaper, opacity = 1) {
+  if (opacity <= 0) return '';
   const content = marks.map(mark => {
     if (mark.kind === 'rect') return `<rect ${rect(mark, mark.radius)} fill="${mark.fill}"${mark.stroke ? ` stroke="${mark.stroke}"` : ''}/>`;
     if (mark.kind === 'icon') return `<path d="${mark.path}" transform="translate(${n(mark.x)} ${n(mark.y)}) scale(${n(mark.side / 24)})" fill="none" stroke="${paint(mark.color, ink)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -483,6 +484,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     }
   }
   const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));
+  // Un objet transparent ne se voit pas : son texte ne se lit pas non plus dans le fichier.
+  if (opacity === 0) return '';
   return content && (opacity === 1 ? content : `<g opacity="${opacity}">${content}</g>`);
 }
 

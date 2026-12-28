@@ -107,6 +107,7 @@ import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } f
 import { createAttachmentPreviews, createAttachmentPreviewStore } from './attachment-previews.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
 import { boardBatchImportDigest } from './board-batch-import-plan.mjs';
+import { createHiddenBoards } from './hidden-boards.mjs';
 import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedObjectChunkBytes, importedObjectChunkSize, importChunkEnd, importStagingBusy,
   maximumImportStages } from './board-batch-import-staging.mjs';
 import { boardTableFieldsSchema, createBoardTableFields } from './board-table-fields.mjs';
@@ -246,7 +247,7 @@ terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
 terminalOperationErrors.add('stroke_cut_changed');
 
-const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
+const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet vient de changer. Relisez-le avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
 const imageAltChanged = () => new RequestError(409, 'image_alt_changed', 'Le texte alternatif de l’image a changé. Relisez-le avant de réessayer.');
 const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes du post-it ont changé. Vérifiez la liste avant de réessayer.');
@@ -694,7 +695,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
-  let importStaging;
+  let importStaging, hiddenBoards;
   let tableFields;
   let boardRichText;
   let boardRichCells;
@@ -763,7 +764,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction(() => installAccountColorPaletteTable(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
-    importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
+    importStaging = createBoardBatchImportStaging(db, { ...batchImportStageOptions, onRemoved: boardId => hiddenBoards.forsake(searchAside(boardId)) });
+    hiddenBoards = createHiddenBoards(db, { transaction, removeIndex: (boardId, ids) => librarySearch.removeObjects(boardId, ids) });
     tableFields = createBoardTableFields(db);
     boardRichText = createBoardRichTextStore(db);
     boardRichCells = createBoardRichTableCells(db);
@@ -999,18 +1001,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
     anonymousRevision: 'SELECT 1 FROM private_workshop_anonymous_operations WHERE board_id = ? AND revision = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
-    boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
+    // Chaque moitié s’arrête à une page : sans cela, tout le journal se trie pour en montrer cent lignes.
+    boardHistory: `SELECT * FROM (SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
         a.revision IS NOT NULL AS anonymous,
         r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor, r.ordinal IS NOT NULL AS kept
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
       WHERE o.board_id = :boardId AND o.revision < :before AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
+      ORDER BY o.revision DESC LIMIT ${historyPage + 1}) members
       UNION ALL
-      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
-        0, r.ordinal IS NOT NULL, 1, r.ordinal IS NOT NULL FROM board_visitor_operations v
+      SELECT * FROM (SELECT v.revision, v.payload, v.created_at, NULL AS user_id, 'Visiteur ' || upper(substr(v.author_id, 1, 8)) AS author_name,
+        0 AS anonymous, r.ordinal IS NOT NULL AS restorable, 1 AS visitor, r.ordinal IS NOT NULL AS kept FROM board_visitor_operations v
       LEFT JOIN board_object_preimages r ON r.board_id = v.board_id AND r.delete_revision = v.revision AND r.expires_at > :time
       WHERE v.board_id = :boardId AND v.revision < :before
+      ORDER BY v.revision DESC LIMIT ${historyPage + 1}) visitors
       ORDER BY revision DESC LIMIT ${historyPage + 1}`,
     deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor, 1 AS kept
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
@@ -3142,8 +3147,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
+  const commentPlace = db.prepare('SELECT object_id FROM comments WHERE id = ? AND board_id = ?');
+  /** Une étape masquée ne se trouve pas par la recherche, sauf par qui peut la montrer : un résultat dirait déjà son texte. */
+  function uncovered(userId, results) {
+    const curtains = new Map();
+    return results.filter(({ kind, boardId, sourceId }) => {
+      if (kind === 'board') return true;
+      if (!curtains.has(boardId)) {
+        const curtain = presentationOutline.placeCurtain(boardId);
+        curtains.set(boardId, curtain && !(facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId))) ? curtain : null);
+      }
+      return !curtains.get(boardId)?.(kind === 'comment' ? commentPlace.get(sourceId, boardId)?.object_id : sourceId);
+    });
+  }
   const notifications = createNotifications(db, {
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
+    placeCurtain: boardId => presentationOutline.placeCurtain(boardId),
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
@@ -3264,7 +3283,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
-    keepsRestriction: () => administrationInstalled });
+  });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -3426,9 +3445,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return written;
   }
 
-  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true } = {}) {
+  /** Le contenu vérifié d’un tableau à créer, un objet par rang ; rien n’est écrit. */
+  function boardContent(payloads, { columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGridAreas, textBackgrounds = [], allowMissingBranches = true }) {
     const backgrounds = new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color]));
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
@@ -3436,41 +3454,103 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const grids = importedGridAreas === undefined ? [] : normalizeNativeGridAreas(importedGridAreas, portableObjects);
     const gridObjectIds = new Set(gridAreaIds(grids, portableObjects));
     const objects = grids.length ? attachNativeGridAreas(portableObjects, grids) : portableObjects;
+    if (richCellFormats?.size && objects.filter(({ id }) => richCellFormats.get(id)).length !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
+    return { gridObjectIds, rows: objects.map((object, index) => ({ object, source: sources[index], payload: payloads[index], bytes: payloads[index].length,
+      background: backgrounds.get(object.id), layout: columnLayouts?.get(object.id), cellFormat: richCellFormats?.get(object.id), format: richTextFormats?.get(object.id) })) };
+  }
+
+  /** Les rangs `start` à `end` d’un contenu vérifié, avec leur mise en forme et leur recherche. */
+  function writeBoardContent(boardId, { rows, gridObjectIds }, start, end, attachmentIds) {
+    const searchObjects = [];
+    for (let index = start; index < end; index++) {
+      const { object: source, source: given, payload: written, background, layout, cellFormat, format } = rows[index];
+      const portable = stripCardAssignee(source);
+      const attachmentId = portable.type === 'video' ? attachmentIds?.get(portable.attachmentId) : undefined;
+      const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
+      const generation = index - rows.length;
+      const payload = object === given ? written : JSON.stringify(object);
+      const insert = () => statement.insertObject.run(boardId, object.id, payload, generation);
+      if (gridObjectIds.has(object.id)) gridAreas.withPermits(boardId, [object.id], insert); else insert();
+      writeTableCellSidecars(boardId, object, generation, layout, cellFormat);
+      if (format) {
+        boardRichText.settled(boardId, object, generation, true);
+        boardRichText.write(boardId, object.id, generation, format);
+      }
+      if (background !== undefined) statement.setTextBackground.run(boardId, object.id, generation, 0, background);
+      if (searchableImportedObject(object)) searchObjects.push(object);
+    }
+    if (searchObjects.length) librarySearch.addNewObjects(boardId, searchObjects);
+  }
+
+  function publishPreparedBoard(userId, name, { id, thumbnailColor, ...options }) {
+    const time = now();
+    if (statement.activateStagedBoard.run(name, time, time, id, userId).changes !== 1) throw new Error('Prepared board could not be published');
+    return initializeBoardRows(id, userId, name, options);
+  }
+
+  /**
+   * Un tableau créé déjà rempli. `check()` relit les droits et rend ce qui dispense de créer ; `content()` rend [propriétaire, nom, contenus,
+   * options] ; `after(board)` complète le tableau et rend la réponse. Tout tient dans une transaction, sauf `parts` : le contenu s’enregistre alors
+   * par parts courtes dans un tableau caché, qui paraît d’un coup, droits relus. Entre deux parts, les autres écritures passent.
+   */
+  function createFilledBoard({ check, content, after }, parts) {
+    const whole = () => transaction(() => check() ?? after(boardWithObjects(...content())));
+    if (!parts) return whole();
+    const begun = transaction(() => { const earlier = check(); return earlier ? { earlier } : { given: content() }; }, 'DEFERRED');
+    if (begun.earlier) return begun.earlier;
+    const [userId, name, payloads, options] = begun.given;
+    // Une vidéo attend la copie de son fichier, qui appartient déjà au tableau publié.
+    if (payloads.length <= importedObjectChunkSize && payloads.every(payload => payload.length <= importedObjectChunkBytes) && payloads.reduce((sum, { length }) => sum + length, 0) <= importedObjectChunkBytes
+      || payloads.length > 10_000 || options.copyAttachmentsFrom && payloads.some(payload => JSON.parse(payload).attachmentId)) return whole();
+    const prepared = boardContent(payloads, options);
+    const boardId = options.id ?? randomUUID();
+    const { rows } = prepared;
+    transaction(() => {
+      const time = now();
+      statement.insertStagedBoard.run(boardId, userId, time, time, options.thumbnailColor ?? colors[Math.floor(Math.random() * colors.length)]);
+    });
+    try {
+      for (let start = 0; start < rows.length;) {
+        const end = importChunkEnd(rows, start);
+        transaction(() => {
+          if (!hiddenBoards.touch(boardId)) throw importStagingBusy();
+          writeBoardContent(boardId, prepared, start, end);
+        });
+        start = end;
+      }
+      return transaction(() => {
+        const earlier = check();
+        if (earlier) { hiddenBoards.forsake(boardId); return earlier; }
+        if (!hiddenBoards.complete(boardId, rows.length)) throw importStagingBusy();
+        return after(boardWithObjects(userId, name, payloads, { ...options, id: boardId, prepared }));
+      });
+    } catch (error) {
+      // Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge.
+      try { transaction(() => hiddenBoards.forsake(boardId)); } catch { /* L’échéance suffit. */ }
+      throw error;
+    }
+  }
+
+  /** Une copie se range et se classe comme son origine : si celle-ci a changé d’espace pendant la préparation, tout est à refaire. */
+  function requireSameOrigin(organizationId, source) {
+    if ((source.organization_id ?? null) !== (organizationId ?? null)) throw new RequestError(409, 'board_copy_source_moved', 'Ce tableau vient de changer d’espace. Relancez la copie.');
+  }
+
+  /** `prepared` : ce que `boardContent` a rendu, déjà enregistré dans le tableau caché `id`. */
+  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
+    copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
+    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true, prepared } = {}) {
+    const content = prepared ?? boardContent(payloads, { columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGridAreas, textBackgrounds, allowMissingBranches });
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
-    const board = createBoardRows(userId, name, { id, thumbnailColor, placement, details, background,
+    const board = (prepared ? publishPreparedBoard : createBoardRows)(userId, name, { id, thumbnailColor, placement, details, background,
       classificationLabelId: sourceClassification?.labelId, classificationFloorId: sourceClassification?.automatic?.baseLabelId });
     const attachmentIds = new Map();
     if (copyAttachmentsFrom) {
       boardAttachments.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
       attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
     }
-    const searchObjects = [];
-    let restoredCellFormats = 0;
-    for (const [index, source] of objects.entries()) {
-      const portable = stripCardAssignee(source);
-      const attachmentId = portable.type === 'video' ? attachmentIds.get(portable.attachmentId) : undefined;
-      const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
-      const generation = index - objects.length;
-      const payload = object === sources[index] ? payloads[index] : JSON.stringify(object);
-      if (gridObjectIds.has(object.id)) {
-        gridAreas.withPermits(board.id, [object.id], () => statement.insertObject.run(board.id, object.id, payload, generation));
-      } else {
-        statement.insertObject.run(board.id, object.id, payload, generation);
-      }
-      const cellFormat = richCellFormats?.get(object.id);
-      writeTableCellSidecars(board.id, object, generation, columnLayouts?.get(object.id), cellFormat);
-      const format = richTextFormats?.get(object.id);
-      if (format) {
-        boardRichText.settled(board.id, object, generation, true);
-        boardRichText.write(board.id, object.id, generation, format);
-      }
-      if (backgrounds.has(object.id)) statement.setTextBackground.run(board.id, object.id, generation, 0, backgrounds.get(object.id));
-      if (cellFormat) restoredCellFormats++;
-      if (searchableImportedObject(object)) searchObjects.push(object);
-    }
-    if (richCellFormats && restoredCellFormats !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
-    if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
+    if (!prepared) writeBoardContent(board.id, content, 0, content.rows.length, attachmentIds);
     boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
@@ -3532,8 +3612,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const rows = parsed.map((source, index) => {
       const object = detachVideoAttachment(stripCardAssignee(source));
       const payload = object === source ? encoded[index] : JSON.stringify(object);
-      if (searchableImportedObject(object)) searchObjects.push(object);
-      return { id: object.id, payload, bytes: Buffer.byteLength(payload) };
+      const search = searchableImportedObject(object) ? object : undefined;
+      if (search) searchObjects.push(object);
+      return { id: object.id, payload, bytes: Buffer.byteLength(payload), search };
     });
     return { name, rows, searchObjects };
   }
@@ -3561,6 +3642,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  const searchAside = boardId => `${boardId}/recherche`;
   function advanceBoardBatchImport(userId, sessionHash, plan, prepared, stageId, principal) {
     return transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
@@ -3583,6 +3665,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = rows[index];
           statement.insertObject.run(pending.board_id, row.id, row.payload, index - rows.length);
         }
+        const searched = rows.slice(pending.written, end).flatMap(({ search }) => search ?? []);
+        if (searched.length) {
+          // À l’écart jusqu’à la publication : la version d’avant reprend ou efface alors cette préparation sans rien y trouver d’inconnu.
+          const aside = searchAside(pending.board_id);
+          if (!hiddenBoards.touch(aside)) {
+            const time = now();
+            statement.insertStagedBoard.run(aside, userId, time, time, colors[0]);
+          }
+          librarySearch.addNewObjects(aside, searched);
+        }
         importStaging.advance(stageId, pending, end);
         return { progress: { boardId: pending.board_id, written: end, total: pending.object_count } };
       }
@@ -3595,7 +3687,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new Error('Reserved import board could not be activated');
         }
         const board = initializeBoardRows(staged.board_id, userId, name, { placement });
-        if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
+        // Ce qui manque : une préparation commencée par la version d’avant, ou restée longtemps sans progrès.
+        librarySearch.adoptObjects(searchAside(board.id), board.id);
+        hiddenBoards.discard(searchAside(board.id));
+        const indexed = librarySearch.indexedObjects(board.id);
+        const late = searchObjects.filter(({ id }) => !indexed.has(id));
+        if (late.length) librarySearch.addNewObjects(board.id, late);
         if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
         return boardSummary(board);
       });
@@ -4171,7 +4268,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const muralBulkImport = createMuralBulkImport(db, {
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession, accountActive, organizations, now: archiveNow,
     spacePeople: spaceId => spaceGroupGrants.roster(spaceId),
-    createBoard: (ownerId, name, objects, options) => boardWithObjects(ownerId, name, normalizeMindMapArchive(objects).map(object => JSON.stringify(object)), options),
+    createFilledBoard,
     archiveBoard: archiveBoardRows,
   });
   const boardRetention = createBoardRetention(db, { transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireOwner: requireOrganizationOwnerWithSso,
@@ -5393,7 +5490,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     requireSso(source);
     const content = syncedCopyContent(original.payload);
-    if (!content) throw unavailableSyncSource(404);
+    if (!content || link && presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
     return { source, scope, sourceObjectId, generation: original.created_revision, content, anchor, original };
   }
 
@@ -6951,6 +7048,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
+        if (changed && role) organizationAudit.admitAccess(organizationId, userId, { role, previousRole });
         if (changed) organizationAudit.record(organizationId, {
           type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
         });
@@ -7331,7 +7429,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
-      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
+      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin, earlierBoard, recordBoard: (...receipt) => statement.recordBoardImport.run(...receipt),
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
       readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
       readPresentation(boardId, snapshot) {
@@ -7526,6 +7624,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = tokenHash ? statement.openSession.get(tokenHash, time) : null;
       return row && !row.retired && applicationRules.suspendedAt(row.id) === null ? { user: userSummary(row), expiresAt: row.expires_at } : null;
     },
+    /** Celles de ces sessions que `sessionInfo` admettrait encore, d’une seule lecture. */
+    openSessions(hashes, time = Date.now()) {
+      const suspended = applicationRules.suspendedAccounts();
+      return new Set(statement.openSessions.all(JSON.stringify(hashes), time).filter(row => !suspended.has(row.user_id)).map(row => row.token_hash));
+    },
     sessionOidcProof(userId, tokenHash, time = Date.now()) {
       if (!tokenHash) return null;
       const proof = statement.sessionOidcProof.get(userId, tokenHash, time);
@@ -7567,8 +7670,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     boardRetention,
     searchLibrary(userId, query, principal) {
-      if (!organizationSsoGate) return librarySearch.search(userId, query);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
+      const shown = results => uncovered(userId, results);
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -7591,7 +7695,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (requestId) statement.recordBoardImport.run(userId, requestId, digest, board.id);
       return boardSummary(board);
     }),
-    importBoard(userId, name, objects, { shapeLabels, tableTextFormats: cellInput, ...options } = {}, requestId, principal) {
+    importBoard(userId, name, objects, { shapeLabels, tableTextFormats: cellInput, ...options } = {}, requestId, principal, parts) {
       const textFormats = options.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects, { shapeLabels });
       const importedGrids = options?.gridAreas === undefined ? undefined : normalizeNativeGridAreas(options.gridAreas, objects);
       const tableTextFormats = cellInput === undefined ? [] : normalizeNativeTableTextFormats(cellInput, objects, options.tableFields);
@@ -7599,25 +7703,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         name, objects, ...options, ...(textFormats && { textFormats }), ...(importedGrids && { gridAreas: importedGrids }),
         ...(tableTextFormats.length && { tableTextFormats }),
       })).digest('hex');
-      return transaction(() => {
+      return createFilledBoard({ check() {
         if (textFormats || importedGrids || tableTextFormats.length) requireCurrentSession(userId, principal?.sessionHash, Date.now());
-        if (requestId) {
-          const earlier = earlierBoard(userId, requestId, digest, principal);
-          if (earlier) return earlier;
-        }
+        return requestId ? earlierBoard(userId, requestId, digest, principal) : undefined;
+      }, content() {
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = textFormats?.length ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
         const richCellFormats = tableTextFormats.length ? new Map(tableTextFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
-        const board = boardWithObjects(userId, name, payloads, {
+        return [userId, name, payloads, {
           ...options, columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGrids, allowMissingBranches: false,
-        });
+        }];
+      }, after(board) {
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
         }
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, board.id);
         return board;
-      });
+      } }, parts);
     },
     importBoardBatch(userId, inputs, { spaceId, requestId }) {
       return writeBoardBatchImport(userId, inputs, { spaceId, requestId, digest: boardBatchImportDigest(inputs, spaceId) });
@@ -7634,7 +7737,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     pruneExpiredBoardBatchImports() {
-      return importStaging.hasExpired() && transaction(() => importStaging.prune());
+      // D’abord ce qui ne lève jamais : une préparation abîmée n’y retient rien.
+      return hiddenBoards.prune() || importStaging.hasExpired() && transaction(() => importStaging.prune());
     },
     access,
     canFacilitate: facilitates,
@@ -8070,17 +8174,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
+          // Une étape masquée dans le tableau d’origine l’est aussi dans ses copies liées. Sans étape masquée, rien d’autre n’est lu.
+          const curtains = new Map([...origins.keys()].map(id => [id, presentationOutline.curtain(id)]));
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
+            const curtain = curtains.get(sourceBoardId);
+            if (curtain?.(row.sourceObjectId)) return { id, origin: null };
             const { revision, ...accessScope } = origin;
             // Formats and direct sketches can change without altering the historical scalar projection.
             const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
               ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration,
-              ...(includeCellLinks && { targetGeneration: row.targetGeneration }) };
+              ...(includeCellLinks && { targetGeneration: row.targetGeneration }),
+              ...(curtain && { covers: presentationOutline.covers(sourceBoardId) }) };
           });
           const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
@@ -8119,7 +8228,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!linked.has(boardId)) linked.set(boardId, boardSyncedCopies.links(boardId));
             const payloadOf = boardSyncedCopies.sourcePayloads(boardId, descendants);
             const frame = syncedFramePreview(original, descendants, available, child => {
-              if (linked.get(boardId).get(child.id) === child.generation) return null;
+              if (linked.get(boardId).get(child.id) === child.generation || curtains.get(boardId)?.(child.id)) return null;
               return payloadOf(child);
             }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
@@ -8460,6 +8569,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!target || !organizations.canJoinBoard(boardId, targetId)) {
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
+        if (!accountActive(targetId)) throw new RequestError(409, 'account_suspended', 'Ce compte est suspendu : il ne peut pas recevoir ce tableau.');
         organizations.refuseGuestTransfer(boardId, targetId);
         organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {
@@ -8523,18 +8633,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     /** `spaceId` : salon choisi, `null` pour aucun ; absent, la copie reste hors de tout salon. `origin` : adresse des liens internes. */
-    duplicateBoard(boardId, userId, name, principal, { spaceId, origin, requestId } = {}) {
-      return transaction(() => {
-        // La réponse d’une première demande a pu se perdre : la même demande rend la copie déjà faite.
-        const digest = requestId && createHash('sha256').update(signature({ duplicate: boardId, name: name ?? null, spaceId: spaceId ?? null })).digest('hex');
-        const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
-        if (earlier) return earlier;
+    duplicateBoard(boardId, userId, name, principal, { spaceId, origin, requestId } = {}, parts) {
+      const digest = requestId && createHash('sha256').update(signature({ duplicate: boardId, name: name ?? null, spaceId: spaceId ?? null })).digest('hex');
+      const authorized = () => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const placement = authorizeBoardPlacement(spaceId, userId, principal);
         if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
           throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
         }
+        return { source, copyName, placement };
+      };
+      let startedIn;
+      return createFilledBoard({ check() {
+        // Une réponse perdue : la même demande rend la copie déjà faite.
+        const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
+        if (earlier) return earlier;
+        authorized();
+        return undefined;
+      }, content() {
+        const { source, copyName, placement } = authorized();
+        startedIn = source.organization_id;
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
@@ -8545,23 +8664,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const formats = normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects,
           Array.from(columnLayouts, ([objectId, layout]) => ({ objectId, ...layout })));
         const richCellFormats = new Map(formats.map(({ objectId, format }) => [objectId, relink(format)]));
-        const copy = boardWithObjects(userId, copyName, payloads, {
+        return [userId, copyName, payloads, {
           id: copyId, thumbnailColor: source.thumbnail_color, organizationId: source.organization_id, ...(placement && { placement }),
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
-        });
+        }];
+      }, after(copy) {
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
         startViews.copy(boardId, copy.id);
         boardCanvasBounds.copy(boardId, copy.id);
         boardCovers.copy(boardId, copy.id);
+        requireSameOrigin(startedIn, authorized().source);
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
-        requireOrganizationSso(source.organization_id, userId, principal);
         return copy;
-      });
+      } }, parts);
     },
     grant(boardId, userId, email, role, principal) {
       return transaction(() => {

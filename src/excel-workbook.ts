@@ -1,3 +1,4 @@
+import { fittedTable } from './table-size.ts';
 import { isCalendarDate } from '../server/table-field-data.mjs';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
@@ -351,5 +352,5 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
 export function excelWorksheetToTable(worksheet: ExcelWorksheet, center: Point): BoardObject {
   const w = Math.max(280, worksheet.rows[0].length * 112);
   const h = Math.max(185, worksheet.rows.length * 36);
-  return { id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text: worksheet.text };
+  return fittedTable({ id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text: worksheet.text });
 }

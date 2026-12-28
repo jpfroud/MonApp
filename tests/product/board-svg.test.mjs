@@ -290,3 +290,11 @@ test('SVG: a transparent color is written in two attributes, and a web address i
   const grid = await renderBoardSvg([object('table', 'grid', { w: 500, text: 'canevif/table\n' + JSON.stringify([['Voir https://example.test/a ici']]) })]).text();
   assert.match(grid, /text-decoration="underline">https:\/\/example\.test\/a<\/tspan>/u);
 });
+
+test('a transparent object leaves nothing to read in the SVG', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'seen', { x: 0, y: 0, w: 100, h: 80, text: 'Visible' }),
+    object('sticky', 'unseen', { x: 0, y: 100, w: 100, h: 80, text: 'Invisible', opacity: 0 }),
+    object('table', 'grid', { x: 200, y: 0, w: 200, h: 100, text: 'Case\tcachée', opacity: 0 })]).text();
+  assert.match(svg, /Visible/u);
+  assert.doesNotMatch(svg, /Invisible|Case|cachée/u);
+});

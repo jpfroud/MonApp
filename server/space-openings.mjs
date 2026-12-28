@@ -202,6 +202,7 @@ export function createSpaceOpenings(db, { transaction, installed, organizations,
           record('organization.join.declined');
           return { change: null, opening: state(organizationId) };
         }
+        audit.admitAccess(organizationId, principal.accountId);
         const change = organizations.admitFreely(organizationId, userId, { decided: true });
         record('organization.join.accepted');
         return { change, opening: state(organizationId) };

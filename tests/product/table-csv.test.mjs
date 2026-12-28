@@ -28,10 +28,10 @@ test('CSV stays literal on import and keeps formula defenses on export', () => {
   const input = '\uFEFF"Texte","Valeur"\r\n"  =1+2","\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n';
   assert.deepEqual(parseTableCsv(input), original);
   const exported = tableToCsv(parseTableCsv(input));
-  assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
+  assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t\'@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
   // Relu tel quel, l’export de Canevif rend le texte d’origine ; retouché ailleurs, il garde ses apostrophes.
   assert.deepEqual(parseTableCsv(exported), original);
-  assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
+  assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t'@A1"], original[2]]);
   assert.deepEqual(parseTableCsv("Texte,Valeur\r\n'=1+2,5\r\n"), [columns, ["'=1+2", '5']]);
   assert.deepEqual(parseTableCsv(tableToCsv([['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]])), [['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]]);
 });
@@ -73,4 +73,13 @@ test('un point-virgule l’emporte sur la virgule d’un nombre ou d’un nom', 
   assert.deepEqual(parseTableCsv('Paris;2,5\nLyon;3,1\nNice;4,7'), [['Paris', '2,5'], ['Lyon', '3,1'], ['Nice', '4,7']]);
   assert.deepEqual(parseTableCsv('Nom, prénom;Montant\nDupont, Jean;12'), [['Nom, prénom', 'Montant'], ['Dupont, Jean', '12']]);
   assert.deepEqual(parseTableCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+});
+
+test('an imported table is born tall enough for its longest cell', async () => {
+  const words = 'Préparer la grande salle du rez-de-chaussée '.repeat(6).trim();
+  const read = async text => tableFromCsv(new File([`Tâche,Qui\n${text},Lou\n`], 'suivi.csv'), { x: 320, y: 200 });
+  const short = await read('Accueil'), long = await read(words);
+  assert.equal(short.h, 185);
+  assert.ok(long.h > short.h);
+  assert.equal(long.y + long.h / 2, 200);
 });
