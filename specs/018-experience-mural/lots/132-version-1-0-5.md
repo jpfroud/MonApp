@@ -65,6 +65,28 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs, nouveaux depu
 
 Laissé : un texte privé tapé dans les cinq secondes qui précèdent une grosse révélation peut être annoncé « non confirmé » alors qu’il est sur le tableau. Rien ne se perd, et le message invite à regarder le tableau.
 
+### Cinquième passage : lot 117, et sa rencontre avec 114, 115, 116 et 121
+
+Un agent neuf. **Aucun bloquant** : quatre importants, nouveaux depuis la 1.0.4, reproduits puis corrigés.
+
+| Corrigé | Essai, rouge sans le correctif |
+|---|---|
+| Au clavier, un bouton qui s’éteint passait la main à son voisin : Entrée reprenait un vote, quittait le tableau ou, maintenue, retirait plusieurs étiquettes. Le clavier reste maintenant autour du bouton | `focus-kept` |
+| Objet choisi à la souris, puis un bandeau qui s’en va : `Suppr` effaçait l’objet sans l’attente annoncée | `focus-kept` |
+| Bouton cliqué à la souris puis éteint : le raccourci suivant (`N`) ne faisait rien. C’était le rouge de `private-workshop:882` | `focus-kept` |
+| Pincer sur une note privée pendant qu’on y écrit fermait son texte | `pinch-over-objects` |
+
+### Sixième passage : lot 119, et une séance entière
+
+Deux agents neufs, l’un sur 117 et 119 avec le reste, l’autre de l’accueil à l’export. **Aucun bloquant, aucun important.** Lecture partielle : ni l’invitation nominative, ni les moteurs d’export n’y ont été relus.
+
+Corrigé, nouveau depuis la 1.0.4 : « Remplacer » pouvait réunir deux lignes, car une espace cherchée trouve maintenant un retour à la ligne. Pour remplacer, elle ne le trouve plus. Essai : `search-filters`.
+
+Laissés pour la 1.0.6, sans perte :
+
+- Un vieux fil résolu, jamais ouvert, peut paraître « Non lu » une fois après la mise à jour.
+- « Tout sélectionner » dans la recherche laisse de côté les idées d’une branche repliée, que le nombre annoncé compte.
+
 ## Rouges de CI, causes établies
 
 | Rouge | Cause |
@@ -88,6 +110,11 @@ Laissé : un texte privé tapé dans les cinq secondes qui précèdent une gross
 | `visio-image-budgets` | La correction JPEG lit le fichier avant de le décoder ; l’essai supposait un départ immédiat. Il l’attend, et rougit toujours si deux conversions partent ensemble |
 | `code-block:36` | Tous les textes d’un SVG gardent leurs espaces (lot 120) ; l’essai prenait le titre pour le code |
 | `visitor-outage:277`, WebKit, vu rouge deux fois | L’essai, et le même en 1.0.4. La page réessaie aussi seule : si elle le fait juste avant le clic, le bouton a disparu. Mécanisme rejoué en retardant ce clic. Sans lui, 23 verts sur 23 ici et autant avec la vraie 1.0.4, machine chargée comprise |
+| `private-workshop:882`, WebKit | Un vrai défaut du lot 117, corrigé (cinquième passage) : 5 rouges sur 8 avec lui, 0 sur 8 sans lui et avec la vraie 1.0.4. Reste une part de l’essai : la fenêtre d’explication, que l’animateur voit aussi depuis le lot 115, prenait son clic. 8 verts sur 8 |
+| `private-workshop:1124`, Chromium | Non reproduit : 12 verts sur 12, machine chargée. Le rouge venait d’une série interrompue, sur une lecture du serveur sans objets. Cause non établie |
+| `visitor-note-comments:211`, WebKit | Non reproduit : 10 verts sur 10, machine chargée. Cause non établie |
+| `people-follow:261`, WebKit | Non reproduit : 8 verts sur 8 sur la tête et autant avec la vraie 1.0.4, machine chargée. Cause non établie |
+| `pod-trials`, attente au-delà de 10 s | La charge de la machine. Trois passages côte à côte avec la vraie 1.0.4 : les deux versions passent deux fois et dépassent la troisième, 11,4 s ici et 11,0 s en 1.0.4. Rien de perdu ni de doublé |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
