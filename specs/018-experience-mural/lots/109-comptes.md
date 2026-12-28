@@ -21,7 +21,7 @@
 - **Quatre places par réseau, puis soixante attentes de quinze secondes au plus** : avec quatre places seules, la cinquième personne d’une même salle était refusée. Comptes et visiteurs ont des tours séparés.
 - **Ancien témoin encore posé, jamais relu, à plusieurs pods** : les pods d’avant reconnaissent la nouvelle session pendant la mise à jour. À retirer dans la version suivante (`formerCookie`).
 - **Propriétaire d’un espace à connexion obligatoire** : retirer son identité fermerait l’espace à tous. L’application refuse, la commande demande un accord écrit.
-- **Restauration** : les liens de visite sont fermés aussi, faute de savoir lesquels ont été retirés depuis.
+- **Restauration** : les liens de visite sont fermés aussi, faute de savoir lesquels ont été retirés depuis. La commande et le guide l’annoncent avant ; les accès encore valables fermés sont comptés à la fin.
 - **Signalement d’une association** calculé depuis sa date, sans table nouvelle ; « C’est bien moi » se retient par navigateur.
 
 ## Relecture de sécurité
@@ -41,4 +41,4 @@ Relecture indépendante du 27 décembre : aucun point bloquant, cinq importants,
 - Suite produit complète avant fusion : 4 046 essais, 58 ignorés, cinq écarts hors attendus. Quatre corrigés et rejoués ; le cinquième, l’épreuve à plusieurs pods, dépassait un délai sous charge et passe, jouée seule.
 - Après fusion de `497a8548` : fichiers touchés, 118 essais réussis. La suite entière n’est pas rejouée.
 - Huit parcours sous Chromium, Firefox et WebKit : 27 réussis par moteur, aucun ignoré, avant la fusion.
-- Suite Windows sous PowerShell 7 : 16 réussis, avec un Docker imité. Restauration par Compose non jouée : pas de Docker ici.
+- Suite Windows sous PowerShell 7 : 16 réussis, avec un Docker imité. La commande de restauration a été jouée sur un PostgreSQL jetable ; son passage par Compose ne l’a pas été, faute de Docker ici.

@@ -18,7 +18,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Mot de passe provisoire** (`manage-accounts.mjs password`) : il retire aussi l’identité associée. `--keep-identity` la garde.
 - **Nouvelles commandes** `identity` et `address` : voir ou retirer une identité associée, lister et libérer une adresse que rien ne prouve. [Guide](docs/operations/sso-installation.md).
 - **Annuaire Microsoft Entra** : une suspension envoyée en texte est acceptée.
-- **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés. Recréer les liens utiles.
+- **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés, même en changeant seulement de machine. La commande l’annonce, puis les compte. Recréer les liens utiles.
 - **Installation sous Windows** : le mot de passe d’un proxy ne s’affiche plus dans la fenêtre.
 
 ## 1.0.3 · 28 décembre 2026

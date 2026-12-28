@@ -582,13 +582,14 @@ function Revenir {
 # Remplace la base par la copie notée dans l'état ; l'autre reste dans PostgreSQL, sous un nom affiché.
 function Remettre-Copie([string]$cote, $etat) {
   if ($script:repris) {
-    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise au premier essai, peut la remplacer ; ce qui a été fait depuis n'y sera pas."
+    Dire "La version d'avant ne lit plus la base. La copie $($etat.archive), prise au premier essai, peut la remplacer ; ce qui a été fait depuis n'y sera pas. Chacun se reconnectera, et les liens visiteurs, invitations et jetons seront à recréer."
     if ("$(Read-Host 'Taper OUI pour remettre cette copie')".Trim() -ne 'OUI') { throw 'La copie n''a pas été remise.' }
   }
-  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace…'
+  Dire 'La base a changé pendant l''essai : la copie d''avant la remplace. Ses sessions, liens visiteurs, invitations et jetons se ferment…'
   Arreter-Canevif $cote
   Compose $cote ($demarrer + @('postgres')) | Out-Null
   $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $etat.archive)
+  if ($reponse -match '(?m)^(Fermés : .+)$') { Dire $Matches[1].Trim() }
   if ($reponse -match '(canevif_avant_\d+_\d+)') { Dire "L'autre base reste dans PostgreSQL, sous le nom $($Matches[1])." }
 }
 
