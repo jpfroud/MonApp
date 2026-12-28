@@ -37,6 +37,8 @@ test('une image recadrée, supprimée puis remise, garde son original et son rec
   await expect(bar.getByText('200 × 200 px')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect.poll(width).toBe(200);
+  // Le clavier est revenu de lui-même au tableau : effacer attend un geste (`keep-focus.ts`).
+  await page.mouse.click(...f.at(100, 0));
   await page.keyboard.press('Delete');
   await expect.poll(width).toBe(0);
   await f.undo();
