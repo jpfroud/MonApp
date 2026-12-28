@@ -132,11 +132,14 @@ export function extrasOf({ columns, views }: DynamicStyle): TableExtras {
     ...(sort && { s: [sort.column, sort.direction] as [number, 1 | -1] }), ...(filters.length && { f: filters.map(({ column, test, value }): [number, string, string] => [column, test, value]) }), ...(hidden.length && { h: [...hidden] }) })) };
 }
 
-/** Place laissée aux mots qui se décalent pendant une saisie. */
-const reserve = 200;
-const sizeOf = (extras: TableExtras) => new TextEncoder().encode(JSON.stringify({ c: extras.c ?? [], v: extras.v ?? [], w: extras.w ?? [] })).length;
+/**
+ * Place que ces réglages peuvent prendre un jour. Un mot mis en forme compte avec ses rangs et ses positions au plus long :
+ * taper, trier ou insérer une ligne les décale sans que la place manque jamais, et rien ne se perd en route.
+ */
+const roomOf = (extras: TableExtras) => new TextEncoder().encode(JSON.stringify({ c: extras.c ?? [], v: extras.v ?? [],
+  w: extras.w?.map(([, , , runs]) => [100, 10, 'aaaaaaa', runs.map(([, , ...style]) => [1000, 1000, ...style])]) ?? [] })).length + 60;
 /** Faux quand choix, vues et mots mis en forme dépassent la place réservée. Un réglage qui en libère passe toujours. */
-export const extrasFit = (extras: TableExtras, spare = reserve, before?: TableExtras) => sizeOf(extras) + spare <= tableExtrasLimit || before !== undefined && sizeOf(extras) <= sizeOf(before);
+export const extrasFit = (extras: TableExtras, before?: TableExtras) => roomOf(extras) <= tableExtrasLimit || before !== undefined && roomOf(extras) <= roomOf(before);
 
 export function writeDynamicStyle(style: DynamicStyle | undefined): Point[] {
   if (!style) return [];

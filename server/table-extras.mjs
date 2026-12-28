@@ -3,6 +3,7 @@
 // 40000 : y = version du format + 16 × longueur en octets. 40001 et plus : un JSON en UTF-8, trois octets par point.
 // { c: [null | { k: type, o: [[nom, couleur]] }], v: [{ i: identifiant, t: 't' | 'l', n: nom, g: colonne, s: [colonne, sens], f: [[colonne, test, valeur]], h: [colonnes] }],
 //   w: [[ligne, colonne, empreinte du texte, [[début, fin, drapeaux, couleur, lien]]]] }
+import { normalizeBoardTextFormat, readBoardRichTextLinks } from './board-rich-text.mjs';
 import { parseTableText } from './table-text.mjs';
 import { RequestError } from './validation.mjs';
 
@@ -130,4 +131,20 @@ export function withoutWordLinks(object) {
   if (!extras?.w.some(([, , , runs]) => Array.isArray(runs) && runs.some(run => Array.isArray(run) && run.length > 4))) return object;
   const w = extras.w.map(([row, column, hash, runs]) => [row, column, hash, (Array.isArray(runs) ? runs : []).filter(Array.isArray).map(run => run.slice(0, 4))]);
   return { ...object, points: [...object.points.filter(point => !isTableExtra(point)), ...writeTableExtras({ ...extras, w })] };
+}
+
+/** Empreinte du texte d’une cellule, notée avec ses mots mis en forme. */
+export function textHash(text) {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+  return (hash >>> 0).toString(36);
+}
+
+/** Liens posés sur des mots de cette cellule. Un lien douteux écarte toute sa mise en forme, comme à l’écran. */
+export function wordLinks({ points }, column, text) {
+  const hash = textHash(text), entry = readTableExtras(points).extras?.w.find(cell => cell[1] === column && cell[2] === hash && Array.isArray(cell[3]));
+  const runs = entry?.[3].filter(Array.isArray).flatMap(([start, end, , , link]) => link ? [{ start, end, link }] : []) ?? [];
+  if (!runs.length) return [];
+  try { return readBoardRichTextLinks(text, normalizeBoardTextFormat({ version: 1, label: { basis: text, runs } }, { kind: 'label', text })); }
+  catch { return []; }
 }

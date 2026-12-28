@@ -28,7 +28,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   if (row + range.rows > rows.length || column + range.columns > rows[0].length) return csv;
   const chosen = cells.filter(cell => ranges.some(other => rangesMeet(cell, other)));
   // Le tableau a pu changer pendant que le menu était ouvert : la commande ne vise jamais une autre ligne.
-  const edit = (next: (current: BoardObject) => TableContentChange) => () => {
+  const edit = (next: (current: BoardObject) => TableContentChange | string) => () => {
     control.change(null);
     void control.edit(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points) ? next(current) : t('Le tableau vient de changer. Réessayez.'));
   };

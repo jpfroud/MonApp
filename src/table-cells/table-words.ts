@@ -1,5 +1,6 @@
 import { boardRichTextLimits, normalizeBoardTextFormat, readBoardRichTextLinks, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextRun } from '../../server/board-rich-text.mjs';
-import { readTableExtras, type TableExtraWords } from '../../server/table-extras.mjs';
+import { readTableExtras, textHash, type TableExtraWords } from '../../server/table-extras.mjs';
+import { tableCellLimit, tableColumnLimit, tableRowLimit } from '../../server/table-text.mjs';
 import type { Point } from '../model';
 import { rebaseBoardRichTextDraft } from '../board-rich-text-draft.ts';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
@@ -19,22 +20,18 @@ export type StyledWords = ReadonlyMap<string, CellWords>;
 export type TableWords = ReadonlyMap<string, BoardLabelTextFormat>;
 type Rows = readonly (readonly string[])[];
 
-export function textHash(text: string) {
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
-  return (hash >>> 0).toString(36);
-}
+export { textHash };
 
 const marks = ['bold', 'italic', 'underline', 'strikethrough'] as const, families = ['sans', 'serif', 'mono'] as const;
 
 export function readStyledWords(found: readonly TableExtraWords[] | undefined): StyledWords | undefined {
   const words = new Map<string, CellWords>();
   for (const [row, column, hash, runs] of found ?? []) {
-    if (![row, column].every(rank => Number.isInteger(rank) && rank >= 0) || typeof hash !== 'string' || !Array.isArray(runs)) continue;
+    if (!Number.isInteger(row) || row < 0 || row >= tableRowLimit || !Number.isInteger(column) || column < 0 || column >= tableColumnLimit || typeof hash !== 'string' || hash.length > 7 || !Array.isArray(runs)) continue;
     const read = runs.slice(0, boardRichTextLimits.runs).flatMap((run): BoardRichTextRun[] => {
       if (!Array.isArray(run)) return [];
       const [start, end, flags, color, link] = run as [number, number, number, unknown, unknown];
-      if (![start, end, flags].every(Number.isInteger)) return [];
+      if (![start, end, flags].every(Number.isInteger) || start < 0 || end > tableCellLimit) return [];
       const family = families[(flags >> 8 & 3) - 1];
       return [{ start, end, ...Object.fromEntries(marks.flatMap((mark, index) => flags >> index * 2 & 1 ? [[mark, Boolean(flags >> index * 2 + 1 & 1)]] : [])),
         ...(family && { family }), ...(typeof color === 'string' && color && { color }), ...(typeof link === 'string' && link && { link }) }];

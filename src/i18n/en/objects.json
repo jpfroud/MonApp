@@ -257,9 +257,9 @@
   "Ce qui est tranché, ce qui reste ouvert": "What’s settled, what’s still open",
   "Ce tableau a atteint sa taille maximale.": "This table has reached its maximum size.",
   "Ce tableau a déjà ses {count} lignes.": "This table already has its {count} rows.",
-  "Ce tableau a déjà trop de mots mis en forme. Retirez-en avant d’en ajouter.": "This table already has too many formatted words. Remove some before adding more.",
   "Ce tableau a déjà {count} cellules avec des mots mis en forme.": "This table already has {count} cells with formatted words.",
   "Ce tableau a trop de choix ou de vues.": "This table has too many choices or views.",
+  "Ce tableau n’a plus de place pour des mots mis en forme. Retirez-en avant d’en ajouter.": "This table has no room left for formatted words. Remove some before adding more.",
   "Ce tableau n’a plus que {room} ligne : déposez moins de post-it. | Ce tableau n’a plus que {room} lignes : déposez moins de post-it.": {
     "one": "This table only has {room} row left: drop fewer sticky notes.",
     "other": "This table only has {room} rows left: drop fewer sticky notes."

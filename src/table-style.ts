@@ -2,7 +2,8 @@ import { canvasInk, inkOnFill, objectBodyFill, overlaidColor } from './canvas-ob
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { readTableExtras, writeTableExtras, type TableExtras, type TableExtraWords } from '../server/table-extras.mjs';
+import { t } from './i18n/text.ts';
+import { readTableExtras, writeTableExtras, type TableExtras } from '../server/table-extras.mjs';
 import { placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
 import { extrasFit, extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
@@ -82,11 +83,17 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
   return { fills, merges, ...(later && { later }), ...(words && { words }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
-/** Une saisie ne se refuse jamais faute de place : les mots mis en forme en trop, les derniers du tableau, redeviennent ordinaires. */
-function extrasBlock(settings: TableExtras, words: TableExtraWords[]) {
-  const kept = [...words];
-  while (kept.length && !extrasFit({ ...settings, w: kept }, 0)) kept.pop();
-  return writeTableExtras({ ...settings, w: kept });
+export const fullOfWords = () => t('Ce tableau n’a plus de place pour des mots mis en forme. Retirez-en avant d’en ajouter.');
+/** Vrai si ces mots tiennent, quoi qu’on tape ou déplace ensuite, ou s’ils prennent moins de place que ceux du style. */
+export function roomForWords({ dynamic, words: before }: TableStyle, words: StyledWords | undefined) {
+  const settings = dynamic ? extrasOf(dynamic) : {};
+  return extrasFit({ ...settings, w: writeStyledWords(words) }, { ...settings, w: writeStyledWords(before) });
+}
+
+/** Rien ne se retire en silence : un tableau importé déjà trop plein refuse l’écriture, avec la raison. */
+function extrasBlock(settings: TableExtras) {
+  try { return writeTableExtras(settings); }
+  catch (cause) { throw cause instanceof RangeError ? new Error(fullOfWords()) : cause; }
 }
 
 export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic, words, later }: TableStyle): Point[] {
@@ -103,7 +110,7 @@ export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, 
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
     if (alpha) points.push({ x: fillAddress(row, column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
-  return [...points, ...writeFormatPoints(formats), ...later ?? extrasBlock(dynamic ? extrasOf(dynamic) : {}, writeStyledWords(words))];
+  return [...points, ...writeFormatPoints(formats), ...later ?? extrasBlock({ ...(dynamic && extrasOf(dynamic)), w: writeStyledWords(words) })];
 }
 
 export function rangesMeet(first: TableRange, second: TableRange) {

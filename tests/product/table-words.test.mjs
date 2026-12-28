@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isTableExtra, keepTableExtras } from '../../server/table-extras.mjs';
 import { tableCellLinks } from '../../src/table-cells/table-cell-links.ts';
-import { duplicateTableLine, insertTableLine, moveTableLine } from '../../src/table-structure.ts';
+import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } from '../../src/table-structure.ts';
 import { settleTable, tableWithWords } from '../../src/table-size.ts';
 import { layoutTable, writeTableStyle } from '../../src/table-style.ts';
 
@@ -55,15 +55,31 @@ test('un lien douteux ne passe pas, une adresse écrite reste à côté d’un m
   assert.ok(tableCellLinks(bad).every(({ href }) => href.startsWith('https://')));
 });
 
-test('une saisie passe même quand les réglages remplissent leur place', () => {
-  const rows = [['A', 'B', 'C'], ...Array.from({ length: 3 }, (_, row) => [`mot ${row}`, '', ''])];
-  let object = table(rows);
-  const link = letter => `https://exemple.fr/${letter.repeat(1900)}`;
-  for (const [row, letter] of [[1, 'a'], [2, 'b'], [3, 'c']]) object = after(object, tableWithWords(object, { row, column: 0, change: (_, value) => format(value, { start: 0, end: 3, link: link(letter) }) }));
-  assert.match(tableWithWords(object, { row: 1, column: 0, change: (_, value) => format(value, ...[...value].map((_, at) => ({ start: at, end: at + 1, color: `#00000${at}`, link: link('d') }))) }), /trop de mots/u);
-  const typed = after(object, { rows: rows.map((cells, row) => row === 1 ? [`${'x'.repeat(200)} mot 0`, '', ''] : cells) });
-  assert.match(typed.text, /x{200} mot 0/u);
-  assert.equal(Object.keys(words(typed)).length, 3);
+test('la place épuisée, une nouvelle mise en forme se refuse et le dit ; rien de ce qui existe ne se perd', () => {
+  const rows = [['A', 'B', 'C'], ...Array.from({ length: 90 }, (_, row) => [`mot ${row}`, `mot ${row}`, `mot ${row}`])];
+  let object = table(rows), refused, count = 0;
+  for (let row = 1; row <= 90 && !refused; row++) for (let column = 0; column < 3 && !refused; column++) {
+    const asked = tableWithWords(object, { row, column, change: (_, value) => format(value, { start: 0, end: 3, color: '#b3261e' }) });
+    if (typeof asked === 'string') refused = asked;
+    else { object = after(object, asked); count += 1; }
+  }
+  assert.match(refused, /plus de place/u);
+  assert.ok(count > 100, `${count} cellules avant le refus`);
+  assert.match(duplicateTableLine(object, 'row', 1), /plus de place/u);
+  // Le pire cas : chaque texte s’allonge jusqu’à sa limite devant le mot, et le tableau prend une ligne en tête.
+  const longer = after(object, { rows: rows.map((cells, row) => cells.map(cell => row ? `${'x'.repeat(200)} ${cell}` : cell)) });
+  assert.equal(Object.values(words(longer)).filter(word => word === 'mot').length, count);
+  assert.equal(Object.keys(words(after(longer, insertTableLine(longer, 'row', 1)))).length, count);
+  // Retirer un mot reste possible.
+  const removed = tableWithWords(object, { row: 1, column: 0, change: () => null });
+  assert.equal(Object.keys(words(after(object, removed))).length, count - 1);
+});
+
+test('une fusion dont on retire la première ligne garde le mot de son texte', () => {
+  const rows = [['A', 'B'], ['Voir le guide', ''], ['', ''], ['Fin', '']], start = bold(table(rows), 1, 0, 8, 13);
+  const { style } = layoutTable(start, { x: 0, y: 0, width: 480, height: 168 });
+  const merged = { ...start, points: writeTableStyle({ ...style, merges: [{ row: 1, column: 0, rows: 2, columns: 1 }] }) };
+  assert.deepEqual(words(after(merged, removeTableLines(merged, 'row', 1))), { '1:0': 'guide' });
 });
 
 test('une page 1.0.5 qui trie laisse les mots à leur ligne, même entre deux textes identiques', () => {

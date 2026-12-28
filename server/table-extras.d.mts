@@ -9,3 +9,5 @@ export function readTableExtras(points: readonly Point[] | undefined): { extras?
 export function writeTableExtras(extras: TableExtras): Point[];
 export function reorderTableExtras(extras: TableExtras, columns: readonly (number | null)[], rows?: readonly (number | null)[]): TableExtras;
 export function tableExtrasMark(points: readonly Point[] | undefined): string;
+export function textHash(text: string): string;
+export function wordLinks(table: { points?: readonly Point[] }, column: number, text: string): { start: number; end: number; href: string; label: string }[];
