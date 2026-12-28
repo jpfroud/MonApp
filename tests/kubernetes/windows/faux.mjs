@@ -104,7 +104,7 @@ function renamed(place, rest) {
     return true;
   }
   if (verb === 'get' && kind === 'namespace' && name === 'canevif') { say({ metadata: { annotations: there.donnees && { 'canevif/donnees': there.donnees, ...there.essai && { 'canevif/essai': there.essai } } } }); return true; }
-  if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name } }); return true; }
+  if (verb === 'get' && kind === 'persistentvolumeclaim') { say(there.volumes.includes(name) && { metadata: { name, ...there.efface === name && { deletionTimestamp: '2026-01-01T00:00:00Z' } } }); return true; }
   const running = there.bases ??= [];
   if (verb === 'get' && kind === 'pod') {
     if (name.startsWith('copie-')) say({ status: { phase: cluster.copieRatee || cluster.arretSale && name === `copie-${cluster.formerName}-postgres` ? 'Failed' : 'Succeeded' } });
@@ -126,6 +126,7 @@ function renamed(place, rest) {
   if (verb === 'delete' && kind.startsWith('deployment,') && cluster.retraitRate && running.includes(`${cluster.formerName}-postgres`)) fail('le cluster ne répond pas');
   if (verb === 'delete' && kind.startsWith('deployment,')) there.bases = running.filter(name => !new RegExp(`[(,]${name}[,)]`, 'u').test(rest.join(' ')));
   if (verb === 'get' && kind === 'statefulset') { say(running.includes(name) && { metadata: { name }, spec: { template: { spec: { securityContext: {}, containers: [{ image: 'postgres' }], volumes: [{ name: 'tmp', emptyDir: {} }, { name: 'data', persistentVolumeClaim: { claimName: there.sert ?? name } }] } } } }); return true; }
+  if (verb === 'get' && kind === 'deployment' && there.lesDeux) { say({ metadata: { name, annotations: { 'canevif/pose-par': 'canevif-kubernetes.ps1' } } }); return true; }
   if (verb === 'get' && ['deployment', 'service'].includes(kind) && pose && name !== (pose.famille ?? 'canevif')) return true;
   if (verb === 'delete' && kind.startsWith('deployment,') && pose && !new RegExp(`[(,]${pose.famille ?? 'canevif'}[,)]`, 'u').test(rest.join(' '))) return true;
   if (verb !== 'apply') return false;

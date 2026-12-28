@@ -263,7 +263,7 @@ avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde rest
 && oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --no-privileges \
   --exit-on-error --single-transaction < canevif.dump \
 && oc exec canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 -q -o /dev/null canevif_neuve -c 'SELECT 1 FROM public.cv_schema' \
-&& sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh > fermer.sql && [ -s fermer.sql ] \
+&& sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh >| fermer.sql && [ -s fermer.sql ] \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire --single-transaction -At -f - canevif_neuve < fermer.sql \
 && oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --single-transaction -v avant="$avant" -f - postgres <<'ECHANGE' \
 && rm fermer.sql && echo "Restaurée. L’ancienne base est $avant."
