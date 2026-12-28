@@ -31,7 +31,7 @@ import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
+import { type CellTextObject, canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionPointAt as pointAlongLine, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -136,6 +136,7 @@ import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCel
 import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import { gridView } from './dynamic-table/dynamic-table-style';
+import { tableWordsOf } from './table-cells/table-words';
 import { completeWebAddress } from './links/web-address';
 import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
@@ -1043,9 +1044,15 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
   return { scope, formats };
 }
 
+/** Mots mis en forme d’un tableau du canevas ; une copie liée apporte les siens. */
+function wordsOf(id: string): TableCellTextFormats | undefined {
+  const formats = tableWordsOf(id);
+  return formats && { scope: 'mots', formats };
+}
+
 /** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
-function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textAlign'> {
-  return { fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+function richCellBase(look: CellLook): Pick<CellTextObject, 'fontWeight' | 'fontStyle' | 'textAlign' | 'cellWeight'> {
+  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
 }
 
 /** Cellules qui touchent la surface peinte, et la partie découpée si elle est connue. */
@@ -1058,7 +1065,8 @@ function shownCells(context: CanvasRenderingContext2D, cells: readonly TableCell
   return cells.filter(cell => intersects(cell, view) && (!area || intersects(cell, area)));
 }
 
-function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats, surface?: string, area?: Box) {
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, copied?: TableCellTextFormats, surface?: string, area?: Box) {
+  const richCells = copied ?? wordsOf(object.id);
   const { cells: all, lines, inner } = layoutTable(object, box, surface);
   const cells = all.length > 240 ? shownCells(context, all, area) : all;
   if (cells.some(cell => cell.fill)) {
@@ -1151,6 +1159,8 @@ function drawLinkedText(context: CanvasRenderingContext2D, cell: TableCellBox, l
 
 /** Lien sous ce point d’une cellule au texte simple ; `local` est déjà ramené au tableau non tourné. */
 function plainCellLinkAt(context: CanvasRenderingContext2D, object: BoardObject, local: Vector, zoom: number): CellLink | undefined {
+  const words = wordsOf(object.id), worded = words && linkedTableCellLinkAt({ ...object, rotation: 0 }, local, zoom, words);
+  if (worded) return worded;
   if (!object.text?.includes('://')) return;
   const box = bounds(object);
   const { cells, maxFont, inner } = layoutTable(object, box);
@@ -5211,7 +5221,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.tableWords, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
@@ -5223,6 +5233,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Le fond change l’encre d’un texte posé dessus ; une étiquette a sa couleur.
     for (const tile of overview.current?.values() ?? []) tile.dirty = true;
   }, [props.background, props.textBackgrounds, props.tagColors]);
+
+  const previousWords = useRef(props.tableWords);
+  useLayoutEffect(() => {
+    const previous = previousWords.current, words = props.tableWords;
+    previousWords.current = words;
+    if (previous === words) return;
+    for (const id of new Set([...previous?.keys() ?? [], ...words?.keys() ?? []])) {
+      const placed = objectsById.current.get(id);
+      if (placed && overview.current) updateOverview(overview.current, placed, true);
+    }
+    const formats = new Map([...words ?? []].flatMap(([id, cells]) => [...cells].map(([place, format]) => [`${id}:${place}`, format] as const)));
+    if (formats.size) void preloadRichCanvasFonts(formats);
+  }, [props.tableWords]);
 
   const previousFormats = useRef(props.richTextFormats);
   useLayoutEffect(() => {
@@ -5240,7 +5263,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const repaint = () => {
       forgetMeasures();
       for (const tile of overview.current?.values() ?? []) tile.dirty = true;
-      if (current.current.richTextFormats?.size || editing.current?.rich?.format) clearRichCanvasLayouts();
+      if (current.current.richTextFormats?.size || current.current.tableWords?.size || editing.current?.rich?.format) clearRichCanvasLayouts();
       requestDraw();
     };
     document.fonts.addEventListener('loadingdone', repaint);

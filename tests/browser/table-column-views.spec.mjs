@@ -260,3 +260,39 @@ test('dans une vue ajoutée, deux choix cochés aussitôt se gardent malgré un 
   expect((await rows(page, id))[1][3]).toBe('image');
   await expect(page.getByText(/vient d’être modifiée/u)).toHaveCount(0);
 });
+
+test('annuler son réglage n’efface pas celui que quelqu’un vient de faire', async ({ page, browser }) => {
+  const id = await openBoard(page), other = await join(page, browser, id);
+  await addView(page, 'Tableau');
+  await expect(other.getByRole('tab')).toHaveCount(2);
+  await other.getByRole('tab', { name: 'Tableau 2' }).click();
+  await button(other, 'Actions de la vue Tableau 2').click();
+  await other.getByRole('menuitem', { name: 'Renommer' }).click();
+  await other.getByRole('textbox', { name: 'Nom de la vue' }).fill('Budget');
+  // Les deux gestes partent ensemble : l’annulation ne connaît pas encore le nouveau nom.
+  await Promise.all([other.keyboard.press('Enter'), button(page, 'Annuler (Ctrl+Z)').click()]);
+  await page.waitForTimeout(1500);
+  const seen = await Promise.all([page, other].map(one => one.getByRole('tab').allTextContents()));
+  expect(seen[0]).toEqual(seen[1]);
+  // Selon l’ordre d’arrivée, la vue est renommée ou retirée ; jamais remise à son ancien nom.
+  expect([['Tableau'], ['Tableau', 'Budget']]).toContainEqual(seen[0]);
+  await other.context().close();
+});
+
+test('deux réglages de filtre donnés coup sur coup se gardent malgré un réseau lent', async ({ page }) => {
+  await openBoard(page);
+  await setKind(page, 'Prix', 'Texte', 'Nombre');
+  await addView(page, 'Tableau');
+  await button(page, 'Régler la vue Tableau 2').click();
+  const panel = page.getByRole('dialog', { name: 'Réglages de la vue Tableau 2' });
+  await panel.getByRole('button', { name: 'Ajouter un filtre' }).click();
+  await page.route('**/table-fields/**', async route => { await new Promise(done => setTimeout(done, 500)); await route.continue(); });
+  await panel.getByRole('combobox', { name: 'Colonne du filtre 1' }).selectOption({ label: 'Prix' });
+  await panel.getByRole('combobox', { name: 'Condition du filtre 1' }).selectOption({ label: 'au moins' });
+  await panel.getByRole('textbox', { name: 'Valeur du filtre 1' }).fill('10');
+  await page.keyboard.press('Enter');
+  await expect(grid(page).locator('[data-row]')).toHaveCount(2);
+  await page.waitForTimeout(1800);
+  await expect(panel.getByRole('combobox', { name: 'Condition du filtre 1' })).toHaveValue('above');
+  await expect(grid(page).locator('[data-row]')).toHaveCount(2);
+});

@@ -1,3 +1,4 @@
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
@@ -13,6 +14,8 @@ export interface TableContentChange {
   order?: TableOrder;
   /** Corrections faites à la main dans des cellules : les mots mis en forme autour gardent leur style. */
   steps?: readonly { row: number; column: number; steps: readonly CellTextStep[] }[];
+  /** Met en forme des mots d’une cellule ; reçoit la mise en forme actuelle, rend la suivante ou la raison d’un refus. */
+  words?: { row: number; column: number; change: (format: BoardLabelTextFormat | null, text: string) => BoardLabelTextFormat | null | string };
   /** Rang ajouté comme copie d’un autre : une colonne garde alors son type. */
   copied?: { axis: TableAxis; source: number; index: number };
   /** Tailles voulues, en unités du canevas. */

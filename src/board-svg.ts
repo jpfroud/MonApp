@@ -5,7 +5,7 @@ import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../s
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { cellLinkInk, cellLinks, linkedLines } from './table-cells/table-cell-links.ts';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
+import { type CellTextObject, inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
 import { placedEmoji } from './emoji/placed-emojis.ts';
 import { loadPlacedIcons, placedIcon, placedIconMarkup, wholeIconPlace, type PlacedIcon } from './icon-library/placed-icons.ts';
 import type { BoardPaper } from './board-background.ts';
@@ -30,6 +30,7 @@ import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
 import { exportedTable, exportedTableFont, lanesLast, paperUnderName, type ExportedTable } from './dynamic-table/exported-table.ts';
 import { layoutTable } from './table-style.ts';
+import { tableWordsOf } from './table-cells/table-words.ts';
 import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import { badgePaths, fileTileColors, fileTileLayout, isFileTile } from './files/file-tiles.ts';
@@ -318,6 +319,11 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
     const { x, y, width, height } = layout.inner(cell);
+    const words = tableWordsOf(object.id)?.get(`${cell.row}:${cell.column}`);
+    if (words && cell.text && words.label.basis === normalizeBoardRichTextLines(cell.text)) {
+      const { look } = cell, child: CellTextObject = { ...object, cellWeight: look.weight === 700 ? 700 : 400, id: `mots:${object.id}:${cell.row}:${cell.column}`, type: 'text', fontSize: cell.font, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+      return richObjectLabel(scene, child, cell.text, words, { x, y, w: width, h: height }, look.color ?? ink, { surface: cell.paper });
+    }
     return label(scene, object, cell.shown, { x, y, w: width, h: height },
       { size: cell.font, weight: cell.look.weight, color: paint(cell.look.color, ink), leading: cell.font * 1.35, look: cell.look });
   }).join('');
@@ -526,6 +532,7 @@ export async function renderRichBoardSvg(objects: BoardObject[], options: BoardS
   const shown = options.visible ? objects.filter(options.visible) : objects;
   await loadPlacedIcons(shown);
   const cells = tableFontFormats(shown);
+  for (const { id } of shown) for (const [place, format] of tableWordsOf(id) ?? []) cells.set(`${id}:${place}`, format);
   if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {

@@ -849,6 +849,8 @@ export interface CanvasProps {
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
   /** Le serveur garde la cellule visée par une liaison. */
   connectorCells?: boolean;
+  /** Mots mis en forme des cellules, par tableau. */
+  tableWords?: ReadonlyMap<string, ReadonlyMap<string, BoardLabelTextFormat>>;
   dynamicTables?: { people: readonly string[]; /** Types, choix et vues de la 1.0.6, si le serveur les garde. */ extended?: boolean; expand?: (id: string) => void; /** Tableau caché par un rideau du plan. */ covered?: (table: BoardObject) => boolean };
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];

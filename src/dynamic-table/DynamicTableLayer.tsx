@@ -7,6 +7,7 @@ import { layoutTable, type TableCell } from '../table-style';
 import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
 import { ChoiceMenu, walkChoices } from './Choices';
 import { ColumnOptions, ViewSettings } from './TablePanels';
+import { tableWordsOf } from '../table-cells/table-words';
 import TableGrid, { OptionBoxes } from './TableGrid';
 import { addLanes, addTextRows, addView, changeOptions, changeView, choiceOf, chooseValue, columnChoices, columnOptions, dynamicStyleOf, groupColumn, kindLabels, misfits, moveView, overlayView, removeLanes, removeView, renameTable, separated, setColumnKind, shownTableName, shownViewName, sortDirection, tableViews, viewGroup, sortRows, startDynamicTable, type TableStart, type ViewChange } from './dynamic-table';
 import { columnKinds, firstLanes, gridView, tableNameLimit, viewNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
@@ -185,7 +186,7 @@ function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView
     </div>
 
     {dynamic.asking && control ? <StartQuestion choose={start => { void begin(start); }}/>
-      : shown?.type === 'table' ? <TableGrid name={activeName} {...{ rows, style, people, tab }} view={shown} editable={Boolean(control)} add={addRow}
+      : shown?.type === 'table' ? <TableGrid name={activeName} words={tableWordsOf(table.id)} {...{ rows, style, people, tab }} view={shown} editable={Boolean(control)} add={addRow}
         text={table.text} write={(row, column, value, { base, before, typed }) => {
           select(table.id);
           // Verrouillé pendant la saisie, le tableau refuse par le même chemin, qui rend le texte.

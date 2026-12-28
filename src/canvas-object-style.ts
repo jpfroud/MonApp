@@ -126,6 +126,9 @@ export function frameTitleColor(object: BoardObject, surface?: string) {
   return inkOnFill(objectBodyFill(object), surface, frameTitleInk);
 }
 
+/** Texte d’une cellule, mis en page comme un objet : sa graisse ordinaire est celle du tableau, pas celle d’un texte libre. */
+export type CellTextObject = BoardObject & { cellWeight?: number };
+
 /** `surface` : fond du tableau, qui se voit à travers un papier translucide. */
 export function textStyle(object: BoardObject, bpmn = false, surface?: string) {
   const baseSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : shapeTextSize);

@@ -35,6 +35,8 @@ export interface TableCellsControl {
   canCopy?: () => boolean;
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */
   views?: boolean;
+  /** Met en forme quelques mots d’une cellule ; absent face à un serveur qui ne les garde pas, et pour un visiteur. */
+  words?: boolean;
   onDraft?: (dirty: boolean) => void;
   /** Pose un post-it au milieu de cette cellule et l’ouvre à la saisie. */
   addNote?: (id: string, cell: TableCell) => void;

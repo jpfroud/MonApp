@@ -8,6 +8,11 @@ import { checkedCell, choiceOf, columnOptions, isCheckValue, multiValues, number
 import type { ColumnKind, ColumnOption, DynamicColumn, TableView } from './dynamic-table-style';
 import { viewGroups } from './table-views';
 import { t } from '../i18n/text.ts';
+import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { boardRichTextFontFamily } from '../board-rich-text-fonts';
+import { normalizeBoardRichTextLines } from '../board-rich-text-layout';
+import type { TableWords } from '../table-cells/table-words';
+import { bulletTyped, nextBullet } from '../table-cells/cell-bullets';
 
 /** `base` : contenu du tableau quand le geste a commencé ; il désigne la ligne même si quelqu’un trie ou en ajoute. `before` : valeur que la personne vient d’y mettre, pas encore affichée. `typed` : texte à rendre si l’écriture est refusée. */
 export type WriteCell = (row: number, column: number, value: string, from: { base: string | undefined; before?: string; typed?: string }) => void;
@@ -15,8 +20,8 @@ export type WriteCell = (row: number, column: number, value: string, from: { bas
 interface Draft { row: number; column: number; kind: ColumnKind; label: string; base: string | undefined; before: string; own?: string; value: string }
 
 /** Vue « Tableau » ajoutée : ses lignes et ses colonnes à elle, dans le cadre du tableau, qui garde sa taille pour tout le monde. */
-export default function TableGrid({ name, text, rows, style, view, people, editable, tab, write, add }: {
-  name: string; text: string | undefined; rows: TableRows; style: TableStyle; view: TableView; people: readonly string[]; editable: boolean; tab: number; write: WriteCell; add: (group: number | undefined, value: string) => void;
+export default function TableGrid({ name, text, rows, style, view, people, editable, tab, write, add, words }: {
+  words?: TableWords; name: string; text: string | undefined; rows: TableRows; style: TableStyle; view: TableView; people: readonly string[]; editable: boolean; tab: number; write: WriteCell; add: (group: number | undefined, value: string) => void;
 }) {
   const group = viewGroup(style.dynamic!, view, rows[0].length), hidden = new Set(view.hidden);
   const columns = rows[0].flatMap((_, column) => hidden.has(column) ? [] : [column]), kinds = style.dynamic!.columns;
@@ -62,7 +67,7 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
         {group !== undefined && <tr className="table-rows__group"><th scope="rowgroup" colSpan={columns.length + 1}><span>{title}</span> <small>{lines.length}</small>
           {editable && <button type="button" tabIndex={tab} aria-label={t('Ajouter une ligne dans « {label} »', { label: title })} onClick={() => add(group, value)}><Plus aria-hidden="true"/></button>}</th></tr>}
         {lines.map(row => <tr key={row} data-row={row}><th scope="row">{row}</th>{columns.map((column, index) => <td key={column} data-column={column} data-kind={kinds[column]?.kind}>
-          {field && inPlace && place!.row === row && place!.column === column && value === groups.find(({ rows: some }) => some.includes(row))!.value ? field : <GridCell {...{ editable, tab }} setting={kinds[column]} options={options[index]} text={ownValue(row, column) ?? rows[row][column]} label={t('{label}, ligne {row}', { label: label(column), row })} open={() => { const own = ownValue(row, column), now = own ?? rows[row][column]; hold({ row, column, kind: kinds[column]?.kind ?? 'text', label: label(column), base: text, before: now, own, value: now }); }}
+          {field && inPlace && place!.row === row && place!.column === column && value === groups.find(({ rows: some }) => some.includes(row))!.value ? field : <GridCell {...{ editable, tab }} words={words?.get(`${row}:${column}`)} setting={kinds[column]} options={options[index]} text={ownValue(row, column) ?? rows[row][column]} label={t('{label}, ligne {row}', { label: label(column), row })} open={() => { const own = ownValue(row, column), now = own ?? rows[row][column]; hold({ row, column, kind: kinds[column]?.kind ?? 'text', label: label(column), base: text, before: now, own, value: now }); }}
             write={next => put(row, column, next, { base: text, before: ownValue(row, column) })}/>}
         </td>)}</tr>)}
       </tbody>)}
@@ -75,11 +80,12 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
 const Chip = ({ name, options }: { name: string; options: readonly ColumnOption[] }) =>
   <span className="table-chip" style={{ background: options.find(option => option.name === name)?.color || undefined }}>{name}</span>;
 
-function GridCell({ setting, options, text, label, editable, tab, open, write }: {
-  setting: DynamicColumn | undefined; options: readonly ColumnOption[]; text: string; label: string; editable: boolean; tab: number; open: () => void; write: (value: string) => void;
+function GridCell({ words, setting, options, text, label, editable, tab, open, write }: {
+  words?: BoardLabelTextFormat; setting: DynamicColumn | undefined; options: readonly ColumnOption[]; text: string; label: string; editable: boolean; tab: number; open: () => void; write: (value: string) => void;
 }) {
   const kind = setting?.kind ?? 'text';
   const shown = kind === 'choice' && text ? <Chip name={choiceOf(text)} options={options}/> : kind === 'multi' && text ? multiValues(text).map(name => <Chip key={name} {...{ name, options }}/>)
+    : words && words.label.basis === normalizeBoardRichTextLines(text) ? <WordedText text={text} words={words} tab={tab}/>
     : splitWebAddresses(text).map(({ text: part, href }, index) => href ? <a key={index} href={href} target="_blank" rel="noopener noreferrer" tabIndex={tab}>{part}</a> : part);
   if (!editable) return <>{shown}</>;
   if (kind === 'check' && isCheckValue(text)) return <input type="checkbox" tabIndex={tab} aria-label={label} checked={text === checkedCell} onChange={() => write(text === checkedCell ? '' : checkedCell)}/>;
@@ -90,12 +96,28 @@ function GridCell({ setting, options, text, label, editable, tab, open, write }:
     onClick={event => { if (!(event.target instanceof HTMLAnchorElement)) open(); }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === 'F2')) { event.preventDefault(); open(); } }}>{shown}</div>;
 }
 
+/** Texte d’une cellule, avec ses mots en gras, en couleur ou en lien. */
+function WordedText({ text, words, tab }: { text: string; words: BoardLabelTextFormat; tab: number }) {
+  const source = normalizeBoardRichTextLines(text), parts = [];
+  let at = 0;
+  for (const { start, end, link, bold, italic, underline, strikethrough, color, family } of [...words.label.runs ?? []].sort((one, other) => one.start - other.start)) {
+    if (start > at) parts.push(source.slice(at, start));
+    const style = { fontWeight: bold ? 700 : undefined, fontStyle: italic ? 'italic' : undefined, color, fontFamily: family && boardRichTextFontFamily(family),
+      textDecorationLine: [(underline || link) && 'underline', strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined };
+    parts.push(link ? <a key={start} href={link} target="_blank" rel="noopener noreferrer" tabIndex={tab} style={style}>{source.slice(start, end)}</a> : <span key={start} style={style}>{source.slice(start, end)}</span>);
+    at = end;
+  }
+  return <>{parts}{source.slice(at)}</>;
+}
+
 const day = /^\d{4}-\d{2}-\d{2}$/u;
 
 function CellField({ kind, value, before, people, label, change, save, leave }: { kind: ColumnKind; value: string; before: string; people: readonly string[]; label: string; change: (value: string) => void; save: () => void; leave: (keep: boolean) => void }) {
   const list = useId(), done = useRef(false);
   const field = { autoFocus: true, 'aria-label': label, onBlur: () => { if (!done.current) save(); },
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const input = event.currentTarget, listed = event.key === 'Enter' && !event.nativeEvent.isComposing && input instanceof HTMLTextAreaElement ? nextBullet(input) : undefined;
+      if (listed) { event.preventDefault(); input.setRangeText(listed.text, listed.start, listed.end, 'end'); change(input.value); return; }
       if (event.nativeEvent.isComposing || event.key !== 'Escape' && (event.key !== 'Enter' || event.shiftKey || kind === 'paragraph')) return;
       event.preventDefault();
       done.current = true;
@@ -104,7 +126,11 @@ function CellField({ kind, value, before, people, label, change, save, leave }: 
   // Une date à moitié tapée, ou un texte que ce champ ne montre pas, laisse la cellule comme elle était.
   if (kind === 'date') return <input type="date" max="9999-12-31" defaultValue={day.test(value) ? value : ''} {...field} onChange={({ currentTarget: { value: typed, validity } }) =>
     change(typed ? wholeDay(typed) ?? before : day.test(before) && !validity.badInput ? '' : before)}/>;
-  if (kind === 'text' || kind === 'paragraph') return <textarea rows={kind === 'paragraph' ? 4 : 2} value={value} {...field} onChange={event => change(event.currentTarget.value)}/>;
+  if (kind === 'text' || kind === 'paragraph') return <textarea rows={kind === 'paragraph' ? 4 : 2} value={value} {...field} onChange={({ currentTarget }) => {
+    const typed = bulletTyped(currentTarget);
+    if (typed) { currentTarget.value = typed.value; currentTarget.setSelectionRange(typed.caret, typed.caret); }
+    change(currentTarget.value);
+  }}/>;
   return <><input inputMode={kind === 'number' ? 'decimal' : kind === 'url' ? 'url' : undefined} list={kind === 'person' ? list : undefined} value={value} {...field} onChange={event => change(event.currentTarget.value)}/>
     {kind === 'person' && <datalist id={list}>{people.map(person => <option key={person} value={person}/>)}</datalist>}</>;
 }

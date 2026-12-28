@@ -11,7 +11,11 @@ import { copiedCells, copiedCellsHtml, pastedRows, pasteRows } from './cell-clip
 import { cutFromPaste, cutPasteNotice } from '../pasted-length';
 import CellTextBar, { type CellMark } from './CellTextBar';
 import { addTextStep, type CellTextStep } from './cell-word-formats';
-import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
+import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch, type BoardRichTextSelectionResult } from '../board-rich-text-selection';
+import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { bulletTyped, nextBullet } from './cell-bullets';
+import { tableWordsOf } from './table-words';
+import { formatChosenCells, toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
@@ -76,6 +80,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const afterComposition = useRef<() => void>(undefined);
   const painted = useRef<BoardObject | null>(null);
   const [, repaint] = useState(0);
+  const [chosenWords, setChosenWords] = useState<{ start: number; end: number } | null>(null);
+  const markedWords = (mark: CellMark | 'underline') => {
+    const text = field.current?.value ?? '';
+    if (!cell || !chosenWords || chosenWords.start === chosenWords.end || chosenWords.end > text.length) return false;
+    const format = tableWordsOf(object.id)?.get(`${cell.row}:${cell.column}`);
+    const sample = sampleBoardRichTextSelectionStyle(text, format?.label.basis === text ? format : null, chosenWords, { bold: cell.look.weight === 700, italic: cell.look.italic });
+    return sample.ok && (mark === 'code' ? sample.style.family === 'mono' : sample.style[mark] === true);
+  };
   const ranges = selection ? selectedRanges(table.style, selection) : [];
   const several = Boolean(chosen && cell && (ranges.length > 1 || chosen.rows !== cell.rows || chosen.columns !== cell.columns));
   const resting = several || Boolean(selection?.chosen);
@@ -332,8 +344,40 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }
 
   /** Ce qui est tapé s’enregistre d’abord, puis la mise en forme : un seul endroit pour la barre et les raccourcis. */
+  /** Mots choisis dans la cellule ouverte ; rien quand le choix couvre tout son texte, ou rien : la commande vise alors la cellule. */
+  function pickedWords() {
+    const input = field.current;
+    if (!control.words || !cell?.row || resting || !input || input.selectionStart === input.selectionEnd) return;
+    const { selectionStart: start, selectionEnd: end, value } = input;
+    return start === 0 && end === value.length ? undefined : { start, end };
+  }
+  function formatWords(words: { start: number; end: number }, change: (format: BoardLabelTextFormat | null, text: string) => BoardRichTextSelectionResult) {
+    if (!cell) return;
+    const { row, column } = cell, seen = field.current!.value;
+    editSame((_, rows) => rows[row][column] !== seen ? t('Cette cellule vient d’être modifiée par quelqu’un d’autre.') : { words: { row, column, change: (format, text) => {
+      const result = change(format?.label.basis === text ? format : null, text);
+      return result.ok ? result.format : t('Ces mots ne peuvent pas prendre cette mise en forme.');
+    } } }, save());
+    // L’enregistrement ne déplace pas les mots choisis : une seconde commande peut suivre.
+    setChosenWords(words);
+  }
+  const styleWords = (words: { start: number; end: number }, patch: BoardRichTextSelectionPatch) => formatWords(words, (format, text) => applyBoardRichTextSelectionStyle(text, format, words, patch));
+  function colorText(color: string | null) {
+    const words = pickedWords();
+    if (!selection || holdsRefused()) return;
+    if (words) styleWords(words, { color });
+    else editSame(current => formatChosenCells(current, selection, { color }), save());
+  }
+
   function format(mark: CellMark | 'underline') {
     if (!selection || holdsRefused()) return;
+    const words = pickedWords();
+    if (words && !composing.current) {
+      const on = markedWords(mark);
+      if (mark === 'code') withCellFont({ family: 'mono' }, () => styleWords(words, { family: on ? null : 'mono' }));
+      else styleWords(words, { [mark]: on ? mark === 'underline' ? null : false : true });
+      return;
+    }
     if (composing.current) { afterComposition.current = () => format(mark); return; }
     if (mark === 'code') withCellFont({ family: 'mono' }, () => editSame(current => toggleCellCode(current, selection), save()));
     else editSame(current => toggleCellMark(current, selection, mark), save());
@@ -342,6 +386,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Une adresse écrite dans une cellule est un lien : elle s’ajoute au curseur, détachée des mots voisins. */
   function addLink(href: string) {
     if (!cell || holdsRefused()) return;
+    const words = pickedWords() ?? (control.words && cell.row && chosenWords && chosenWords.end > chosenWords.start ? chosenWords : undefined);
+    if (words) { formatWords(words, (format, text) => applyBoardRichTextSelectionLink(text, format, words, href)); return; }
     const { row, column } = cell, at = caret.current;
     editSame((_, rows, fields) => {
       if (row && fields?.[column]?.formula) return t('Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.');
@@ -429,6 +475,13 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       step();
       return;
     }
+    const listed = key === 'Enter' && !event.altKey && !event.ctrlKey && !event.metaKey && !resting && cell.row ? nextBullet(event.currentTarget) : undefined;
+    if (listed) {
+      event.preventDefault();
+      event.currentTarget.setRangeText(listed.text, listed.start, listed.end, 'end');
+      event.currentTarget.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     // Dans un tableau dynamique, une cellule tient en général sur une ligne : Entrée valide et descend, Maj + Entrée va à la ligne.
     if (key === 'Enter' && !shiftKey && !event.altKey && !several && dynamicStyleOf(object) && (cell.row === 0 || dynamicStyleOf(object)!.columns[cell.column]?.kind !== 'paragraph')) {
       event.preventDefault();
@@ -480,6 +533,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         : t('Cellule {name}', { name: `${String.fromCharCode(65 + cell.column)}${cell.row + 1}` })}
       value={current?.text ?? saved()}
       onChange={event => {
+        const typed = cell.row ? bulletTyped(event.currentTarget) : undefined;
+        if (typed) { event.currentTarget.value = typed.value; event.currentTarget.setSelectionRange(typed.caret, typed.caret); }
         const { value, selectionEnd } = event.currentTarget;
         const before = current?.before ?? saved();
         const picked = beforeInput.current ?? { start: selectionEnd, end: selectionEnd };
@@ -505,7 +560,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         afterComposition.current = undefined;
         if (run) setTimeout(run);
       }}
-      onSelect={event => { caret.current = event.currentTarget.selectionEnd; }}
+      onSelect={event => { const { selectionStart: start, selectionEnd: end } = event.currentTarget; caret.current = end; setChosenWords(current => current?.start === start && current.end === end ? current : { start, end }); }}
       onContextMenu={event => { if (menu && resting) event.preventDefault(); }}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
@@ -520,6 +575,6 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
     {table.style.dynamic && !resting && !selection.axis && <CellTextBar key={`${object.id}:${opened}`} ref={textBar} table={object} selection={selection} below={cell.row === 0} stuck={frozenPlace(cell, table.frozen)}
-      left={table.xs[cell.column]} top={table.ys[cell.row === 0 ? cell.row + cell.rows : cell.row]} mark={format} link={addLink} back={() => field.current?.focus({ preventScroll: true })}/>}
+      left={table.xs[cell.column]} top={table.ys[cell.row === 0 ? cell.row + cell.rows : cell.row]} mark={format} words={control.words && cell.row > 0 && chosenWords && chosenWords.end > chosenWords.start && !(chosenWords.start === 0 && chosenWords.end === (field.current?.value.length ?? 0)) ? markedWords : undefined} color={colorText} link={addLink} back={() => field.current?.focus({ preventScroll: true })}/>}
   </div>;
 }
