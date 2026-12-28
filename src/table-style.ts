@@ -3,6 +3,7 @@ import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from 
 import type { BoardObject, Point } from './model';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
 import { readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
+import { shownDate } from './dynamic-table/shown-date.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
@@ -12,6 +13,9 @@ import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type Cel
 // Mise en forme du texte d’une cellule : voir table-cell-format.ts. Rangs figés ou masqués : voir table-view.ts.
 // Tableau dynamique : voir dynamic-table/dynamic-table-style.ts.
 // Ces tailles sont des proportions du cadre : agrandir le tableau entier agrandit chaque ligne et chaque colonne.
+
+/** Ce que la cellule montre, sans toucher à ce qu’elle contient : une case vide se voit, une date se lit dans la langue de la personne. */
+const shownText = (text: string, kind?: string) => kind === 'date' ? shownDate(text) : text || (kind === 'check' ? uncheckedMark : '');
 
 export interface TableCell { row: number; column: number }
 export interface TableRange { row: number; column: number; rows: number; columns: number }
@@ -362,7 +366,7 @@ function placeTable(object: BoardObject, rows: TableRows, style: TableStyle, box
     const ink = written.color ?? inkOnFill(paper);
     const look = ink === canvasInk ? written : { ...written, color: ink };
     return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
-      text: rows[row][column], shown: rows[row][column] || (row && style.dynamic?.columns[column]?.kind === 'check' ? uncheckedMark : ''), fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
+      text: rows[row][column], shown: shownText(rows[row][column], row ? style.dynamic?.columns[column]?.kind : undefined), fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
   const cells = hidden.rows.size || hidden.columns.size ? all.filter(({ row, column, rows, columns }) => ys[row + rows] > ys[row] && xs[column + columns] > xs[column]) : all;
   const maxFont = Math.max(...cells.map(({ font }) => font));

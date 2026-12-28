@@ -204,3 +204,16 @@ test('Excel : les zéros d’un code et le pourcentage s’affichent comme dans 
   for (const code of ['General', '0', '0.00', '#,##0', '#,##0.00\\ "€"', '0"%"', '# ?/?', '0.00E+00', '@', '#\\ ##0']) assert.equal(shown('1200', code), '1200', code);
   for (const text of ['-12', '1.5']) assert.equal(shown(text, '00000'), text);
 });
+
+test('une date enregistrée se lit dans la langue de la personne, sans changer ce que la cellule contient', async () => {
+  const { shownDate } = await import('../../src/dynamic-table/shown-date.ts');
+  const { installTexts } = await import('../../src/i18n/text.ts');
+  assert.equal(shownDate('2027-03-02'), '2 mars 2027');
+  for (const kept of ['', 'mardi', '2027-02-30', '2027-03', '3/2/27']) assert.equal(shownDate(kept), kept);
+  try {
+    installTexts({ language: 'en', locale: 'en-US', catalogues: [] });
+    assert.equal(shownDate('2027-03-02'), 'Mar 2, 2027');
+    installTexts({ language: 'en', locale: 'en-GB', catalogues: [] });
+    assert.equal(shownDate('2027-03-02'), '2 Mar 2027');
+  } finally { installTexts({ language: 'fr', locale: 'fr-FR', catalogues: [] }); }
+});

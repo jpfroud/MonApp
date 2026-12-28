@@ -195,3 +195,36 @@ test('un stockage local qui ne répond plus ne retient pas l’enregistrement', 
   await page.getByTestId('board-canvas').press('ArrowRight');
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].x, { timeout: 10_000 }).toBeGreaterThan(-80);
 });
+
+for (const reloaded of [false, true]) test(`un post-it écrit hors ligne avant une manche sans auteurs que la page a manquée revient à son auteur${reloaded ? ', même après un rechargement' : ''}`, async ({ page }) => {
+  let cut = false;
+  const routes = new Set();
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    if (cut) return route.close();
+    routes.add(route);
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (!cut) server.send(raw); });
+    server.onMessage(raw => { if (!cut) route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Coupée', objects: [{ id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  const path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const texts = async () => (await (await page.request.get(path)).json()).objects.map(({ text }) => text);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  cut = true;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' secret');
+  await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 200);
+  await page.waitForTimeout(600);
+  if (reloaded) await page.goto('about:blank');
+  // La manche commence et finit sans cette page.
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } })).json();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  cut = false;
+  if (reloaded) await page.goto(`/?board=${board.id}`);
+  else for (const route of routes) await route.close().catch(() => {});
+  await expect(page.getByRole('dialog').filter({ hasText: late })).toContainText('secret');
+  expect(await texts()).toEqual(['Commun']);
+});

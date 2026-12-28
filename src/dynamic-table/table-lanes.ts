@@ -1,3 +1,4 @@
+import { shownDate } from './shown-date.ts';
 import { hiddenRanks } from '../table-view.ts';
 import type { TableRows } from '../table.ts';
 import type { TableStyle } from '../table-style.ts';
@@ -14,7 +15,7 @@ export function tableLanes(rows: TableRows, style: TableStyle, group: number): L
   const choices = columnChoices(rows, group, columns[group]?.list), lead = leadColumn(style, rows[0].length);
   const card = (row: number): LaneCard => ({ row, title: rows[row][lead].trim() || tc('carte', 'Sans titre'),
     details: rows[row].flatMap((cell, column) => column !== lead && column !== group && !maskedColumns.has(column) && cell.trim()
-      ? [columns[column]?.kind === 'check' && isCheckValue(cell) ? cell === checkedCell ? rows[0][column] || tc('case cochée', 'Fait') : '' : cell.trim()] : []).filter(Boolean) });
+      ? [columns[column]?.kind === 'check' && isCheckValue(cell) ? cell === checkedCell ? rows[0][column] || tc('case cochée', 'Fait') : '' : columns[column]?.kind === 'date' ? shownDate(cell.trim()) : cell.trim()] : []).filter(Boolean) });
   return ['', ...choices].map(value => ({ value, label: value || t('Sans choix'),
     cards: rows.flatMap((row, index) => index && !masked.has(index) && row.some(cell => cell.trim()) && choiceOf(row[group]) === value ? [card(index)] : []) }))
     // Sans carte à ranger, « Sans choix » n’a rien à montrer.

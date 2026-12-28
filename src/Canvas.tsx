@@ -1089,7 +1089,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
       const format = richCells.formats.get(address);
       if (format && drawRichCanvasText(context, {
         ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
-      }, text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
+      }, cell.text || text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
     }
     const { links } = cellDrawing(cell);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
