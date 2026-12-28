@@ -19,10 +19,10 @@ import './version-preview-playback.css';
 import { locale, plural, t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
 
-type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground };
+type Preview = { version: BoardVersion; objects: BoardObject[]; presentation?: { frameIds: string[]; background: BoardBackground }; background?: BoardBackground;
   timelineMilestones?: TimelineMilestone[]; tableFields?: TableFieldArchive;
   textFormats?: { objectId: string; format: BoardLabelTextFormat }[]; shapeLabels?: true;
-  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[] };
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[]; textBackgrounds?: { objectId: string; color: string }[] };
 type Replay = { id: string; versionId: string; name: string; createdAt: string; frameCount: number };
 type SharedPreview = Preview & { replay: Replay };
 type Playback = { index: number; playing: boolean };
@@ -226,6 +226,8 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const shared = replayId !== undefined;
   const richTextFormats = useMemo(() => shared || !preview?.textFormats ? undefined
     : new Map(preview.textFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
+  const textBackgrounds = useMemo(() => shared || !preview?.textBackgrounds ? undefined
+    : new Map(preview.textBackgrounds.map(({ objectId, color }) => [objectId, color])), [preview, shared]);
   const tableTextFormats = useMemo(() => shared || !preview?.tableTextFormats ? undefined
     : new Map(preview.tableTextFormats.map(({ objectId, format }) => [objectId, format])), [preview, shared]);
 
@@ -405,8 +407,9 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   if (error) return <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t('Réessayer')}</button></p>;
   if (!preview) return <p className="dialog-subtitle" role="status">{t('Chargement de la version…')}</p>;
   const { version, objects } = preview;
-  const timelineMilestones = versionId !== undefined && version.kind !== 'automatic' ? preview.timelineMilestones : undefined;
-  const background = isBoardBackground(preview.presentation?.background) ? preview.presentation.background : undefined;
+  const timelineMilestones = versionId !== undefined ? preview.timelineMilestones : undefined;
+  const surface = preview.background ?? preview.presentation?.background;
+  const background = isBoardBackground(surface) ? surface : undefined;
   const index = playback?.index ?? -1;
   const atEnd = index === frames.length - 1;
   const canGoBack = index > 0;
@@ -435,7 +438,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
       <div className="version-preview-canvas" role="region" aria-label={t('Canevas de la version')}>
         <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
           onSelection={setSelected} onToolChange={idle} onOperation={idle} onPresence={idle} cameraCommand={camera} showCursors={false}
-          background={background} richTextFormats={richTextFormats} tagColors={tagColors} onManualNavigate={playback?.playing ? pause : undefined}/>
+          background={background} richTextFormats={richTextFormats} textBackgrounds={textBackgrounds} tagColors={tagColors} onManualNavigate={playback?.playing ? pause : undefined}/>
       </div>
       <section className="version-preview-outline" aria-label={t('Objets de la version')}>
         <label>{t('Rechercher dans la version')}<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>

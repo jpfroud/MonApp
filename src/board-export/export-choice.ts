@@ -28,7 +28,7 @@ const formats: Record<ExportFormat, { label: string; hint: string; contents: rea
   pptx: { label: 'PowerPoint', hint: t('Des diapositives en image, fidèles au tableau.'), contents: ['board', 'selection', 'part', 'zones'] },
   'pptx-editable': { label: t('PowerPoint modifiable'), hint: t('Une diapositive par zone, avec des textes et des formes que l’on peut retoucher.'), contents: ['zones'] },
   svg: { label: 'SVG', hint: t('Une image nette à toute taille, pour un logiciel de dessin.'), contents: ['board', 'selection', 'part'] },
-  csv: { label: 'CSV', hint: t('Les textes, une ligne par objet, pour un tableur.'), contents: ['board', 'selection'] },
+  csv: { label: 'CSV', hint: t('Les textes, une ligne par objet, pour un tableur.'), contents: ['board', 'selection', 'part'] },
   json: { label: 'JSON', hint: t('Une copie de sauvegarde, à rouvrir avec « Importer » sur l’accueil.'), contents: ['board'] },
   'org-chart': { label: t('Organigramme (CSV)'), hint: t('Les rectangles et les liens sélectionnés, pour réimporter l’organigramme.'), contents: ['selection'] },
   mermaid: { label: 'Mermaid', hint: t('Les formes et les liens sélectionnés, ou une branche de carte mentale complète. Places et couleurs sont recalculées à l’import.'), contents: ['selection'] },

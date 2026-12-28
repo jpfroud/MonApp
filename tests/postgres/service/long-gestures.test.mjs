@@ -179,3 +179,65 @@ test('linked copies are read off the main thread; a source withdrawn meanwhile i
     }
   } finally { await client.end(); }
 });
+
+test('a large board is imported, copied and reopened from a version while the service answers', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const objects = Array.from({ length: 700 }, (_, n) => note(n));
+  const importId = randomUUID();
+  const send = () => f.call(f.owner, '/api/boards/import', 'POST', { name: 'Reprise', importId, objects });
+  const { board } = await f.stalled('library_search_documents', send);
+  assert.equal((await send()).board.id, board.id, 'la même demande ne crée rien de plus');
+  const copy = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${board.id}/duplicate`, 'POST', {}));
+  const { version } = await f.call(f.owner, `/api/boards/${board.id}/versions`, 'POST', { name: 'Étape' });
+  // Une réponse perdue : la même demande rend la copie déjà faite, une autre en fait une nouvelle.
+  const again = async (path, body) => {
+    const [one, two] = await Promise.all([1, 2].map(() => f.call(f.owner, path, 'POST', body)));
+    assert.equal(one.board.id, two.board.id);
+    assert.equal((await f.call(f.owner, path, 'POST', body)).board.id, one.board.id);
+    assert.notEqual((await f.call(f.owner, path, 'POST', { ...body, requestId: randomUUID() })).board.id, one.board.id);
+    assert.equal((await f.ask(f.owner, path, 'POST', { ...body, name: 'Autre' })).status, 409);
+  };
+  await again(`/api/boards/${board.id}/duplicate`, { name: 'Double', requestId: randomUUID() });
+  await again(`/api/boards/${board.id}/versions/${version.id}`, { name: 'Étape reprise', requestId: randomUUID() });
+  const reopened = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${board.id}/versions/${version.id}`, 'POST', {}));
+  for (const { id } of [board, copy.board, reopened.board]) {
+    const { objects: found } = await f.call(f.owner, `/api/boards/${id}`);
+    assert.deepEqual(found.map(({ text }) => text), objects.map(({ text }) => text), 'tout y est, dans l’ordre');
+    assert.equal((await query(f.base, "SELECT count(*)::int AS n FROM library_search_documents WHERE board_id = $1 AND kind = 'object'", [id]))[0].n, 700);
+  }
+  assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_batch_import_stages'))[0].n, 0, 'aucune préparation ne reste');
+});
+
+test('a copy stopped midway, or whose right is withdrawn midway, never appears and is cleared', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const id = await f.board(Array.from({ length: 700 }, (_, n) => note(n)));
+  await query(f.base, `INSERT INTO board_rich_text (board_id, object_id, created_revision, format) SELECT board_id, id, created_revision,
+    json_build_object('version', 1, 'label', json_build_object('basis', payload::json ->> 'text', 'runs', '[{"start":0,"end":4,"bold":true}]'::json))::text FROM board_objects WHERE board_id = $1`, [id]);
+  const boards = async () => (await f.call(f.owner, '/api/boards')).boards.length;
+  const before = await boards();
+  await query(f.base, `CREATE FUNCTION panne() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF (SELECT count(*) FROM board_objects WHERE board_id = NEW.board_id) >= 600 THEN RAISE EXCEPTION 'panne'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER panne BEFORE INSERT ON board_objects FOR EACH ROW EXECUTE FUNCTION panne()`);
+  assert.equal((await f.ask(f.owner, `/api/boards/${id}/duplicate`, 'POST', {})).status, 500);
+  await query(f.base, 'DROP TRIGGER panne ON board_objects');
+  assert.equal(await boards(), before);
+  // La session se ferme pendant la préparation : la part suivante est refusée, et rien ne paraît.
+  await query(f.base, `CREATE FUNCTION sortie() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.archived = 2 AND EXISTS (SELECT 1 FROM board_objects WHERE board_id = NEW.id) THEN DELETE FROM sessions WHERE user_id = '${f.owner.id}'; END IF; RETURN NULL; END $$;
+    CREATE TRIGGER sortie AFTER UPDATE ON boards FOR EACH ROW EXECUTE FUNCTION sortie()`);
+  assert.equal((await f.ask(f.owner, `/api/boards/${id}/duplicate`, 'POST', {})).status, 401);
+  await query(f.base, 'DROP TRIGGER sortie ON boards');
+  assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 0'))[0].n, before);
+  assert.ok((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2'))[0].n, 'mise en forme comprise');
+  await query(f.base, "UPDATE boards SET updated_at = '1970-01-01T00:00:00.000Z' WHERE archived = 2"); // Le délai, passé.
+  await until(async () => !(await query(f.base, 'SELECT id FROM boards WHERE archived = 2')).length, 45_000);
+});
+
+test('a large copy keeps the view and the settings its objects had, whatever changes meanwhile', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const id = await f.board(Array.from({ length: 700 }, (_, n) => note(n)));
+  await f.call(f.owner, `/api/boards/${id}/start-view`, 'PUT', { x: 10, y: 20, zoom: 1 });
+  const copy = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${id}/duplicate`, 'POST', {}),
+    () => query(f.base, 'UPDATE board_start_views SET x = 900, y = 900 WHERE board_id = $1', [id]));
+  assert.deepEqual(await query(f.base, 'SELECT x, y, zoom FROM board_start_views WHERE board_id = $1', [copy.board.id]), [{ x: 10, y: 20, zoom: 1 }]);
+  assert.deepEqual(await query(f.base, 'SELECT x, y FROM board_start_views WHERE board_id = $1', [id]), [{ x: 900, y: 900 }]);
+});

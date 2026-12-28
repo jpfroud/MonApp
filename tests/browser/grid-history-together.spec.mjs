@@ -21,6 +21,9 @@ const slot = index => [-380 + index % 3 * 184, -230 + Math.floor(index / 3) * 18
 const gridWith = (...texts) => [['Idées', -400, -250, null, texts], ...texts.map((text, index) => [text, ...slot(index), 'Idées'])];
 const border = { x: -390, y: -200 };
 
+/** Le serveur a refusé l’envoi de cette page. Compter les messages ne suffit pas : le changement de l’autre personne en donne déjà deux. */
+const refused = network => expect.poll(() => network.waiting('batch-error')).toBeGreaterThan(0);
+
 async function removeArea(page, board, place, choice) {
   await board.select(place);
   await page.keyboard.press('Delete');
@@ -72,7 +75,7 @@ test('« Zone seule » et son annulation repartent de la grille à jour quand qu
   network.hold();
   await guest.change(removed(notes.Deux));
   await removeArea(page, board, border, 'Zone seule');
-  await expect.poll(network.waiting).toBeGreaterThan(1);
+  await refused(network);
   network.resume();
   const rest = ['Un', 'Trois', 'Quatre', 'Cinq'];
   const avant = ['Avant', 300, -250, null];
@@ -81,7 +84,7 @@ test('« Zone seule » et son annulation repartent de la grille à jour quand qu
   network.hold();
   await guest.change(updated(notes.Trois, { x: 500, y: 100 }));
   await board.undo();
-  await expect.poll(network.waiting).toBeGreaterThan(1);
+  await refused(network);
   network.resume();
   await board.expectContents([avant, ...gridWith('Un', 'Quatre', 'Cinq'), ['Trois', 500, 100, null]]);
   await guest.close();
@@ -125,7 +128,7 @@ test('annuler puis rétablir : une copie que quelqu’un vient de récrire ou de
   network.hold();
   await guest.change({ ...updated(copy('Deux'), { text: 'Récrit' }), expectedText: 'Deux' });
   await board.undo();
-  await expect.poll(network.waiting).toBeGreaterThan(1);
+  await refused(network);
   network.resume();
   await expect(page.getByText('Cet objet a changé depuis votre geste : il reste tel quel.')).toBeVisible();
   await board.expectContents([...gridWith('Un', 'Deux', 'Récrit', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
@@ -139,7 +142,7 @@ test('annuler puis rétablir : une copie que quelqu’un vient de récrire ou de
   network.hold();
   await guest.change(updated(notes.Deux, { locked: true }));
   await board.redo();
-  await expect.poll(network.waiting).toBeGreaterThan(1);
+  await refused(network);
   network.resume();
   // Deux annonces rapprochées se réunissent.
   await expect(page.getByText(/a verrouillé cet objet depuis votre geste|2 objets ont changé depuis votre geste/u)).toBeVisible();

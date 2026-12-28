@@ -46,9 +46,9 @@ export function createBoardSettings(db, { transaction, requireWriteBoard }) {
   return {
     read,
     /** Un duplicata garde les réglages de sa source, comme son fond ; sa version repart de un. */
-    copy(sourceId, targetId) {
+    copying(sourceId) {
       const source = stored(sourceId);
-      if (source) save.run(targetId, boardSettingsRow, JSON.stringify({ ...source, version: 1 }));
+      return targetId => source && save.run(targetId, boardSettingsRow, JSON.stringify({ ...source, version: 1 }));
     },
     update(boardId, userId, { settings, expectedVersion, draftScope }, principal) {
       return transaction(() => {

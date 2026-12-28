@@ -38,7 +38,9 @@ test('des dates collées gardent leurs numéros, une vraie liste devient une lis
   assert.deepEqual(mixed.format.label.list.map(({ kind }) => kind), ['bullet']);
   // Sous un numéro écarté, la puce en retrait n’a pas de liste où entrer : tout se colle tel quel.
   assert.equal(paste('2. Étape\n  - détail\n3. Suite'), undefined);
-  assert.deepEqual(paste('- a\n      - b'), { ok: false, reason: 'depth' });
+  // Un retrait trop grand vaut un niveau ; quatre vrais niveaux restent refusés.
+  assert.deepEqual(paste('- a\n      - b').format.label.list.map(({ depth }) => depth), [1, 2]);
+  assert.deepEqual(paste('- a\n  - b\n    - c\n      - d'), { ok: false, reason: 'depth' });
 });
 
 test('au-delà de la limite, le texte d’ouverture reste la première étape', () => {

@@ -99,8 +99,9 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
-    expect(svg).toContain('&lt;mon-texte&gt;');
-    expect(svg).not.toContain('<mon-texte>');
+    // Le mot passe à la ligne à son trait d’union.
+    expect(svg.replace(/<\/tspan><tspan[^>]*>/gu, '')).toContain('&lt;mon-texte&gt;');
+    expect(svg).not.toContain('<mon-');
     expect(requestPaths).toHaveLength(0);
   } finally { await unrelated.close(); }
 });

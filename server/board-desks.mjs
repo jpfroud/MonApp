@@ -109,7 +109,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     desk.opened(false);
     const { job } = desk;
     desk.job = undefined;
-    if (closed) { if (job && isReading(job)) finish(job, lostWith(reason)); return; }
+    if (closed) { if (job && (isReading(job) || job.name === 'create')) finish(job, lostWith(reason)); return; }
     if (known) {
       const error = lostWith(reason);
       report(error);

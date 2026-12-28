@@ -26,6 +26,10 @@ export function createStartViews(db, { requireBoard, transaction, recordBoardEve
 
   return {
     read: (boardId) => read.get(boardId) ?? null,
+    copying(sourceId) {
+      const view = read.get(sourceId);
+      return targetId => view && save.run(targetId, view.x, view.y, view.zoom);
+    },
     set(boardId, actorId, view, principal) {
       return transaction(() => {
         requireBoard(boardId, actorId, role => role === 'owner', principal);

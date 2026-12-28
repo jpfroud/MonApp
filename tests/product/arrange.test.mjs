@@ -72,7 +72,8 @@ test('packing a row, column, grid or type bands keeps deterministic spacing for 
   const layouts = {
     'pack-row': [[158, 0], [10, 0], [74, 0], [282, 0]],
     'pack-column': [[10, 0], [10, 138], [10, 74], [10, 232]],
-    'pack-grid': [[10, 0], [10, 74], [134, 0], [134, 74]],
+    // « b » et « c » sont sur la même rangée : « b », à gauche, se lit d’abord.
+    'pack-grid': [[10, 0], [134, 0], [10, 94], [134, 94]],
     'pack-type': [[10, 0], [10, 98], [134, 0], [74, 98]],
   };
   for (const [mode, expected] of Object.entries(layouts)) {
@@ -109,4 +110,26 @@ test('a freely anchored connector follows positioned objects and an external fre
   assert.deepEqual(arrange(board, board, 'pack-row').map(change => change.objectId), [second.id]);
   const partial = { ...connector, toId: undefined };
   assert.throws(() => arrange([first, second, partial], [first, second, partial], 'pack-row'), /points d’ancrage/);
+});
+
+test('une rangée posée à la main garde son ordre quand on la range en grille (A19, K54)', () => {
+  const note = (id, x, y) => ({ id, type: 'sticky', x, y, w: 160, h: 160 });
+  const notes = [note('1', 0, 4), note('2', 180, 9), note('3', 360, 0), note('4', 540, 6), note('5', 0, 204), note('6', 180, 212), note('7', 360, 206), note('8', 540, 199)];
+  const placed = new Map(arrange(notes, notes, 'pack-grid').map(({ objectId, patch }) => [objectId, patch]));
+  const after = notes.map(object => ({ ...object, ...placed.get(object.id) }));
+  assert.equal(after.sort((a, b) => a.y - b.y || a.x - b.x).map(({ id }) => id).join(''), '12345678');
+});
+
+test('ranger en grille deux fois ne bouge plus rien, même avec des hauteurs mêlées', () => {
+  const note = (id, x, y, h) => ({ id, type: 'sticky', x, y, w: 160, h });
+  const apply = objects => {
+    const placed = new Map(arrange(objects, objects, 'pack-grid').map(({ objectId, patch }) => [objectId, patch]));
+    return objects.map(object => ({ ...object, ...placed.get(object.id) }));
+  };
+  const once = apply([note('A', 0, 0.1, 160), note('B', 200, 0.7, 50), note('C', 0, 300.3, 90), note('D', 200, 300, 200)]);
+  const round = objects => objects.map(({ x, y }) => [Math.round(x * 100), Math.round(y * 100)]);
+  assert.deepEqual(round(apply(once)), round(once));
+  // Le grand à gauche se lit avant le petit à sa droite, posé un peu plus haut.
+  const [tall, small] = apply([note('grand', 0, 4, 160), note('petit', 400, 0, 50)]);
+  assert.ok(tall.x < small.x);
 });

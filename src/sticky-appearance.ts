@@ -48,7 +48,9 @@ export function nextStickyPlace(source: BoardObject, objects: readonly BoardObje
       && zone.x < x + source.w && zone.x + zone.w > x && zone.y < y + source.h && zone.y + zone.h > y);
     if (!covers && holdsNote(area, { ...source, x, y })) return { x, y };
   }
-  return beside;
+  // Plus de place : à cheval sur le bord, la note semblerait dedans et ne suivrait pas la zone.
+  const edge = area.x + area.w;
+  return beside.x >= edge + 24 ? beside : { x: nextStickyX({ ...source, x: edge - source.w }, others), y: source.y };
 }
 
 /** Post-it qui suivent celui-ci dans sa zone : l’ordre de la grille, ou sa rangée puis la rangée du dessous. */

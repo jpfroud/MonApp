@@ -1,8 +1,9 @@
 import { stillImage } from './images/gif.ts';
 import type { BoardObject, Point } from './model';
-import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
+import { cellLinkInk, cellLinks, linkedLines } from './table-cells/table-cell-links.ts';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
 import { placedEmoji } from './emoji/placed-emojis.ts';
@@ -64,6 +65,16 @@ function xml(text: string) {
 function n(value: number) {
   if (!Number.isFinite(value)) throw new Error(t('Une coordonnée du tableau empêche l’export SVG.'));
   return Number(value.toFixed(4));
+}
+
+/**
+ * Écriture que tous les logiciels lisent : une transparence à part de sa couleur (LibreOffice peint `#rrggbbaa` en noir), et les espaces
+ * gardés sur chaque texte (Chromium et WebKit ignorent ce réglage posé sur un groupe). Le texte des objets est échappé : il n’est pas touché.
+ */
+function portableMarkup(markup: string) {
+  return markup.replace(/<text (?!xml:space)/gu, '<text xml:space="preserve" ')
+    .replace(/ (fill|stroke)="(#[\da-f]{6})([\da-f]{2})"/giu, (_, name: string, color: string, alpha: string) =>
+      ` ${name}="${color}" ${name}-opacity="${Math.round(parseInt(alpha, 16) / 2.55) / 100}"`);
 }
 
 function paint(value: string | undefined, fallback: string) {
@@ -177,7 +188,7 @@ function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: P
   const label = layoutConnectionLabel(area, text => scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.55);
   if (!label) return '';
   return `<rect ${rect(label, 5)} fill="${connectionLabelBackground}"/>`
-    + `<text x="${n(label.center.x)}" y="${n(label.center.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(label.text)}</text>`;
+    + label.rows.map(row => `<text x="${n(label.center.x)}" y="${n(row.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(label.size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(row.text)}</text>`).join('');
 }
 
 function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
@@ -196,7 +207,12 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   // hors traduction : lettres mesurées, jamais montrées.
   const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
     + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
-  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
+  const written = (value: string) => xml(value.replaceAll('\t', '    '));
+  // Une adresse web se voit dans une cellule, comme à l’écran.
+  const links = style.look ? cellLinks(text) : [];
+  const linked = links.length ? linkedLines(text, lines, links) : undefined;
+  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${linked
+    ? linked[i].map(part => part.link ? `<tspan fill="${cellLinkInk}" text-decoration="underline">${written(part.text)}</tspan>` : written(part.text)).join('') : written(line)}</tspan>`).join('');
   const area = { x: box.x, width: box.w };
   const rules = !style.look?.underline && !style.look?.strikethrough ? '' : lines.flatMap((line, i) =>
     cellRules(style.look!, style.size, area, baseline + i * style.leading, measure(line.replaceAll('\t', '    '))))
@@ -313,6 +329,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
 
 /** Nom, type des colonnes ou vue « Colonnes » d’un tableau dynamique. */
 function tableMarks({ marks }: ExportedTable, paper: BoardPaper, opacity = 1) {
+  if (opacity <= 0) return '';
   const content = marks.map(mark => {
     if (mark.kind === 'rect') return `<rect ${rect(mark, mark.radius)} fill="${mark.fill}"${mark.stroke ? ` stroke="${mark.stroke}"` : ''}/>`;
     if (mark.kind === 'icon') return `<path d="${mark.path}" transform="translate(${n(mark.x)} ${n(mark.y)}) scale(${n(mark.side / 24)})" fill="none" stroke="${paint(mark.color, ink)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -467,6 +484,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     }
   }
   const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));
+  // Un objet transparent ne se voit pas : son texte ne se lit pas non plus dans le fichier.
+  if (opacity === 0) return '';
   return content && (opacity === 1 ? content : `<g opacity="${opacity}">${content}</g>`);
 }
 
@@ -510,7 +529,7 @@ export async function renderRichBoardSvg(objects: BoardObject[], options: BoardS
   if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {
-    if (object.type !== 'sticky' && object.type !== 'text' || options.visible?.(object) === false) continue;
+    if (!isEditableRichTextLabelType(object.type, true) || options.visible?.(object) === false) continue;
     const format = formats?.get(object.id);
     if (format && format.label.basis === normalizeBoardRichTextLines(object.text ?? '')) available.set(object.id, format);
   }
@@ -592,7 +611,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   const box = area ?? { x: left - 32, y: top - 32, w: right - left + 64, h: bottom - top + 64 };
   const scale = Math.min(1, 4096 / Math.max(box.w, box.h));
   const header = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${n(Math.max(1, box.w * scale))}" height="${n(Math.max(1, box.h * scale))}" viewBox="${n(box.x)} ${n(box.y)} ${n(box.w)} ${n(box.h)}"${area ? ' overflow="hidden"' : ''} stroke-linecap="round" stroke-linejoin="round">`;
-  const svg = new Blob([header, '<defs>', ...definitions, '</defs>', `<rect ${rect(box)} fill="#fff"/>`, ...content, '</svg>'], { type: 'image/svg+xml' });
+  const svg = new Blob([header, '<defs>', ...definitions, '</defs>', `<rect ${rect(box)} fill="#fff"/>`, ...content.map(portableMarkup), '</svg>'], { type: 'image/svg+xml' });
   if (svg.size > maxBytes) throw new Error(limitError);
   return svg;
 }

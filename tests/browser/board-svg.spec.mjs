@@ -11,7 +11,10 @@ test('the board menu exports a standalone SVG with vector paths, text and an emb
   expect(account.status()).toBe(201);
   const name = 'Atelier été';
   const signal = { id: 'signal', type: 'rect', x: -120, y: 100, w: 180, h: 100, shape: 'rectangle', fill: '#007c78', strokeWidth: 0 };
-  const star = { id: 'star', type: 'rect', x: 80, y: 185, w: 88, h: 68, shape: 'star', fill: '#ffe8a3', stroke: 'url(//lien.example.test/peinture)' };
+  const star = { id: 'star', type: 'rect', x: 80, y: 185, w: 88, h: 68, shape: 'star', fill: '#ffe8a3', stroke: '#23475a' };
+  // Une peinture prise ailleurs est refusée à l’entrée ; déjà enregistrée, elle est écartée de l’export (tests/product/board-svg.test.mjs).
+  const outside = await page.request.post('/api/boards/import', { data: { name, objects: [{ ...star, stroke: 'url(//lien.example.test/peinture)' }] } });
+  expect(outside.status()).toBe(400);
   const fixture = await page.request.post('/api/boards/import', { data: { name, objects: [
     signal,
     star,

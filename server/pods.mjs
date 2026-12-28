@@ -223,6 +223,7 @@ export function openPods(database, { name, address, port, most = testedPods }, {
       const { code = 'postgres_unreachable', message: text = 'PostgreSQL ne répond pas : ce pod ne peut pas entrer.' } = message?.failed ?? {};
       throw ['42883', '42P01'].includes(code)
         ? Object.assign(new Error('Cette base PostgreSQL ne porte pas encore les étapes des pods. Lancer d’abord : node server/postgres/manage.mjs migrate.'), { code: 'postgres_schema_incompatible' })
+        : code === '42501' ? Object.assign(new Error('PostgreSQL répond, mais ce compte n’a pas ses droits sur la base, sans doute restaurée. Relancer le Job canevif-schema, puis les pods : docs/operations/postgresql.md, « Restaurer ».'), { code })
         : Object.assign(new Error(text), { code });
     }
     if (message) { hear(message); if (pod !== undefined) break; continue; }

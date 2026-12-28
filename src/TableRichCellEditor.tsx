@@ -122,7 +122,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
     setText(result.value);
     setFormat(result.format);
     setSelection(result.selection);
-    setError('');
+    setError('full' in result ? t('La liste est pleine\u00a0: la ligne suivante est hors de la liste.') : '');
     return true;
   }
 
@@ -182,7 +182,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
       onKeyDown={event => {
         const { key, currentTarget, nativeEvent } = event;
         if (!canEditList || nativeEvent.isComposing || composition.current || event.ctrlKey || event.metaKey || event.altKey
-          || (key !== 'Enter' && key !== 'Tab' && key !== ' ')) return;
+          || (key !== 'Enter' && key !== 'Tab' && key !== ' ' && key !== 'Backspace')) return;
         const range = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
         const change = changeBoardRichTextListWithKey(text, format, range, key, event.shiftKey);
         if (applyList(change) && (key !== 'Tab' || change?.ok)) event.preventDefault();

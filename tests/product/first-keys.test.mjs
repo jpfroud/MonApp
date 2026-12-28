@@ -60,6 +60,34 @@ test('compose : une première installation coupée au milieu se reprend', async 
   if (process.platform !== 'win32') for (const [name, inode] of Object.entries(inodes)) assert.notEqual(statSync(join(root, name)).ino, inode, name);
 });
 
+test('compose : un certificat fait un jour où l’horloge avançait, ou arrivé à son terme, se refait seul ; les mots de passe restent', async t => {
+  const day = 86_400_000;
+  for (const [made, later] of [[Date.now() + 30 * day, Date.now()], [Date.now(), Date.now() + 3651 * day]]) {
+    const root = volumes(t);
+    await inVolumes(root, { ...modern, now: made });
+    const before = files(root);
+    await inVolumes(root, { ...modern, now: later });
+    const after = files(root), changed = Object.keys(before).filter(name => before[name] !== after[name]).sort();
+    assert.deepEqual(changed, ['base/tls/tls.crt', 'base/tls/tls.key', 'schema/ca.crt', 'service/ca.crt']);
+    assert.equal(after['schema/ca.crt'], after['service/ca.crt']);
+    const certificate = new X509Certificate(after['base/tls/tls.crt']);
+    assert.ok(certificate.verify(new X509Certificate(after['service/ca.crt']).publicKey) && certificate.validFromDate <= later && certificate.validToDate > later);
+    await inVolumes(root, { ...modern, now: later });
+    assert.deepEqual(files(root), after, 'une seule fois');
+  }
+});
+
+test('compose : un volume de clés effacé est nommé', async t => {
+  for (const [lost, name] of [['base', /postgres-cles/u], ['schema', /schema-cles/u], ['service', /canevif-cles/u]]) {
+    const root = volumes(t);
+    await inVolumes(root, modern);
+    for (const file of Object.keys(files(root)).filter(file => file.startsWith(`${lost}/`))) rmSync(join(root, file));
+    const before = files(root);
+    await assert.rejects(inVolumes(root, modern), name);
+    assert.deepEqual(files(root), before);
+  }
+});
+
 test('compose : refuse sans rien écrire un passage défait, une base aux clés d’un autre nom ou un processeur trop ancien', async t => {
   for (const mark of ['.retour', '.copie-en-cours']) {
     const root = volumes(t);

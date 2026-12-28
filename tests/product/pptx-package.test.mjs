@@ -50,3 +50,14 @@ test('Office archives verify the full deflate length even when the declared pref
   const archive = await openPowerPointPackage(bytes);
   assert.throws(() => archive.read(path, prefix.length), /incomplet ou invalide/u);
 });
+
+test('PowerPoint: a native chart no longer refuses the file, and its workbook can never be read', async () => {
+  const book = 'ppt/embeddings/Microsoft_Excel_Sheet1.xlsx';
+  const bytes = zipSync({ [presentation]: content, [book]: content }, { level: 0 });
+  const opened = await openPowerPointPackage(bytes);
+  assert.deepEqual(opened.paths, [presentation]);
+  assert.equal(opened.read(book, 1024), undefined);
+  for (const active of ['ppt/embeddings/oleObject1.bin', 'ppt/embeddings/sheet.xlsm', 'ppt/embeddings/deep/sheet.xlsx', 'word/embeddings/sheet.xlsx']) {
+    await assert.rejects(openPowerPointPackage(zipSync({ [presentation]: content, [active]: content }, { level: 0 })), /objet incorporé/u, active);
+  }
+});
