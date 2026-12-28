@@ -5,6 +5,7 @@ import type { Point } from './model';
 import type { LocalPdfImport, PdfCanvasPage } from './pdf-import';
 import { plural, t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
+import { downloadWaitMs } from '../server/transfer-pace.mjs';
 
 export type AttachmentPdfSource = { id: string; name: string; version: number; byteLength: number };
 /** `point` est le coin de la première page. */
@@ -55,7 +56,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, getView
       let pending: LocalPdfImport | undefined;
       try {
         if (anchor && !anchor.authorize()) return;
-        const transfer = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+        const transfer = AbortSignal.any([signal, AbortSignal.timeout(downloadWaitMs)]);
         const [engine, response] = await Promise.all([import('./pdf-import'), attachmentRequest(`${boardPath}/attachments/${fileId}`, {
           signal: transfer, headers: { 'X-Canevif-Account': accountId },
         }, t('Le PDF du tableau est indisponible.'))]);

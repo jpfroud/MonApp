@@ -28,7 +28,7 @@
 
 Chaque essai de `received-files` et celui de G25 ont été joués sur `7b15e130`, rouges, puis ici, verts. **Une exception** : G88 dans la fenêtre « Lien associé » est déjà vert sur `7b15e130` (lot 102) ; seul le volet Propriétés perdait encore l’adresse.
 
-**Retiré à la demande du pilotage** : G32, durée d’un envoi côté serveur, réglée par le lot 124. La page attend maintenant 120 s partout.
+**Retiré à la demande du pilotage** : G32, durée d’un envoi côté serveur, réglée par le lot 124. L’attente de la page suit ce débit depuis le lot 132 (`server/transfer-pace.mjs`).
 
 **En partie.** G80 : l’extraction des pages d’un PDF s’arrête encore à une coupure, mais le dit. G18 : la fenêtre annonce que les fichiers ne suivent pas une version ; la perte est voulue (lot 18).
 
@@ -52,7 +52,7 @@ Chaque essai de `received-files` et celui de G25 ont été joués sur `7b15e130`
 
 Un agent neuf, droits et compatibilité compris : aucun bloquant. Trois importants corrigés : un plan de plus de trente étapes faisait refuser l’export (il laisse la place aux zones, et l’avis dit ce qui manque) ; une zone écartée de la présentation revenait par le plan ; la fenêtre des fichiers coupait encore à 25 s. Corrigés aussi : titre d’un document sur sa page, jalons dans l’aperçu d’une version automatique. 
 
-Seconde relecture, agent neuf, limitée aux dernières corrections : aucun bloquant. Trois importants corrigés : un recadrage dont la réponse s’est perdue garde son rang dans l’historique et ne se redemande qu’une fois ; ce qui est rangé dans une zone écartée ne sort pas par le plan. Quatrième, laissé au lot 124 : le serveur coupe encore à 20 s, la page attend 120 s. Mineurs corrigés : plan trop long sans zone, jalons montrés dans l’aperçu d’une version automatique, erreur effacée au verrou, graphiques récents ou groupés comptés. **Ces derniers correctifs n’ont pas été relus.**
+Seconde relecture, agent neuf, limitée aux dernières corrections : aucun bloquant. Trois importants corrigés : un recadrage dont la réponse s’est perdue garde son rang dans l’historique et ne se redemande qu’une fois ; ce qui est rangé dans une zone écartée ne sort pas par le plan. Quatrième, laissé au lot 124 : la durée d’un envoi, réglée au débit. Mineurs corrigés : plan trop long sans zone, jalons montrés dans l’aperçu d’une version automatique, erreur effacée au verrou, graphiques récents ou groupés comptés. **Ces derniers correctifs n’ont pas été relus.**
 
 G60 : sous WebKit, le canevas de l’écran et celui de l’export s’accordaient déjà ; le défaut n’existait que sous Chromium et Firefox.
 
