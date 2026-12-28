@@ -27,8 +27,8 @@ Même machine, quatre cœurs, PostgreSQL local, données inventées, un seul pod
 
 | Mesure | Avant | Après |
 |---|---|---|
-| 110 visiteurs, un geste chacun toutes les 2 s : écriture d’un visiteur, médiane | 5 545 ms | 900 ms |
-| La même, arrêt le plus long | 72 à 84 ms | à remesurer |
+| 110 visiteurs, un geste chacun toutes les 2 s : écriture d’un visiteur, médiane | 4 664 à 5 545 ms | 216 à 900 ms, quatre passages |
+| La même, arrêt le plus long | 72 ms | 85 ms |
 | Poser 180 objets | 1 004 à 1 487 ms | 225 ms |
 | Annuler cette pose | 860 à 1 004 ms | 253 ms |
 | Rouvrir 5 000 objets | 1 230 ms | 174 à 206 ms |
@@ -41,3 +41,46 @@ Même machine, quatre cœurs, PostgreSQL local, données inventées, un seul pod
 | Modèle de 200 objets lourds | 215 ms | 167 à 178 ms |
 
 L’arrêt de 0,4 s écrit dans la 1.0.4 pour les visiteurs n’a pas été reproduit ici ; le fil y était occupé presque sans arrêt, et c’est l’attente des écritures qui a été corrigée.
+
+Mesures en une à quatre passes, sur une machine partagée avec d’autres essais : retenir les ordres de grandeur.
+
+## Relectures de sécurité
+
+`enterprise-security-reviewer`, trois passes, aucun bloquant.
+
+1. Trois importants : réouverture refusée qui préparait tout de même sa recherche ; accès des visites en attente relu trop tard pendant un long passage ; avis lus dans un poste sans relire l’accès à l’envoi. Corrigés ; les avis restent sur le fil principal, à tour de rôle.
+2. Sur ces corrections, un important : un lot lent ne servait qu’une visite. Corrigé, avec son essai.
+3. Sur les verrous, grille, favori et ces dernières corrections : aucun important.
+
+Mineurs laissés :
+
+- un lot de visites dispersées peut encore se relire en partie ;
+- le favori se rejoue sous le verrou unique : il attend dans un poste, mais l’écriture se fait deux fois ;
+- plusieurs réouvertures simultanées du même tableau préparent chacune leur recherche ; les restes s’effacent ;
+- la file des relevés d’activité n’a pas de part par compte ;
+- réouverture d’un grand tableau, modèle, favori et grille peuvent rendre 429 quand une même personne a déjà beaucoup de demandes en attente ;
+- la liste des tableaux garde, avec un seul pod, l’ancien court délai entre lecture et envoi.
+
+## Contrôles
+
+- Domaines touchés, 152 fichiers sur PostgreSQL : 1 014 essais, 1 003 réussis, 9 ignorés, 2 écarts attendus du pont.
+- `long-gestures` : 15 sur 15, dont sept essais nouveaux. Échouent sur l’ancien code : recherche par parts, vidéo, avis de toute une salle. Ne distinguent pas l’ancien code, ou n’y ont pas été joués : panne finale, refus sans préparation, favori et grille, poses simultanées.
+- Visiteurs en direct : 14 sur 14 ; la coupure pendant un long passage et la lecture en échec d’une autre visite échouent sur le code d’avant leur correction.
+- Après fusion de la branche : `desks`, `pod-visits`, `pod-rights`, `reads` : 71 sur 71 ; types, compilation, secrets : bons.
+- Non joués : navigateurs, suite entière.
+
+## Décisions prises en autonomie
+
+- **Repos entre deux passages de visiteurs**, égal à la dernière part, 250 ms au plus : une salle qui écrit sans arrêt voit les gestes des autres un peu plus tard, et le service répond. Retour : `longestRestMs` à zéro.
+- **Une création à la fois par pod** vaut aussi pour la réouverture d’un grand tableau et les modèles.
+
+## Reste
+
+1. **F29** : ouvertures répétées d’un tableau de 14 Mo, encore 357 à 546 ms d’arrêt. Compter les ouvertures par compte et selon le poids.
+2. **Pose et annulation** : 225 et 253 ms, juste au-dessus du but.
+3. **I27** : version de 14 Mo, 153 à 258 ms ; non corrigée.
+4. **I30** : statistiques après un gros import ; non commencé.
+5. **F50** : l’export modifiable de la présentation reste sur le fil principal (121 ms mesurés sur un refus) ; l’essai unique de toutes les lectures n’est pas écrit.
+6. Troisième liste du lot (**F12, F13, F17, F22, F40, F41, F57, F58**) et **G31** : non commencés. F34 demanderait un schéma : proposition à écrire.
+
+Écarté : la création depuis un modèle par parts, un modèle étant borné à 200 objets.
