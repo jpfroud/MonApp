@@ -65,7 +65,7 @@ test('only authors see pending contributions and public batches preserve revisio
   assert.equal(started.data.round.initiatorId, editor.id);
   assert.equal(started.data.round.allowSelfReveal, false);
   assert.deepEqual(await listener.next(({ type }) => type === 'private-workshop-changed'), {
-    type: 'private-workshop-changed', active: true,
+    type: 'private-workshop-changed', active: true, anonymousRounds: 1,
   });
   assert.equal((await workshop(owner, start())).data.code, 'private_round_active');
   assert.equal((await workshop(observer)).data.round.id, roundId);
