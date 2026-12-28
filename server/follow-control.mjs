@@ -233,11 +233,12 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId) && !guests?.has(room.boardId, userId)) {
         throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
       }
-      const previous = room.focusRequests.get(user.id);
+      // Proposer puis rassembler sont deux demandes : l’une ne fait pas attendre l’autre.
+      const previous = room.focusRequests.get(`${mode} ${user.id}`);
       if (previous !== undefined && time - previous < focusRequestInterval) {
         throw new RequestError(429, 'focus_rate_limited', 'Attendez avant d’envoyer une autre invitation à suivre votre vue.');
       }
-      room.focusRequests.set(user.id, time);
+      room.focusRequests.set(`${mode} ${user.id}`, time);
       stopFollowing(client);
       const message = { type: 'focus-request', userId: user.id, name: user.name };
       const legacy = JSON.stringify(message);

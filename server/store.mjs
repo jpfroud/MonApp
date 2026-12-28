@@ -8835,10 +8835,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const placement = organizations.boardScope(invite.board_id);
         requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
+        // Son propriétaire peut essayer le lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
+        if (member?.role === 'owner') return boardSummary(member);
         if (placement) {
-          if (member?.role !== 'owner') {
-            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
-          }
+          updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
           updateMembership(invite.board_id, userId, invite.role);
         }
@@ -9720,14 +9720,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objectId = parent.object_id;
         } else requireCommentPlace(boardId, objectId);
         // Une mention refusée laisse sa place à l’avis de réponse, s’il est accepté.
-        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }));
+        const withheld = [];
+        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }, withheld));
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
+        // Une personne qui suit le fil ou le tableau est prévenue à ce titre, comme pour tout commentaire.
+        const unreached = withheld.filter(person => !recipients.has(person));
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
         librarySearch.setComment(boardId, id, text);
         notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
-        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
+        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()],
+          ...(unreached.length && { withheld: unreached }) };
       });
     },
     updateComment(boardId, userId, commentId, { text, expectedVersion }, principal) {

@@ -1725,7 +1725,6 @@
   "Trop de dépendances entre les lignes.": "Too many dependencies between rows.",
   "Trop de fichiers sont en cours de transfert. Réessayez.": "Too many files are being transferred. Try again.",
   "Trop de lectures en peu de temps. Réessayez dans une minute.": "Too many reads in a short time. Try again in a minute.",
-  "Trop de mentions directes vers la même personne. Réessayez plus tard.": "Too many direct mentions of the same person. Try again later.",
   "Trop de messages de signalisation. Patientez avant de réessayer.": "Too many signaling messages. Wait a moment before you try again.",
   "Trop de messages ont été envoyés. Réessayez dans un instant.": "Too many messages have been sent. Try again in a moment.",
   "Trop de modifications groupées. Réessayez dans un instant.": "Too many group changes. Try again in a moment.",
@@ -2075,5 +2074,6 @@
   "Révision vue invalide.": "Invalid seen revision.",
   "Une autre personne a changé cet objet depuis. Il est gardé.": "Someone else has changed this object since. It has been kept.",
   "Une autre personne a verrouillé cet objet depuis. Il est gardé.": "Someone else has locked this object since. It has been kept.",
-  "Étiquettes du post-it invalides.": "Invalid sticky note tags."
+  "Étiquettes du post-it invalides.": "Invalid sticky note tags.",
+  "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page."
 }

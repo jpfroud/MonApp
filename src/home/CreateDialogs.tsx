@@ -150,7 +150,15 @@ function useCreation(close: () => void) {
       if (!signal.aborted) { setError(message(failure)); setBusy(false); }
     }
   }
-  return { busy, error, run };
+  /** Même demande, même identifiant : après une réponse perdue, réessayer ne crée rien en double. */
+  const asked = useRef(new Map<string, string>());
+  function requestFor(kind: string, name: string) {
+    const key = `${kind} ${name}`;
+    const id = asked.current.get(key) ?? crypto.randomUUID();
+    asked.current.set(key, id);
+    return id;
+  }
+  return { busy, error, run, requestFor };
 }
 
 /** Un salon a besoin d’un espace de travail : sans aucun à soi, la même fenêtre demande son nom et crée les deux. */
@@ -162,7 +170,7 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
   /** Espace déjà créé quand le salon a échoué : un nouvel essai ne le crée pas deux fois. */
   const opened = useRef<Organization | undefined>(undefined);
   const name = useRef<HTMLInputElement>(null);
-  const { busy, error, run } = useCreation(close);
+  const { busy, error, run, requestFor } = useCreation(close);
   const owned = organizations.filter(administers);
   const [chosen, setChosen] = useState(owned.some(item => item.id === organizationId) ? organizationId : owned[0]?.id ?? '');
   return <Dialog title={t('Nouveau salon')} icon="lock" initialFocus={name} restoreFocus={restoreFocus} onClose={close}>
@@ -174,10 +182,10 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
       const headers = { 'X-Canevif-Account': accountId };
       void run(async signal => {
         if (!chosen && !opened.current) {
-          opened.current = (await workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: spaceName }, headers)).organization;
+          opened.current = (await workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: spaceName, requestId: requestFor('space', spaceName!) }, headers)).organization;
           spaceCreated(opened.current);
         }
-        return workspaceRequest<{ space: RoomRecord }>(`${organizationsPath}/${encodeURIComponent(chosen || opened.current!.id)}/spaces`, signal, 'POST', { name: title }, headers);
+        return workspaceRequest<{ space: RoomRecord }>(`${organizationsPath}/${encodeURIComponent(chosen || opened.current!.id)}/spaces`, signal, 'POST', { name: title, requestId: requestFor(`room ${chosen}`, title) }, headers);
       }, ({ space: room }) => created(room));
     }}>
       <label>{t('Nom du salon')}<input ref={name} required maxLength={120} placeholder={t('Équipe design')} autoComplete="off"/></label>
@@ -198,12 +206,12 @@ export function CreateOrganizationDialog({ accountId, restoreFocus, close, creat
   accountId: string; restoreFocus?: HTMLElement | null; close: () => void; created: (organization: Organization) => void;
 }) {
   const name = useRef<HTMLInputElement>(null);
-  const { busy, error, run } = useCreation(close);
+  const { busy, error, run, requestFor } = useCreation(close);
   return <Dialog title={t('Créer une organisation')} icon="people" initialFocus={name} restoreFocus={restoreFocus} onClose={close}>
     <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       const title = name.current?.value.trim();
-      if (title) void run(signal => workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: title },
+      if (title) void run(signal => workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: title, requestId: requestFor('space', title) },
         { 'X-Canevif-Account': accountId }), ({ organization }) => created(organization));
     }}>
       <label>{t('Nom de l’organisation')}<input ref={name} required maxLength={120} placeholder={t('Studio Horizon')} autoComplete="off"/></label>

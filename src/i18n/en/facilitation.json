@@ -1407,5 +1407,6 @@
   "Étape {number} sur {count} · {name}": "Step {number} of {count} · {name}",
   "Étapes du plan de présentation": "Outline steps",
   "État des fils": "Thread status",
-  "Étiquettes": "Tags"
+  "Étiquettes": "Tags",
+  "Commentaire envoyé, sans nouvel avis pour une personne déjà mentionnée dix fois en dix minutes.": "Comment sent, without another notification for someone already mentioned ten times in ten minutes."
 }

@@ -183,8 +183,10 @@ test('repeat direct mentions have a recipient budget across boards and restarts'
   await restart();
 
   const blocked = await send(owner, `${path}/comments`, 'POST', { text: 'Avec mention', mentions: [reader.id] });
-  assert.equal(blocked.status, 429);
-  assert.deepEqual((await send(owner, path)).data.comments, []);
+  // Le commentaire part ; seul l’avis de trop est retenu, et son auteur le sait.
+  assert.equal(blocked.status, 201);
+  assert.deepEqual(blocked.data.withheld, [reader.id]);
+  assert.deepEqual((await send(owner, path)).data.comments.map(({ text }) => text), ['Avec mention']);
   assert.equal((await inbox(reader)).data.unreadCount, 10);
   assert.equal((await send(owner, `${path}/comments`, 'POST', { text: 'Commentaire sans mention' })).status, 201);
   assert.equal((await comment(commenter, { text: 'Autre auteur', mentions: [reader.id] })).status, 201);

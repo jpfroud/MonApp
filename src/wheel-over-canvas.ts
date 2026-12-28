@@ -27,6 +27,12 @@ export function forwardWheel(canvas: HTMLCanvasElement) {
     event.preventDefault();
     canvas.dispatchEvent(new WheelEvent('wheel', event));
   };
+  // Sur une barre ou un volet, à côté du canevas, le zoom reste celui du tableau ; une fenêtre ouverte garde le sien.
+  const zoom = (event: WheelEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.target instanceof Element && !event.target.closest('dialog, [aria-modal="true"]')) forward(event);
+  };
+  const app = root.closest<HTMLElement>('.board-app');
   root.addEventListener('wheel', forward, { passive: false });
-  return () => root.removeEventListener('wheel', forward);
+  app?.addEventListener('wheel', zoom, { passive: false });
+  return () => { root.removeEventListener('wheel', forward); app?.removeEventListener('wheel', zoom); };
 }
