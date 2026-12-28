@@ -15,11 +15,13 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
     (SELECT count(*) FROM private_spaces WHERE organization_id = $organizationId) AS rooms,
     (SELECT count(*) FROM organization_invites WHERE organization_id = $organizationId AND expires_at > $today) AS invites,
     (SELECT min(expires_at) FROM organization_invites WHERE organization_id = $organizationId AND expires_at > $today) AS nextExpiry`);
+  // « Sans niveau » ne compte que les tableaux que cette personne ouvre : une analyse automatique suffirait à changer le nombre des autres.
   const boardCounts = db.prepare(`SELECT
       count(*) FILTER (WHERE board.archived = 0) AS active,
       count(*) FILTER (WHERE archive.archived_at > $cutoff) AS archived,
       count(*) FILTER (WHERE archive.archived_at > $cutoff AND archive.archived_at <= $notice) AS expiring,
-      count(*) FILTER (WHERE board.archived = 0 AND classification.label_id IS NULL) AS unclassified
+      count(*) FILTER (WHERE board.archived = 0 AND classification.label_id IS NULL AND EXISTS (SELECT 1 FROM board_members opened
+        WHERE opened.board_id = board.id AND opened.user_id = $reader)) AS unclassified
     ${boards}
     LEFT JOIN board_classifications classification ON classification.board_id = board.id AND classification.organization_id = placement.organization_id
     WHERE placement.organization_id = $organizationId`);
@@ -49,17 +51,17 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
     return (organizationId, principal) => transaction(() => {
       requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
       requireOwner(organizationId, principal.accountId, principal);
-      return work(organizationId, now() - archiveRecoveryWindow);
+      return work(organizationId, now() - archiveRecoveryWindow, principal.accountId);
     }, 'DEFERRED');
   }
 
   return {
-    read: ownerRead((organizationId, cutoff) => {
+    read: ownerRead((organizationId, cutoff, reader) => {
       const invited = guestInvites(organizationId);
       const people = roster.all({ organizationId, cutoff });
       const total = counts.get({ organizationId, today: Date.now() });
       const firstExpiry = [total.nextExpiry, ...invited.map(row => row.expires_at)].filter(Boolean).sort((a, b) => a - b)[0] ?? null;
-      const board = boardCounts.get({ organizationId, cutoff, notice: cutoff + archiveNotice });
+      const board = boardCounts.get({ organizationId, reader, cutoff, notice: cutoff + archiveNotice });
       const state = settings.get({ organizationId });
       const suspended = people.filter(person => person.suspended);
       const suspendedOwners = suspended.filter(person => person.activeBoards).length;

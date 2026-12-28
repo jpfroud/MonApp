@@ -193,5 +193,6 @@
   "{outcome} Les gestes suivants sont abandonnés aussi.": "{outcome} The actions that followed were canceled too.",
   "« {name} » disparaît de vos modèles. Les tableaux créés avec lui restent.": "“{name}” will disappear from your templates. Boards created with it stay.",
   "« {name} » disparaît pour tous les membres de l’espace. Les tableaux créés avec lui restent.": "“{name}” will disappear for all workspace members. Boards created with it stay.",
-  "« {name} » retiré de votre bibliothèque.": "“{name}” removed from your library."
+  "« {name} » retiré de votre bibliothèque.": "“{name}” removed from your library.",
+  "Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.": "Suspended: the board it comes from no longer allows copying. Only you still see it; it will come back if the restriction is lifted."
 }

@@ -425,6 +425,7 @@ Start from a board that’s ready to go, and publish your own.
 - Comments, votes, reactions, participant names, hidden or private content, videos and linked copies stay on the board.
 - Check your text and images before you publish: a name written on the board is included.
 - A template’s ⋮ menu lets you edit or remove it. Boards already created with it don’t change.
+- If the original board becomes restricted, its template is suspended: nobody can use it, and only its author sees it. It comes back when copying is allowed again.
 
 *Who can do this: Anyone can publish, for themselves, the boards they can copy. For the workspace, you must be a member of it, and be able to edit this workspace board or own this personal board. Guests can’t publish. A workspace template can be removed by its author or an administrator.*
 

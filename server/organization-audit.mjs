@@ -176,8 +176,19 @@ export function auditChangesQuery(params) {
   };
 }
 
-const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id }) => ({
+/**
+ * Un tableau que cette personne n’ouvre pas : le journal dit ce qui s’y est passé, jamais lequel. De son classement, il ne garde que le niveau
+ * choisi par une personne : l’ancien et le motif diraient ce qu’une analyse du contenu avait conclu.
+ */
+function withheld(row) {
+  if (!row.closed) return row;
+  const details = JSON.parse(row.classification ?? 'null');
+  return { ...row, board_id: null, classification: details && JSON.stringify({ label: details.label }) };
+}
+
+const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id, closed }) => ({
   id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
+  ...(closed && { boardWithheld: true }),
   previousRole: previous_role, role, createdAt: created_at,
   ...(classification !== null && classification !== undefined && { classification: JSON.parse(classification) }),
   // Un transfert ordinaire vient de l’ancien propriétaire : le nommer n’est utile que si quelqu’un d’autre a décidé.
@@ -199,13 +210,17 @@ function auditCsv(rows, withClassification) {
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }
 
-const events = `SELECT ${auditColumns.join(', ')},
+const closedBoard = `(organization_audit.board_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM board_members opened WHERE opened.board_id = organization_audit.board_id AND opened.user_id = @reader))`;
+/** Une analyse automatique ne se produit que selon le contenu : pour un tableau fermé, son existence même se tait. */
+const readable = `(type <> 'board.classification.automatic_changed' OR NOT ${closedBoard})`;
+const events = `SELECT ${auditColumns.join(', ')}, ${closedBoard} AS closed,
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
   (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id,
   CASE WHEN type = 'board.ownership.transferred' THEN (SELECT t.actor_id FROM board_ownership_transfers t WHERE t.board_id = organization_audit.board_id
     AND t.target_id = organization_audit.subject_id AND t.created_at = organization_audit.created_at ORDER BY t.id DESC LIMIT 1) END AS previous_owner_id
   FROM organization_audit
-  WHERE organization_id = @organizationId`;
+  WHERE organization_id = @organizationId AND ${readable}`;
 const retainedEvents = `${events}
   AND ordinal >= @firstRetained`;
 
@@ -217,7 +232,7 @@ const selectedEvents = floorSql => `${events}
   AND (@type IS NULL OR type IN (SELECT value FROM json_each(@type)))
   AND (@affected IS NULL OR
     subject_id IN (SELECT value FROM json_each(@affected)) OR
-    board_id IN (SELECT value FROM json_each(@affected)) OR
+    board_id IN (SELECT value FROM json_each(@affected)) AND NOT ${closedBoard} OR
     space_id IN (SELECT value FROM json_each(@affected)) OR EXISTS (
       SELECT 1 FROM organization_board_move_audit move WHERE move.event_id = organization_audit.id
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
@@ -248,8 +263,8 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
     insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
     before: 'SELECT ordinal, type FROM organization_audit WHERE organization_id = ? AND id = ?',
-    oldest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal ASC LIMIT 1`,
-    newest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal DESC LIMIT 1`,
+    oldest: `SELECT id FROM organization_audit WHERE organization_id = @organizationId AND ordinal >= @firstRetained AND ${readable} ORDER BY ordinal ASC LIMIT 1`,
+    newest: `SELECT id FROM organization_audit WHERE organization_id = @organizationId AND ordinal >= @firstRetained AND ${readable} ORDER BY ordinal DESC LIMIT 1`,
     changesFrom: `${retainedEvents} AND ordinal >= @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     changesAfter: `${retainedEvents} AND ordinal > @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     latest: `${selectedEvents(reserves.floorSql)} ORDER BY ordinal DESC LIMIT @limit`,
@@ -282,15 +297,15 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     requireAuditReader(organizationId, userId, principal);
     const floors = reserves.floors(organizationId);
     const params = {
-      organizationId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
+      organizationId, reader: userId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
       from: from === null ? null : `${from}T00:00:00.000Z`, to: to === null ? null : `${to}T23:59:59.999Z`,
       actor: actor.length ? JSON.stringify(actor) : null, type: type.length ? JSON.stringify(type) : null,
       affected: affected.length ? JSON.stringify(affected) : null,
     };
-    if (cursor === null) return statement.latest.all(params);
+    if (cursor === null) return statement.latest.all(params).map(withheld);
     const position = statement.before.get(organizationId, cursor);
     if (!position || position.ordinal < floors[reserves.reserveOf(position.type)]) throw new RequestError(409, 'audit_cursor_changed', 'Actualisez le journal d’audit.');
-    return statement.page.all({ ...params, ordinal: position.ordinal });
+    return statement.page.all({ ...params, ordinal: position.ordinal }).map(withheld);
   }
 
   return {
@@ -323,17 +338,18 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       return transaction(() => {
         requireAuditReader(organizationId, userId, principal);
         const firstRetained = firstRetainedOrdinal(organizationId);
+        const window = { organizationId, firstRetained, reader: userId };
         if (through === null) {
           if (after !== null) checkpoint(organizationId, after, firstRetained);
-          const latest = statement.newest.get(organizationId, firstRetained)?.id ?? null;
+          const latest = statement.newest.get(window)?.id ?? null;
           if (after !== null) return { after, through: latest };
-          return { start: statement.oldest.get(organizationId, firstRetained)?.id ?? null, through: latest };
+          return { start: statement.oldest.get(window)?.id ?? null, through: latest };
         }
         const lower = checkpoint(organizationId, start ?? after, firstRetained);
         const upper = checkpoint(organizationId, through, firstRetained);
         if (lower > upper) throw invalid('Les repères de la fenêtre du journal d’audit sont inversés.');
         const range = start === null ? statement.changesAfter : statement.changesFrom;
-        const rows = range.all({ organizationId, firstRetained, lower, upper, limit: limit + 1 });
+        const rows = range.all({ ...window, lower, upper, limit: limit + 1 }).map(withheld);
         const events = rows.slice(0, limit).map(summary);
         return { events, through, nextAfter: rows.length > limit ? events.at(-1).id : null };
       }, 'DEFERRED');

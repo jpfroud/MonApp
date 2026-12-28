@@ -182,11 +182,18 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         SELECT board_id, label_id FROM board_classifications WHERE organization_id = @organizationId AND label_id IS NOT NULL
         UNION
         SELECT board_id, base_label_id FROM board_automatic_classifications WHERE organization_id = @organizationId AND base_label_id IS NOT NULL
-      ) c JOIN boards b ON b.id = c.board_id LEFT JOIN board_archive_dates a ON a.board_id = b.id
+      ) c JOIN boards b ON b.id = c.board_id JOIN board_members opened ON opened.board_id = b.id AND opened.user_id = @reader LEFT JOIN board_archive_dates a ON a.board_id = b.id
       WHERE b.archived = 0 OR a.archived_at IS NULL OR a.archived_at > @cutoff
       UNION ALL
       SELECT label_id, 0, 0, 1 FROM space_classification_defaults WHERE organization_id = @organizationId AND label_id IS NOT NULL
     ) GROUP BY label_id`);
+  // Archivés ou non, retrouvables ou non : le nombre de tableaux fermés ne dépend que des accès.
+  const closedBoards = `FROM organization_boards scope LEFT JOIN board_classifications a ON a.board_id = scope.board_id AND a.organization_id = scope.organization_id
+    LEFT JOIN board_automatic_classifications automatic ON automatic.board_id = scope.board_id AND automatic.organization_id = scope.organization_id
+    WHERE scope.organization_id = @organizationId AND NOT EXISTS (SELECT 1 FROM board_members opened WHERE opened.board_id = scope.board_id AND opened.user_id = @reader)`;
+  const closedCount = db.prepare(`SELECT count(*) AS count ${closedBoards}`);
+  const closedLevels = db.prepare(`SELECT scope.board_id, a.label_id, COALESCE(a.version, 0) AS version, automatic.board_id IS NOT NULL AS automatic, automatic.base_label_id ${closedBoards}
+    AND (a.label_id IS NOT NULL OR automatic.base_label_id IS NOT NULL)`);
   const boardScope = db.prepare('SELECT 1 FROM organization_boards WHERE board_id = ? AND organization_id = ?');
   const openBoardLabels = db.prepare(`SELECT scope.board_id, assignment.label_id, automatic.base_label_id
     FROM json_each(?) AS room CROSS JOIN organization_boards scope ON scope.board_id = room.value
@@ -271,11 +278,44 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     return state(row);
   }
 
-  function impactFor(organizationId, current) {
+  /** Seul un catalogue qui retire un niveau restreint sans en garder aucun est concerné : ni le contenu ni le niveau d’un tableau fermé n’y entre. */
+  function dropsLastRestriction({ published, draft }) {
+    const kept = [...publishedLabelIndex(draft).values()];
+    return !kept.some(label => label.restrictReplication === true)
+      && [...publishedLabelIndex(published ?? '{"labels":[]}').values()].some(label => label.restrictReplication === true && !kept.some(({ id }) => id === label.id));
+  }
+
+  /**
+   * Un tableau fermé à qui publie ne retient pas la publication : le refus dirait quel niveau son contenu a reçu. Son niveau retiré monte au
+   * suivant qui reste, restreint s’il l’était. Rend ce qui a changé, pour le journal de ceux qui ouvrent ces tableaux.
+   */
+  function raiseClosed(organizationId, reader, { published, draft }) {
+    const before = [...publishedLabelIndex(published ?? '{"labels":[]}').values()];
+    const after = [...publishedLabelIndex(draft).values()];
+    const kept = new Map(after.map(label => [label.id, label]));
+    const heir = id => {
+      if (id === null || kept.has(id)) return id;
+      const rank = before.findIndex(label => label.id === id);
+      const strict = before[rank]?.restrictReplication === true;
+      const fits = label => kept.has(label.id) && (!strict || kept.get(label.id).restrictReplication === true);
+      return (rank < 0 ? undefined : before.slice(rank + 1).find(fits))?.id ?? after.findLast(label => !strict || label.restrictReplication === true)?.id ?? null;
+    };
+    const moved = [];
+    for (const { board_id: boardId, label_id: labelId, version, automatic, base_label_id: baseId } of closedLevels.all({ organizationId, reader })) {
+      const [next, base] = [heir(labelId), heir(baseId)];
+      if (automatic && base !== baseId) raiseFloor.run(base, boardId, organizationId);
+      if (next === labelId) continue;
+      updateBoard.run(next, boardId, organizationId, version);
+      moved.push({ boardId, previous: before.find(label => label.id === labelId) ?? { id: labelId, name: labelId }, label: kept.get(next) ?? null });
+    }
+    return moved;
+  }
+
+  function impactFor(organizationId, current, reader) {
     const catalog = state(current);
     const counts = new Map();
     if (catalog.draft) {
-      const scope = { organizationId, cutoff: archiveNow() - archiveRecoveryWindow };
+      const scope = { organizationId, reader, cutoff: archiveNow() - archiveRecoveryWindow };
       for (const { label_id, active, recoverable, spaces } of classificationUsage.iterate(scope)) {
         counts.set(label_id, { active, recoverable, spaces });
       }
@@ -283,7 +323,8 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         counts.set(id, { ...counts.get(id), rules });
       }
     }
-    return classificationImpact(catalog, counts);
+    const closed = closedCount.get({ organizationId, reader }).count;
+    return classificationImpact(catalog, counts, { closed, unprotected: closed > 0 && Boolean(current?.draft) && dropsLastRestriction(current) });
   }
 
   /** Un niveau publié et restreint, gardé sans sa restriction. Le supprimer n’ouvre rien : la publication refuse un niveau encore utilisé. */
@@ -295,7 +336,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
 
   return {
     admin(organizationId) { return state(catalogRow(organizationId)); },
-    impact(organizationId, expectedVersion) { return impactFor(organizationId, currentCatalog(organizationId, expectedVersion)); },
+    impact(organizationId, expectedVersion, reader) { return impactFor(organizationId, currentCatalog(organizationId, expectedVersion), reader); },
     save(organizationId, expectedVersion, input) {
       const current = currentCatalog(organizationId, expectedVersion);
       const draft = JSON.stringify(normalizeCatalog(input));
@@ -304,15 +345,18 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       return { state: updatedCatalog(row), changed: true };
     },
     /** `keepRestrictions` : qui n’est pas propriétaire ne rend pas copiables des tableaux que le propriétaire a protégés. */
-    publish(organizationId, expectedVersion, { keepRestrictions = false } = {}) {
+    publish(organizationId, expectedVersion, { keepRestrictions = false, reader } = {}) {
       const current = currentCatalog(organizationId, expectedVersion);
-      if (!current?.draft) return { state: state(current), changed: false, publishedChanged: false };
+      if (!current?.draft) return { state: state(current), changed: false, publishedChanged: false, raised: [] };
       const publishedChanged = current.draft !== current.published;
       if (publishedChanged) {
         if (keepRestrictions && liftsRestriction(current)) {
           throw new RequestError(403, 'classification_restriction_owner_only', 'Seul le propriétaire de l’espace peut lever la restriction de copie d’un niveau.');
         }
-        const impact = impactFor(organizationId, current);
+        const impact = impactFor(organizationId, current, reader);
+        if (impact.unprotected) {
+          throw new RequestError(409, 'classification_restriction_kept', 'Gardez au moins un niveau qui interdit la copie : des tableaux que vous n’ouvrez pas peuvent en dépendre. Pour s’en passer, le propriétaire de l’espace lève d’abord la restriction, publie, puis retire le niveau.');
+        }
         if (impact.blocked) {
           const use = impact.rows.find(row => row.blocked).counts;
           let message = phrase('Un tableau actif ou récupérable utilise encore un niveau indisponible. Réaffectez-le avant de publier.');
@@ -321,8 +365,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
           throw new RequestError(409, 'classification_label_in_use', message);
         }
       }
+      const raised = publishedChanged ? raiseClosed(organizationId, reader, current) : [];
       const row = publishedChanged ? publishCatalog.get(organizationId, expectedVersion) : updateDraft.get(null, organizationId, expectedVersion);
-      return { state: updatedCatalog(row), changed: true, publishedChanged };
+      return { state: updatedCatalog(row), changed: true, publishedChanged, raised };
     },
     discard(organizationId, expectedVersion) {
       const current = currentCatalog(organizationId, expectedVersion);

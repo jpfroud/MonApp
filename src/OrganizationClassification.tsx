@@ -58,7 +58,9 @@ function ImpactSummary({ impact }: { impact: ClassificationImpact }) {
         </tr>)}</tbody>
       </table>
     </div>}
-    {impact.blocked && <p className="workspace-error">{usesRules ? t('Réaffectez les tableaux, les défauts de salon ou les règles de détection concernés avant de publier.')
+    {!!impact.closed && (impact.rows.length > 0) && <p className="workspace-help">{plural(impact.closed, 'Un tableau que vous n’ouvrez pas n’est pas compté. S’il porte un niveau retiré, il passe au suivant.', '{count} tableaux que vous n’ouvrez pas ne sont pas comptés. Ceux qui portent un niveau retiré passent au suivant.', { count: impact.closed })}</p>}
+    {impact.unprotected && <p className="workspace-error">{t('Gardez au moins un niveau qui interdit la copie : des tableaux que vous n’ouvrez pas peuvent en dépendre. Pour s’en passer, le propriétaire de l’espace lève d’abord la restriction, publie, puis retire le niveau.')}</p>}
+    {impact.rows.some(row => row.blocked) && <p className="workspace-error">{usesRules ? t('Réaffectez les tableaux, les défauts de salon ou les règles de détection concernés avant de publier.')
       : t('Réaffectez les tableaux et les défauts de salon concernés avant de publier.')}</p>}
     {!impact.rows.length && !impact.defaultChange && <p className="workspace-help">{t('Le brouillon et le catalogue publié ont les mêmes niveaux et le même défaut.')}</p>}
   </div>;

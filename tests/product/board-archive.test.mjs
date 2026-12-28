@@ -189,7 +189,7 @@ test('only the original owner recovers the same board privately with fresh right
   const audit = (await call(admin, `${orgPath}/audit`)).data.events.filter(event => event.type === 'board.restored');
   assert.equal(audit.length, 1);
   assert.equal(audit[0].actorId, owner.id);
-  assert.equal(audit[0].boardId, board.id);
+  assert.deepEqual([audit[0].boardId, audit[0].boardWithheld], [null, true], 'the administrator does not open this board');
   assert.equal(audit[0].spaceId, null);
   assert.ok(!JSON.stringify(audit).includes(board.name));
   const fresh = await call(owner, `${path}/invite`, 'POST', { role: 'viewer' });

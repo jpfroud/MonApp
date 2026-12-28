@@ -1169,5 +1169,15 @@
   "Sinon, seules les personnes qui administrent l’espace en créent.": "Otherwise, only workspace administrators create them.",
   "Inviter sur les tableaux qu’ils modifient": "Invite people to boards they edit",
   "Au plus avec leur propre droit. Sinon, seul le propriétaire du tableau invite.": "With no more access than their own. Otherwise, only the board owner invites.",
-  "Les invités de l’espace ne peuvent faire ni l’un ni l’autre.": "Workspace guests can do neither."
+  "Les invités de l’espace ne peuvent faire ni l’un ni l’autre.": "Workspace guests can do neither.",
+  "Gardez au moins un niveau qui interdit la copie : des tableaux que vous n’ouvrez pas peuvent en dépendre. Pour s’en passer, le propriétaire de l’espace lève d’abord la restriction, publie, puis retire le niveau.": "Keep at least one level that prevents copying: boards you can’t open may rely on it. To do without it, the workspace owner first lifts the restriction, publishes, then removes the level.",
+  "Un tableau que vous n’ouvrez pas": "A board you can’t open",
+  "Un tableau que vous n’ouvrez pas n’est pas compté. S’il porte un niveau retiré, il passe au suivant. | {count} tableaux que vous n’ouvrez pas ne sont pas comptés. Ceux qui portent un niveau retiré passent au suivant.": {
+    "one": "One board you can’t open isn’t counted. If it has a removed level, it moves to the next one.",
+    "other": "{count} boards you can’t open aren’t counted. Those with a removed level move to the next one."
+  },
+  "{count} tableau que vous n’ouvrez pas n’est pas compté : son analyse reste entre les personnes qui l’ouvrent. | {count} tableaux que vous n’ouvrez pas ne sont pas comptés : leur analyse reste entre les personnes qui les ouvrent.": {
+    "one": "{count} board you can’t open isn’t counted: its analysis stays with the people who can open it.",
+    "other": "{count} boards you can’t open aren’t counted: their analysis stays with the people who can open them."
+  }
 }

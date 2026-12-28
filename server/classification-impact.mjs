@@ -35,8 +35,9 @@ function inUse({ active, recoverable, spaces, rules = 0 }) {
   return active > 0 || recoverable > 0 || spaces > 0 || rules > 0;
 }
 
-export function classificationImpact({ version, publishedVersion, published, draft }, counts) {
-  const impact = { version, publishedVersion, hasDraft: draft !== null, defaultChange: null, rows: [], blocked: false };
+/** `closed` : tableaux que la personne n’ouvre pas. `unprotected` : la publication ôterait le dernier niveau qui interdit la copie. */
+export function classificationImpact({ version, publishedVersion, published, draft }, counts, { closed = 0, unprotected = false } = {}) {
+  const impact = { ...(closed && { closed }), ...(unprotected && { unprotected }), version, publishedVersion, hasDraft: draft !== null, defaultChange: null, rows: [], blocked: false };
   if (draft === null) return impact;
 
   const publishedLevels = indexLevels(published);
@@ -64,6 +65,6 @@ export function classificationImpact({ version, publishedVersion, published, dra
     const usage = usageFor(counts, id);
     if (inUse(usage)) impact.rows.push({ id, previous: null, next: null, changes: ['orphaned'], counts: usage, blocked: true });
   }
-  impact.blocked = impact.rows.some(row => row.blocked);
+  impact.blocked = unprotected || impact.rows.some(row => row.blocked);
   return impact;
 }

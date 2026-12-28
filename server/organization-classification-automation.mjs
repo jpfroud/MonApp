@@ -57,10 +57,11 @@ export function createOrganizationClassificationAutomation(db) {
   const publishDraft = db.prepare(`UPDATE organization_classification_automation SET version = version + 1,
     published_version = published_version + 1, enabled = draft_enabled, draft_enabled = NULL
     WHERE organization_id = ? AND version = ? RETURNING version, published_version, enabled, draft_enabled`);
-  const boardInputs = db.prepare(`SELECT a.label_id AS currentLabel, j.board_id IS NOT NULL AS hasResult,
+  const boardInputs = db.prepare(`SELECT opened.board_id IS NULL AS closed, a.label_id AS currentLabel, j.board_id IS NOT NULL AS hasResult,
     CASE WHEN automatic.board_id IS NULL THEN a.label_id ELSE automatic.base_label_id END AS manualFloor,
     json_extract(j.result, '$.suggestion.id') AS suggestion
     FROM organization_boards placement JOIN boards b ON b.id = placement.board_id AND b.archived = 0
+    LEFT JOIN board_members opened ON opened.board_id = b.id AND opened.user_id = @reader
     LEFT JOIN board_classifications a ON a.board_id = b.id AND a.organization_id = placement.organization_id
     LEFT JOIN board_automatic_classifications automatic ON automatic.board_id = b.id AND automatic.organization_id = placement.organization_id
     LEFT JOIN board_discovery_jobs j ON j.board_id = b.id AND j.organization_id = placement.organization_id
@@ -119,7 +120,8 @@ export function createOrganizationClassificationAutomation(db) {
       const automation = atVersion(readRow(policy, organizationId), expectedVersion);
       return automation.draftEnabled === null ? automation : updated(updateDraft.get(null, organizationId, automation.version));
     },
-    impact(organizationId, input) {
+    /** `reader` : les tableaux qu’il n’ouvre pas ne comptent qu’en bloc, sans rien dire de ce que leur analyse a trouvé. */
+    impact(organizationId, input, reader) {
       const { expectedVersion } = fields(input, ['expectedVersion']);
       const scope = reviewScope(organizationId, expectedVersion);
       const { catalogVersion, discoveryVersion, scheduleVersion, scheduleEnabled } = scope;
@@ -128,7 +130,8 @@ export function createOrganizationClassificationAutomation(db) {
       const ranks = new Map((catalog?.labels ?? []).map(({ id }, index) => [id, index + 1]));
       const impact = { version, catalogVersion, discoveryVersion, scheduleVersion, scheduleEnabled, draftEnabled,
         total: 0, current: 0, promotions: 0, demotions: 0, unchanged: 0, pending: 0 };
-      for (const board of boardInputs.iterate({ organizationId, catalogVersion, discoveryVersion, scheduleEnabled: Number(scheduleEnabled) })) {
+      for (const board of boardInputs.iterate({ organizationId, reader, catalogVersion, discoveryVersion, scheduleEnabled: Number(scheduleEnabled) })) {
+        if (board.closed) { impact.closed = (impact.closed ?? 0) + 1; continue; }
         impact.total++;
         const currentRank = board.currentLabel === null ? 0 : ranks.get(board.currentLabel);
         const floorRank = board.manualFloor === null ? 0 : ranks.get(board.manualFloor);

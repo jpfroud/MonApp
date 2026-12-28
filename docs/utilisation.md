@@ -425,6 +425,7 @@ Partez d’un tableau déjà prêt, et publiez les vôtres.
 - Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.
 - Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.
 - Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.
+- Si le tableau d’origine devient réservé, son modèle est suspendu : personne ne s’en sert plus, et seul son auteur le voit. Il revient quand la copie est de nouveau permise.
 
 *Qui peut le faire : Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.*
 

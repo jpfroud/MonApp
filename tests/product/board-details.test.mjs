@@ -83,7 +83,7 @@ test('description and status follow effective board rights on HTTP, realtime, se
   const firstAudit = (await f.call(admin, auditPath)).data.events.filter(event => event.type === 'board.details_changed');
   assert.equal(firstAudit.length, 1);
   assert.equal(firstAudit[0].actorId, editor.id);
-  assert.equal(firstAudit[0].boardId, initial.id);
+  assert.deepEqual([firstAudit[0].boardId, firstAudit[0].boardWithheld], [null, true], 'the administrator does not open this board');
   assert.equal(firstAudit[0].spaceId, space.id);
   assert.equal(firstAudit[0].role, null);
   assert.ok(!JSON.stringify(firstAudit).includes('Équinoxe'));

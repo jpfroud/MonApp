@@ -28,8 +28,10 @@ function fixture(t, path = ':memory:', options = {}) {
     ${organizationSchema}
     INSERT INTO users VALUES ('owner');
     INSERT INTO organizations VALUES ('org-a', 'Organisation A'), ('org-b', 'Organisation B');
+    CREATE TABLE board_members (board_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (board_id, user_id)) STRICT;
     INSERT INTO boards (id) VALUES ('legacy'), ('new'), ('copy'), ('copy-none'), ('personal'), ('foreign'), ('archived');
     UPDATE boards SET archived = 1 WHERE id = 'archived';
+    INSERT INTO board_members SELECT id, 'owner' FROM boards;
     INSERT INTO organization_boards (board_id, organization_id) VALUES
       ('legacy', 'org-a'), ('new', 'org-a'), ('copy', 'org-a'), ('copy-none', 'org-a'), ('foreign', 'org-b'), ('archived', 'org-a');
     ${boardClassificationSchema}
@@ -48,7 +50,10 @@ function fixture(t, path = ':memory:', options = {}) {
     }
   }
   const save = (expected, input = catalog) => transaction(() => service.save('org-a', expected, input));
-  const publish = expected => transaction(() => service.publish('org-a', expected));
+  const publish = (expected, reader = 'owner') => {
+    const { raised, ...result } = transaction(() => service.publish('org-a', expected, { reader }));
+    return raised.length ? { ...result, raised } : result;
+  };
   const init = (id, copyLabelId, copyFloorId) => transaction(() => service.initialize(id, 'org-a', copyLabelId, copyFloorId));
   const assign = (id, expectedVersion, catalogVersion, labelId, reason) => transaction(() => service.assign(id, 'org-a', {
     expectedVersion, catalogVersion, labelId, reason,
@@ -280,7 +285,7 @@ test('a copied automatic floor still blocks retiring its label even when no effe
 
   const reduced = { labels: [publicLabel, secret], defaultId: publicLabel.id };
   f.save(2, reduced);
-  const review = f.transaction(() => f.service.impact('org-a', 3));
+  const review = f.transaction(() => f.service.impact('org-a', 3, 'owner'));
   const floor = review.rows.find(row => row.id === restrictedFloor.id);
   assert.equal(floor.counts.active, 2);
   assert.equal(floor.blocked, true);
@@ -357,4 +362,29 @@ test('a higher level that allows copies is shown, and the restriction below it s
   assert.deepEqual(shown(), [top.id, true]);
   auto(2, null);
   assert.deepEqual(shown(), [guarded.id, true]);
+});
+
+test('a board closed to the publisher never holds a publication back: its removed level moves up, as strict as before', t => {
+  const f = fixture(t);
+  const strict = { ...internal, restrictReplication: true };
+  const top = { ...secret, restrictReplication: true };
+  f.save(0, { labels: [publicLabel, strict, top], defaultId: publicLabel.id });
+  f.publish(1);
+  for (const id of ['legacy', 'new']) f.init(id, strict.id);
+  f.init('copy', publicLabel.id);
+  f.db.prepare("DELETE FROM board_members WHERE board_id IN ('legacy', 'copy')").run();
+  const { version } = f.save(f.service.admin('org-a').version, { labels: [publicLabel, top], defaultId: publicLabel.id }).state;
+  const review = f.transaction(() => f.service.impact('org-a', version, 'owner'));
+  // « copy », « legacy », et rien d’autre : le nombre ne dit pas quels niveaux ils portent.
+  assert.deepEqual([review.closed, review.rows.find(({ id }) => id === strict.id).counts.active], [2, 1]);
+  assert.throws(() => f.publish(version), { code: 'classification_label_in_use' }, 'a board the publisher opens still holds');
+  f.db.prepare("DELETE FROM board_members WHERE board_id = 'new'").run();
+  assert.deepEqual(f.publish(version).raised.map(({ boardId, label: { id } }) => [boardId, id]).sort(), [['legacy', top.id], ['new', top.id]]);
+  assert.equal(f.service.label('legacy', 'org-a').restrictReplication, true);
+  assert.equal(f.service.label('copy', 'org-a').id, publicLabel.id);
+
+  const open = f.save(f.service.admin('org-a').version, { labels: [publicLabel], defaultId: publicLabel.id }).state.version;
+  assert.throws(() => f.publish(open), { code: 'classification_restriction_kept', status: 409 });
+  f.db.prepare("UPDATE board_classifications SET label_id = 'public'").run();
+  assert.throws(() => f.publish(open), { code: 'classification_restriction_kept', status: 409 }, 'the same refusal whatever the closed boards hold');
 });

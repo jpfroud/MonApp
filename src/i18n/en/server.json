@@ -2083,5 +2083,7 @@
   "Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.": "You’ve created several rooms today. Try again tomorrow, or ask a workspace administrator.",
   "Trop d’invitations attendent sur ce tableau. Annulez-en, ou attendez qu’elles servent.": "Too many invitations are pending on this board. Cancel some, or wait until they are used.",
   "Les dernières places de salon sont gardées pour les personnes qui administrent l’espace. Demandez-leur ce salon.": "The last room slots are kept for workspace administrators. Ask them for this room.",
-  "Ce tableau a changé de propriétaire 20 fois en une journée. Réessayez demain.": "This board has changed owners 20 times in one day. Try again tomorrow."
+  "Ce tableau a changé de propriétaire 20 fois en une journée. Réessayez demain.": "This board has changed owners 20 times in one day. Try again tomorrow.",
+  "Gardez au moins un niveau qui interdit la copie : des tableaux que vous n’ouvrez pas peuvent en dépendre. Pour s’en passer, le propriétaire de l’espace lève d’abord la restriction, publie, puis retire le niveau.": "Keep at least one level that prevents copying: boards you can’t open may rely on it. To do without it, the workspace owner first lifts the restriction, publishes, then removes the level.",
+  "Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.": "This template is suspended: the board it comes from no longer allows copying."
 }

@@ -91,8 +91,8 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   assert.equal(release.data.board.heldAt, null);
   const audit = (await call(admin, orgPath + '/audit?type=board.retention_hold.placed&type=board.retention_hold.released')).data.events;
   assert.deepEqual(audit.map(({ type, actorId, boardId }) => ({ type, actorId, boardId })), [
-    { type: 'board.retention_hold.released', actorId: admin.id, boardId: first.id },
-    { type: 'board.retention_hold.placed', actorId: admin.id, boardId: first.id },
+    { type: 'board.retention_hold.released', actorId: admin.id, boardId: null },
+    { type: 'board.retention_hold.placed', actorId: admin.id, boardId: null },
   ]);
 });
 

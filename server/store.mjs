@@ -6877,6 +6877,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireLibraryCopy(boardId, userId, principal);
       return access(boardId, userId);
     },
+    /** Lu au moment de servir : la restriction peut arriver après la publication, et repartir. */
+    nowReserved: boardId => {
+      const scope = organizations.boardScope(boardId);
+      return Boolean(scope) && boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
+    },
     reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
     privateRound: boardId => privateWorkshop.isActive(boardId),
     audit: organizationAudit.record,
@@ -7359,7 +7364,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       impact(organizationId, userId, input, principal) {
         return transaction(() => {
           requireOrganizationAdministratorWithSso(organizationId, userId, principal);
-          return classificationAutomation.impact(organizationId, input);
+          return classificationAutomation.impact(organizationId, input, userId);
         }, 'DEFERRED');
       },
       edit(organizationId, userId, input, action, principal) {
@@ -8409,7 +8414,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       impact(organizationId, userId, expectedVersion, principal) {
         return transaction(() => {
           requireOrganizationAdministratorWithSso(organizationId, userId, principal);
-          return boardClassification.impact(organizationId, expectedVersion);
+          return boardClassification.impact(organizationId, expectedVersion, userId);
         }, 'DEFERRED');
       },
       save(organizationId, userId, expectedVersion, catalog, principal) {
@@ -8421,10 +8426,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       publish(organizationId, userId, expectedVersion, principal) {
         return transaction(() => {
           requireOrganizationAdministratorWithSso(organizationId, userId, principal);
-          const result = boardClassification.publish(organizationId, expectedVersion, { keepRestrictions: organizations.roleOf(organizationId, userId) !== 'owner' });
+          const result = boardClassification.publish(organizationId, expectedVersion, { reader: userId, keepRestrictions: organizations.roleOf(organizationId, userId) !== 'owner' });
           if (result.publishedChanged) {
             discoverySchedule.refresh(organizationId);
             organizationAudit.record(organizationId, { type: 'organization.classification.published', actorId: userId });
+            for (const { boardId, previous, label } of result.raised) {
+              recordBoardEvent(boardId, 'board.classification.automatic_changed', 'system', {
+                classification: { previous: classificationIdentity(previous), label: classificationIdentity(label), reason: null } });
+            }
           }
           return result;
         });

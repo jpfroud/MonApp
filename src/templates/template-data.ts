@@ -33,6 +33,8 @@ export type BoardTemplate = {
   /** Ses autres catégories, et les mots qui le trouvent aussi, dans toutes les langues : modèles livrés seulement. */
   also?: TemplateCategory[]; keywords?: string;
   objects: number; bytes: number; w: number; h: number; manage?: true;
+  /** Le tableau d’où il vient interdit maintenant la copie. Seul son auteur le voit encore. */
+  suspended?: true;
 };
 export type TemplateList = { templates: BoardTemplate[]; spaces: { id: string; name: string }[]; favorites: string[]; /** Modèles qui demandent de prouver son identité. */ restricted?: number };
 export type TemplateDetails = Pick<BoardTemplate, 'name' | 'description' | 'category'>;
