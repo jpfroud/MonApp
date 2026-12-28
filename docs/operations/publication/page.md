@@ -24,7 +24,7 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 ## À savoir avant de mettre à jour
 
 - **Depuis la 1.0.0, la 1.0.1 ou la 1.0.2**, `-MettreAJour` marche aussi, dans le dossier de votre version, par exemple `Canevif\canevif-1.0.2`. Depuis une version d’avant, prendre la ligne ci-dessus.
-- **Le dépôt a changé de nom** : `jpfroud/canevif`. Les versions installées gardent l’ancien, et GitHub les redirige. Le script de la vraie 1.0.2 a suivi cette redirection sur GitHub pour lire et télécharger ; **la mise à jour vers cette version est la première vraie épreuve du renommage**. Si elle s’arrête, rien n’a changé chez vous : prendre la ligne ci-dessus.
+- **Le dépôt a changé de nom** : `jpfroud/canevif`. Les versions 1.0.0 à 1.0.2 cherchent encore l’ancien, et GitHub les redirige. Vu le 28 décembre 2026 [sur un vrai Windows](https://github.com/jpfroud/canevif/actions/runs/52250633130), sous l’ancien nom : liste des versions lue, fichier téléchargé, rien d’installé. Si la mise à jour s’arrête, rien n’a changé chez vous : prendre la ligne ci-dessus.
 - **Un court arrêt** : environ 15 secondes avec Docker, 7 à 25 secondes à un pod. À plusieurs pods, le service continue.
 - **Il faut un processeur récent** : Intel Core depuis 2013, AMD depuis 2015 (x86-64-v3, avec AVX2). Le script le vérifie avant d’arrêter la version en place.
 - **Ne jamais supprimer** les volumes Docker `canevif-app_…`, ni l’espace Kubernetes `canevif` ou `canevif-pods` : vos données y sont.
