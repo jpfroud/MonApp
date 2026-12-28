@@ -1,11 +1,12 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, CircleDot, Columns3, Ellipsis, Maximize2, Plus, SquareCheck, Table2, Type, UserRound, X, type LucideIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import type { BoardObject, CanvasProps } from '../model';
-import type { TableContentChange } from '../table-structure';
+import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines, tableAxisFull, type TableContentChange } from '../table-structure';
+import { hideTableLines } from '../table-view';
 import { layoutTable, type TableCell } from '../table-style';
 import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
 import { ChoiceMenu, walkChoices } from './Choices';
-import { addLanes, addTextRows, choiceOf, chooseValue, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, shownTableName, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
+import { addLanes, addTextRows, choiceOf, chooseValue, columnChoices, dynamicStyleOf, groupColumn, kindLabels, misfits, removeLanes, renameTable, setColumnKind, shownTableName, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
 import { columnKinds, tableNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
 import TableLanes from './TableLanes';
 import { wholeDay } from '../typed-day.ts';
@@ -155,13 +156,48 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
               <button type="button" tabIndex={tab} data-sorted={direction || undefined} title={direction === 1 ? t('Trier en ordre inverse') : t('Trier')}
                 aria-label={direction === 1 ? t('Trier par {label}, ordre inverse', { label }) : t('Trier par {label}', { label })}
                 onClick={() => { select(table.id); control.change(null); same(current => sortRows(current, column, direction === 1 ? -1 : 1)); }}><Arrow aria-hidden="true"/></button>
-              {kinds === column && <ChoiceMenu label={t('Type de {label}', { label })} close={() => setKinds(null)} leave={() => document.querySelector<HTMLElement>(`[data-table="${table.id}"] [data-kind-of="${column}"]`)?.focus({ preventScroll: true })} choices={columnKinds.map(value => ({ id: value, label: kindLabels[value], current: value === kind,
+              {kinds === column && <ChoiceMenu label={t('Type de {label}', { label })} close={() => setKinds(null)} leave={() => document.querySelector<HTMLElement>(`[data-table="${table.id}"] [data-kind-of="${column}"]`)?.focus({ preventScroll: true })} choices={columnKinds.map(value => ({ id: value, label: kindLabels[value], current: value === kind, refused: value === kind ? undefined : misfitNotice(misfits(rows, column, value)),
                 run: () => { leave(); if (value !== kind) same(current => setColumnKind(current, column, value)); } }))}/>}
             </> : <span title={t('Type : {kind}', { kind: kindLabels[kind] })}><Icon aria-hidden="true"/></span>}
           </div></Fragment>;
         })}
+        {selection && control && !dynamic.asking && <ColumnMenu key={`colonne-${selection.anchor.column}`} {...{ table, selection, control, leave, same }}
+          kinds={column => { control.change(null); setKinds(column); }}/>}
         {selection && control && <CellPicker key={`${selection.anchor.row}:${selection.anchor.column}`} {...{ table, dynamic, selection, control, people, leave }}/>}
       </>}
+  </div>;
+}
+
+const misfitNotice = (count: number) => count ? plural(count, '{count} valeur ne se lirait plus', '{count} valeurs ne se liraient plus', { count }) : undefined;
+
+/** Commandes d’une colonne, sous son nom choisi d’un clic. Le clavier reste au nom : taper le remplace, Alt+↓ entre dans le menu. */
+function ColumnMenu({ table, selection, control, leave, same, kinds }: { table: BoardObject; selection: TableCellSelection; control: TableCellsControl; leave: () => void;
+  same: (next: (table: BoardObject) => TableContentChange | string) => void; kinds: (column: number) => void }) {
+  const { anchor, focus, more, axis, chosen } = selection, { column } = anchor;
+  if (!chosen || axis || more?.length || anchor.row || focus.row || focus.column !== column) return null;
+  const { rows, cells, xs, hidden } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  const box = cells.find(cell => cell.row === 0 && cell.column === column);
+  if (!box) return null;
+  const count = rows[0].length, shown = xs.length - 1 - hidden.columns.size;
+  // Un déplacement passe par-dessus les colonnes masquées.
+  const beside = (step: 1 | -1) => { let to = column + step; while (hidden.columns.has(to)) to += step; return to >= 0 && to < count ? to : undefined; };
+  const left = beside(-1), right = beside(1), full = tableAxisFull(table, 'column');
+  const act = (next: (current: BoardObject) => TableContentChange | string | undefined) => { control.change(null); leave(); same(current => next(current) ?? {}); };
+  const items = [
+    { label: t('Changer le type'), run: () => kinds(column) },
+    { label: t('Insérer une colonne à gauche'), off: full, run: () => act(current => insertTableLine(current, 'column', column)) },
+    { label: t('Insérer une colonne à droite'), off: full, run: () => act(current => insertTableLine(current, 'column', column + 1)) },
+    { label: t('Déplacer à gauche'), off: left === undefined, run: () => act(current => moveTableLine(current, 'column', column, left!)) },
+    { label: t('Déplacer à droite'), off: right === undefined, run: () => act(current => moveTableLine(current, 'column', column, right! + 1)) },
+    { label: t('Dupliquer la colonne'), off: full, run: () => act(current => duplicateTableLine(current, 'column', column)) },
+    ...(control.views ? [{ label: t('Masquer la colonne'), off: shown < 2, run: () => act(current => hideTableLines(current, 'column', column)) }] : []),
+    { label: t('Supprimer la colonne'), off: count < 2, run: () => act(current => removeTableLines(current, 'column', column)) },
+  ];
+  return <div className="dynamic-table__picker" data-testid="table-column-menu" role="group" aria-label={t('Colonne {label}', { label: rows[0][column].trim() || String(column + 1) })}
+    // Dans la moitié droite, le menu s’étend vers la gauche : sur un téléphone, il sortirait de l’écran.
+    style={{ top: box.y + box.height, ...(box.x + box.width / 2 > table.w / 2 ? { right: table.w - box.x - box.width, transformOrigin: '100% 0' } : { left: box.x }) }}
+    onPointerDown={event => { event.stopPropagation(); event.preventDefault(); }} onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
+    {items.map(({ label, off, run }) => <button type="button" key={label} disabled={off} onClick={run}>{label}</button>)}
   </div>;
 }
 

@@ -35,6 +35,9 @@ services:
     depends_on:
       postgres-cles: { condition: service_completed_successfully }
     networks: [base]
+    environment:
+      # Vide : aucune archive ne s’efface seule. Un nombre de jours : chaque sauvegarde retire les plus vieilles, sauf les trois dernières.
+      CANEVIF_SAUVEGARDES_JOURS: "${CANEVIF_SAUVEGARDES_JOURS:-}"
     shm_size: 256m
     tmpfs:
       - /tmp
@@ -75,6 +78,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   canevif:
+    image: "${CANEVIF_IMAGE:-canevif}" # Construite ici, ou celle du ZIP une fois chargée : CANEVIF_IMAGE=canevif:<version>.
     build: { context: ., target: production }
     restart: unless-stopped # Il s’arrête de lui-même s’il n’est plus le seul à servir la base.
     environment:

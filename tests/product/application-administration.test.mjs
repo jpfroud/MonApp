@@ -181,6 +181,18 @@ test('a space without any published label may open its links, until it publishes
   assert.equal((change({ mode: 'closed' })).status, 200);
 });
 
+test('a board is never handed over to a suspended account', async t => {
+  const f = await installation(t);
+  f.designate();
+  const { admin, owner, member } = f.people;
+  const { board } = await f.ok(owner, '/api/boards', 'POST', { name: 'Transmis' });
+  await f.ok(owner, `/api/boards/${board.id}/share`, 'POST', { email: f.email(member), role: 'editor' });
+  await f.ok(admin, `/api/application/accounts/${member.id}/suspension`, 'PUT', { suspended: true });
+  const handed = await f.call(owner, `/api/boards/${board.id}/ownership`, 'POST', { userId: member.id });
+  assert.deepEqual([handed.status, handed.data.code], [409, 'account_suspended']);
+  assert.equal((await f.ok(owner, `/api/boards/${board.id}`)).board.role, 'owner');
+});
+
 test('a suspended account loses its sessions, links and tokens, and gets none back', async t => {
   const f = await installation(t);
   f.designate();
