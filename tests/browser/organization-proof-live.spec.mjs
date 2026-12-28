@@ -107,6 +107,9 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       await expect(page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true })).toBeVisible();
       await expect(page.getByTestId('board-canvas')).toHaveCount(0);
       await expect(input).toHaveCount(0);
+      // Le contenu protégé ne se montre plus, la saisie comprise ; sa perte se dit.
+      await expect(page.getByText('Un texte que vous écriviez n’a pas été enregistré.')).toBeVisible();
+      await expect(page.getByText('Saisie locale confidentielle')).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('\\?board=' + board.id + '$'));
       await context.setOffline(false);
       const request = page.waitForRequest(item => new URL(item.url()).pathname === '/api/auth/oidc/verify');

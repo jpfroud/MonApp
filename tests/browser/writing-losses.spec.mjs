@@ -364,3 +364,64 @@ for (const refused of [true, false]) test(`texte en gras puis objet supprimé sa
     }
   } finally { await board.close(); }
 });
+
+test('réponse perdue, puis suite écrite sans liaison : tout s’enregistre, et l’objet se copie', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }]);
+  try {
+    await board.open();
+    board.network.hold();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(() => board.text()).toBe('Idées un');
+    await offline(board, page);
+    await expect(field(page)).toHaveCount(0);
+    await board.open();
+    await page.keyboard.type(' deux');
+    await page.keyboard.press('Escape');
+    board.network.up();
+    await expect.poll(() => board.text(), { timeout: 20_000 }).toBe('Idées un deux');
+    await expect(returned(page)).toHaveCount(0);
+    await page.getByTestId('board-canvas').press('ControlOrMeta+d');
+    await expect.poll(async () => (await board.scene()).map(({ text }) => text)).toEqual(['Idées un deux', 'Idées un deux']);
+  } finally { await board.close(); }
+});
+
+test('suppression annulée sans liaison, objet supprimé par quelqu’un : le texte ne se perd pas', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await page.getByTestId('board-canvas').press('Delete');
+    await page.getByTestId('board-canvas').press('ControlOrMeta+z');
+    await board.write({ kind: 'delete', objectId: board.items[0].id });
+    board.network.up();
+    await expect(live(page)).toBeAttached({ timeout: 20_000 });
+    // Recréé par « Annuler », ou rendu à copier : le texte est quelque part.
+    await expect.poll(async () => await board.text() === 'Idées un' || await returned(page).count() === 1 && await given(page).inputValue() === 'Idées un', { timeout: 15_000 }).toBe(true);
+  } finally { await board.close(); }
+});
+
+test('post-it créé et mis en gras sans liaison, page rouverte : il arrive en gras', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées', x: -500 }]);
+  try {
+    await offline(board, page);
+    await page.mouse.dblclick(...board.at(200, 100));
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('Neuf');
+    await boldThenType(page, ' et gras');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect.poll(() => kept(page)).toBe(1);
+    page.on('dialog', dialog => dialog.accept());
+    const url = page.url();
+    await page.goto('about:blank');
+    board.network.up();
+    await page.goto(url);
+    await expect.poll(async () => (await board.scene()).map(({ text }) => text).sort(), { timeout: 20_000 }).toEqual(['Idées', 'Neuf et gras']);
+    await expect.poll(() => kept(page), { timeout: 10_000 }).toBe(0);
+    await expect(returned(page)).toHaveCount(0);
+  } finally { await board.close(); }
+});

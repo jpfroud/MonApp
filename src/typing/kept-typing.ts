@@ -13,7 +13,7 @@ type KeptRecord = { id: string; userId: string; boardId: string; savedAt: number
 /** Assez pour rouvrir un onglet fermé par erreur ; au-delà, la saisie s’efface à la prochaine ouverture d’un tableau. */
 export const keptTypingLifetime = 2 * 60 * 60 * 1000;
 /** Un texte fini sans liaison n’est pas une saisie oubliée : il attend bien plus longtemps. */
-const heldTextLifetime = 60 * 24 * 60 * 60 * 1000;
+const heldTextLifetime = 14 * 24 * 60 * 60 * 1000;
 const heldPrefix = 'texte-';
 const lasts = (id: string) => id.startsWith(heldPrefix) ? heldTextLifetime : keptTypingLifetime;
 const saveInterval = 250;

@@ -6,6 +6,8 @@ import { t } from '../i18n/text.ts';
 const retryInterval = 100;
 const retryLimit = 10_000;
 const forgetDelay = 2000;
+/** `gone` : son auteur a supprimé l’objet. `later` : il ne peut pas écrire en ce moment. */
+export type HeldAgain = 'held' | 'gone' | 'later' | 'refused';
 const notices = {
   changed: t('La page s’est fermée pendant votre saisie, et cet objet a changé depuis.'),
   missing: t('La page s’est fermée pendant votre saisie, et cet objet n’est plus là.'),
@@ -24,8 +26,8 @@ export function useResumedTyping({ keeper, ready, ...board }: {
   /** Montre le texte à copier ; `forget` l’efface de l’appareil une fois la fenêtre fermée. */
   giveBack: (text: string, reason: string, forget: () => Promise<void>) => void;
   resumed: () => void;
-  /** Un texte fini sans liaison reprend son attente ; faux si cette personne ne peut plus écrire ici. */
-  holdAgain: (kept: KeptText) => boolean;
+  /** Un texte fini sans liaison reprend son attente. */
+  holdAgain: (kept: KeptText) => HeldAgain;
 }) {
   const latest = useRef(board);
   latest.current = board;
@@ -52,14 +54,20 @@ export function useResumedTyping({ keeper, ready, ...board }: {
         if (!alive.current) return;
         const { find, isPrivate, placement } = latest.current;
         const object = find(kept.objectId);
-        if (!object) return give('missing');
+        if (kept.held && object && isPrivate()) return give('private');
         if (kept.held) {
-          if (isPrivate()) return give('private');
-          if (!latest.current.holdAgain(kept)) return give('closed');
+          const answer = latest.current.holdAgain(kept);
+          if (answer === 'gone') return forget();
+          if (answer === 'later' && waited < retryLimit) {
+            await new Promise(resolve => { window.setTimeout(resolve, retryInterval); });
+            continue;
+          }
+          if (answer !== 'held') return give(object ? 'closed' : 'missing');
           // La nouvelle page l’écrit d’abord à son tour sur l’appareil. S’il est déjà parti, le relire ne change rien.
           window.setTimeout(() => void forget().catch(() => {}), forgetDelay);
           return;
         }
+        if (!object) return give('missing');
         if (!kept.cell && object.text === kept.text) return forget();
         if (isPrivate()) return give('private');
         if (kept.cell || !last) return give('closed');

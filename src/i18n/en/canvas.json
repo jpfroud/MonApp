@@ -958,6 +958,7 @@
   "Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé sur le tableau, sans devenir une ligne.": "A sticky note that is locked, connected, drawn on or formatted, or has a tag, a link or reactions, stays on top of the table instead of becoming a row.",
   "Un post-it vient de changer. Déposez-le de nouveau.": "A sticky note has just changed. Drop it again.",
   "Un texte a changé depuis la demande. Vérifiez la liste, puis recommencez.": "A text has changed since you asked. Check the list, then try again.",
+  "Un texte que vous écriviez n’a pas été enregistré.": "Text you were writing wasn’t saved.",
   "Un verrou reste. S’il est réservé aux animateurs, eux seuls peuvent le lever. | {left} verrous restent. S’ils sont réservés aux animateurs, eux seuls peuvent les lever.": {
     "one": "One lock is still on. If it’s reserved for facilitators, only they can remove it.",
     "other": "{left} locks are still on. If they’re reserved for facilitators, only they can remove them."

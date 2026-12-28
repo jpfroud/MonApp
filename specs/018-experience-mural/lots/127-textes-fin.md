@@ -51,7 +51,7 @@ Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et pro
 
 - **Un seul écouteur pour A42** (`src/typing/composition-end.ts`) marque la touche pour toute la page, plutôt qu’un contrôle dans chaque champ. Revenir : ôter `watchCompositionEnd` de `main.tsx`.
 - **« Fermer le brouillon » rend aussi le texte**, comme Échap : son bouton voisin le faisait déjà.
-- **Texte gardé sans liaison** : chiffré sur l’appareil, comme une saisie en cours. Page fermée avant le retour : le dernier rouvre son champ, les autres reviennent dans « Texte non ajouté ».
+- **Texte gardé sans liaison** : chiffré sur l’appareil, comme une saisie en cours. Page fermée avant le retour : chacun reprend son attente et part seul, pendant quatorze jours.
 - **Style d’une sélection (A70, A72)** : une commande existante, celle de la police, étendue et annoncée par `richMarkBatches`. Aucun changement de schéma ; une page ou un serveur plus ancien garde l’ancien comportement.
 - **Collage en mode privé** : il était refusé. Un essai le disait « public » ; ces post-it sont privés, vérifié côté serveur. L’essai est adapté.
 - **Liens dans PowerPoint** : un essai voulait qu’ils n’y soient pas. Ils se voient déjà sur le tableau ; l’essai est adapté.
