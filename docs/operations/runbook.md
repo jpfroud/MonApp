@@ -131,6 +131,16 @@ Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne
 | `database_link_lost` | PostgreSQL ne répond plus. `/api/ready` répond 503, les pages affichent « Hors ligne » | Relancer PostgreSQL. Canevif se reconnecte seul et reprend ce que les pages gardaient |
 | `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | **Ne pas relancer PostgreSQL** : sans place, il ne redémarrerait plus, et la lecture s’arrêterait aussi. Agrandir le volume, ou libérer de la place ailleurs sur ce disque : anciennes images (`docker image ls canevif`), archives déjà sorties du volume des sauvegardes, anciennes bases `canevif_avant_…` (`dropdb`, tant que PostgreSQL répond). Ne supprimer aucun fichier du dossier de PostgreSQL. La place rendue, tout reprend sans perte |
 
+### Surveiller la place de la base
+
+`/api/ready` reste à 200 quand le disque de la base est plein : la sonde ne fait que lire, pour ne pas retirer du service un Canevif qui montre encore les tableaux. **L’alerte vient donc de l’espace disque, pas de la sonde.** Prévenir à 80 % du volume, agir à 90 %, et guetter `PostgreSQL 53100 (disque plein)` dans le journal.
+
+Ce qui grandit surtout est `board_operations`, le journal des modifications : environ 700 octets par modification, soit 0,7 Go par million (mesuré le 27 décembre 2026 sur le code `7ae1d12c`). Rien ne le purge aujourd’hui : annuler, l’historique, les versions et la reprise d’un envoi le lisent. **Ne rien y effacer à la main.** Pour suivre sa taille :
+
+```sql
+SELECT pg_size_pretty(pg_total_relation_size('board_operations'));
+```
+
 ### Connexion d’organisation refusée
 
 L’écran dit seulement que la connexion n’a pas pu être confirmée, et donne six signes à transmettre. Le journal donne la cause, sans nom, adresse ni jeton : `Canevif sign-in, <étape>: <code> (<six signes>)`. Chercher ces six signes mène à la bonne ligne. Une connexion expirée, annulée ou reprise deux fois n’a ni ligne ni code. L’étape est `provider discovery` (lecture de la configuration du fournisseur), `login`, `link`, `verify` ou `assure`.
