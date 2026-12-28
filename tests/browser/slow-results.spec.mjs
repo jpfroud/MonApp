@@ -381,7 +381,7 @@ test('un bouton pressé pendant un déplacement n’écrase pas ce qu’une autr
   } finally { await peer.close(); }
 });
 
-test('annuler une suppression rend aussi ce qu’une autre personne venait de changer', async ({ browser, page }) => {
+test('supprimer ce qu’une autre personne venait de changer : l’objet reste avec son changement, et la page le dit', async ({ browser, page }) => {
   const peer = await browser.newContext();
   try {
     const guest = await peer.newPage();
@@ -397,16 +397,14 @@ test('annuler une suppression rend aussi ce qu’une autre personne venait de ch
     await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
     await canvas.press('Delete');
     receipts.resume();
-    await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+    await expect(page.getByText('Cet objet a changé depuis votre geste : il reste tel quel.')).toBeVisible();
     await everythingConfirmed(page);
-    await undoReady(page);
-    await canvas.press('Control+z');
-    await expect.poll(() => noted('À part')).toMatchObject({ fill: '#fecaca', x: apart.x + 10, y: apart.y });
+    expect(await noted('À part')).toMatchObject({ fill: '#fecaca', x: apart.x + 10, y: apart.y });
   } finally { await peer.close(); }
 });
 
 for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au retour du direct', true]]) {
-  test(`annuler une suppression rend le texte d’autrui, même si le mien est refusé, quand son changement ${how}`, async ({ browser, page }) => {
+  test(`une suppression ne retire pas le texte d’autrui, même si le mien est refusé, quand son changement ${how}`, async ({ browser, page }) => {
     const peer = await browser.newContext();
     try {
       const guest = await peer.newPage();
@@ -432,20 +430,13 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
       await expect(page.locator('.object-bar')).toBeVisible();
       await canvas.press('Delete');
       await expect(page.locator('.object-bar')).toHaveCount(0);
-      if (offline) receipts.up();
-      else {
-        await expect.poll(shown).toBeUndefined();
-        receipts.resume();
-      }
+      if (offline) receipts.up(); else receipts.resume();
       const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
       await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('De moi');
       await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
       await expect(returned).toHaveCount(0);
-      await expect.poll(shown).toBeUndefined();
       await everythingConfirmed(page);
-      await undoReady(page);
-      await canvas.press('Control+z');
-      await expect.poll(shown).toMatchObject({ text: 'De Bruno', fill: '#fecaca' });
+      expect(await shown()).toMatchObject({ text: 'De Bruno', fill: '#fecaca' });
       expect(await noted('De moi')).toBeUndefined();
     } finally { await peer.close(); }
   });

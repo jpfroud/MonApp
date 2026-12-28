@@ -154,6 +154,22 @@ test('une liste écrit chaque geste avec son reçu, son refus, et laisse passer 
   assert.deepEqual([...(await scene()).objects.values()].map(({ x }) => x), [11, 12, 2100, 700, 14]);
 });
 
+test('des listes trop rapprochées attendent leur tour : la plus récente garde le dernier mot', { timeout: 30_000 }, async t => {
+  const ids = Array.from({ length: 96 }, (_, index) => `n${index}`);
+  const { writer, scene } = await board(t, ids.map(id => note(id)));
+  const lists = Array.from({ length: 9 }, (_, turn) => ids.map(id => update(id, { x: turn + 1 })));
+  const answered = lists.flat().map(op => writer.next(message => message.opId === op.id || message.op?.id === op.id || message.operations?.some(entry => entry.op.id === op.id), 20_000));
+  for (const ops of lists) writer.send({ type: 'op-list', draftScope: writer.draftScope, ops });
+  const last = update('n0', { y: 77 });
+  answered.push(writer.next(message => message.opId === last.id || message.op?.id === last.id || message.operations?.some(entry => entry.op.id === last.id), 20_000));
+  writer.send({ type: 'op', draftScope: writer.draftScope, op: last });
+  const refusals = (await Promise.all(answered)).filter(({ type }) => type === 'error');
+  assert.deepEqual(refusals.map(({ code }) => code), []);
+  const { objects } = await scene();
+  assert.deepEqual([...new Set([...objects.values()].map(({ x }) => x))], [9]);
+  assert.equal(objects.get('n0').y, 77);
+});
+
 test('une révision vue mal formée se refuse sans écrire', { timeout: 30_000 }, async t => {
   const { scene, send } = await board(t, [note('a')]);
   const before = await scene();

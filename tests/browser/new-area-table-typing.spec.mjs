@@ -228,11 +228,12 @@ test('une note glissée dans une zone en grille alors qu’une autre est choisie
   await page.keyboard.type('q');
   await expect(title(page)).toHaveCount(0);
   network.resume();
-  await expect(title(page)).toHaveValue('');
-  await page.keyboard.type('Suite');
+  // La touche a attendu la note glissée, au lieu de se perdre ou d’écrire dans l’autre.
+  await expect(title(page)).toHaveValue('q');
+  await page.keyboard.type(' et suite');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects
-    .filter(({ type }) => type === 'sticky').map(({ text }) => text).sort()).toEqual(['Choisie', 'Rangée', 'Suite']);
+    .filter(({ type }) => type === 'sticky').map(({ text }) => text).sort()).toEqual(['Choisie', 'Rangée', 'q et suite']);
 });
 
 test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap le garde tel quel', async ({ page }) => {
