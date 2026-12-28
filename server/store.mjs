@@ -965,6 +965,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       AND json_extract(payload, '$.objectId') = ? AND json_extract(payload, '$.kind') = 'update'
       AND (json_type(payload, '$.patch.url') IS NOT NULL OR json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL
         OR json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL) LIMIT 1`,
+    deletedAmong: `SELECT DISTINCT json_extract(payload, '$.objectId') AS id FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.kind') = 'delete'
+      AND json_extract(payload, '$.objectId') IN (SELECT value FROM json_each(?))`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
     boardOwner: 'SELECT owner_id FROM boards WHERE id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
@@ -1677,7 +1679,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, richCellEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
-    stickyContentReset = false, recoveryRoom, returnRoom, mindMapLinks, newTexts, leftTexts,
+    stickyContentReset = false, recoveryRoom, returnRoom, cutUntil, returnsCut = false, mindMapLinks, newTexts, leftTexts,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1745,7 +1747,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         if (statement.anonymousRevision.get(boardId, previous.created_revision)) statement.keepAnonymous.run(boardId, object.id);
-        const rejoin = wholeReturns.recognize(boardId, stored, previous.created_revision, verifiedRecovery, returnRoom);
+        const rejoin = wholeReturns.recognize(boardId, stored, previous.created_revision, verifiedRecovery, returnRoom, returnsCut);
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
         presentationOutline.restoreCover(boardId, userId, object.id, previous.created_revision, revision);
         returned = rejoin?.(userId, revision);
@@ -1941,7 +1943,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (captureForRecovery) {
           const kept = deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
           if (kept) keep = wholeReturns.leave(boardId, object, current.created_revision, revision, recoveryRoom);
-        }
+        } else if (cutUntil !== undefined) keep = wholeReturns.leave(boardId, object, current.created_revision, revision, recoveryRoom, cutUntil);
         if (format) {
           boardRichText.withPermit(boardId, object.id, () => {
             if (captureForRecovery) boardRichText.captureDeleted(boardId, object.id, current.created_revision, revision);
@@ -6168,10 +6170,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   /** L’objet vient d’être remis par cette personne après une suppression, et non créé par la copie d’une grille. */
-  function returnedCopy(boardId, userId, revision, objectId) {
+  function returnedCopy(boardId, userId, revision, objectId, removedBefore) {
     const row = statement.operationAtRevision.get(boardId, revision);
     const entry = row?.user_id === userId && JSON.parse(row.payload);
-    return entry && entry.kind === 'create' && entry.object.id === objectId && !entry.gridAreaClipboard
+    return entry && entry.kind === 'create' && entry.object.id === objectId && !entry.gridAreaClipboard && removedBefore().has(objectId)
       ? { returned: true } : undefined;
   }
 
@@ -6244,6 +6246,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (workshopUndo && (!workshopBatch || workshopBatch.draftScope !== board.draft_scope || workshopBatch.size !== operations.length
       || workshopBatch.firstRevision + workshopBatch.size - 1 !== expected.observedRevision)) throw workshopCopyConflict();
     let creationBatch;
+    // Une grille ordinaire, jamais supprimée, ne se retire pas par ce chemin. Une seule lecture du journal, et seulement pour un objet remis.
+    let removed;
+    const removedBefore = () => removed ??= new Set(statement.deletedAmong.all(board.id, JSON.stringify(operations.map(({ objectId }) => objectId))).map(({ id }) => id));
     const targets = operations.map(({ objectId, expectedCreatedRevision }, index) => {
       const current = statement.objectById.get(board.id, objectId);
       if (!current || current.deleted) throw missingObject();
@@ -6288,7 +6293,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || proof.formatDigest !== digestCopyFormat(currentFormat)) throw workshopCopyConflict();
       }
       if (gridIds && !gridCut) {
-        const origin = returnedCopy(board.id, userId, current.created_revision, objectId)
+        const origin = returnedCopy(board.id, userId, current.created_revision, objectId, removedBefore)
           ?? gridCopyJournalEntry(board.id, userId, current.created_revision, 'create', objectId, operations.length);
         // Supprimée puis remise par la même personne, la copie se retire comme elle : son contenu, comparé ci-dessus, est encore celui qu’elle voit.
         if (!origin.returned) creationBatch ??= origin.id;
@@ -6799,7 +6804,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireUnlocked: true, colorFill: Boolean(colorBatch), followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
-          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard, recoveryRoom, returnRoom, mindMapLinks,
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard, recoveryRoom, returnRoom, cutUntil: gridIds?.has(operation.objectId) ? cutExpiry : undefined, returnsCut: Boolean(cutRecovery), mindMapLinks,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
         const objectId = operation.object?.id ?? operation.objectId;

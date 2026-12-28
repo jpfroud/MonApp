@@ -504,6 +504,38 @@ test('clipboard grids require a capable editor and reject an incomplete scene or
   assert.equal((await f.archive()).revision, data.receipt.lastRevision);
 });
 
+test('what waits for a cut grid is unreadable, leaves no trace outside, returns with it and expires with its receipt', { timeout: 20_000 }, async t => {
+  const source = { objects, gridAreas, textFormats: [] };
+  for (const outcome of ['returned', 'expired', 'archived']) {
+    let time = Date.now();
+    const f = await fixture(t, { source, now: () => time });
+    const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+    const scope = snapshot.draftScope;
+    const inspect = read => { const sql = new DatabaseSync(f.database.path); try { return read(sql); } finally { sql.close(); } };
+    inspect(sql => {
+      const { created_revision: generation } = sql.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.board.id, first.id);
+      sql.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(f.board.id, JSON.stringify([{ id: first.id, generation }]));
+      sql.prepare('INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text) VALUES (?, ?, ?, ?, ?)').run(f.board.id, first.id, generation, randomUUID(), 'Consigne en attente');
+    });
+    const kept = () => inspect(sql => sql.prepare('SELECT generation, text FROM board_outline_instructions WHERE board_id = ?').all(f.board.id));
+    const deleted = await publish(author, cut(scope, snapshot.revision, source));
+    assert.equal(kept().length, 1);
+    const outside = [await f.archive(), (await f.call(f.path)).data, (await f.connect(undefined, cutCapabilities)).snapshot,
+      (await f.call(f.path + '/versions', 'POST', { name: 'Pendant' })).data, (await f.call(f.path + '/duplicate', 'POST')).data];
+    assert.doesNotMatch(JSON.stringify(outside), /Consigne en attente|:cut:/u);
+    if (outcome === 'returned') {
+      const back = await publish(author, create(scope, source, deletionReceipts(deleted)));
+      assert.deepEqual(kept().map(row => ({ ...row })), [{ generation: back.find(({ op }) => op.object.id === first.id).revision, text: 'Consigne en attente' }]);
+      assert.equal(inspect(sql => sql.prepare("SELECT count(*) AS n FROM board_objects WHERE id LIKE ':cut:%'").get().n), 0);
+    } else {
+      if (outcome === 'archived') assert.equal((await f.call(f.path, 'DELETE')).status, 200);
+      else time += deletedObjectRecoveryWindowMs + 1;
+      for (let tries = 0; tries < 60 && kept().length; tries++) await new Promise(done => setTimeout(done, 200));
+      assert.deepEqual(kept(), []);
+    }
+  }
+});
+
 function fullGrid() {
   const notes = Array.from({ length: 199 }, (_, index) => ({ id: `note-${index}`, type: 'sticky', text: '',
     frameParentId: frame.id, x: 120 + 114 * (index % 2), y: 120 + 89 * Math.floor(index / 2), w: 90, h: 65 }));

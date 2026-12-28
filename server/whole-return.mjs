@@ -12,6 +12,18 @@ const content = object => {
 const parked = ['board_image_crops', 'board_outline_instructions', 'board_outline_titles'];
 
 /**
+ * Coupée, une grille revient par son reçu : son contenu, jusqu’à des centaines d’objets, ne prend pas de copie de secours. Ce qui attend un de
+ * ces objets se signale alors par une ligne de `board_objects` que les lectures ignorent (`deleted = 1`) et qu’aucune requête ne peut viser :
+ * `identifier` refuse un identifiant qui commence par « : ». Elle ne contient que des numéros et une échéance. Même procédé que `:hold:` et
+ * `:highlight:` : une purge des objets supprimés doit l’épargner.
+ */
+const cutRow = ':cut:';
+const cutKeys = `id >= '${cutRow}' AND id < '${cutRow.slice(0, -1)};' AND deleted = 1`;
+/** Vrai si cet objet, coupé avec sa grille, est encore attendu ; `until` : paramètre portant l’heure. */
+export const awaitedCutSql = (object, until) => `EXISTS (SELECT 1 FROM board_objects cut WHERE cut.board_id = ${object}.board_id AND cut.id = '${cutRow}' || ${object}.id
+  AND cut.deleted = 1 AND json_extract(cut.payload, '$.until') > ${until})`;
+
+/**
  * À appeler avant de retirer des copies de secours sans que l’objet revienne : ce qui l’attendait part avec sa copie.
  * `sweep` retire en plus ce qu’une version précédente, qui ignore cette règle, a pu laisser.
  */
@@ -22,7 +34,12 @@ export function createParkedRemains(db) {
     AND object_id IN (SELECT object_id FROM board_object_preimages WHERE board_id = :boardId${where})`));
   const [oldestOfBoard, board] = [' AND ordinal <= :ordinal', ''].map(inBoard);
   const lost = parked.map(table => db.prepare(`DELETE FROM ${table} WHERE EXISTS (SELECT 1 FROM board_objects o WHERE o.board_id = ${table}.board_id AND o.id = ${table}.object_id AND o.deleted = 1)
-    AND NOT EXISTS (SELECT 1 FROM board_object_preimages p WHERE p.board_id = ${table}.board_id AND p.object_id = ${table}.object_id)`));
+    AND NOT EXISTS (SELECT 1 FROM board_object_preimages p WHERE p.board_id = ${table}.board_id AND p.object_id = ${table}.object_id)
+    AND NOT EXISTS (SELECT 1 FROM board_objects cut WHERE cut.board_id = ${table}.board_id AND cut.id = '${cutRow}' || ${table}.object_id
+      AND cut.deleted = 1 AND json_extract(cut.payload, '$.until') > ?)`));
+  const cutOfBoard = parked.map(table => db.prepare(`DELETE /* board :boardId */ FROM ${table} WHERE board_id = :boardId
+    AND object_id IN (SELECT substr(id, ${cutRow.length + 1}) FROM board_objects WHERE board_id = :boardId AND ${cutKeys})`));
+  const cuts = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND ${cutKeys}`);
   const each = (statements, ...values) => { for (const statement of statements) statement.run(...values); };
   const any = db.prepare(`SELECT /* board :boardId */ 1 AS one WHERE ${parked.map(table => `EXISTS (SELECT 1 FROM ${table} WHERE board_id = :boardId)`).join(' OR ')}`);
   return {
@@ -31,8 +48,12 @@ export function createParkedRemains(db) {
     oldestOfBoard: (boardId, ordinal) => each(oldestOfBoard, { boardId, ordinal }),
     oldest: ordinal => each(oldest, ordinal),
     one: ordinal => each(one, ordinal),
-    board: boardId => each(board, { boardId }),
-    sweep: () => each(lost),
+    board(boardId) {
+      each(board, { boardId });
+      each(cutOfBoard, { boardId });
+      cuts.run(boardId);
+    },
+    sweep: now => each(lost, now),
   };
 }
 
@@ -51,6 +72,11 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
       EXISTS (SELECT 1 FROM board_presenter_note_cuts n WHERE n.board_id = p.board_id AND n.frame_id = p.object_id AND n.delete_revision = p.delete_revision) AS notes,
       EXISTS (SELECT 1 FROM board_presentation_outlines s WHERE s.board_id = p.board_id AND instr(s.steps, p.object_id) > 0) AS step
     FROM board_object_preimages p WHERE p.board_id = :boardId AND p.object_id = :objectId AND p.expires_at > :cutoff`);
+  const findCut = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 1');
+  const saveCut = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)
+    ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`);
+  const removeCut = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND id = ? AND ${cutKeys}`);
+  const expiredCuts = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND ${cutKeys} AND json_extract(payload, '$.until') <= ?`);
   // Un lot remet jusqu’à des centaines d’objets : une seule lecture dit lesquels avaient quelque chose.
   const attached = db.prepare(`SELECT /* board :boardId */ object_id AS id FROM board_text_backgrounds WHERE board_id = :boardId
     UNION SELECT object_id FROM board_table_shared_views WHERE board_id = :boardId
@@ -66,31 +92,49 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
   const moveBackground = db.prepare('UPDATE board_text_backgrounds SET generation = ?, applied_revision = ? WHERE board_id = ? AND object_id = ?');
   const moveView = db.prepare('UPDATE board_table_shared_views SET generation = ? WHERE board_id = ? AND object_id = ? AND generation = ?');
 
+  const attachedTo = (boardId, room) => room.ids ??= new Set(attached.all({ boardId }).map(({ id }) => id));
+  /** Tout peut l’attendre : chaque rattachement cherche ce qui est vraiment là. */
+  function cutReturn(boardId, objectId, former, cutoff) {
+    const row = findCut.get(boardId, cutRow + objectId);
+    const cut = row && JSON.parse(row.payload);
+    if (!cut) return undefined;
+    removeCut.run(boardId, cutRow + objectId);
+    return cut.generation === former && cut.until > cutoff
+      ? { deletion: cut.deletion, background: 1, sharedView: 1, crop: 1, notes: 0, step: 1 } : undefined;
+  }
+
   return {
-    /** Avant la suppression : lit ce qu’un déclencheur va effacer. Rend de quoi le garder, à appeler après elle. */
-    leave(boardId, object, generation, deletion, room = {}) {
+    /** Avant la suppression : lit ce qu’un déclencheur va effacer. Rend de quoi le garder, à appeler après elle. `until` : coupé avec sa
+     * grille, sans copie de secours, jusqu’à cette heure. */
+    leave(boardId, object, generation, deletion, room = {}, until = undefined) {
+      if (until !== undefined) {
+        if (!room.ids) expiredCuts.run(boardId, deletedObjects.now());
+        if (!attachedTo(boardId, room).has(object.id)) return undefined;
+      }
       room.remains ??= deletedObjects.remains.any(boardId);
       const crop = room.remains && object.type === 'image' ? imageCrops.saved(boardId, object.id, generation) : undefined;
       const metadata = room.remains ? outline.saved(boardId, object.id, generation) : undefined;
-      if (object.type === 'frame') notes.captureCut(boardId, object.id, deletion, deletedObjects.expiry(), false);
+      if (object.type === 'frame' && until === undefined) notes.captureCut(boardId, object.id, deletion, deletedObjects.expiry(), false);
       return () => {
         if (crop) imageCrops.keep(crop);
         outline.keep(boardId, { id: object.id, generation }, metadata);
+        if (until !== undefined) saveCut.run(boardId, cutRow + object.id, JSON.stringify({ generation, deletion, until }));
       };
     },
     /**
      * Avant de remettre l’objet : `verified` si le serveur le recrée lui-même depuis sa copie. Rend de quoi rattacher, à appeler une fois
      * l’objet remis ; rien s’il n’avait rien ou si ce n’est pas lui. `room` appartient à un lot qui ne fait que créer.
+     * `cut` : une grille coupée revient, et son reçu vient de prouver que chaque objet est celui qui est parti.
      */
-    recognize(boardId, object, former, verified = false, room) {
-      if (room && !(room.ids ??= new Set(attached.all({ boardId }).map(({ id }) => id))).has(object.id)) return undefined;
+    recognize(boardId, object, former, verified = false, room, cut = false) {
+      if (room && !attachedTo(boardId, room).has(object.id)) return undefined;
       const cutoff = deletedObjects.now();
-      const found = awaiting.get({ boardId, objectId: object.id, former, cutoff });
+      const found = awaiting.get({ boardId, objectId: object.id, former, cutoff }) ?? (cut ? cutReturn(boardId, object.id, former, cutoff) : undefined);
       if (!found) return undefined;
       const copy = linked.get(boardId, object.id, former);
       const source = followed.get(boardId, object.id, former);
       if (!copy && !source && !['background', 'sharedView', 'crop', 'notes', 'step'].some(name => found[name])) return undefined;
-      if (!verified && content(object) !== content(JSON.parse(found.payload))) return undefined;
+      if (!verified && found.payload !== undefined && content(object) !== content(JSON.parse(found.payload))) return undefined;
       const crop = found.crop ? imageCrops.saved(boardId, object.id, former) : undefined;
       const metadata = found.step ? outline.saved(boardId, object.id, former) : undefined;
       return (userId, generation) => {
@@ -104,7 +148,7 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
         const step = returnedStep && { returnedStep };
         if (!found.background || object.type !== 'text') return step || undefined;
         const paint = background.get(boardId, object.id, former);
-        if (convertedSince(boardId, object.id, paint.applied_revision)) return step || undefined;
+        if (!paint || convertedSince(boardId, object.id, paint.applied_revision)) return step || undefined;
         moveBackground.run(generation, generation, boardId, object.id);
         return { returnedBackground: paint.color, ...step };
       };

@@ -4,6 +4,7 @@ import { createOutlineInstructions, outlineInstructionSchema, readInstructionMar
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
 import { createOutlineCovers } from './outline-covers.mjs';
 import { createOutlineSketches } from './outline-sketches.mjs';
+import { awaitedCutSql } from './whole-return.mjs';
 import { outlineObjectKinds } from './outline-step-kinds.mjs';
 
 const stepLimit = 10_000;
@@ -167,13 +168,13 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   `);
   const sketches = createOutlineSketches(db);
   // Supprimés, ces objets peuvent encore revenir : leur copie de secours est gardée.
-  const returningSteps = db.prepare(`SELECT /* board ?1 */ item.id, item.created_revision AS generation
+  const returningSteps = db.prepare(`SELECT /* board ?0 */ item.id, item.created_revision AS generation
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation') AND item.deleted = 1
-    JOIN board_object_preimages kept ON kept.board_id = item.board_id AND kept.object_id = item.id AND kept.expires_at > ?
-    WHERE outline.board_id = ?`);
+    WHERE outline.board_id = ? AND (EXISTS (SELECT 1 FROM board_object_preimages kept WHERE kept.board_id = item.board_id AND kept.object_id = item.id AND kept.expires_at > ?)
+      OR ${awaitedCutSql('item', '?')})`);
   const pinnedObject = db.prepare(`
     SELECT /* board ?0 */ item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
@@ -219,7 +220,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   }
 
   /** Étapes dont l’objet est supprimé et que le plan garde sans les montrer : masquées, ou encore récupérables. */
-  const absentSteps = boardId => new Map([...covers.deleted(boardId), ...returningSteps.all(now(), boardId)].map(step => [step.id, step.generation]));
+  const absentSteps = boardId => new Map([...covers.deleted(boardId), ...returningSteps.all(boardId, now(), now())].map(step => [step.id, step.generation]));
 
   function saveOutline(boardId, steps) {
     const absent = absentSteps(boardId);

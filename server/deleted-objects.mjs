@@ -5,6 +5,7 @@ export const deletedObjectRecoveryWindowMs = 30 * 60 * 1000;
 const maxItemBytes = 8 * 1024 * 1024;
 const retention = { boardCount: 100, boardBytes: 32 * 1024 * 1024, totalCount: 4096, totalBytes: 256 * 1024 * 1024 };
 const expiryBatchCount = 64;
+const sweepEvery = 5 * 60 * 1000;
 
 export const deletedObjectSchema = `
   CREATE TABLE IF NOT EXISTS board_object_preimages (
@@ -186,9 +187,9 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     /** `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
     prune(forget = () => {}) {
       const cutoff = now();
-      // Un pod d’une version précédente retire des copies sans ce qui les attendait.
-      if (cutoff - sweptAt >= deletedObjectRecoveryWindowMs) {
-        transaction(() => remains.sweep());
+      // Ce qui attendait une grille coupée expire ici, comme ce qu’un pod d’une version précédente laisse derrière lui.
+      if (cutoff - sweptAt >= sweepEvery) {
+        transaction(() => remains.sweep(cutoff));
         sweptAt = cutoff;
       }
       if (!firstExpired.get(cutoff)) return;

@@ -160,6 +160,7 @@ for (const change of ['supprimé', 'complété', 'déplacé', 'déplacé pendant
     await button(page, 'Changer de type').click();
     await page.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
     await expect.poll(async () => (await f.read()).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
+    await undoReady(page);
     if (change.includes('coupure')) await link.down();
     await f.write(change === 'supprimé' ? { kind: 'delete', objectId: objects[1].id } : change.startsWith('déplacé') ? { kind: 'update', objectId: objects[1].id, patch: { y: 200 } }
       : { kind: 'update', objectId: objects[1].id, patch: { text: 'Note 1, complétée' }, expectedText: 'Note 1' });
@@ -202,6 +203,7 @@ test('après une coupure, changer de type s’annule encore pour tous', async ({
     await page.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
     const types = async () => (await f.read()).map(({ type }) => type).sort();
     await expect.poll(types).toEqual(['sticky', 'text', 'text', 'text']);
+    await undoReady(page);
     await link.down();
     await f.write({ kind: 'update', objectId: other.id, patch: { x: 380 } });
     link.up();
