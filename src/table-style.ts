@@ -27,9 +27,11 @@ export interface TableStyle extends TableViewStyle {
   fixed?: true;
   /** Nom, types des colonnes et vues d’un tableau dynamique ; absent d’un tableau simple. */
   dynamic?: DynamicStyle;
+  /** Réglages d’une version plus récente, aux adresses 40000 à 42047 : gardés sans être lus. */
+  later?: readonly Point[];
 }
 
-const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200, lowFillAddress = 30_000;
+const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200, lowFillAddress = 30_000, laterAddress = 40_000, laterEnd = 42_048;
 const fillAddress = (row: number, column: number) => row * 100 + column + (row >= 90 ? lowFillAddress : 0);
 
 export const emptyTableStyle: TableStyle = { fills: new Map(), merges: [] };
@@ -71,10 +73,11 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
     }
   }
   const dynamic = readDynamicStyle(points);
-  return { fills, merges, ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
+  const later = points.filter(({ x, y }) => x % 256 === 1 && x >= laterAddress * 256 && x < laterEnd * 256 && Number.isInteger(y) && y >= 0 && y <= 0xffffff);
+  return { fills, merges, ...(later.length && { later }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
-export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic, later = [] }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
     list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
@@ -88,7 +91,7 @@ export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, 
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
     if (alpha) points.push({ x: fillAddress(row, column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
-  return [...points, ...writeFormatPoints(formats)];
+  return [...points, ...writeFormatPoints(formats), ...later];
 }
 
 export function rangesMeet(first: TableRange, second: TableRange) {
@@ -215,7 +218,9 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     return [{ row: rows.start, column: columns.start, rows: rows.size, columns: columns.size }];
   });
   const dynamic = reorderDynamicStyle(style.dynamic, order.columns);
-  return { fills, merges, ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
+  // Rangés par colonne, ils s’appliqueraient à une autre : ils ne restent que si chacune garde son rang.
+  const settled = order.columns.every((from, index) => from === index || from === null && order.columns.slice(index).every(next => next === null));
+  return { fills, merges, ...(settled && style.later && { later: style.later }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
     ...(style.fixed && { fixed: true }), ...reorderTableView(style, order) };
 }
 
