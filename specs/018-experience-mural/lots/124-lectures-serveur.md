@@ -10,7 +10,7 @@
 |---|---|
 | Départ d’un visiteur | Étape de schéma `0006-historique-visiteurs` : un index sur `author_id` pour les douze tables d’historique. Elle ne fait qu’ajouter et se pose pendant le service, sans retenir une écriture |
 | Dépôts et téléchargements | Une place se juge au débit (`server/steady-transfers.mjs`) : 64 Kio/s en moyenne après quinze secondes, trente secondes au plus sans octet. Seize places au lieu de quatre, dont douze au plus pour un espace ; une par compte pour un dépôt, deux pour un téléchargement. Quand tout est pris, un transfert resté sous 96 Kio/s cède la sienne. La mémoire se prend au fil des octets reçus. Même règle pour l’archive de plusieurs tableaux |
-| Stockage des fichiers | `CANEVIF_FILES_MAX_MIB`, 512 sans réglage. Au-delà du quart, un espace, ou un compte hors de tout espace, laisse le dernier quart aux autres. Deux messages nouveaux : installation pleine, part atteinte |
+| Stockage des fichiers | `CANEVIF_FILES_MAX_MIB`, 512 sans réglage. Au-delà du quart, un espace, ou un compte hors de tout espace, laisse le dernier quart aux autres. Un espace seul, ou seul à avoir des fichiers, garde toute la place, comme un compte seul. Deux messages nouveaux : installation pleine, part atteinte |
 | Liaisons en direct | Budget d’octets par compte, compté avant la lecture d’un message (`server/live-health.mjs`) ; seules les écritures portent de gros messages. Contrôle de présence à contenu tiré au sort. Budget épuisé, la liaison ralentit sans rien perdre. Pendant un long envoi, des octets qui avancent valent la même preuve, à 8 Kio/s comme pour les réponses ordinaires. Au-delà de 128 Mio en attente pour un compte, ses envois arrêtés cèdent, sinon la nouvelle page revient plus tard |
 | Sessions fermées ailleurs | Une seule lecture pour toutes les sessions, toutes les cinq secondes au lieu de vingt-cinq |
 | Journal du tableau, flux par jeton | Chaque moitié de la lecture s’arrête à une page |
@@ -18,7 +18,7 @@
 ## Décisions prises en autonomie
 
 - **Table `board_visitor_note_history_v13` sans index** : elle appartient à un contrat facultatif, éteint, dont l’étape est gelée. À ajouter avant d’ouvrir ce contrat.
-- **Place de stockage par défaut inchangée** (512 Mio) : l’augmenter grossit la base et ses sauvegardes, au choix de l’exploitant. Conséquence : un espace seul sur son installation s’arrête à 384 Mio ; relever le réglage lui rend sa place. Les fichiers déjà posés restent.
+- **Place de stockage par défaut inchangée** (512 Mio) : l’augmenter grossit la base et ses sauvegardes, au choix de l’exploitant. Un espace seul ne perd rien (demande du pilotage). Conséquence acceptée : tant qu’aucun autre espace n’a de fichier, il peut prendre aussi la place des comptes hors espace. Les fichiers déjà posés restent toujours.
 - **Sous l’affluence, couper le plus lent sous 96 Kio/s**, plutôt que refuser tout le monde. Une liaison à 1 Mbit/s reste au-dessus.
 - **Les lectures d’un lecteur comptent huit fois** dans son budget : il n’écrit rien.
 

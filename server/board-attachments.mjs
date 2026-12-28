@@ -59,9 +59,9 @@ const missing = () => new RequestError(404, 'attachment_not_found', 'Fichier int
 const conflict = (code, message) => new RequestError(409, code, message);
 const quotaExceeded = () => conflict('attachment_quota', 'La limite de stockage des fichiers a été atteinte.');
 const serviceFull = () => conflict('attachment_service_full', phrase('Le stockage des fichiers de cette installation est plein. Prévenez la personne qui l’administre.'));
-const shareFull = () => conflict('attachment_share_full', phrase('Cet espace ou ce compte a pris sa part du stockage des fichiers. Retirez des fichiers de ses tableaux.'));
+const shareFull = () => conflict('attachment_share_full', phrase('Cet espace ou ce compte a pris sa part du stockage des fichiers. Rien n’est retiré. Pour en ajouter, retirez des fichiers de ses tableaux, ou demandez à la personne qui administre Canevif d’augmenter la place.'));
 
-/** Place des fichiers pour toute l’installation. Au-delà du quart, un espace (ou un compte, hors espace) laisse toujours le dernier quart aux autres. */
+/** Place des fichiers pour toute l’installation. Au-delà du quart, un espace (ou un compte, hors espace) laisse le dernier quart aux autres, s’il y en a. */
 export function attachmentStorage(env = process.env) {
   const given = env.CANEVIF_FILES_MAX_MIB || String(attachmentLimits.serviceBytes / mebibyte);
   if (!/^\d{2,7}$/u.test(given) || Number(given) < 64 || Number(given) > 1024 * 1024) {
@@ -129,6 +129,10 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     receiptService: 'SELECT count(*) AS count FROM board_attachments',
     byteService: 'SELECT coalesce(sum(byte_length), 0) AS bytes FROM board_attachment_blobs',
     holder: `SELECT b.owner_id, o.organization_id FROM boards b LEFT JOIN organization_boards o ON o.board_id = b.id WHERE b.id = ?`,
+    // Seul espace, ou seul dont les tableaux portent des fichiers : il n’y a personne à qui garder une part.
+    otherSpace: `SELECT 1 FROM organizations g WHERE g.id <> ? AND EXISTS (SELECT 1 FROM organization_boards o
+      JOIN board_attachments f ON f.board_id = o.board_id WHERE o.organization_id = g.id AND f.blob_id IS NOT NULL) LIMIT 1`,
+    otherAccount: 'SELECT 1 FROM users WHERE id <> ? LIMIT 1',
     // Un tableau copié partage ses fichiers avec l’original : ils ne comptent qu’une fois.
     spaceBytes: `SELECT coalesce(sum(byte_length), 0) AS bytes FROM (SELECT DISTINCT f.blob_id, f.byte_length
       FROM organization_boards o JOIN board_attachments f ON f.board_id = o.board_id WHERE o.organization_id = ? AND f.blob_id IS NOT NULL) files`,
@@ -163,6 +167,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     if (after > storage.bytes) throw serviceFull();
     if (after <= storage.bytes - storage.reserve) return;
     const { organization_id: space, owner_id: owner } = statement.holder.get(boardId);
+    if (!(space ? statement.otherSpace.get(space) : statement.otherAccount.get(owner))) return;
     const { bytes } = space ? statement.spaceBytes.get(space) : statement.ownerBytes.get(owner);
     if (bytes + extraBytes > storage.share) throw shareFull();
   }

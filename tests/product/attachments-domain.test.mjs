@@ -14,6 +14,7 @@ function fixture(t) {
   t.after(() => db.close());
   db.exec(`PRAGMA foreign_keys = ON;
     CREATE TABLE boards (id TEXT PRIMARY KEY, archived INTEGER NOT NULL DEFAULT 0, owner_id TEXT NOT NULL DEFAULT 'owner') STRICT;
+    CREATE TABLE organizations (id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE organization_boards (board_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL) STRICT;
     CREATE TABLE users (id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE board_archive_dates (board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE, archived_at INTEGER NOT NULL) STRICT;
@@ -192,6 +193,7 @@ test('la place de l’installation se règle, et un compte laisse le dernier qua
   put('board-a', 'owner', 290);
   assert.throws(() => put('board-a', 'owner', 20), { code: 'attachment_share_full' });
   // Le tableau d’à côté, dans un espace, garde de la place.
+  db.exec("INSERT INTO organizations VALUES ('espace'), ('voisin')");
   db.exec("INSERT INTO organization_boards VALUES ('board-b', 'espace')");
   put('board-b', 'owner', 45);
   // Une copie partage les octets de l’original.
@@ -199,6 +201,14 @@ test('la place de l’installation se règle, et un compte laisse le dernier qua
   db.exec("INSERT INTO organization_boards VALUES ('board-c', 'espace')");
   transaction(() => files.copyActive('board-b', 'board-c', 'owner'));
   put('board-b', 'owner', 45);
-  assert.throws(() => put('board-b', 'owner', 15), { code: 'attachment_share_full' });
   assert.throws(() => put('board-b', 'owner', 25), { code: 'attachment_service_full' });
+  // Un autre espace a un fichier : la part joue.
+  db.exec("INSERT INTO boards (id) VALUES ('board-d')");
+  db.exec("INSERT INTO organization_boards VALUES ('board-d', 'voisin')");
+  db.exec("INSERT INTO members VALUES ('board-d', 'owner', 'owner', 'scope-d-owner')");
+  const { file } = put('board-d', 'owner', 1);
+  assert.throws(() => put('board-b', 'owner', 15), { code: 'attachment_share_full' });
+  // Il le retire tout à fait : l’espace restant dispose de toute la place.
+  db.prepare('UPDATE board_attachments SET deleted_at = 1, undo_until = 1, blob_id = NULL WHERE id = ?').run(file.id);
+  put('board-b', 'owner', 15);
 });
