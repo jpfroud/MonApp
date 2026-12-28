@@ -59,8 +59,9 @@ Seconde relecture, sur les corrections : huit constats, dont un bloquant (colonn
 
 Sur la branche commune fusionnée (`18ba035e`) :
 
-- Suite produit entière : 4 216 essais, 4 151 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts déjà attendus. `draft-history` (« des dates collées ») échoue aussi sur la branche commune sans ce lot. `pod-trials` a échoué une fois dans la suite entière et réussi deux fois seul.
+- Suite produit entière : 4 216 essais, 4 151 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts déjà attendus. `draft-history` (« des dates collées ») échouait aussi sur la branche commune sans ce lot, et réussit depuis. `pod-trials` a échoué une fois dans la suite entière et réussi deux fois seul.
 - `table-column-views` (11 parcours), `dynamic-table` et `dynamic-table-exports` : trois moteurs, 108 sur 108.
 - Quatorze autres fichiers de parcours sur les tableaux : Chromium seul, 116 sur 116. La suite navigateur entière est laissée à la CI.
 - « Rouge sans le code » non rejoué essai par essai : les gestes n’existent pas avant ce lot. L’ordre des choix, Échap dans le volet et le menu couvert par la vue ont été vus en échec avant leur correction.
 - `scripts/texts.mjs check` signale deux « Égj » dans `src/Canvas.tsx`, antérieurs à ce lot.
+- Refusionné ensuite avec `cefa85d1` : types, essais produit des tableaux, visiteurs, langues et direct (313 réussis, 8 ignorés, aucun échec) et les trois fichiers sous trois moteurs (108 sur 108) rejoués. La suite produit entière ne l’a pas été.
