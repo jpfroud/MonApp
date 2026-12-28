@@ -26,6 +26,7 @@ import { bpmnContains, bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from
 import { chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
+import { hoveredLineColor, newLineInk, paintOn, selectionColor } from './board-ink';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
@@ -160,7 +161,7 @@ import { markedName } from './visitor/visitor-names.ts';
 import { drawTypingMark } from './typing/draw-typing-mark';
 import { keepsFormat, writtenFormat, writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
-import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
+import { sameConnectorStyleTarget, visitorConnectorObject } from './visitor-connector';
 import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
@@ -171,7 +172,7 @@ import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from 
 import { selectionCornerPlace } from './selection-corner';
 import { scaledAreaContent, scaledAreaMembers } from './area-scale';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
-  drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
+  drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
 import { boxCorner, diagonalEnd, scaledFromMiddle, scaledSelection, stretchedSelection, stretchesFreely, type ScaledPlace, type SelectionHandle,
   type SelectionSide } from './selection-scale';
@@ -187,7 +188,7 @@ import { gestureMotion } from './motions/gesture-motion';
 import { useHeldGestures, type ShownGesture } from './use-held-gestures';
 import './canvas.css';
 import './board-rich-text-fonts.css';
-import { plural, t } from './i18n/text.ts';
+import { locale, plural, t } from './i18n/text.ts';
 
 type Vector = { x: number; y: number };
 type Viewport = Vector & { zoom: number };
@@ -213,7 +214,6 @@ type OverviewPaint = {
 type CanvasGroup = { members: Set<string>; lockedMembers: number };
 type FramePreviewDrawing = ReturnType<typeof framePreviewDrawing>;
 
-const SELECTED = '#2f66e8';
 /** Sens dans lequel se tire un segment, selon sa propre direction. */
 const segmentCursor = { x: 'ns-resize', y: 'ew-resize' } as const;
 const hoveredLines = new WeakMap<BoardObject, { zoom: number; line: BoardObject }>();
@@ -1723,7 +1723,7 @@ function drawShapeRotationGrip(context: CanvasRenderingContext2D, { x, y }: Vect
   context.arc(x, y, shapeRotationGripRadius, 0, Math.PI * 2);
   context.fillStyle = '#fff';
   context.fill();
-  context.strokeStyle = SELECTED;
+  context.strokeStyle = selectionColor;
   context.lineWidth = 1.5;
   context.stroke();
   context.beginPath();
@@ -1738,7 +1738,7 @@ function drawShapeRotationGrip(context: CanvasRenderingContext2D, { x, y }: Vect
 }
 
 function drawRotationAngle(context: CanvasRenderingContext2D, point: Vector, angle: number) {
-  drawPointerValue(context, point, `${String(angle).replace('.', ',')}°`);
+  drawPointerValue(context, point, `${angleNumber.format(angle)}°`);
 }
 
 function drawPointerValue(context: CanvasRenderingContext2D, { x, y }: Vector, label: string) {
@@ -1842,6 +1842,7 @@ type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
 type DrawableObjectType = Exclude<ObjectType, 'video'>;
 
 /** Écrit dès la création : un tableau sans texte, comme ceux d’avant, garde son en-tête d’exemple. */
+const angleNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 const blankTable = serializeTableText(Array.from({ length: 3 }, () => ['', '', '']));
 
 function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
@@ -1856,10 +1857,10 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
   if (click) Object.assign(object, { x: start.x, y: start.y, w: width, h: height });
   if (type === 'line' || type === 'arrow' || type === 'connector') {
-    if (click) return { ...object, color: creationInk };
+    if (click) return { ...object, color: newLineInk };
     return {
       ...object,
-      color: creationInk,
+      color: newLineInk,
       w: box.width,
       h: box.height,
       points: [{ x: start.x - box.x, y: start.y - box.y }, { x: end.x - box.x, y: end.y - box.y }],
@@ -2271,7 +2272,7 @@ function textHandles(box: Box): Record<TextGrip, Vector> {
 function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean, text = false, padding = selectionOutlinePadding) {
   const outline = { x: box.x - padding, y: box.y - padding, width: box.width + 2 * padding, height: box.height + 2 * padding };
   context.lineWidth = selectionStrokeWidth;
-  context.strokeStyle = SELECTED;
+  context.strokeStyle = selectionColor;
   roundedRect(context, outline, 4);
   context.stroke();
   if (!handles) return;
@@ -2310,7 +2311,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       color: textStyle(object, false, surface).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
       overflowWrap: 'anywhere', scrollbarWidth: 'none', tabSize: 4,
       ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`, transformOrigin: 'center' }),
-      backgroundColor: overlaidColor(objectBodyFill(object), surface) ?? objectBodyFill(object), outlineColor: SELECTED, ...(roundedSticky(object) && { borderRadius: '50%' }),
+      backgroundColor: overlaidColor(objectBodyFill(object), surface) ?? objectBodyFill(object), outlineColor: selectionColor, ...(roundedSticky(object) && { borderRadius: '50%' }),
     };
   }
   if (lineObject(object)) {
@@ -2327,7 +2328,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       top: clamp(point.y - height / 2, 8, Math.max(8, area.height - height - 8)),
       width, height, fontFamily: BOARD_FONT, fontSize, padding: 5,
       fontWeight: label.weight, fontStyle: label.italic, textAlign: 'center', color: label.color,
-      backgroundColor: connectionLabelBackground, outlineColor: SELECTED,
+      backgroundColor: connectionLabelBackground, outlineColor: selectionColor,
     };
   }
   const bpmn = bpmnObjectGeometry(object);
@@ -2360,7 +2361,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       transformOrigin: `${(object.x + object.w / 2 - box.x) * viewport.zoom}px ${(object.y + object.h / 2 - box.y) * viewport.zoom}px` }),
     backgroundColor: textBackground ?? (titleOnFill(object) || !bpmn && (object.type === 'rect' || object.type === 'ellipse' || object.type === 'card')
       || bpmn?.outline === 'rounded-rectangle' ? overlaidColor(objectBodyFill(object), surface) ?? objectBodyFill(object) : '#fff'),
-    outlineColor: SELECTED,
+    outlineColor: selectionColor,
   };
 }
 
@@ -2387,7 +2388,7 @@ function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardO
   for (const branch of branches) {
     if (!objectIsVisible(branch, view, objects)) continue;
     if (selectedChildId && branch.toId === selectedChildId) {
-      drawObject(context, { ...branch, text: undefined, stroke: SELECTED, strokeWidth: (branch.strokeWidth ?? 2.5) + 5 / zoom,
+      drawObject(context, { ...branch, text: undefined, stroke: selectionColor, strokeWidth: (branch.strokeWidth ?? 2.5) + 5 / zoom,
         opacity: .45, linePattern: 'solid', lineStartArrow: 'none', lineEndArrow: 'none' }, objects, false, loadImage);
     }
     drawObject(context, branch, objects, false, loadImage);
@@ -2892,6 +2893,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const overview = useRef<Overview | null | undefined>(undefined);
   const objectsById = useRef(new Map<string, BoardObject>());
   const mirrorsBySource = useRef(new Map<string, Set<string>>());
+  paintOn(props.background);
   const anchoredLines = useRef(0);
   const mindMapBranches = useRef<BoardObject[]>([]);
   const mindMapBranchPress = useRef<{ childId: string; screen: Vector } | null>(null);
@@ -3473,7 +3475,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       drawObject(context, preview, objects, false, makeImage);
       if (from) {
         const { start, end } = connectionGeometry(preview, objects);
-        context.fillStyle = visitorConnectorColor;
+        context.fillStyle = newLineInk;
         for (const point of to ? [start, end] : [start]) {
           context.beginPath();
           context.arc(point.x, point.y, 4 / camera.zoom, 0, Math.PI * 2);
@@ -3520,7 +3522,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       for (const [id, stroke] of action.hits) {
         const latest = objects.get(id);
         if (!latest || !stillPlaced(stroke, latest) || !canErase(stroke) || !objectIsVisible(stroke, view, objects)) continue;
-        drawObject(context, { ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / camera.zoom, opacity: .5 }, objects, false, makeImage);
+        drawObject(context, { ...stroke, stroke: selectionColor, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / camera.zoom, opacity: .5 }, objects, false, makeImage);
       }
     }
     if (action?.kind === 'move') drawCellTargets(context, action, camera.zoom);
@@ -3551,14 +3553,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.save();
       const target = objects.get(areaId);
       if (target) {
-        context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
+        context.strokeStyle = selectionColor;
         context.lineWidth = 3 / camera.zoom;
         const { x, y, w, h } = frameBox(target);
         roundedRect(context, { x, y, width: w, height: h }, 7);
         context.stroke();
       }
       context.fillStyle = '#2f66e820';
-      context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 2 / camera.zoom;
       context.setLineDash([5 / camera.zoom, 4 / camera.zoom]);
       roundedRect(context, box, 7);
@@ -3571,7 +3573,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const reach = 5 / camera.zoom;
       context.save();
       context.fillStyle = '#2f66e820';
-      context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 3 / camera.zoom;
       roundedRect(context, { x: attached.x - reach, y: attached.y - reach, width: attached.w + 2 * reach, height: attached.h + 2 * reach }, 10);
       context.fill();
@@ -3617,7 +3619,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.save();
       context.translate(corner.x + width / 2, corner.y + height / 2);
       if (!straight) context.rotate(shapeRotationDegrees(votable) * Math.PI / 180);
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 2;
       context.strokeRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
       context.restore();
@@ -3684,7 +3686,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           const x = paintedBounds.x + paintedBounds.width;
           const y = paintedBounds.y + paintedBounds.height / 2;
           context.fillStyle = '#fff';
-          context.strokeStyle = SELECTED;
+          context.strokeStyle = selectionColor;
           roundedRect(context, { x: x - 3, y: y - 10, width: 6, height: 20 }, 3);
           context.fill();
           context.stroke();
@@ -3751,7 +3753,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const end = toScreen(action.end, camera);
       const frame = prototypeFrameAt(action.frames, action.end);
       context.save();
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 2;
       if (frame && action.link.frames.get(frame.id) === frame && prototypeFrameAt(orderedObjects.current, action.end) === frame) {
         const { x, y, w, h } = frameBox(frame);
@@ -3772,7 +3774,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const band = gridTitleBand(action.frame);
       const origin = toScreen({ x, y: y - band }, camera);
       context.save();
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 2;
       context.setLineDash([6, 4]);
       context.strokeRect(origin.x, origin.y, action.size.w * camera.zoom, (action.size.h + band) * camera.zoom);
@@ -3782,7 +3784,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const box = dragBox(action.start, action.end);
       context.save();
       context.fillStyle = '#2f66e819';
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 2;
       if (action.out) context.setLineDash([6, 4]);
       context.fillRect(box.x, box.y, box.width, box.height);
@@ -3792,7 +3794,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action?.kind === 'marquee') {
       const box = dragBox(toScreen(action.start, camera), toScreen(action.end, camera));
       context.fillStyle = '#2f66e819';
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 1;
       context.fillRect(box.x, box.y, box.width, box.height);
       context.strokeRect(box.x, box.y, box.width, box.height);
@@ -4066,6 +4068,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function render(now: number) {
+    paintOn(current.current.background);
     pendingFrame.current = 0;
     const previousZoom = viewport.current.zoom;
     const motion = cameraMotion.current;
@@ -7021,7 +7024,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.beginPath();
       corners.forEach(({ x, y }, index) => index ? context.lineTo(x, y) : context.moveTo(x, y));
       context.closePath();
-      context.strokeStyle = SELECTED;
+      context.strokeStyle = selectionColor;
       context.lineWidth = 3 / zoom;
       context.stroke();
       context.restore();
@@ -7033,14 +7036,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.save();
     context.globalAlpha = 1;
     context.setLineDash([]);
-    context.fillStyle = SELECTED;
+    context.fillStyle = selectionColor;
     // La teinte remplace la couleur de l’objet et garde son texte lisible : posée par-dessus, elle grisait le jaune.
     const tint = (fill: () => void) => {
       // Sur un fond transparent, « color » peindrait un bleu opaque : du blanc passe d’abord dessous.
       context.globalCompositeOperation = 'destination-over';
       context.fillStyle = '#ffffff';
       fill();
-      context.fillStyle = SELECTED;
+      context.fillStyle = selectionColor;
       context.globalCompositeOperation = 'color';
       fill();
       context.globalCompositeOperation = 'source-over';
@@ -7051,7 +7054,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const object = objects.get(id);
       if (!object || object.type === 'frame' || !objectIsVisible(object, view, objects, zoom)) continue;
       if (lineObject(object) || object.type === 'pen') {
-        drawObject(context, { ...object, stroke: SELECTED, color: SELECTED, opacity: .6 }, objects, false, makeImage, zoom);
+        drawObject(context, { ...object, stroke: selectionColor, color: selectionColor, opacity: .6 }, objects, false, makeImage, zoom);
         continue;
       }
       context.save();
@@ -7065,7 +7068,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       context.restore();
     }
-    context.strokeStyle = SELECTED;
+    context.strokeStyle = selectionColor;
     context.lineWidth = 3 / zoom;
     for (const id of drop.targetIds) {
       const area = objects.get(id);
@@ -10655,7 +10658,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const translation = action.kind === 'duplicate-objects' ? objectDragTranslation(action) : undefined;
     return { changes: gestureChanges(mappedObjects(null), mappedObjects(action)), ghosts: action.kind === 'create'
       ? [makeObject(action.type, action.id, action.start, action.end, action.path, isCreationClick(action, zoom), current.current.shape, action.strokeStyle)]
-      : action.kind === 'erase' && action.cuts ? cutRemains(action) : action.kind === 'erase' ? Array.from(action.hits.values(), stroke => ({ ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / zoom }))
+      : action.kind === 'erase' && action.cuts ? cutRemains(action) : action.kind === 'erase' ? Array.from(action.hits.values(), stroke => ({ ...stroke, stroke: selectionColor, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / zoom }))
       : action.kind === 'duplicate-frame' ? [{ ...action.frame, ...frameShellOrigin(action), ...action.size }]
       : action.kind === 'duplicate-objects' && translation
         ? action.sources.map(source => ({ ...source, x: source.x + translation.x, y: source.y + translation.y })) : [] };
@@ -10910,7 +10913,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       let object: BoardObject;
       if (recognized) {
         const { kind, start, end } = recognized;
-        const ink = action.strokeStyle?.color ?? creationInk;
+        const ink = action.strokeStyle?.color ?? newLineInk;
         const type = kind === 'line' || kind === 'ellipse' ? kind : 'rect';
         object = makeObject(type, action.id, start, end, [], false, kind === 'line' ? undefined : kind);
         object.strokeWidth = action.strokeStyle?.strokeWidth;
@@ -11933,7 +11936,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       <span className="canevif-canvas__dimensions" ref={shapeDimensionsLabel} data-testid="shape-dimensions" aria-hidden="true" hidden/>
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
         position: 'absolute', top: 0, left: 0, width: eraserSize(), height: eraserSize(), pointerEvents: 'none',
-        border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
+        border: `1px solid ${selectionColor}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
       {props.showMinimap && <Minimap ref={minimap} objects={props.objects} layers={props.worldObjects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
         limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}

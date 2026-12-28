@@ -27,6 +27,8 @@ export function readShortcutsInLatin(mac = /mac/iu.test(navigator.platform)) {
   const typed = new Map<string, string>();
   const correct = (event: KeyboardEvent) => {
     const set = (name: 'key' | 'code' | 'getModifierState', value: unknown) => Object.defineProperty(event, name, { value });
+    // Safari finit un mot japonais ou chinois avant d’annoncer Entrée : cette touche-là valide le mot, elle ne lance rien.
+    if (event.type === 'keydown' && event.keyCode === 229 && !event.isComposing && /^(?:Enter|Tab|Escape)$/u.test(event.key)) Object.defineProperty(event, 'isComposing', { value: true });
     const cased = (key: string) => event.shiftKey ? key.toUpperCase() : key;
     const key = latinShortcutKey(event);
     if (key) set('key', cased(key));

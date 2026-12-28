@@ -102,7 +102,7 @@ function UnsavedBar({ mode, active }: { mode: PrivateMode; active: boolean }) {
     <VenetianMask size={20} aria-hidden="true"/>
     <p role="alert"><strong>{writing ? t('À vérifier avant de continuer') : active ? t('Vous ne pouvez plus écrire') : t('Le mode privé est terminé')}</strong>
       {texts.length > 0 && <span>{plural(texts.length, 'Texte non confirmé : {count} objet. Regardez le tableau avant de le reposer.', 'Texte non confirmé : {count} objets. Regardez le tableau avant de le reposer.', { count: texts.length })}</span>}
-      {removals > 0 && <span>{plural(removals, 'Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau.', 'Retrait non confirmé : {count} objets. Supprimez-le s’il est sur le tableau.', { count: removals })}</span>}</p>
+      {removals > 0 && <span>{plural(removals, 'Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau.', 'Retrait non confirmé : {count} objets. Supprimez-les s’ils sont sur le tableau.', { count: removals })}</span>}</p>
     <div>{texts.length > 0 && <button type="button" className="voting-bar__quiet" onClick={() => void copy()}>{t('Copier le texte')}</button>}
       <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>{t('Fermer')}</button></div>
     {answer?.copied && <p className="voting-bar__hint" role="status">{t('Texte copié.')}</p>}
@@ -143,7 +143,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
         {!round.anonymous && ` ${t('Les auteurs seront affichés.')}`}</p>}
     {!notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
     {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? t('Terminer le mode privé ?') : t('Révéler vos objets ?')} align="center" close={close}>
-      <p className="field-hint">{confirming.action === 'close' ? plural(notes.length + outlines.length, '{count} objet : tout le monde pourra les voir et le mode privé s’arrêtera.', '{count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.', { count: notes.length + outlines.length }) : plural(notes.length, '{count} objet : tout le monde pourra les voir. Le mode privé continue.', '{count} objets : tout le monde pourra les voir. Le mode privé continue.', { count: notes.length })}
+      <p className="field-hint">{confirming.action === 'close' ? !(notes.length + outlines.length) ? t('Vous n’avez aucun objet à montrer. Le mode privé s’arrêtera.') : plural(notes.length + outlines.length, '{count} objet : tout le monde pourra le voir et le mode privé s’arrêtera.', '{count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.', { count: notes.length + outlines.length }) : plural(notes.length, '{count} objet : tout le monde pourra le voir. Le mode privé continue.', '{count} objets : tout le monde pourra les voir. Le mode privé continue.', { count: notes.length })}
         {' '}{round.anonymous ? t('Les auteurs ne seront pas affichés.') : t('Le nom de chaque auteur sera affiché.')}</p>
       {confirming.action === 'reveal-own' && round.anonymous && <p className="field-hint">{t('Vos objets apparaîtront ensemble : on pourra deviner qu’ils viennent de la même personne.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}

@@ -16,12 +16,12 @@
 .draw-popover__size { display: grid; height: 68px; place-items: center; border: 1px solid #cbd6df; border-radius: 8px; background: #fff; cursor: pointer; }
 .draw-popover__size > i { border: 1px solid var(--selection); border-radius: 50%; background: #2f66e81b; }
 
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   /* Deux rangées : l’historique et la fin en haut, les réglages du trait dessous. Chaque bouton garde la taille d’un doigt. */
-  .draw-bar { display: grid; height: auto; grid-template-columns: repeat(7, auto); justify-content: center; align-items: center; gap: 4px 0; padding: 4px; }
+  .draw-bar { display: grid; height: auto; max-width: 100%; box-sizing: border-box; grid-template-columns: repeat(7, minmax(0, 44px)); justify-content: center; align-items: center; gap: 4px 0; padding: 4px; }
   .draw-bar > * { grid-row: 2; }
   .draw-bar > .bar-button:nth-child(-n+2), .draw-bar .draw-bar__done { grid-row: 1; }
   .draw-bar .draw-bar__done { min-height: 44px; grid-column: 4 / -1; justify-self: end; }
-  .draw-bar .bar-button { min-width: 44px; height: 44px; }
+  .draw-bar .bar-button { width: 100%; min-width: 0; height: 44px; padding-inline: 0; }
   .draw-bar .board-bar__divider, .draw-bar__long { display: none; }
 }

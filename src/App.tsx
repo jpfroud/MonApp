@@ -395,6 +395,8 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
+import { percentText } from './percent';
+import { darkPaperInk, newLineInk } from './board-ink';
 import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
 import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, mapParents, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
@@ -1504,7 +1506,7 @@ export default function App() {
       setArchivedScene(null);
       setLoadAttempt(value => value + 1);
     }}/>;
-  if (boardError) return <main className="loading-page"><Mark large/><p role="alert">{boardError.message}</p>
+  if (boardError) return <main className="loading-page"><Mark large/><div role="alert"><h1 className="loading-page__title" tabIndex={-1} ref={focusIfLost}>{boardError.message}</h1></div>
     {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture du tableau…')}</p></main>;
@@ -4128,6 +4130,9 @@ function branchedByOthers(state: SyncState, bodies: readonly OperationBody[]) {
 }
 
 /** Un curseur n’a pas d’historique à lui : annuler et rétablir y visent le tableau. */
+/** Page d’erreur : le lecteur d’écran part de son titre, sauf si la personne est déjà ailleurs. */
+const focusIfLost = (title: HTMLElement | null) => { if (title && document.activeElement === document.body) title.focus({ preventScroll: true }); };
+
 function undoesFromSlider(event: KeyboardEvent) {
   return event.target instanceof HTMLInputElement && event.target.type === 'range' && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/iu.test(event.key);
 }
@@ -5132,6 +5137,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [chosenToolPanel, setToolPanel] = useState<ToolPanelId | null>(null);
   const toolPanelTrigger = useRef<HTMLButtonElement | null>(null);
   const focusToolPanel = useRef(false);
+  /** Bouton « Plus d’outils » d’où s’est ouverte la copie liée. */
+  const syncedCopyOrigin = useRef<HTMLButtonElement | null>(null);
   const [overflowedTools, setOverflowedTools] = useState<string[]>([]);
   const [connectorChoice, setConnectorChoice] = useState<ConnectorChoice>(connectorChoices[2]);
   const [wireframeError, setWireframeError] = useState('');
@@ -14307,7 +14314,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         case 'text': return { ...canvasModule.createCanvasObjectAt(start, 'paragraph'), text: t('Texte{number}', { number }) };
         case 'frame': return { ...canvasModule.createPanelObject('frame', start), text: t('Zone{number}', { number }) };
         case 'shape': return canvasModule.createCanvasObjectAt(start, 'rect');
-        case 'connector': return { id: crypto.randomUUID(), type: 'connector', ...start, w: 162, h: 0, color: creationInk };
+        case 'connector': return { id: crypto.randomUUID(), type: 'connector', ...start, w: 162, h: 0, color: newLineInk };
       }
     });
     try {
@@ -14437,7 +14444,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
   }, [currentAreaScene, enqueue, enqueueAtomic, sync]);
 
-  const inkTools = useDrawingTools(tool, setTool, user.id);
+  const inkTools = useDrawingTools(tool, setTool, user.id, darkPaperInk(background));
   // Terminé, le croquis se présente comme un seul objet, prêt à être déplacé ; un autre outil garde la main.
   const sketch = useSketch(drawing, ids => {
     const drawn = ids.filter(id => getProjectedObject(sync, id));
@@ -19823,7 +19830,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       return canvasPlacement.current?.place({ w: 162, h: 0, refusal: t('Déposez le connecteur à l’intérieur du canevas.'),
-        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: creationInk, ...choice.style }) },
+        create: origin => createFromPanel({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: newLineInk, ...choice.style }) },
       position, commit);
     }
     const { shape, w, h } = choice;
@@ -22576,9 +22583,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ] },
         { label: t('Options'), icon: <SlidersHorizontal size={16}/>, items: [[
           { label: t('Réglages du tableau'), icon: <Settings size={16}/>, opensDialog: true, run: () => openBoardSettings() },
-          { label: t('Gérer les personnes'), icon: <UsersRound size={16}/>, opensDialog: true, run: () => {
+          { label: t('Gérer les personnes'), icon: <UsersRound size={16}/>, opensDialog: !(board.role === 'owner' && initialSnapshot.peoplePage), run: () => {
             // La page entière du propriétaire s’ouvre à côté : le tableau et ce qui s’y écrit restent en place.
-            if (board.role === 'owner' && initialSnapshot.peoplePage) window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener');
+            if (board.role === 'owner' && initialSnapshot.peoplePage) { boardOptionsButton.current?.focus({ preventScroll: true }); window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener'); }
             else setDialog('people');
           } },
         ]] },
@@ -22984,6 +22991,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           openWireframe(trigger);
         } }] : []),
         ...(canInsertSyncedCopy ? [{ id: 'synced', label: t('Copie liée'), hint: t('Un contenu d’un autre tableau, tenu à jour'), icon: <Link2 size={18}/>, opensDialog: true, run: () => {
+          syncedCopyOrigin.current = toolPanelTrigger.current;
           setToolPanel(null);
           setSyncedPrefill(undefined);
           setDialog('synced-copy');
@@ -23792,7 +23800,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }}>{t('Ouvrir la bibliothèque')}</button>}
     </div> : exportProgress ? <div className="toast">
       <span role="status">{notice || `${exportProgress.label}…`}</span>
-      {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
+      {exportProgress.percent !== undefined && <span aria-hidden="true">{percentText(exportProgress.percent)}</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>{t('Annuler l’export')}</button>
     </div> : writtenSketch && notice === sketchHoldsNote && canSwapStickyContent && stickySketchSource(writtenSketch)?.note.stickySketch?.length ? <div className="toast">
       <span role="status">{notice}</span>{' '}
@@ -24142,8 +24150,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return saved;
       }}/>
     </Dialog>}
-    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title={t('Insérer une copie liée')} icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
-      onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
+    {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title={t('Insérer une copie liée')} icon="link" restoreFocus={syncedPrefill ? undefined : syncedCopyOrigin.current ?? boardOptionsButton.current}
+      onClose={() => { syncedCopyOrigin.current = null; setSyncedPrefill(undefined); setDialog(null); }}>
       <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={() => {
         const { made, show } = landing.room(getViewCenter(), 180, 110);
         showSyncedCopy.current = show;

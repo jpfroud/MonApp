@@ -1,5 +1,7 @@
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { t } from './i18n/text.ts';
+import { createTextMeasure } from './text-measure.ts';
+import { lineTokens, paintedText } from './word-breaks.ts';
 
 type Source = { text?: string };
 type Box = { x: number; y: number; w: number; h: number };
@@ -30,7 +32,44 @@ export function boardDocumentPreview(object: Source) {
   return preview;
 }
 
-export function layoutDocumentPreview(object: Source & Box) {
+const fontFamily = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
+const measureContext = createTextMeasure();
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+
+/** Lignes d’un paragraphe dans cette largeur. Un mot plus long que la carte se coupe. */
+function wrap(text: string, room: number, weight: number, size: number): string[] {
+  const context = measureContext();
+  if (context) context.font = `${weight} ${size}px ${fontFamily}`;
+  const fits = (value: string) => (context ? context.measureText(value).width : value.length * size * .56) <= room;
+  const lines: string[] = [];
+  let line = '';
+  for (const token of lineTokens(text)) {
+    if (fits((line + token).trimEnd())) { line += token; continue; }
+    if (line.trim()) lines.push(line.trimEnd());
+    line = '';
+    if (!token.trim()) continue;
+    for (const { segment } of graphemes.segment(token)) {
+      if (line && !fits(line + segment)) { lines.push(line); line = ''; }
+      line += segment;
+    }
+  }
+  if (line.trim()) lines.push(line.trimEnd());
+  return lines.map(paintedText);
+}
+
+type Preview = { clip: Box; lines: TextLine[] };
+/** Mesurer coûte : une seule fois par état de la carte. */
+const layouts = new WeakMap<object, Preview>();
+
+export function layoutDocumentPreview(object: Source & Box): Preview {
+  const known = layouts.get(object);
+  if (known) return known;
+  const layout = layOut(object);
+  layouts.set(object, layout);
+  return layout;
+}
+
+function layOut(object: Source & Box): Preview {
   const margin = Math.min(22, object.w / 8, object.h / 8);
   const x = object.x + margin;
   const clip = { x, y: object.y + margin, w: object.w - margin * 2, h: object.h - margin * 2 };
@@ -43,13 +82,24 @@ export function layoutDocumentPreview(object: Source & Box) {
   lines.push({ x, y, text: t('Document'), weight: 650, size: 11, color: style.type });
   y += 31;
   if (y > bottom) return { clip, lines };
-  lines.push({ x, y, text: preview.title, weight: 700, size: 23, color: style.title });
-  y += 27;
+  for (const text of wrap(preview.title, clip.w, 700, 23).slice(0, 3)) {
+    if (y > bottom) return { clip, lines };
+    lines.push({ x, y, text, weight: 700, size: 23, color: style.title });
+    y += 27;
+  }
   for (const row of preview.rows) {
     if (y > bottom) break;
-    lines.push({ x, y, text: row.text, weight: row.heading ? 700 : 500, size: row.heading ? 15 : 13,
-      color: row.heading ? style.title : style.body });
-    y += row.heading ? 23 : 19;
+    const [weight, size, leading] = row.heading ? [700, 15, 20] : [500, 13, 17];
+    // La suite d’une puce ou d’une case s’aligne sur son texte.
+    const mark = /^[•✓□] {2}/u.exec(row.text)?.[0] ?? '';
+    const indent = mark ? 17 : 0;
+    const words = wrap(row.text.slice(mark.length), clip.w - indent, weight, size);
+    for (const [index, text] of words.entries()) {
+      if (y > bottom) break;
+      if (mark && !index) lines.push({ x, y, text: mark.trim(), weight, size, color: style.body });
+      lines.push({ x: x + indent, y, text, weight, size, color: row.heading ? style.title : style.body });
+      y += index === words.length - 1 ? leading + (row.heading ? 3 : 2) : leading;
+    }
   }
   return { clip, lines };
 }

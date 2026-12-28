@@ -1,3 +1,4 @@
+import { percentText } from '../percent.ts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { personalColorLimit, useAccountColorPalette } from '../AccountColorPalette';
@@ -47,9 +48,9 @@ function OpacitySlider({ value, disabled, change }: { value: number; disabled?: 
   };
   return <label className="color-panel__opacity">
     <span>{t('Opacité')}</span>
-    <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={`${shown} %`}
+    <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={percentText(shown)}
       onChange={event => setDraft(event.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}/>
-    <output>{shown} %</output>
+    <output>{percentText(shown)}</output>
   </label>;
 }
 

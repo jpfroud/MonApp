@@ -10,6 +10,7 @@ import { acceptsVote, cutText, voteText } from '../../server/voting-objects.mjs'
 import { linkedPlaceholder } from '../board-accessibility';
 import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import { darkPaperInk } from '../board-ink';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { heldLeaveNotice } from '../board-panels/follow-state';
 import { boardTagList, tagColorsOf } from '../board-tags';
@@ -270,7 +271,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
   // L’animation peut retirer un outil pendant que son volet est ouvert.
   const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
-  const inkTools = useDrawingTools(shownTool, setTool);
+  const inkTools = useDrawingTools(shownTool, setTool, undefined, darkPaperInk(snapshot.board.background));
   const { drawing } = inkTools;
 
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
