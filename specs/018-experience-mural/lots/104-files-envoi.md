@@ -2,7 +2,7 @@
 
 **But.** Version 1.0.4. Ce qu’une page garde pendant une coupure, une longue file ou après sa fermeture ne passe plus sur un travail plus récent, et ne se perd plus sans un mot. Suite de la garde d’« annuler » du [lot 100](100-version-1-0-3.md).
 
-**État.** Développé en local. Aucun push avant « DÉGEL ».
+**État.** Livré le 28 décembre 2026 sur la branche commune, après « DÉGEL ».
 
 ## Résultat
 
@@ -46,6 +46,8 @@
 - Suite produit entière : 3 966 verts sur 4 031, 58 ignorés, 7 rouges : 5 écarts attendus, `access-matrix` ci-dessus, et `op-list` absent de la table des droits, ajouté puis rejoué vert.
 - Trois moteurs, sept fichiers dont `held-writes`, `visitor-outage`, `grid-note-return` et `board` : verts. Une trentaine d’autres fichiers sous Chromium. Le passage complet reste à la CI.
 - `board` et `table-fields-drafts` comparent l’écriture renvoyée sans le champ `seen`, vérifié à part. `canvas-selection-scale` est inchangé.
+
+- **Après fusion avec la 1.0.3 publiée et les lots 101, 103 et 106** : la garde d’annulation du lot 100 est la seule gardée. Huit parcours sous les trois moteurs, neuf autres sous Chromium, essais serveur du lot, des droits et des pods : verts. `together-storm`, deux pods avec pannes, graines 4104 et 4105, vingt tours : sans défaut. La suite produit entière n’a pas été rejouée depuis la fusion.
 
 ## Relectures
 
