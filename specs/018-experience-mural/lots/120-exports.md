@@ -58,7 +58,7 @@ G60 : sous WebKit, le canevas de l’écran et celui de l’export s’accordaie
 
 ## Contrôles
 
-- Suite produit entière, avant les dernières corrections : 4 116 essais, 4 048 verts, 58 ignorés, 11 rouges dont 5 attendus. Deux venaient du lot, corrigés et rejoués. `pods` et `pod-trials` tournaient pendant d’autres travaux ; `pods` rejoué seul est vert, sauf une fois sur huit ; **`pod-trials` n’est pas rejoué**.
+- Suite produit entière, après les deux relectures : 4 125 essais, 4 061 verts, 58 ignorés, 6 rouges dont 5 attendus. Le sixième, `pods` (« vingt pods entrent ensemble »), compare des cadences pendant que la suite tourne : vert quatre fois sur quatre joué seul. `pod-trials` vert.
 - **Défaut d’avant le lot, à traiter ailleurs** : `long-gestures`, « a source withdrawn meanwhile is not sent », échoue environ une fois sur trente sur `7b15e130` aussi : une personne retirée pendant la lecture d’une copie liée peut encore en recevoir le contenu, ou l’essai se croise. Le lot 110 a trouvé une course dans l’essai ; reste à confirmer que c’est la même.
 - `languages-files:60` échouait déjà sur `7b15e130`.
 - Navigateur : 25 fichiers sous Chromium ; `faithful-files`, `canvas-image-crop`, `board-visio-export` et `presentation-sequence` sous les trois moteurs.
