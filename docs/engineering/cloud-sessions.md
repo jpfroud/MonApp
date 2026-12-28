@@ -7,7 +7,7 @@ Demande du propriétaire (22 décembre 2026) : économiser le quota. Une session
 Elle coordonne et ne développe pas. Un message du propriétaire passe avant tout le reste : corriger la fiche du lot concerné, ou en écrire une nouvelle.
 
 1. Lire le haut de `docs/interne/plan-en-cours.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
-2. Tenir une **session d’intégration** ouverte, titre `Canevif · intégration · …`. Elle s’abonne à la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) (`subscribe_pr_activity`, une seule session à la fois en reçoit les événements), suit la CI, envoie chaque échec au lot concerné et garde la branche saine. La session parente ne s’y abonne pas.
+2. Tenir une **session d’intégration** ouverte, titre `Canevif · intégration · …`. Elle s’abonne à la [PR nº 5](https://github.com/jpfroud/canevif/pull/5) (`subscribe_pr_activity`, une seule session à la fois en reçoit les événements), suit la CI, envoie chaque échec au lot concerné et garde la branche saine. La session parente ne s’y abonne pas.
 3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, `effort` toujours indiqué (voir « Choisir l’effort »), sans `model`. Sept sous-sessions actives au plus (voir « Parallélisme »).
 4. La consigne tient en quelques lignes : le fichier du lot, cette page, l’identifiant de la session parente (`get_session` sans argument) et ce qui a changé depuis. Tout le reste est dans le dépôt.
 5. Terminer son tour. La sous-session rend compte par `send_message`. Une fin normale peut rester muette : prévoir un rappel `send_later` toutes les heures, puis lire `get_session` et le dernier résultat (`list_events`, `kinds: ["result"]`).
@@ -95,7 +95,7 @@ L’effort d’une session se fixe à sa création. Si un lot se révèle plus d
 2. Développer par petites tranches, regarder chaque écran, écrire les tests des comportements modifiés.
 3. Avant de livrer : `pnpm check`, `pnpm build`, `scripts/agent/product-suite.sh`, les parcours navigateur touchés sous les trois moteurs (voir ci-dessous), puis une relecture du diff par l’agent `enterprise-reviewer` si le lot est significatif.
 4. Remplir « Résultat » et « Décisions prises en autonomie » dans le fichier du lot : ce qui est fait, les contrôles réellement passés, les écarts qui restent. Cocher ses tâches dans `tasks.md`.
-5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) existe déjà : ne pas en ouvrir d’autre.
+5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/canevif/pull/5) existe déjà : ne pas en ouvrir d’autre.
 6. Envoyer à la session parente un message de quinze lignes au plus : commit, fait, contrôles, écarts, décisions prises.
 7. Au-delà d’environ 200 000 jetons de contexte, livrer ce qui est prêt, écrire ce qui reste dans le fichier du lot et rendre la main. Une nouvelle sous-session finira.
 
@@ -111,7 +111,7 @@ BROWSERS=all scripts/agent/browser-suite.sh voting board-options:71
 - Sans `BROWSERS`, Chromium seul, pour travailler vite. `BROWSERS="firefox webkit"` joue les deux autres.
 - Firefox et WebKit s’installent au premier appel, en moins d’une minute, aux versions de la CI (`scripts/agent/engines.sh`).
 - Le texte est rendu comme en CI (`scripts/agent/fonts.conf`). Le conteneur possède la police Inter et n’ajuste pas les lettres à la grille : sans ce réglage, des écarts d’un ou deux pixels n’apparaissent qu’en CI.
-- Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1254). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
+- Le Chromium préinstallé n’a pas exactement la version de celui de la CI (révision 1243 au lieu de 1259, depuis Playwright 1.66.0). Firefox et WebKit ont la même. En cas de doute sous Chromium, la CI fait foi.
 - `newCDPSession` n’existe que sous Chromium. L’autorisation `clipboard-write` aussi, et Firefox refuse également `clipboard-read` : un parcours qui s’en sert échoue sous ces moteurs.
 
 **Une seule passe de CI à la fois sur la PR.** Un push pendant une passe attend qu’elle finisse, et un push plus récent prend sa place : un commit intermédiaire peut donc rester sans passe. GitHub ne garantit pas l’ordre de deux push très rapprochés : avant de conclure, vérifier que la passe porte bien sur le dernier commit. Ne pas relancer une ancienne passe : elle peut prendre la place de celle qui attend. Une passe lancée à la main (`workflow_dispatch`), comme celles d’une préversion candidate, n’entre pas dans cette file et n’attend personne. `node scripts/agent/ci-report.mjs [passe] [--causes]` résume une passe, dit si le dernier push en attend une autre, et la compare aux cinq précédentes : échecs nouveaux, répétés, disparus.

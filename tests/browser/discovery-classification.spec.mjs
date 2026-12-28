@@ -74,7 +74,7 @@ test('discovery advises the highest matching published level and keeps reference
       await button(discoveryPanel, 'Ajouter une règle').click();
       await discoveryPanel.getByRole('textbox', { name: 'Nom de la règle', exact: true }).fill(rule.name);
       await discoveryPanel.getByRole('textbox', { name: 'Expression 1', exact: true }).fill(rule.phrase);
-      await discoveryPanel.getByRole('checkbox', { name: 'Notes', exact: true }).check();
+      await discoveryPanel.getByRole('checkbox', { name: 'Post-it', exact: true }).check();
       await expect(mapping).toHaveValue('');
       await mapping.selectOption(rule.level.id);
     }

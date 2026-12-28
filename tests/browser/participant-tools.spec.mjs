@@ -72,11 +72,11 @@ test('a tool withdrawn or a lost network never closes the window where someone i
     await hide('sticky');
     await expect(batch.getByText(retired, { exact: true })).toBeVisible();
     await expect(ideas).toHaveValue('Accueil\nRepas');
-    await expect(button(batch, 'Créer les notes')).toBeDisabled();
+    await expect(button(batch, 'Créer les post-it')).toBeDisabled();
     expect(await read('sticky')).toHaveLength(0);
     await hide();
     await expect(batch.getByText(retired, { exact: true })).toHaveCount(0);
-    await button(batch, 'Créer les notes').click();
+    await button(batch, 'Créer les post-it').click();
     await expect(batch).toHaveCount(0);
     await expect.poll(async () => (await read('sticky')).map(({ text }) => text).sort()).toEqual(['Accueil', 'Repas']);
 

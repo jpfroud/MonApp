@@ -17,7 +17,7 @@ export function planNoteThemeClusters(notes, options, obstacles) {
   const partition = groups.map(({ title, noteIds }, ordinal) => ({ title, ordinal, members: noteIds.map(id => byId.get(id)) }));
   const layouts = placeClusterFrames(partition, ({ ordinal }) => {
     const id = aiObjectId(createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex'));
-    if (ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
+    if (ids.has(id)) throw invalid('La zone et les post-it doivent avoir des identifiants distincts.');
     return id;
   }, ({ title }) => title, obstacles);
   return {

@@ -629,6 +629,9 @@ test('without authors, writing carried into a round never keeps the place that n
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['mais secret']);
     expect(far((await notes())[0], { x: known.x + known.w + 16, y: known.y })).toBe(true);
+    // Ni le papier du post-it d’où il vient.
+    // Sans style, c’est le post-it ordinaire.
+    expect((await notes())[0].style?.color ?? '#fff1a5').toBe('#fff1a5');
   });
 });
 
@@ -812,7 +815,7 @@ test('notes refused after a series, a removal or an undo are kept once, or not a
     await dialog.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Première\nSeconde');
     live.hold();
     await startRound(owner.page);
-    await button(dialog, 'Créer les notes').click();
+    await button(dialog, 'Créer les post-it').click();
     await live.waitFor('sticky_private_workshop');
     live.flush();
     await expect(dialog).toHaveCount(0);
@@ -1115,5 +1118,32 @@ test('a text refused by a round comes back to its author even if its note is del
     receipts.up();
     await expect(page.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Déjà là, écrit sans le savoir', { timeout: 20_000 });
     for (const text of await owner.received()) expect(text).not.toContain('sans le savoir');
+  });
+});
+
+test('la manche se termine au milieu d’une phrase : toute la phrase revient à son auteur, et rien ne part sur le tableau', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    await startRound(owner.page);
+    await privateModeRead(member.page);
+    await member.page.keyboard.press('n');
+    await member.page.mouse.click(700, 560);
+    await member.page.keyboard.type('Je pense');
+    const before = (await read(owner)).objects.length;
+    const phrase = ' que notre titre reste trop long';
+    await button(owner.page, 'Tout révéler').click();
+    const dialog = owner.page.getByRole('dialog', { name: 'Tout révéler ?' });
+    await expect(dialog).toBeVisible();
+    await Promise.all([member.page.keyboard.type(phrase.repeat(3), { delay: 45 }), button(dialog, 'Révéler').click()]);
+    const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
+    await expect(ended).toBeVisible();
+    // La pause qui clôt la phrase.
+    await member.page.waitForTimeout(2000);
+    const { objects } = await read(owner);
+    // Rien de plus que la note révélée, telle qu’elle était enregistrée.
+    expect(objects.length).toBeLessThanOrEqual(before + 1);
+    if (browser.browserType().name() === 'chromium') await member.page.context().grantPermissions(['clipboard-write']);
+    await button(ended, 'Copier le texte').click();
+    await expect.poll(() => pastedText(member.page)).toBe('Je pense' + phrase.repeat(3));
   });
 });

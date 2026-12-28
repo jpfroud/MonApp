@@ -106,7 +106,7 @@ test('a facilitator publishes a closed rating as a grid and as notes for board r
       ['Note', 'Réponses'], ['1', '0'], ['2', '0'], ['3', '1'], ['4', '0'], ['5', '1'],
     ]);
 
-    const notes = await publish(ownerPanel, path, 'Ajouter les résultats en notes', 'notes', { ...before, revision: table.revision });
+    const notes = await publish(ownerPanel, path, 'Ajouter les résultats en post-it', 'notes', { ...before, revision: table.revision });
     expect(notes.objectIds).toHaveLength(6);
     const notesSnapshot = await readBoard(reader, boardPath);
     expect(notesSnapshot.revision).toBe(notes.revision);

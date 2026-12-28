@@ -9,8 +9,8 @@ export function visitorCommentQuery(params, { resolveGeneration = false } = {}) 
   const cursor = params.get('cursor');
   if (cursor !== null && !/^[a-zA-Z0-9._-]{1,512}$/u.test(cursor)) throw invalid('Repère de lecture invalide.');
   if (rawGeneration === null && resolveGeneration && cursor === null) return { objectId };
-  if (rawGeneration === null || !/^(?:0|-?[1-9]\d*)$/u.test(rawGeneration)) throw invalid('Version de la note invalide.');
+  if (rawGeneration === null || !/^(?:0|-?[1-9]\d*)$/u.test(rawGeneration)) throw invalid('Version du post-it invalide.');
   const createdRevision = Number(rawGeneration);
-  if (!Number.isSafeInteger(createdRevision)) throw invalid('Version de la note invalide.');
+  if (!Number.isSafeInteger(createdRevision)) throw invalid('Version du post-it invalide.');
   return { objectId, createdRevision, ...(cursor !== null && { cursor }) };
 }

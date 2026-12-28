@@ -85,8 +85,8 @@ function OpenFirst() {
   return <span ref={mark} hidden/>;
 }
 
-/** `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. */
-export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+/** `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. `byButton` : seul un bouton la ferme, car son contenu serait perdu. */
+export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, byButton = false, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; byButton?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   // Une fenêtre peut s’ouvrir au-dessus d’une autre : chacune garde son titre.
   const titleId = useId();
@@ -104,7 +104,10 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
       });
     };
   }, [initialFocus, restoreFocus]);
-  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && !guarded && event.target === event.currentTarget) onClose(); }}>
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (dismissible && !byButton) onClose(); }}
+    onKeyDown={byButton ? event => { if (event.key === 'Escape') event.preventDefault(); } : undefined}
+    onClose={byButton ? event => { if (event.target === event.currentTarget && event.currentTarget.isConnected && !event.currentTarget.open) event.currentTarget.showModal(); } : undefined}
+    onClick={event => { if (dismissible && !guarded && !byButton && event.target === event.currentTarget) onClose(); }}>
     <OpenFirst/>
     <div className="dialog-content">
       <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id={titleId}>{title}</h2></div><IconButton icon="close" label={t('Fermer')} disabled={!dismissible} onClick={onClose}/></div>

@@ -11,7 +11,7 @@ const tagPattern = /^"[a-f0-9]{64}"$/u;
 const tokenPattern = new RegExp(`^Bearer (${eitherName}_note_(?:manage_)?[a-zA-Z0-9_-]{43})$`, 'iu');
 const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const digest = value => createHash('sha256').update(value).digest('hex');
-const unavailable = () => new RequestError(401, 'note_grant_invalid', 'Jeton de création de notes indisponible.');
+const unavailable = () => new RequestError(401, 'note_grant_invalid', 'Jeton de création de post-it indisponible.');
 
 export const boardNoteGrantSchema = `
   CREATE TABLE IF NOT EXISTS board_note_grants (
@@ -67,7 +67,7 @@ export function boardNoteGrantInput(value) {
   const input = requireRecord(value);
   const manages = Object.hasOwn(input, 'scope');
   if (Object.keys(input).length !== (manages ? 3 : 2) || input.lifetime !== '1h' || (manages && input.scope !== managedScope)) {
-    throw invalid('Choisissez une portée de notes et une durée d’une heure.');
+    throw invalid('Choisissez une portée de post-it et une durée d’une heure.');
   }
   return { label: nameText(input.label, 'Le nom du jeton', 80), manages };
 }
@@ -87,7 +87,7 @@ function noteRequestId(request) {
 
 function noteText(text) {
   if (typeof text !== 'string' || text.length > 2000 || !text.trim() || !text.isWellFormed()) {
-    throw invalid('La note doit contenir entre 1 et 2 000 caractères.');
+    throw invalid('Le post-it doit contenir entre 1 et 2 000 caractères.');
   }
   return text;
 }
@@ -96,7 +96,7 @@ export function delegatedNoteInput(request, value) {
   const requestId = noteRequestId(request);
   const input = requireRecord(value);
   if (Object.keys(input).length !== 3 || !['text', 'x', 'y'].every(key => Object.hasOwn(input, key))) {
-    throw invalid('Indiquez le texte et les coordonnées x et y de la note.');
+    throw invalid('Indiquez le texte et les coordonnées x et y du post-it.');
   }
   return { requestId, text: noteText(input.text), x: coordinate(input.x), y: coordinate(input.y) };
 }
@@ -104,14 +104,14 @@ export function delegatedNoteInput(request, value) {
 export function delegatedNoteChange(request, value) {
   const requestId = noteRequestId(request);
   const matches = request.headersDistinct['if-match'];
-  if (!matches) throw new RequestError(428, 'note_precondition_required', 'Indiquez la version de la note dans If-Match.');
-  if (matches.length !== 1 || !tagPattern.test(matches[0])) throw invalid('Version de note invalide.');
+  if (!matches) throw new RequestError(428, 'note_precondition_required', 'Indiquez la version du post-it dans If-Match.');
+  if (matches.length !== 1 || !tagPattern.test(matches[0])) throw invalid('Version de post-it invalide.');
   const input = requireRecord(value);
   if (request.method === 'DELETE') {
-    if (Object.keys(input).length) throw invalid('La suppression de note ne prend pas de corps.');
+    if (Object.keys(input).length) throw invalid('La suppression de post-it ne prend pas de corps.');
     return { requestId, expected: matches[0], kind: 'delete' };
   }
-  if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'text')) throw invalid('Indiquez le nouveau texte de la note.');
+  if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'text')) throw invalid('Indiquez le nouveau texte du post-it.');
   return { requestId, expected: matches[0], kind: 'update', text: noteText(input.text) };
 }
 
@@ -161,7 +161,7 @@ export function createBoardNoteGrants(db, {
     const board = access(boardId, grant.owner_id);
     if (!board || board.organization_id || board.role !== 'owner' || board.owner_id !== grant.owner_id) throw unavailable();
     if (manages && !management.get(grant.id)) {
-      throw new RequestError(403, 'note_grant_scope', 'La portée de ce jeton autorise la création de notes.');
+      throw new RequestError(403, 'note_grant_scope', 'La portée de ce jeton autorise la création de post-it.');
     }
     return { board, grant };
   }
@@ -176,15 +176,15 @@ export function createBoardNoteGrants(db, {
     const creation = createdObject.get(grantId, objectId);
     const row = creation && readObject(boardId, objectId);
     const object = row && !row.deleted && row.created_revision === creation.revision ? JSON.parse(row.payload) : null;
-    if (object?.type !== 'sticky') throw new RequestError(404, 'note_not_found', 'Note introuvable.');
+    if (object?.type !== 'sticky') throw new RequestError(404, 'note_not_found', 'Post-it introuvable.');
     return { row, object, etag: versionTag(row) };
   }
 
-  const changedRequest = () => new RequestError(409, 'note_grant_request_changed', 'Cette clé désigne une autre demande de note.');
+  const changedRequest = () => new RequestError(409, 'note_grant_request_changed', 'Cette clé désigne une autre demande de post-it.');
 
   function requirePersonalOwner(boardId, userId, principal) {
     const board = requireBoard(boardId, userId, role => role === 'owner', principal);
-    if (board.organization_id) throw new RequestError(403, 'note_grant_organization', 'Les jetons de notes sont réservés aux tableaux personnels.');
+    if (board.organization_id) throw new RequestError(403, 'note_grant_organization', 'Les jetons de post-it sont réservés aux tableaux personnels.');
     return board;
   }
 
@@ -237,7 +237,7 @@ export function createBoardNoteGrants(db, {
         }
         requirePublication(boardId);
         if (receiptCount.get(grant.id).total >= maxNotesPerGrant) {
-          throw new RequestError(409, 'note_grant_note_limit', 'Ce jeton a atteint sa limite de 200 notes.');
+          throw new RequestError(409, 'note_grant_note_limit', 'Ce jeton a atteint sa limite de 200 post-it.');
         }
         const object = boardObjectInput({ id: randomUUID(), type: 'sticky', text, x, y, w: 160, h: 160, fill: '#ffe28a' });
         const commits = publishNote(board, grant.owner_id, object);
@@ -265,7 +265,7 @@ export function createBoardNoteGrants(db, {
           return { ...JSON.parse(previous.result), commits: [] };
         }
         const { row, object, etag } = requireCreatedNote(boardId, objectId, grant.id);
-        if (expected !== etag) throw new RequestError(412, 'note_version_changed', 'La note a changé depuis sa lecture.');
+        if (expected !== etag) throw new RequestError(412, 'note_version_changed', 'Le post-it a changé depuis sa lecture.');
         requirePublication(boardId);
         if (changeCount.get(grant.id).total >= maxChangesPerGrant) {
           throw new RequestError(409, 'note_grant_change_limit', 'Ce jeton a atteint sa limite de 400 modifications.');

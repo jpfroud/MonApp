@@ -8,6 +8,13 @@ import { plural, t } from '../i18n/text.ts';
 export default function HeldImages({ objects, waiting, place, drop }: { objects: readonly BoardObject[]; waiting: boolean; place?: () => void; drop: () => void }) {
   const kind = heldKind(objects);
   const count = objects.length;
+  if (kind === 'drawing') return <div className="board-attention held-images">
+    <Icon name="edit" size={16}/>
+    <span role="status">{waiting ? plural(count, 'Votre dessin n’a pas été confirmé. Il attend la fin du mode privé.', 'Vos {count} dessins n’ont pas été confirmés. Ils attendent la fin du mode privé.', { count })
+      : plural(count, 'Votre dessin n’a pas été confirmé. Regardez le tableau avant de le reposer. Reposé, il portera votre nom.', 'Vos {count} dessins n’ont pas été confirmés. Regardez le tableau avant de les reposer. Reposés, ils porteront votre nom.', { count })}</span>
+    {place && <button type="button" className="button button-primary" onClick={place}>{plural(count, 'Poser mon dessin', 'Poser mes dessins')}</button>}
+    <button type="button" className="button button-secondary" onClick={drop}>{t('Abandonner')}</button>
+  </div>;
   return <div className="board-attention held-images">
     <Icon name={kind === 'table' ? 'panel' : 'image'} size={16}/>
     <span role="status">{waiting

@@ -9,7 +9,7 @@ RUN ["node", "-e", "if (process.env.TARGETPLATFORM !== 'linux/amd64' || process.
 WORKDIR /opt/canevif
 
 FROM base AS toolchain
-RUN npm install --global pnpm@11.25.0 --ignore-scripts --no-audit --no-fund
+RUN npm install --global pnpm@11.29.1 --ignore-scripts --no-audit --no-fund
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 FROM toolchain AS build
@@ -41,7 +41,7 @@ FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f
 FROM ${CANEVIF_RUNTIME_IMAGE} AS production
 WORKDIR /opt/canevif
 LABEL org.opencontainers.image.title="Canevif" \
-    org.opencontainers.image.source="https://github.com/jpfroud/MonApp" \
+    org.opencontainers.image.source="https://github.com/jpfroud/canevif" \
     org.opencontainers.image.licenses="Unlicense"
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

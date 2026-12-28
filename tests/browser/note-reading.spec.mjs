@@ -40,7 +40,7 @@ test('une taille va jusqu’à 256 ; un texte trop long s’estompe et « Taille
   expect(await darkest(page, ...at(-180, bottom - 7), 120, 5)).toBeGreaterThan(150);
 
   await page.mouse.click(...at(-120, 0));
-  const size = page.getByRole('spinbutton', { name: 'Taille du texte de la note' });
+  const size = page.getByRole('spinbutton', { name: 'Taille du texte du post-it' });
   await size.fill('256');
   await size.press('Enter');
   await expect.poll(async () => (await object(words)).fontSize).toBe(256);
@@ -66,7 +66,7 @@ test('la barre d’un post-it zoome sur lui et montre son dernier éditeur, que 
   await registerByApi(page, 'Camille');
   const { object, at } = await board(page, [item('sticky', 'Idée', -80)]);
   await page.mouse.click(...at(0, 0));
-  await page.getByRole('spinbutton', { name: 'Taille du texte de la note' }).fill('30');
+  await page.getByRole('spinbutton', { name: 'Taille du texte du post-it' }).fill('30');
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await object('Idée')).fontSize).toBe(30);
 

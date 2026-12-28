@@ -35,7 +35,7 @@ const receiptSchema = table => `
 `;
 export const noteClusterSchema = [...new Set(Object.values(receiptModes).map(({ table }) => table))].map(receiptSchema).join('');
 
-export const noteClusterChanged = () => new RequestError(409, 'note_cluster_changed', 'Les notes ou leur zone ont changé. Vérifiez de nouveau la sélection.');
+export const noteClusterChanged = () => new RequestError(409, 'note_cluster_changed', 'Les post-it ou leur zone ont changé. Vérifiez de nouveau la sélection.');
 const requestChanged = () => new RequestError(409, 'note_cluster_request_changed', 'Cette tentative désigne un autre regroupement.');
 
 export function noteClusterLayoutDigest(anchors) {
@@ -83,7 +83,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
   const addToOutline = parentArea && body.addToOutline === true;
   if (addToOutline) keys.push('addToOutline');
   if (Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key))) {
-    throw invalid('Paramètres de regroupement de notes invalides.');
+    throw invalid('Paramètres de regroupement de post-it invalides.');
   }
   const draftScope = identifier(body.draftScope);
   const requestId = identifier(body.requestId);
@@ -94,7 +94,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
     return { draftScope, requestId, previousRequestId, direction: body.direction };
   }
   if (!Array.isArray(body.noteIds) || body.noteIds.length < 2 || body.noteIds.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   const noteIds = Array.from(body.noteIds, identifier);
   if (new Set(noteIds).size !== noteIds.length || noteIds.includes(requestId)) throw invalid('Les identifiants de la sélection doivent être distincts.');
@@ -115,7 +115,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
 
 /** Le tri que la personne vient d’accepter : chaque note dans un groupe et un seul, sous un titre qu’elle a pu corriger. */
 function themeGroupsInput(value, noteIds) {
-  const wrong = () => invalid('Chaque note doit figurer dans un groupe, et un seul.');
+  const wrong = () => invalid('Chaque post-it doit figurer dans un groupe, et un seul.');
   if (!Array.isArray(value) || value.length < 1 || value.length > 13) throw wrong();
   const left = new Set(noteIds);
   const groups = value.map(candidate => {

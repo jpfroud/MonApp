@@ -13,7 +13,7 @@ function watchInput(input, bytes) {
   if (bytes > watchMessageLimit || typeof input.watchId !== 'string' || !watchIdPattern.test(input.watchId)
     || Object.keys(input).length !== (watching ? 4 : 2)) throw invalid('Abonnement aux commentaires invalide.');
   if (!watching) return null;
-  if (!Number.isSafeInteger(input.createdRevision)) throw invalid('Génération de note invalide.');
+  if (!Number.isSafeInteger(input.createdRevision)) throw invalid('Génération de post-it invalide.');
   return { objectId: identifier(input.objectId), createdRevision: input.createdRevision };
 }
 

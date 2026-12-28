@@ -242,7 +242,7 @@ test('the comment tool of a guest opens the comments of the sticky note chosen n
     await expect(button(guest, 'Commentaire (C)')).not.toHaveAttribute('aria-pressed', 'true');
     await button(guest, 'Commentaire (C)').click();
     await stage.click(-330, 330);
-    await expect(guest.getByRole('dialog', { name: 'Commentaires de la note' })).toBeVisible();
+    await expect(guest.getByRole('dialog', { name: 'Commentaires du post-it' })).toBeVisible();
   }, { noteComments: true });
 });
 

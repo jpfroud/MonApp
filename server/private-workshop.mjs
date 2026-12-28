@@ -80,13 +80,13 @@ export function privateWorkshopAction(input) {
     case 'save-note': {
       const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
       const object = input.object === undefined ? undefined : privateObjectInput(input.object);
-      if (style && object) throw invalid('Une note privée est un post-it ou un objet.');
+      if (style && object) throw invalid('Un contenu privé est un post-it ou un objet.');
       // Le texte d’un tableau fait partie de son contenu, rangé à part.
       const text = isHeldType(object?.type) ? '' : typeof input.text === 'string' ? privateNoteText(input.text) : input.text;
       return {
         action, roundId: identifier(input.roundId), noteId: identifier(input.noteId),
         // Un post-it posé sur le canevas peut attendre son texte ; l’ancien formulaire, sans style, exige toujours le sien.
-        text: (style || object) && typeof text === 'string' && text.length <= noteTextLimit ? text : requiredText(text, 'La note privée', noteTextLimit),
+        text: (style || object) && typeof text === 'string' && text.length <= noteTextLimit ? text : requiredText(text, 'Le post-it privé', noteTextLimit),
         x: coordinate(input.x), y: coordinate(input.y), ...(style && { style }), ...(object && { object }),
       };
     }
@@ -200,7 +200,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
   function saveNote(board, round, userId, input) {
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
-      if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Cette note privée a déjà été traitée.');
+      if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Ce post-it privé a déjà été traité.');
       const saved = unpackPrivateObject(previous.text);
       // Une page plus ancienne prend un objet pour un post-it : elle en change le texte et la place, pas la nature.
       const next = saved.object ? { object: input.object ?? saved.object } : input.object ? input : { style: input.style ?? saved.style };
@@ -231,8 +231,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
 
   function deleteNote(round, userId, noteId) {
     const existing = statement.note.get(round.id, userId, noteId);
-    if (!existing) throw new RequestError(404, 'private_note_not_found', 'Note privée introuvable.');
-    if (existing.status === 'published') throw new RequestError(409, 'private_note_closed', 'Cette note est déjà sur le tableau.');
+    if (!existing) throw new RequestError(404, 'private_note_not_found', 'Post-it privé introuvable.');
+    if (existing.status === 'published') throw new RequestError(409, 'private_note_closed', 'Ce post-it est déjà sur le tableau.');
     statement.deleteNote.run(existing.ordinal);
   }
 
@@ -360,7 +360,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         const note = permissions(board, round, userId).canSubmit && statement.note.get(round.id, userId, noteId);
         const content = note?.status === 'pending' && unpackPrivateObject(note.text).object?.content;
         const object = content && held.read(round, userId, noteId);
-        if (!object) throw new RequestError(404, 'private_note_not_found', 'Note privée introuvable.');
+        if (!object) throw new RequestError(404, 'private_note_not_found', 'Post-it privé introuvable.');
         return { content, object };
       }, 'DEFERRED');
     },

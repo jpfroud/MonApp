@@ -21,7 +21,7 @@ jobs:
           node-version: '24'
       - name: Install locked dependencies for the smoke test
         run: |
-          npm install --global pnpm@11.25.0 --ignore-scripts --no-audit --no-fund
+          npm install --global pnpm@11.29.1 --ignore-scripts --no-audit --no-fund
           pnpm install --prod --frozen-lockfile --ignore-scripts
       - name: Validate Compose configuration
         run: docker compose config --quiet

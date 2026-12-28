@@ -66,3 +66,58 @@ test('Kanban edits a shared card with keyboard and drag, preserves undo and open
     await expect(todo.getByRole('button', { name: 'Carte', exact: true })).toBeVisible();
   } finally { await context.close(); }
 });
+
+test('une échéance tapée chiffre par chiffre ne part qu’entière, et se vide si on le demande', async ({ page, browserName }) => {
+  await register(page, 'Marine Dates');
+  const object = { id: randomUUID(), type: 'card', text: 'Rendre le dossier', x: 20, y: 40, w: 220, h: 120, cardDueDate: '2026-12-31' };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Dates', objects: [object] } })).json();
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const { op } = JSON.parse(String(payload));
+    if (op?.patch && 'cardDueDate' in op.patch) sent.push(op.patch.cardDueDate);
+  }));
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  await showBoardOptionsGroup(page, 'Vues et présentation');
+  await page.getByRole('button', { name: 'Vue Kanban', exact: true }).click();
+  const due = page.getByLabel(`Échéance de ${object.text}`, { exact: true });
+  const stored = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0].cardDueDate ?? null;
+  // Le champ a trois parties ; l’année est la dernière en français, dans les trois moteurs.
+  const year = async () => {
+    await due.focus();
+    if (browserName === 'webkit') return due.evaluate(field => field.type);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+  };
+  if (browserName === 'webkit') {
+    // Ce WebKit n’offre pas de parties au clavier : ses changements successifs sont rejoués, après une vraie touche.
+    await due.focus();
+    await page.keyboard.press('2');
+    for (const value of ['0002-12-31', '0020-12-31', '0202-12-31', '2027-12-31']) await due.evaluate((field, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+  } else {
+    await year();
+    for (const digit of '2027') { await page.keyboard.press(digit); await page.waitForTimeout(80); }
+  }
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  await due.blur();
+  await expect.poll(stored).toBe('2027-12-31');
+  expect(sent).toEqual(['2027-12-31']);
+  await expect(due).toHaveValue('2027-12-31');
+  // Une année à moitié tapée n’efface rien.
+  if (browserName !== 'webkit') {
+    await year();
+    await page.keyboard.press('1');
+    await due.blur();
+    await page.waitForTimeout(300);
+    await expect(due).toHaveValue('2027-12-31');
+    expect(sent).toHaveLength(1);
+  }
+  // Vidé ou choisi sans le clavier, comme depuis le calendrier, le changement part aussitôt.
+  await due.fill('');
+  await expect.poll(stored).toBe(null);
+});

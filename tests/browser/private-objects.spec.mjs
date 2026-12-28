@@ -291,6 +291,36 @@ for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
   });
 }
 
+for (const [how, moment] of [['paste', 'finit'], ['choose', 'finit'], ['csv', 'finit'], ['paste', 'commence']]) {
+  test(`un ajout en préparation quand la manche ${moment} reste à son auteur : ${how}`, async ({ browser, baseURL }) => {
+    test.setTimeout(75_000);
+    const { host, member, read, received, close } = await twoPeople(browser, baseURL);
+    try {
+      if (moment === 'finit') { await startRound(host); await expect(bar(member)).toBeVisible(); }
+      await member.evaluate(() => {
+        const decode = HTMLImageElement.prototype.decode;
+        const gate = new Promise(resolve => { window.__release = resolve; });
+        const read = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = async function () { if (this.name.endsWith('.csv')) { window.__held = true; await gate; } return read.call(this); };
+        HTMLImageElement.prototype.decode = async function () { if (this.src.startsWith('blob:')) { window.__held = true; await gate; } return decode.call(this); };
+      });
+      if (how === 'paste') await bring(member, 'paste', ['lente-reservee.png']);
+      else if (how === 'csv') await member.getByTestId('board-csv-file').setInputFiles({ name: 'lent.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom,Avis\nLigne réservée,Non\n') });
+      else await member.locator('input[type=file][accept*="image/"][multiple]').last().setInputFiles({ name: 'lente-reservee.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+      await expect.poll(() => member.evaluate(() => window.__held)).toBe(true);
+      if (moment === 'finit') { await revealAll(host); await expect(bar(member)).toHaveCount(0); }
+      else { await startRound(host); await expect(bar(member)).toBeVisible(); }
+      received.length = 0;
+      await member.evaluate(() => window.__release());
+      if (moment === 'commence') await expect(privateImage(member)).toHaveCount(1);
+      else await expect(button(member, how === 'csv' ? 'Poser mon tableau' : 'Poser mon image')).toBeVisible();
+      await member.waitForTimeout(1_000);
+      expect((await read(host)).objects).toEqual([]);
+      expect(received.join('\n')).not.toMatch(/data:image\/|Ligne réservée/u);
+    } finally { await close(); }
+  });
+}
+
 test('an image still loading after a reload is neither removed nor lost', async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
@@ -531,7 +561,7 @@ test('a removed image whose content the server lost blocks nothing once restored
     await expect(bar(member)).toBeVisible();
     await bring(member, 'paste', ['colle.png']);
     await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
-    await member.route('**/private-workshop/*', route => route.fulfill({ status: 404, json: { code: 'private_note_not_found', error: 'Note privée introuvable.' } }));
+    await member.route('**/private-workshop/*', route => route.fulfill({ status: 404, json: { code: 'private_note_not_found', error: 'Post-it privé introuvable.' } }));
     const lost = member.waitForResponse(response => response.status() === 404 && response.url().includes('/private-workshop/'));
     await member.reload();
     await lost;

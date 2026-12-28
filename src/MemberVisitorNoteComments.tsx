@@ -6,7 +6,7 @@ import { locale, t } from './i18n/text.ts';
 import { readName } from './visitor/visitor-names.ts';
 
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-const unavailable = t('Le fil de cette note n’est plus disponible.');
+const unavailable = t('Le fil de ce post-it n’est plus disponible.');
 
 export default function MemberVisitorNoteComments({ boardId, accountId, objectId, connection }: {
   boardId: string; accountId: string; objectId: string; connection: WebSocket | null;

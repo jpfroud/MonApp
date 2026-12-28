@@ -11,7 +11,7 @@ import { accords, trivy as pinned } from './accord.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const trivy = process.env.TRIVY_IMAGE || pinned;
-const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/MonApp';
+const repository = process.env.GITHUB_REPOSITORY || 'jpfroud/canevif';
 const site = `https://github.com/${repository}`;
 
 const stop = message => { console.error(`::error::${message}`); process.exit(1); };

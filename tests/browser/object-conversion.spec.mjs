@@ -23,7 +23,7 @@ async function convertTo(page, name, input) {
 const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
 
 async function expectTypes(page, names) {
-  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'la note');
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it carré') ? 'le texte' : 'le post-it');
   await openTypes(page, 'keyboard');
   for (const name of ['Post-it carré', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);
@@ -76,7 +76,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
     await memberView.canvas.click({ position: memberView.point });
     const toolbar = member.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await convertTo(member, 'Post-it carré');
-    await expect(button(toolbar, 'Déplacer la note')).toBeVisible();
+    await expect(button(toolbar, 'Déplacer le post-it')).toBeVisible();
     const sticky = { ...before.objects[0], type: 'sticky', textColor: object.color, fill: '#fff1a5', ...squareNote };
     await expect.poll(async () => (await scene()).objects).toEqual([sticky]);
     expect((await scene()).revision).toBe(before.revision + 1);
@@ -190,7 +190,7 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
-    await shownAs(page, target === 'sticky' ? 'la note' : 'le texte');
+    await shownAs(page, target === 'sticky' ? 'le post-it' : 'le texte');
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await shownAs(page, 'la forme');

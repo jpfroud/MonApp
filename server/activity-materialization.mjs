@@ -150,7 +150,7 @@ function position(items, columns, requestedX, requestedY) {
 
 export function materializeActivity(activity, { format, x, y, requestId }) {
   if (activity?.active || !activity?.results) throw new RequestError(409, 'activity_open', 'Clôturez l’activité avant d’insérer ses résultats.');
-  if (format !== 'table' && format !== 'notes') throw invalid('Choisissez une insertion en grille ou en notes.');
+  if (format !== 'table' && format !== 'notes') throw invalid('Choisissez une insertion en grille ou en post-it.');
   if (typeof requestId !== 'string' || !requestIdPattern.test(requestId)) throw invalid('Identifiant d’insertion invalide.');
   if (activity.kind !== 'matrix' && !Object.hasOwn(resultHeaders, activity.kind)) throw invalid('Type d’activité inconnu.');
   if (activity.results.entries.length > entryLimit) throw tooLarge();

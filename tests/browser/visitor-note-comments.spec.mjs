@@ -131,11 +131,11 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     }
 
     const canvas = guest.getByTestId('board-canvas');
-    const thread = guest.getByRole('dialog', { name: 'Commentaires de la note', exact: true });
+    const thread = guest.getByRole('dialog', { name: 'Commentaires du post-it', exact: true });
     const composer = thread.getByRole('textbox', { name: 'Votre commentaire', exact: true });
     const saved = 'Commentaire confirmé avant la reconnexion.';
     const draft = 'Brouillon à conserver si la note est verrouillée.';
-    await (await openNoteMenu(guest)).getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await (await openNoteMenu(guest)).getByRole('menuitem', { name: 'Commenter le post-it', exact: true }).click();
     await expect(composer).toBeFocused();
     await expect(thread.getByText('Aucun commentaire.', { exact: true })).toBeVisible();
     await composer.fill(saved);
@@ -146,7 +146,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(thread).toHaveCount(0);
     await expectBoardFocused(guest);
     await canvas.press('Shift+F10');
-    await guest.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await guest.getByRole('menu').getByRole('menuitem', { name: 'Commenter le post-it', exact: true }).click();
     await expect(thread.getByText(saved, { exact: true })).toBeVisible();
     await composer.fill(draft);
 
@@ -189,7 +189,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(guest.getByRole('textbox', { name: 'Commentaire non publié', exact: true })).toHaveValue(draft);
     heldRead.release();
     await canvas.press('Shift+F10');
-    await expect(guest.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toHaveCount(0);
+    await expect(guest.getByRole('menuitem', { name: 'Commenter le post-it', exact: true })).toHaveCount(0);
     await expect(guest.getByText(saved, { exact: true })).toHaveCount(0);
     const stalePaints = await guest.evaluate(() => {
       const { trace, observer } = window.noteCommentObservation;
@@ -362,8 +362,8 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
 
     async function openThread(page, member = false, horizontal = note.x) {
       const menu = await openNoteMenu(page, horizontal);
-      await chooseContextCommand(menu, member ? 'Commentaires des invités' : 'Commenter la note');
-      const thread = page.getByRole('dialog', { name: member ? 'Commentaires des invités' : 'Commentaires de la note', exact: true });
+      await chooseContextCommand(menu, member ? 'Commentaires des invités' : 'Commenter le post-it');
+      const thread = page.getByRole('dialog', { name: member ? 'Commentaires des invités' : 'Commentaires du post-it', exact: true });
       await expect(thread).toBeVisible();
       return thread;
     }
@@ -417,7 +417,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await button(writerThread, 'Fermer les commentaires').click();
     await expectBoardFocused(writer);
     await writer.getByTestId('board-canvas').press('Shift+F10');
-    await writer.getByRole('menu').getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await writer.getByRole('menu').getByRole('menuitem', { name: 'Commenter le post-it', exact: true }).click();
     await expect(writerThread.getByText(text, { exact: true })).toBeVisible();
 
     recordBurstPages = true;

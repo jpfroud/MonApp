@@ -190,7 +190,7 @@ test('a member’s lock stops the gesture in progress and closes the object to g
     const theirs = await canvasStage(owner);
     await theirs.click(0, 0);
     await stage.grab([0, 0], [150, 200]);
-    await button(owner, 'Verrouiller la note').click();
+    await button(owner, 'Verrouiller le post-it').click();
     await expect.poll(async () => (await object(note.id)).locked).toBe(true);
     await guest.mouse.up();
     await expect.poll(async () => { const { x, y } = await object(note.id); return { x, y }; }).toEqual({ x: -80, y: -80 });

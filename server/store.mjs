@@ -247,7 +247,7 @@ terminalOperationErrors.add('stroke_cut_changed');
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
 const imageAltChanged = () => new RequestError(409, 'image_alt_changed', 'Le texte alternatif de l’image a changé. Relisez-le avant de réessayer.');
-const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes de la note ont changé. Vérifiez la liste avant de réessayer.');
+const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes du post-it ont changé. Vérifiez la liste avant de réessayer.');
 const cardDatesChanged = () => new RequestError(409, 'card_dates_changed', 'Les dates de la carte ont changé. Vérifiez le début et l’échéance avant de réessayer.');
 const cardDetailsChanged = () => new RequestError(409, 'card_details_changed', 'Les champs de la carte ont changé. Relisez leurs valeurs avant de réessayer.');
 const connectorDropOutsideCanvas = () => new RequestError(409, 'connector_drop_out_of_bounds', 'L’objet relié doit tenir en entier dans le canevas.');
@@ -1943,7 +1943,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && (operation.patch.type === 'sticky' || isConversionShapeType(operation.patch.type));
         const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
-        if (resetsFontSize && !['sticky', 'rect', 'ellipse'].includes(object.type) && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux notes autocollantes et aux formes.');
+        if (resetsFontSize && !['sticky', 'rect', 'ellipse'].includes(object.type) && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux post-it et aux formes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
@@ -1957,7 +1957,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (cardPatch && object.type !== 'card') throw invalid('Ces propriétés sont réservées aux cartes.');
         const tagPatch = Object.hasOwn(operation.patch, 'tags');
         const restoresTags = objectTypeConversion && operation.patch.type === 'sticky';
-        if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+        if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux post-it.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(objectTypeConversion && isConversionShapeType(operation.patch.type) ? operation.patch.type : object.type, operation.patch);
@@ -2611,10 +2611,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readVisitorNoteTarget(boardId, objectId, generation, objectType) {
     const current = statement.objectById.get(boardId, objectId);
     const object = current && !current.deleted ? JSON.parse(current.payload) : null;
-    if (object?.type !== objectType) throw new RequestError(404, 'visitor_note_unavailable', 'Cette note n’est pas disponible.');
+    if (object?.type !== objectType) throw new RequestError(404, 'visitor_note_unavailable', 'Ce post-it n’est pas disponible.');
     if (current.created_revision !== generation) throw objectReplaced();
     if (object.groupId) {
-      throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les notes hors groupe.');
+      throw new RequestError(409, 'visitor_note_grouped', 'La contribution par lien ne modifie que les post-it hors groupe.');
     }
     if (boardSyncedCopies.isLinked(boardId, objectId, generation)) throw syncedCopyReadOnly();
     if (objectType === 'pen' && object.locked) throw new RequestError(409, 'object_locked', 'Ce trait est verrouillé.');
@@ -2680,7 +2680,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (connectorField) return readVisitorConnectorForStyle(boardId, objectId, generation, connectorAnchors);
     const object = readVisitorNoteTarget(boardId, objectId, generation, objectType);
     facilitatorLocks.requireMutable(boardId, objectId);
-    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Ce post-it est verrouillé.');
     if (objectType === 'connector') requireVisitorConnectorAnchors(boardId, connectorAnchors, object);
   }
 
@@ -2733,7 +2733,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function commitVisitorRichText(session, id, objectId, generation, canonical, before, next) {
     if (before.text !== next.text && hasRichTextLinks(canonical)) {
-      throw new RequestError(409, 'visitor_rich_text_read_only', 'Vous pouvez modifier le style de cette note. Son texte doit rester identique.');
+      throw new RequestError(409, 'visitor_rich_text_read_only', 'Vous pouvez modifier le style de ce post-it. Son texte doit rester identique.');
     }
     const carried = carryHighlights(canonical, restoreEditableLabelLinks(canonical, next.format, next.text), next.text);
     const textFormat = before.text === next.text ? carried : boardRichText.returning(session.id, objectId, generation, carried, next.text);
@@ -2872,7 +2872,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const matches = shapeColor ? (object[shapeColor] ?? null) === expected[shapeColor] : hasVisitorNoteValues(object, expected);
     if (!matches) {
-      throw new RequestError(409, 'visitor_note_changed', 'La note a changé depuis votre dernière lecture.');
+      throw new RequestError(409, 'visitor_note_changed', 'Le post-it a changé depuis votre dernière lecture.');
     }
     if (shapeColor) {
       return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, expectedCreatedRevision, expected, shapeColor);
@@ -2903,7 +2903,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function mutateVisitorNoteHistory(session, request, step) {
     const { id, kind, shapeColor, connectorField, removeNote, stickyAppearanceField } = request;
     const { objectId, generation, operation: source, before } = step;
-    const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note a changé depuis cette contribution.');
+    const conflict = () => new RequestError(409, 'visitor_history_conflict', 'Le post-it a changé depuis cette contribution.');
     if (stickyAppearanceField === 'tags') {
       const current = readVisitorStickyTagTarget(session.id, objectId, generation);
       if (source.kind !== 'update' || source.visitorStickyAppearanceField !== 'tags'
@@ -3017,9 +3017,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!current || current.deleted) throw missingObject();
     const object = JSON.parse(current.payload);
     if (object.type !== 'sticky') throw objectReplaced();
-    if (object.locked) throw new RequestError(409, 'object_locked', 'Cette note est verrouillée.');
+    if (object.locked) throw new RequestError(409, 'object_locked', 'Ce post-it est verrouillé.');
     if ((object.text ?? null) !== expectedText) {
-      throw new RequestError(409, 'text_changed', 'La note a changé depuis cette comparaison. Recalculez la comparaison.');
+      throw new RequestError(409, 'text_changed', 'Le post-it a changé depuis cette comparaison. Recalculez la comparaison.');
     }
     const saved = readSavedNote();
     if (current.created_revision > saved.revision) throw objectReplaced();
@@ -3029,7 +3029,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (richText && !seesFormat(currentFormat, expectedFormat)) throw richTextChanged();
     if (saved.text === (object.text ?? '') && signature(currentFormat) === signature(saved.format)) {
-      throw new RequestError(409, 'version_note_unchanged', 'La note contient déjà le texte de cette version.');
+      throw new RequestError(409, 'version_note_unchanged', 'Le post-it contient déjà le texte de cette version.');
     }
     const op = operationInput({ id: operationId, kind: 'update', objectId, expectedText, patch: { text: saved.text } });
     const revision = board.revision + 1;
@@ -3399,7 +3399,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
+    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true } = {}) {
+    const backgrounds = new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color]));
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
     validateArchiveObjects(portableObjects, { allowMissingBranches });
@@ -3435,6 +3436,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         boardRichText.settled(board.id, object, generation, true);
         boardRichText.write(board.id, object.id, generation, format);
       }
+      if (backgrounds.has(object.id)) statement.setTextBackground.run(board.id, object.id, generation, 0, backgrounds.get(object.id));
       if (cellFormat) restoredCellFormats++;
       if (searchableImportedObject(object)) searchObjects.push(object);
     }
@@ -4302,7 +4304,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (object.tags?.length && !releases.includes('tags')) reject('Retirez les étiquettes avant de convertir ce post-it.');
     if (visitorComments.has(boardId, objectId, generation)) reject('Ce post-it contient une conversation avec des invités.');
     if (noteLastEditor.hasObjectBadge(boardId, objectId, generation)) reject('Masquez le badge de dernier éditeur avant de convertir ce post-it.');
-    if (activeManagedNote(boardId, objectId, generation)) reject('Ce post-it est géré par un jeton de notes actif.');
+    if (activeManagedNote(boardId, objectId, generation)) reject('Ce post-it est géré par un jeton de post-it actif.');
     if (visitorConnectorAnchorInUse.get({ boardId, objectId })) reject('Ce post-it sert d’extrémité à un connecteur créé par un invité.');
     // En dernier : la page ne demande de perdre les réactions que si rien d’autre n’empêche la conversion.
     if (!releases.includes('reactions') && stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) {
@@ -4947,6 +4949,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { commit, receipt: { requestId, objectId, generation: state.generation, revision: commit.revision, version: commit.revision, action } };
     });
   }
+
+  /** Fonds des textes encore sur le tableau, prêts à le suivre ailleurs. */
+  const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
+    JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
   function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
@@ -6725,7 +6731,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objects, layouts, textFormats: boardTextFormatsForSnapshot(board.id, objects, { shapeLabels: true, highlights: true }),
           tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
           stickyTags: boardTags.read(board.id).tags,
-          textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
+          textBackgrounds: currentTextBackgrounds(board),
         }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
         background: boardAppearance.read(board.id),
       };
@@ -6737,14 +6743,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const scene = portableScene(stored);
       const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
         id, placement, auditType: 'board.created', background, allowMissingBranches: false,
-        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
+        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags, textBackgrounds: scene.textBackgrounds,
         columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
         richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
         richCellFormats: scene.tableTextFormats.length ? new Map(scene.tableTextFormats.map(({ objectId, format }) => [objectId, relink(format)])) : undefined,
       });
-      for (const { objectId, color } of scene.textBackgrounds) {
-        statement.setTextBackground.run(id, objectId, statement.objectById.get(id, objectId).created_revision, 0, color);
-      }
       return board;
     },
   });
@@ -8463,7 +8466,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
-          stickyTags: boardTags.read(boardId).tags,
+          stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);

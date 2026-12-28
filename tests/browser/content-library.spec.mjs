@@ -1628,7 +1628,7 @@ test.describe('au téléphone', () => {
     const at = await open(page, id);
     const { x, y } = at(0, 0);
     await page.touchscreen.tap(x, y);
-    await button(page, 'Plus d’actions pour la note').tap();
+    await button(page, 'Plus d’actions pour le post-it').tap();
     await selectionMenu(page).getByRole('menuitem', { name: 'Ajouter à', exact: true }).tap();
     await selectionMenu(page).getByRole('menuitem', { name: 'Bibliothèque de contenu', exact: true }).tap();
     await button(naming(page), 'Enregistrer').tap();

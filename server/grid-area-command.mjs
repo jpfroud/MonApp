@@ -54,7 +54,7 @@ function areaState(raw, expected) {
     throw invalid('Titre ou contenu de zone invalide.');
   }
   const ids = noteIds.map(identifier);
-  if (new Set(ids).size !== ids.length) throw invalid('Une note apparaît plusieurs fois dans la zone.');
+  if (new Set(ids).size !== ids.length) throw invalid('Un post-it apparaît plusieurs fois dans la zone.');
   return { x: coordinate(x), y: coordinate(y), w: size(w), ...(expected && { h: size(h) }), text, noteIds: ids };
 }
 
@@ -78,14 +78,14 @@ export function gridAreaPlanInput(input) {
     const after = areaState(next, false);
     for (const [area, map] of [[before, priorNotes], [after, nextNotes]]) {
       for (const noteId of area?.noteIds ?? []) {
-        if (map.has(noteId)) throw invalid('Une note ne peut appartenir à deux zones.');
+        if (map.has(noteId)) throw invalid('Un post-it ne peut appartenir à deux zones.');
         map.set(noteId, areaId);
       }
     }
     return { id: areaId, expected: before, next: after, ...(deletedRevision !== undefined && { deletedRevision: revision(deletedRevision) }) };
   });
   const expectedIds = new Set([...priorNotes.keys(), ...nextNotes.keys()]);
-  if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure toutes les notes concernées.');
+  if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure tous les post-it concernés.');
   let noteChangeId;
   const normalizedNotes = notes.map(raw => {
     const { id: value, expected, outside, create, remove, deletedRevision, expectedCreatedRevision } = record(raw, ['id', 'expected'],
@@ -94,13 +94,13 @@ export function gridAreaPlanInput(input) {
     const inNext = nextNotes.has(noteId);
     if (!expectedIds.delete(noteId) || areaIds.has(noteId)
       || (remove === undefined ? inNext !== (outside === undefined) : inNext || outside !== undefined)) {
-      throw invalid('Note ou destination de zone invalide.');
+      throw invalid('Post-it ou destination de zone invalide.');
     }
     if (expected === null || remove !== undefined) {
       const [area] = normalizedAreas;
       if (noteChangeId !== undefined || normalizedAreas.length !== 1 || area.expected === null || area.next === null
         || expectedCreatedRevision !== undefined) {
-        throw invalid('L’ajout ou l’annulation de création vise une seule note et une zone existante.');
+        throw invalid('L’ajout ou l’annulation de création vise un seul post-it et une zone existante.');
       }
       noteChangeId = noteId;
     }

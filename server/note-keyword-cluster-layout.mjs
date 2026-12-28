@@ -10,18 +10,18 @@ const maximumOperations = 200;
 /** Notes que l’on peut ranger ensemble : hors des groupes, sans verrou, toutes distinctes. */
 export function selectableNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
+    throw invalid(phrase('Sélectionnez entre 2 et {max} post-it.', { max: maximumClusterNotes }));
   }
   const ids = new Set();
   const selected = notes.map(candidate => {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky' || note.groupId != null) {
-      throw invalid('Sélectionnez des notes hors des groupes existants.');
+      throw invalid('Sélectionnez des post-it hors des groupes existants.');
     }
     const { id, x, y, w, h, locked, text } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }), ...(note.text !== undefined && { text: note.text }) });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
+    if (ids.has(id)) throw invalid('Les identifiants des post-it doivent être distincts.');
     ids.add(id);
     return { id, x, y, w, h, text, parentId: note.frameParentId ?? null };
   });
@@ -54,7 +54,7 @@ export function planNoteKeywordClusters(notes, options) {
   const layouts = placeClusterFrames(partition, ({ ordinal }) => {
     const digest = createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex');
     const id = `keyword-cluster-${digest}`;
-    if (ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
+    if (ids.has(id)) throw invalid('La zone et les post-it doivent avoir des identifiants distincts.');
     return id;
   }, ({ keyword }) => keyword ?? boardWord('noKeyword'));
   for (const { frame, group: { keyword }, placements } of layouts) {

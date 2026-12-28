@@ -6,10 +6,10 @@
 
 **Le tableau blanc collaboratif que votre équipe héberge elle-même.**
 
-[![Contrôles](https://github.com/jpfroud/MonApp/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/MonApp/actions/workflows/product.yml)
+[![Contrôles](https://github.com/jpfroud/canevif/actions/workflows/product.yml/badge.svg?branch=codex/canevif-suite-v3)](https://github.com/jpfroud/canevif/actions/workflows/product.yml)
 [![Licence : Unlicense](https://img.shields.io/badge/licence-Unlicense-blue)](LICENSE)
 
-[Essayer](#essayer) · [Guide d’utilisation](docs/utilisation.md) · [Documentation](docs/README.md) · [Versions](https://github.com/jpfroud/MonApp/releases) · [English](README.en.md)
+[Essayer](#essayer) · [Guide d’utilisation](docs/utilisation.md) · [Documentation](docs/README.md) · [Versions](https://github.com/jpfroud/canevif/releases) · [English](README.en.md)
 
 </div>
 
@@ -35,15 +35,15 @@ L’interface est en français et en anglais, sur ordinateur et sur téléphone.
 **Sous Windows**, avec Docker Desktop démarré. Ouvrez PowerShell et collez :
 
 ```powershell
-irm https://github.com/jpfroud/MonApp/releases/latest/download/installer.ps1 | iex
+irm https://github.com/jpfroud/canevif/releases/latest/download/installer.ps1 | iex
 ```
 
-La commande télécharge la [dernière version](https://github.com/jpfroud/MonApp/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
+La commande télécharge la [dernière version](https://github.com/jpfroud/canevif/releases/latest), vérifie sa somme, puis demande comment l’installer : avec **Docker**, ou avec le **Kubernetes** de Docker Desktop, à un ou plusieurs pods. Pour Kubernetes, l’activer d’abord dans les réglages de Docker Desktop. Si Canevif est déjà là, elle le met à jour et garde vos données. L’adresse, `https://localhost:8443` d’ordinaire, s’affiche à la fin. [Lire le script](scripts/windows/installer.ps1)
 
 **Sous Linux x86-64**, avec Docker :
 
 ```bash
-git clone https://github.com/jpfroud/MonApp.git canevif && cd canevif && docker compose up --build
+git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build
 ```
 
 Canevif s’ouvre sur <http://127.0.0.1:4173>.
@@ -88,13 +88,13 @@ Une faille ? Suivez [SECURITY.md](SECURITY.md), sans ouvrir de ticket public. [M
 
 **Vérifié automatiquement** : parcours sous Chromium, Firefox et WebKit ; serveur sur un vrai PostgreSQL 16 ; image et installation Docker sous Linux ; manifestes acceptés par une vraie API Kubernetes ; scripts sous un vrai Windows, avec Docker et Kubernetes imités.
 
-**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.1, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.2, pas encore.
+**Vérifié à la main** : un et plusieurs pods sur un Kubernetes jetable, avec 120 personnes simulées et des pannes provoquées ; mise à jour et retour depuis la version d’avant, la 1.0.2, avec Docker, un pod et plusieurs pods, sous Linux. La version `17b1daa` a été installée par une personne sur le Kubernetes de Docker Desktop, sous Windows ; la 1.0.3, pas encore.
 
 **Jamais essayé** : un vrai OpenShift, un cluster à plusieurs nœuds, un vrai Safari ou un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA.
 
 **À faire avant un usage réel** : une relecture de sécurité par une personne, et l’acceptation des [risques qui restent](docs/security/threat-model.md) par qui exploite le service. Les relectures faites jusqu’ici l’ont été par des agents d’IA. La traduction anglaise n’a pas été relue par une personne anglophone.
 
-**Failles connues** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Les fichiers où elle se trouve sont retirés de l’image. [Détail et échéance](docs/security/controls.md). Le système de l’image de PostgreSQL, faite par un tiers, en garde 17, dont une critique, que son éditeur n’a pas encore corrigées. Un agent d’IA les a [lues une par une](specs/018-experience-mural/lots/87-postgresql-16-16.md), sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe.
+**Failles connues** : CVE-2026-146838, élevée, dans la bibliothèque C de l’image, sans correctif Debian. Les fichiers où elle se trouve sont retirés de l’image. [Détail et échéance](docs/security/controls.md). Le système de l’image de PostgreSQL, faite par un tiers, en garde 18, dont une critique, que son éditeur n’a pas encore corrigées. Un agent d’IA les a lues une par une ([17](specs/018-experience-mural/lots/87-postgresql-16-16.md), puis [`vim`](specs/018-experience-mural/lots/100-version-1-0-3.md#faille-cve-2026-155333-vim-de-limage-postgresql)), sans trouver de chemin à travers Canevif. Le propriétaire du projet les accepte pour les versions 1.0.x, jusqu’au 24 mars 2027 ou dès qu’une image corrigée existe.
 
 **À savoir** : processeur [x86-64-v3](docs/operations/postgresql.md#processeur-nécessaire) nécessaire (Intel Core depuis 2013, AMD depuis 2015, avec AVX2), donc ni Mac Apple Silicon ni ARM ; PostgreSQL sans secours automatique ; appels de groupe avec un seul pod ; aucun courriel envoyé ; aucune recherche de virus dans les fichiers déposés.
 

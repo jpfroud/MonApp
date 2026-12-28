@@ -1,4 +1,5 @@
 import type { BoardObject, BoardOperation } from '../model.ts';
+import { boardDocumentText, decodeBoardDocument } from '../../server/board-document.mjs';
 import { parseTableText } from '../../server/table-text.mjs';
 
 /** Contenus trop longs ou codés pour un post-it privé : leur texte refusé revient à copier. */
@@ -14,6 +15,8 @@ export function addedText(before: string, value: string) {
 
 /** Ce qu’un texte refusé contenait de plus, lisible par une personne : les cellules changées d’un tableau, une par ligne. */
 export function refusedWriting(type: BoardObject['type'], before: string, value: string) {
+  const written = type === 'document' && decodeBoardDocument(value);
+  if (written) return boardDocumentText(written);
   if (type === 'chart' || type === 'document') return '';
   if (type !== 'table') return addedText(before, value);
   const known = parseTableText(before);

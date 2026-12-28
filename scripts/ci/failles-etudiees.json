@@ -15,5 +15,6 @@
   {"id": "CVE-2026-154739", "composant": "sqlite", "version": "3.46.1-7.el10", "corrige": "3.46.1-8.el10_3"},
   {"id": "CVE-2026-154740", "composant": "sqlite", "version": "3.46.1-7.el10", "corrige": "3.46.1-8.el10_3"},
   {"id": "CVE-2026-154491", "composant": "vim", "version": "9.1.083-26.el10", "corrige": null},
+  {"id": "CVE-2026-155333", "composant": "vim", "version": "9.1.083-26.el10", "corrige": null},
   {"id": "CVE-2026-124851", "composant": "zstd", "version": "1.5.5-9.el10", "corrige": "1.5.5-9.el10_3.1"}
 ]

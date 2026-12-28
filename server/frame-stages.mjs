@@ -69,7 +69,7 @@ function stageGuard(input) {
 }
 
 function noteInput(value) {
-  const message = phrase('Chaque note accepte de 1 à {max} caractères de texte.', { max: frameStageTextLimit });
+  const message = phrase('Chaque post-it accepte de 1 à {max} caractères de texte.', { max: frameStageTextLimit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeTextControls.test(value)) throw invalid(message);
   const text = value.replace(/\r\n?/gu, '\n').trim();
   if (!text || text.length > frameStageTextLimit) throw invalid(message);
@@ -79,7 +79,7 @@ function noteInput(value) {
 export function frameStageSaveInput(value) {
   const input = requireRecord(value);
   if (Object.keys(input).length !== 4 || !Array.isArray(input.notes) || input.notes.length > frameStageNoteLimit) {
-    throw invalid(phrase('Une préparation accepte jusqu’à {max} notes.', { max: frameStageNoteLimit }));
+    throw invalid(phrase('Une préparation accepte jusqu’à {max} post-it.', { max: frameStageNoteLimit }));
   }
   return { ...stageGuard(input), notes: input.notes.map(noteInput) };
 }
@@ -91,7 +91,7 @@ export function frameStageRevealInput(value) {
 }
 
 export function frameStageLayout(frame, count) {
-  if (!Number.isSafeInteger(count) || count < 1 || count > frameStageNoteLimit) throw invalid('Nombre de notes invalide.');
+  if (!Number.isSafeInteger(count) || count < 1 || count > frameStageNoteLimit) throw invalid('Nombre de post-it invalide.');
   const width = Math.min(frame.x + frame.w, coordinateLimit) - frame.x;
   const height = Math.min(frame.y + frame.h, coordinateLimit) - frame.y;
   const shortestSide = Math.min(width, height);
@@ -105,7 +105,7 @@ export function frameStageLayout(frame, count) {
     const score = Math.min(w, h);
     if (score >= minNoteSide && (!best || score > best.score)) best = { columns, rows, w, h, score };
   }
-  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez la zone pour y placer les notes préparées.');
+  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez la zone pour y placer les post-it préparés.');
   const { columns, rows, w, h } = best;
   const left = frame.x + (width - columns * w - (columns - 1) * gap) / 2;
   const top = frame.y + (height - rows * h - (rows - 1) * gap) / 2;
@@ -123,7 +123,7 @@ function receiptOf({ operation_id, first_revision, last_revision, published_coun
 }
 
 function stageChanged() {
-  return new RequestError(409, 'frame_stage_changed', 'La préparation a changé. Relisez les notes avant de continuer.');
+  return new RequestError(409, 'frame_stage_changed', 'La préparation a changé. Relisez les post-it avant de continuer.');
 }
 
 export function createFrameStages(db, { transaction, requireBoard, requireWriteBoard, requireOrganizationSso, readBoardObject, requireOpenWriting, publish }) {
@@ -152,7 +152,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
 
   function requireStageOwner(board, userId, principal) {
     if (board.role !== 'owner' || board.owner_id !== userId) {
-      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les notes de cette zone.');
+      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les post-it de cette zone.');
     }
     requireOrganizationSso(board.organization_id, userId, principal);
     return board;
@@ -227,7 +227,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
         requireOpenWriting(boardId);
         const stage = currentStage(boardId, frameId, frameRevision);
         if (stage?.version !== input.expectedVersion) throw stageChanged();
-        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler la zone.');
+        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des post-it avant de révéler la zone.');
         const boxes = frameStageLayout(frame, stage.note_count);
         const objects = JSON.parse(stage.notes).map((text, index) => {
           const box = boxes[index];

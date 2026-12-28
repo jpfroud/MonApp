@@ -126,9 +126,9 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
               : plural(owned, 'La personne choisie en devient propriétaire et pourra l’ouvrir.', 'La personne choisie en devient propriétaire et pourra les ouvrir.')}</li>
           <li>{plural(owned, 'Ses invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ».', 'Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ».')}</li>
         </>}
-        {whole && <li>{t('Si ses tableaux changent encore, tous ceux que cette personne possède au moment du retrait seront transmis, et les notes privées non révélées effacées.')}</li>}
-        {prepared > 0 && <li>{plural(prepared, 'Les notes préparées en privé dans un tableau seront effacées.', 'Les notes préparées en privé dans {count} tableaux seront effacées.', { count: prepared })}</li>}
-        {!whole && <li>{t('S’il lui reste des notes privées non révélées, elles seront effacées.')}</li>}
+        {whole && <li>{t('Si ses tableaux changent encore, tous ceux que cette personne possède au moment du retrait seront transmis, et les post-it privés non révélés effacés.')}</li>}
+        {prepared > 0 && <li>{plural(prepared, 'Les post-it préparés en privé dans un tableau seront effacés.', 'Les post-it préparés en privé dans {count} tableaux seront effacés.', { count: prepared })}</li>}
+        {!whole && <li>{t('S’il lui reste des post-it privés non révélés, ils seront effacés.')}</li>}
         <li>{t('Les accès de cette personne à « {name} » s’arrêtent tout de suite.', { name: organization.name })}</li>
         <li>{t('Ce que cette personne a ajouté dans les tableaux partagés y reste.')}</li>
         <li>{t('Ses tableaux personnels restent dans son compte.')}</li>

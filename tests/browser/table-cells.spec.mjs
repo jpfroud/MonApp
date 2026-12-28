@@ -364,3 +364,21 @@ test('Ctrl+D double le tableau quand une cellule est ouverte, après avoir enreg
   await page.keyboard.press('Control+d');
   await expect.poll(async () => (await table.all()).map(({ text: value }) => value.includes('Bientôt'))).toEqual([true, true]);
 });
+
+test('dans une cellule où rien n’est écrit, « Rétablir » au clavier refait la dernière étape, comme « Annuler » la défait', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.dblclick(...await table.at(1, 2));
+  await page.keyboard.type('Zoé');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1][2]).toBe('Zoé');
+  for (const keys of ['Control+Shift+z', 'Control+y']) {
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await table.rows())[1][2]).toBe('');
+    await redoReady(page);
+    await page.mouse.dblclick(...await table.at(2, 1));
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press(keys);
+    await expect.poll(async () => (await table.rows())[1][2]).toBe('Zoé');
+  }
+});

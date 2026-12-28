@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { catchTypedTail } from '../typing/unasked-close.ts';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { refusedWriting } from './carried-text';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
 import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
@@ -21,8 +23,8 @@ const writeInterval = 360;
 const typingDelay = 700;
 const refreshInterval = 3_000;
 const historyLimit = 50;
-const nothingUnsaved = { texts: [], removals: 0, drawings: 0 };
-/** Un objet sans texte n’a rien à copier : on dit seulement qu’il manque. */
+const nothingUnsaved = { texts: [], removals: 0 };
+/** Un objet sans texte n’a rien à copier : la page le garde. */
 const withoutText = (note: PrivateNote) => Boolean(note.object) && !holdsContent(note) && !note.text.trim() && note.object?.type !== 'text';
 
 /**
@@ -31,20 +33,22 @@ const withoutText = (note: PrivateNote) => Boolean(note.object) && !holdsContent
  */
 export function usePrivateMode({ boardId, accountId, enabled, active, revision, returnObjects }: {
   boardId: string; accountId: string; enabled: boolean; active: boolean; revision: number;
-  /** Images et tableaux que la manche n’a pas pris : la page les garde, leur auteur décide. */
+  /** Images, tableaux et dessins que la manche n’a pas pris : la page les garde, leur auteur décide. */
   returnObjects: (objects: BoardObject[]) => void;
 }) {
   const [state, setState] = useState<PrivateState | null>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [selectedId, setSelectedId] = useState<string>();
   const [editingId, setEditingId] = useState<string>();
+  const typed = useRef<{ editing?: string; at: number }>({ at: -Infinity });
+  if (active) typed.current.editing = editingId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [offline, showOffline] = useState(false);
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
-  const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number; drawings: number }>(nothingUnsaved);
+  const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
   const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
-    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point>(), typing: false, offline: false, abort: new AbortController() });
+    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point & Partial<PrivateNote>>(), typing: false, offline: false, abort: new AbortController() });
 
   /** Contenus déjà lus ou envoyés, par empreinte : l’état périodique ne donne qu’elle. */
   const contents = useRef(new Map<string, PrivateObject>());
@@ -57,7 +61,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const returning = useRef(returnObjects);
   returning.current = returnObjects;
   const giveBackObjects = useCallback((notes: readonly PrivateNote[]) => {
-    const objects = notes.filter(note => holdsContent(note) && (note.object?.url || note.object?.text)).map(asObject);
+    const objects = notes.filter(note => withoutText(note) || holdsContent(note) && (note.object?.url || note.object?.text)).map(asObject);
     if (objects.length) returning.current(objects);
   }, []);
   const contentOf = (state: PrivateState | null, id: string) => state?.notes.find(note => note.id === id)?.object?.content;
@@ -68,9 +72,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const roundOpen = useRef(active);
   roundOpen.current = active;
   const publishDrafts = useCallback(() => setDrafts(new Map(work.current.drafts)), []);
-  const giveBack = useCallback((texts: readonly string[], removals = 0, drawings = 0) => {
+  const giveBack = useCallback((texts: readonly string[], removals = 0) => {
     const written = texts.flatMap(text => text.trim() || []);
-    if (written.length || removals || drawings) setUnsaved(current => ({ texts: [...current.texts, ...written], removals: current.removals + removals, drawings: current.drawings + drawings }));
+    if (written.length || removals) setUnsaved(current => ({ texts: [...current.texts, ...written], removals: current.removals + removals }));
   }, []);
   /** Sans auteurs, un texte repris d’un objet commun quitte sa place avant le premier envoi : une note ne part qu’une fois la manche lue. */
   const leavePlaces = useCallback(() => {
@@ -104,13 +108,22 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     return { ...note, object: { ...contents.current.get(stored), type: object.type, content: stored } };
   }, []);
   /** Ce qu’une écriture jamais partie doit rendre à son auteur, d’après ce que le serveur gardait de la note. */
-  const unsent = useCallback((id: string, note: PrivateNote | null, known: PrivateNote | undefined): { text?: string; object?: PrivateNote; removals?: number; drawings?: number } => {
+  const unsent = useCallback((id: string, note: PrivateNote | null, known: PrivateNote | undefined): { text?: string; object?: PrivateNote; removals?: number } => {
     // Révélée avant que son retrait arrive : son auteur la croit effacée.
     if (!note) return { removals: known ? 1 : 0 };
     // Seule la place d’un contenu déjà rangé a pu se perdre : il est sur le tableau.
     if (holdsContent(note)) return note.object?.content === undefined || note.object.content !== known?.object?.content ? { object: note } : {};
-    return { ...(note.text !== known?.text && { text: note.text }), drawings: !known && withoutText(note) ? 1 : 0 };
+    return !known && withoutText(note) ? { object: note } : { ...(note.text !== known?.text && { text: note.text }) };
   }, []);
+  /** La manche finit pendant une phrase : la suite rejoint son texte, rendu à son auteur, au lieu d’aller au tableau. */
+  const keepTail = useCallback(() => {
+    const { editing, at } = typed.current;
+    typed.current = { at: -Infinity };
+    const written = editing !== undefined && performance.now() - at < 1500 ? latest.current.find(({ id }) => id === editing) : undefined;
+    if (written) catchTypedTail(written.text, text => setUnsaved(unsaved => ({ ...unsaved,
+      texts: [...unsaved.texts.filter(other => other !== written.text.trim()), text.trim()] })));
+  }, []);
+  useLayoutEffect(() => { if (!active) keepTail(); }, [active, keepTail]);
   /** `own` : la note dont cet état suit l’envoi. */
   const receive = useCallback((next: PrivateState | null, own?: string) => {
     const { current } = work;
@@ -129,13 +142,11 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     // La manche s’est terminée avant un dernier envoi, ou avant que cette page la lise : le texte reste à copier, rien n’est publié à la place de son auteur.
     const waiting = next?.round ? [] : current.waiting.splice(0);
     const lost = waiting.map(note => note.text);
-    const objects = waiting.filter(holdsContent);
-    let drawings = waiting.filter(withoutText).length;
+    const objects = waiting.filter(note => holdsContent(note) || withoutText(note));
     let removals = 0;
     const keep = (left: ReturnType<typeof unsent>) => {
       if (left.text !== undefined) lost.push(left.text);
       if (left.object) objects.push(left.object);
-      drawings += left.drawings ?? 0;
       removals += left.removals ?? 0;
     };
     if (previous ? next?.round?.id !== previous : !next?.round && current.drafts.size) {
@@ -149,6 +160,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       current.removed.clear();
       current.moves.clear();
       publishDrafts();
+      keepTail();
       setSelectedId(undefined);
       setEditingId(undefined);
       setError('');
@@ -165,17 +177,18 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
           keep(unsent(note.id, draft, note));
           current.drafts.delete(note.id);
           current.refused.delete(note.id);
+          if (note.id === typed.current.editing) { keepTail(); setEditingId(undefined); }
         }
         publishDrafts();
       }
     }
-    giveBack(lost, removals, drawings);
+    giveBack(lost, removals);
     giveBackObjects(objects);
     if (!next?.round) contents.current.clear();
     current.state = next;
     setState(next);
     leavePlaces();
-  }, [adopt, giveBack, giveBackObjects, leavePlaces, publishDrafts, unsent]);
+  }, [adopt, giveBack, giveBackObjects, keepTail, leavePlaces, publishDrafts, unsent]);
 
   useEffect(() => {
     const { current } = work;
@@ -322,7 +335,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
         if (failure.code === 'private_note_closed') {
           // Déjà sur le tableau : le texte ou l’image revient à son auteur, et un retrait arrivé trop tard se dit.
           const left = unsent(id, current.drafts.get(id)!.note, current.state?.notes.find(note => note.id === id));
-          giveBack(left.text === undefined ? [] : [left.text], removal ? 1 : 0, left.drawings);
+          giveBack(left.text === undefined ? [] : [left.text], removal ? 1 : 0);
           if (left.object) giveBackObjects([left.object]);
         }
         current.drafts.delete(id);
@@ -451,7 +464,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     const added = add(claimed);
     leavePlaces();
     if (!added) {
-      giveBack(claimed.map(note => note.text), 0, claimed.filter(withoutText).length);
+      giveBack(claimed.map(note => note.text));
       giveBackObjects(claimed);
     }
     else if (claimed.length === 1) {
@@ -460,7 +473,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     }
   }, [add, giveBack, giveBackObjects, leavePlaces]);
   /** `move` rend une autre place à un texte repris d’un objet que les autres ont vu : elle sert si la manche est sans auteurs. */
-  const reclaim = useCallback((created: readonly PrivateNote[], typing = false, move?: (note: PrivateNote) => Point) => {
+  const reclaim = useCallback((created: readonly PrivateNote[], typing = false, move?: (note: PrivateNote) => Point & Partial<PrivateNote>) => {
     const { current } = work;
     if (move) for (const { id } of created) current.moves.set(id, move);
     current.waiting.push(...created);
@@ -474,10 +487,13 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   useEffect(claim, [claim, state, active]);
   const change = useCallback((id: string, patch: Partial<PrivateNote>, typing = false) => {
     const note = find(id);
+    // La note a quitté la manche pendant la saisie d’une cellule : le tableau écrit revient à son auteur, au lieu de disparaître.
+    if (!note && patch.object?.type === 'table' && patch.object.text) { giveBack([refusedWriting('table', '', patch.object.text)]); return; }
     if (!note || Object.entries(patch).every(([key, value]) => note[key as keyof PrivateNote] === value)) return;
+    if (patch.text !== undefined) typed.current.at = performance.now();
     if (!typing) remember({ id, note });
     write(id, { ...note, ...patch }, typing);
-  }, [remember, write]);
+  }, [giveBack, remember, write]);
   /** Une saisie entière s’annule d’un coup. */
   const endTyping = useCallback((id: string, before: PrivateNote) => {
     const note = find(id);

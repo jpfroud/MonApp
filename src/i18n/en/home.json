@@ -636,9 +636,9 @@
   "Votre identité d’organisation a été vérifiée pour cette session.": "Your organization identity has been verified for this session.",
   "Votre identité d’organisation est associée à ce compte.": "Your organization identity is linked to this account.",
   "Votre nom, votre adresse et votre mot de passe.": "Your name, address and password.",
-  "Votre note privée non révélée sera effacée. | {notes} notes privées non révélées, écrites par vous, seront effacées.": {
-    "one": "Your unrevealed private note will be deleted.",
-    "other": "{notes} unrevealed private notes that you wrote will be deleted."
+  "Votre post-it privé non révélé sera effacé. | {notes} post-it privés non révélés, écrits par vous, seront effacés.": {
+    "one": "Your unrevealed private sticky note will be deleted.",
+    "other": "{notes} unrevealed private sticky notes that you wrote will be deleted."
   },
   "Votre session est terminée. Reconnectez-vous pour continuer.": "Your session has ended. Sign in again to continue.",
   "Votre tableau est créé, mais dans vos tableaux personnels : l’espace n’a pas pu le recevoir.": "Your board has been created, but in your personal boards: the workspace couldn’t take it.",

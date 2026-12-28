@@ -216,8 +216,10 @@ test('a pasted invitation never shows its token, and a board link shows the name
     reader.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
     await reader.goto(`/?board=${id}`);
     await expect(openButton(reader, card.id)).toBeVisible();
-    await reader.waitForLoadState('networkidle');
-    expect(received.some(body => body.includes('Tableau Canevif'))).toBe(true);
+    // Sous Firefox, Playwright manque parfois la fin d’une demande que la page a bien reçue : le réseau ne lui paraît alors jamais calme.
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => received.some(body => body.includes('Tableau Canevif'))).toBe(true);
+    await reader.waitForTimeout(1500);
     expect(received.some(body => body.includes(secretName))).toBe(false);
     // Le nom n’est que dessiné : la carte change d’aspect chez son auteur, pas dans le tableau.
     expect(JSON.stringify(await snapshot(page, id))).not.toContain(secretName);

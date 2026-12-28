@@ -18,7 +18,7 @@ let folder, repo, bin, commit, head, state, git;
 
 const fakeGh = `#!/usr/bin/env node
 const fs = require('fs'), file = process.env.FAKE_STATE, state = JSON.parse(fs.readFileSync(file, 'utf8'));
-const args = process.argv.slice(3), path = args.find(arg => !arg.startsWith('-')).replace(/^repos\\/jpfroud\\/MonApp\\//, '');
+const args = process.argv.slice(3), path = args.find(arg => !arg.startsWith('-')).replace(/^repos\\/jpfroud\\/canevif\\//, '');
 const option = name => args[args.indexOf(name) + 1], method = args.includes('--method') ? option('--method') : 'GET';
 const save = () => fs.writeFileSync(file, JSON.stringify(state)), answer = value => { save(); process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value)); process.exit(0); };
 state.calls.push(method + ' ' + path);
@@ -31,7 +31,7 @@ if (path.startsWith('actions/workflows/product.yml/runs?')) answer({ workflow_ru
 if (found = path.match(/^actions\\/runs\\/(\\d+)\\/jobs/)) answer({ jobs: state.jobs });
 if (found = path.match(/^actions\\/runs\\/(\\d+)$/)) answer(state.runs[found[1]]);
 if (path.startsWith('releases?')) answer(state.releases);
-if (path === 'releases' && method === 'POST') { const wanted = body(); if (state.refusedAtDraft && wanted.target_commitish === state.refusedAtDraft) refuse(state.refusal); const release = { ...wanted, id: 7, html_url: 'https://exemple.invalid/7', upload_url: 'https://uploads.github.com/repos/jpfroud/MonApp/releases/7/assets{?name,label}' }; state.releases.push(release); answer(release); }
+if (path === 'releases' && method === 'POST') { const wanted = body(); if (state.refusedAtDraft && wanted.target_commitish === state.refusedAtDraft) refuse(state.refusal); const release = { ...wanted, id: 7, html_url: 'https://exemple.invalid/7', upload_url: 'https://uploads.github.com/repos/jpfroud/canevif/releases/7/assets{?name,label}' }; state.releases.push(release); answer(release); }
 if (path.startsWith('https://uploads.github.com/')) {
   if (state.assets.length === state.cutAfter) refuse('connexion coupée');
   const content = fs.readFileSync(option('--input')); state.assets.push({ id: state.assets.length + 1, name: new URL(path).searchParams.get('name'), content: (state.corrupt ? Buffer.from('abîmé') : content).toString('base64') }); answer({});
@@ -66,7 +66,7 @@ before(() => {
   repo = join(folder, 'depot'); bin = join(folder, 'bin');
   git = (...args) => execFileSync('git', ['-c', 'user.name=Essai', '-c', 'user.email=essai@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim();
   execFileSync('git', ['clone', '--quiet', '--shared', root, repo], { stdio: 'ignore' });
-  git('remote', 'set-url', 'origin', 'https://github.com/jpfroud/MonApp');
+  git('remote', 'set-url', 'origin', 'https://github.com/jpfroud/canevif');
   // Le code de cet essai, même pas encore enregistré. Son numéro : 1.0.0, couvert par EXC-06.
   const write = (path, text) => writeFileSync(join(repo, path), text);
   for (const path of ['scripts', '.github', 'docs/operations', 'kubernetes', 'server']) { rmSync(join(repo, path), { recursive: true, force: true }); cpSync(join(root, path), join(repo, path), { recursive: true }); }
@@ -74,8 +74,8 @@ before(() => {
   git('add', '--all'); git('commit', '--quiet', '--allow-empty', '--message', 'Version');
   commit = git('rev-parse', 'HEAD');
   write('scripts/agent/bouton/version.json', JSON.stringify({ publiee: commit, suivante: commit }));
-  write('docs/operations/publication/page.md', `Page [guide](https://github.com/jpfroud/MonApp/releases/download/v1.0.0/GUIDE.md), [passe](https://github.com/jpfroud/MonApp/actions/runs/1)\n\nCommit ${commit}\n`);
-  write('docs/operations/publication/controles.md', '## Contrôles de cette version\n\nTout va bien ([passe](https://github.com/jpfroud/MonApp/actions/runs/1), [image](https://github.com/jpfroud/MonApp/actions/runs/2)).\n');
+  write('docs/operations/publication/page.md', `Page [guide](https://github.com/jpfroud/canevif/releases/download/v1.0.0/GUIDE.md), [passe](https://github.com/jpfroud/canevif/actions/runs/1)\n\nCommit ${commit}\n`);
+  write('docs/operations/publication/controles.md', '## Contrôles de cette version\n\nTout va bien ([passe](https://github.com/jpfroud/canevif/actions/runs/1), [image](https://github.com/jpfroud/canevif/actions/runs/2)).\n');
   write('docs/security/controls.md', `| **EXC-02** · scan | autre |\n| **EXC-06** · scan | commit \`${commit.slice(0, 8)}\`, \`sha256:${digest}\` |\n`);
   git('add', '--all'); git('commit', '--quiet', '--message', 'Gel');
   head = git('rev-parse', 'HEAD');
@@ -97,7 +97,7 @@ beforeEach(() => {
   state = {
     calls: [], tags: [], releases: [], assets: [], languages: '', modules: '', node: [], refusal: 'gh: Resource not accessible by integration (HTTP 403)', zip, tar: join(folder, 'canevif-linux-amd64.tar'), revision: commit,
     artifacts: [{ id: 5, expired: false, digest: `sha256:${sha256(readFileSync(zip))}`, workflow_run: { id: 2, repository_id: 9, head_repository_id: 9 } }],
-    runs: { 1: { path: '.github/workflows/product.yml', head_sha: commit, status: 'completed', conclusion: 'success', head_repository: { full_name: 'jpfroud/MonApp' } }, 2: { path: '.github/workflows/image-version.yml', event: 'push', head_branch: 'codex/canevif-suite-v3', head_sha: head } },
+    runs: { 1: { path: '.github/workflows/product.yml', head_sha: commit, status: 'completed', conclusion: 'success', head_repository: { full_name: 'jpfroud/canevif' } }, 2: { path: '.github/workflows/image-version.yml', event: 'push', head_branch: 'codex/canevif-suite-v3', head_sha: head } },
     scan: { Results: [{ Class: 'os-pkgs', Vulnerabilities: [accepted, { VulnerabilityID: 'CVE-1', PkgName: 'x', Severity: 'LOW' }] }] },
   };
 });
@@ -112,7 +112,7 @@ function play(script, args, env = {}) {
   const file = join(folder, 'etat.json');
   writeFileSync(file, JSON.stringify(state));
   const result = spawnSync(process.execPath, ['--import', join(folder, 'osv.mjs'), join(repo, 'scripts/agent/bouton', script), ...args], { encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_STATE: file, GITHUB_REPOSITORY: 'jpfroud/MonApp', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', HTTPS_PROXY: '', VERSION: '', GITHUB_SHA: head, GITHUB_REF_NAME: 'main', VERSION_JOUR: '2026-12-26', ...env } });
+    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_STATE: file, GITHUB_REPOSITORY: 'jpfroud/canevif', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', HTTPS_PROXY: '', VERSION: '', GITHUB_SHA: head, GITHUB_REF_NAME: 'main', VERSION_JOUR: '2026-12-26', ...env } });
   state = JSON.parse(readFileSync(file, 'utf8'));
   return { code: result.status, text: result.stdout + result.stderr };
 }

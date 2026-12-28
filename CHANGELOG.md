@@ -2,6 +2,48 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.3 · 28 décembre 2026
+
+Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
+
+### Corrigé
+
+**Dessins et textes perdus**
+
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
+- **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
+- **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
+- **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
+- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière, l’objet en cours, une image ou un CSV encore en chargement vous reviennent, au lieu de partir sur le tableau.
+- **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
+- **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
+- **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.
+- **Date d’une carte tapée au clavier** : elle s’enregistre entière, en sortant du champ ou avec Entrée. Avant, l’an 2 ou une date vide partait pour tout le monde.
+- **Fond d’un texte** : gardé en copiant le texte et en dupliquant le tableau. L’archive JSON ne le contient pas encore.
+- **Note ouverte pendant un enregistrement** : l’espace du début n’est plus avalée.
+
+**Mode privé sans auteurs**
+
+- Un texte ou un croquis repris au début de la manche prend un papier, une encre et une épaisseur ordinaires, pour ne pas désigner son auteur.
+
+**Gestes**
+
+- **Rétablir** : une copie dont on a changé le type revient dans ce type. Le raccourci marche aussi dans une cellule où rien n’est écrit.
+- **Tout annuler, puis tout rétablir** : après une copie mise en forme, le texte d’un post-it ne manque plus. Un nœud de carte mentale et un tableau rangé dans une cellule retrouvent leur taille.
+- **Outil glissé depuis la barre** : il pose toujours son objet, même si le tableau reprend le curseur pendant le geste.
+- **Molette** : elle avance aussi sur la ligne entre deux rangées d’un tableau de cellules.
+- **Texte écrit par quelqu’un d’autre** : il ne disparaît plus un instant quand il s’enregistre.
+- **Neige** qui n’a pas pu se charger : redemandée d’elle-même.
+
+### Amélioré
+
+- **Serveur** : une page qui ne lit plus ses réponses ne garde plus de mémoire.
+- **Page qui n’a pas pu s’ouvrir** : elle s’ouvre seule dès que le serveur répond, à la même adresse.
+- **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
+- **Lecteur d’écran** : « Objet relié créé » est aussi dit à un visiteur.
+- **En anglais**, « Étape masquée » est traduit sur la petite image d’un tableau.
+
 ## 1.0.2 · 27 décembre 2026
 
 Corrections de la 1.0.1. **Mise à jour conseillée à tous** : elle évite plusieurs pertes de texte et resserre la sécurité. PostgreSQL ne change pas.
@@ -105,4 +147,4 @@ Première version numérotée.
 
 - Canevif est placé dans le domaine public, par The Unlicense.
 
-Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/MonApp/releases).
+Ce qui n’a pas été essayé est dans les [limites connues](README.md#limites-connues-et-environnements-vérifiés). Les versions d’essai d’avant la 1.0.0 restent sur la [page des versions](https://github.com/jpfroud/canevif/releases).

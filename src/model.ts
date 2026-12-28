@@ -921,6 +921,8 @@ export interface CanvasProps {
   arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
+  /** Commencé en privé, lâché après la fin de la manche : l’objet reste à son auteur, qui choisit de le poser. */
+  keepDrawn?: (object: BoardObject) => void;
   /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */
   carryPrivateWriting?: (object: BoardObject, before: string, value: string) => boolean;
   selectionToolbar?: ReactNode;
@@ -1025,6 +1027,10 @@ export interface CanvasProps {
     saving: boolean;
     isCurrent: () => boolean;
     finish: (strokes?: StickySketch | null) => Promise<void>;
+    /** Dernier état du croquis, trait en cours compris, quand il se referme. */
+    left: (strokes: StickySketch) => void;
+    /** Le croquis a changé depuis son ouverture. */
+    touched: () => void;
     cancel: () => void;
   };
   notePlacement?: BoardObject;
@@ -1111,6 +1117,7 @@ export interface CanvasProps {
   onPaletteChoice?: (choice: LastPaletteChoices) => void;
   /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
   onUndo?: () => void;
+  onRedo?: () => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;

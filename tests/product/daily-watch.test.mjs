@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accepted, accordBase, accords } from '../../scripts/agent/bouton/accord.mjs';
+import { accepted, accordBase, accords, accordsBase, accordVim } from '../../scripts/agent/bouton/accord.mjs';
 import { settings } from '../../scripts/ci/reglages.mjs';
 import { composedImages, grypeFlaws, late, osvFlaws, reviews, trivyFlaws } from '../../scripts/ci/surveillance.mjs';
 import { controls, passState, readings, report, settle } from '../../scripts/ci/ticket.mjs';
@@ -87,6 +87,27 @@ test('l’accord EXC-07 couvre 17 failles d’une seule image, pour la 1.0 et ju
   assert.ok(!accords.some(({ exception }) => exception === 'EXC-07'), 'jamais pour l’image de Canevif');
 });
 
+test('l’accord EXC-08 couvre la seule faille de vim, même image, mêmes versions, même date, sans élargir EXC-07', () => {
+  const studied = JSON.parse(read('scripts/ci/failles-etudiees.json'));
+  assert.deepEqual(accordVim.flaws, [{ id: 'CVE-2026-155333', composant: 'vim', version: '9.1.083-26.el10' }]);
+  assert.deepEqual([accordVim.image, accordVim.until, accordVim.critical, accordsBase.length], [accordBase.image, '2027-03-24', [], 2]);
+  const [flaw] = accordVim.flaws;
+  const result = (change = {}, given = {}, when = day) => {
+    const { severity = 'High', fixed = [], ...other } = change, { id, composant, version } = { ...flaw, ...other };
+    const { alerts, accordees } = grypeFlaws({ distro: { name: 'centos' }, descriptor: { db: { status: { valid: true, built: when } } },
+      matches: [{ vulnerability: { id, severity, fix: { versions: fixed } }, artifact: { name: composant, type: 'rpm', version, upstreams: [{ name: composant }] } }] }, when, studied, { image: accordVim.image, label: '1.0.3', ...given });
+    return [alerts.length, accordees];
+  };
+  assert.deepEqual(result(), [0, 1]);
+  assert.deepEqual(result({}, {}, '2027-03-24'), [0, 1]);
+  assert.deepEqual(result({}, {}, '2027-03-25'), [1, 0], 'accord terminé');
+  for (const change of [{ severity: 'Critical' }, { fixed: ['9.1.083-27.el10'] }, { version: '9.1.083-27.el10' }, { composant: 'autre' }, { id: 'CVE-2026-155334' }]) assert.deepEqual(result(change), [1, 0], JSON.stringify(change));
+  for (const given of [{ label: '1.1.0' }, { image: accordVim.image.replace('def1', 'def2') }]) assert.deepEqual(result({}, given), [1, 0], JSON.stringify(given));
+  const line = read('docs/security/controls.md').split('\n').find(text => text.startsWith('| **EXC-08**'));
+  for (const part of [accordVim.image, '24 mars 2027', flaw.id, flaw.version]) assert.ok(line?.includes(part), `le registre dit ${part}`);
+  assert.ok(!accords.some(({ exception }) => exception === 'EXC-08'), 'jamais pour l’image de Canevif');
+});
+
 const clean = () => Object.keys(controls).map(name => ({ name, reading: { controle: name, jour: day, alertes: [], moindres: 0 } }));
 const withAlerts = (name, alertes) => clean().map(item => (item.name === name ? { ...item, reading: { ...item.reading, alertes } } : item));
 
@@ -163,7 +184,7 @@ test('les flux GitHub : actions figées, droits déclarés, aucun code de PR ave
   const pinned = new Map();
   for (const [name, text] of [...flows, ['setup-canevif', read('.github/actions/setup-canevif/action.yml')]]) {
     for (const [, used, note] of text.matchAll(/^\s*-? *uses: (\S+)(?: # (.+))?$/gmu)) {
-      if (used.startsWith('./') || used.startsWith('jpfroud/MonApp/')) continue;
+      if (used.startsWith('./')) continue;
       assert.match(used, /@[0-9a-f]{40}$/u, `${name} : ${used}`);
       assert.match(note ?? '', /^v\d+\.\d+\.\d+$/u, `${name} : ${used}`);
       assert.equal(pinned.get(used) ?? note, note, `${used} : deux versions annoncées`);

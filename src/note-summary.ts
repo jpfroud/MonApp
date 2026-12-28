@@ -17,7 +17,7 @@ function boundedExcerpt(text: string) {
 }
 
 export function summarizeNotes(notes: readonly Source[]) {
-  if (notes.length > maximumSummaryNotes) throw new RangeError(t('La sélection dépasse le nombre maximal de notes.'));
+  if (notes.length > maximumSummaryNotes) throw new RangeError(t('La sélection dépasse le nombre maximal de post-it.'));
   const keywords = sharedNoteKeywords(notes).slice(0, 5);
   const weights = new Map(keywords.map(([keyword, sources]) => [keyword, sources.length]));
   const candidates = new Map<string, Candidate>();

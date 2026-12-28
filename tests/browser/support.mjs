@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 
-export function expectedDownloadFilename(filename, browserName) {
-  // Linux WebKit converts spaces to underscores in its suggested download name.
-  return browserName === 'webkit' && process.platform === 'linux' ? filename.replace(/ /gu, '_') : filename;
-}
+/** Nom exact, sous tous les moteurs. Avant Playwright 1.66, WebKit pour Linux y remplaçait les espaces par des soulignés. */
+export const expectedDownloadFilename = filename => filename;
 
 export async function register(page, name, entry = '/', landing = '#create-board') {
   const email = `${randomUUID()}@example.test`;

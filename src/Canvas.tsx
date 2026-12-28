@@ -227,7 +227,24 @@ const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 /** Chargée quand on l’allume. Introuvable, elle manque sans rien casser. */
-const Snow = lazy(() => import('./snow/Snow').catch(() => ({ default: (() => null) as unknown as typeof import('./snow/Snow').default })));
+/** Une neige qui n’a pas pu se charger se redemande : à la fin d’une coupure, sinon après une demi-minute, cinq fois au plus. */
+const loadSnow = async (): Promise<typeof import('./snow/Snow')> => {
+  for (let attempt = 1; ; attempt += 1) {
+    // Le réseau peut revenir pendant que cet essai échoue : le suivant part alors aussitôt.
+    let back = false;
+    const returned = () => { back = true; };
+    window.addEventListener('online', returned);
+    try { return await import('./snow/Snow'); } catch {
+      if (attempt > 5) return { default: () => null } as unknown as typeof import('./snow/Snow');
+      if (!back) await new Promise<void>(resolve => {
+        const again = () => { window.clearTimeout(timer); window.removeEventListener('online', again); resolve(); };
+        const timer = window.setTimeout(again, 30_000);
+        window.addEventListener('online', again);
+      });
+    } finally { window.removeEventListener('online', returned); }
+  }
+};
+const Snow = lazy(loadSnow);
 const MIN_ZOOM = 0.05;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
@@ -1971,7 +1988,7 @@ type Interaction =
     /** Diamètre à l’écran, et ce qui reste de chaque trait quand la gomme efface par touches. */
     size: number; cuts?: Map<string, Point[][]>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
-  | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
+  | { kind: 'create'; begunPrivate?: true; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean; pressed?: Point;
@@ -5193,6 +5210,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   // Avant tout autre effet : une touche de plus dans ce champ serait promise à tous.
   const privateRoundOpen = Boolean(props.placePrivateNote);
+  const wasPrivate = useRef(privateRoundOpen);
+  useLayoutEffect(() => {
+    if (wasPrivate.current && !privateRoundOpen && interaction.current?.kind === 'create') interaction.current.begunPrivate = true;
+    wasPrivate.current = privateRoundOpen;
+  }, [privateRoundOpen]);
   useLayoutEffect(() => {
     const active = editing.current;
     if (!privateRoundOpen || !active || !props.canEdit || !props.carryPrivateWriting?.(active.object, fieldText(active.object), active.value)) return;
@@ -5658,7 +5680,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     stickyToOpen.current = null;
     if (receipt && (!receipt.consume() || !note)) {
       catchFocus();
-      current.current.onInteractionError?.(t('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.'));
+      current.current.onInteractionError?.(t('Le post-it suivant a été confirmé. Ouvrez-le dans la grille s’il est encore disponible.'));
       return;
     }
     if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
@@ -7434,6 +7456,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (editing.current?.rich) {
       if (editing.current.object.id === object.id) editor.current?.focus({ preventScroll: true });
+      // La saisie d’avant s’enregistre encore : celle-ci s’ouvre dès la réponse, et la frappe l’attend, espace comprise.
+      else if (editing.current.rich.saving && passage) typing.afterSave(() => {
+        const next = objectsById.current.get(object.id);
+        const { selectedIds } = current.current;
+        // Un autre objet choisi entre-temps passe avant ce double-clic.
+        if (next && selectedIds.length === 1 && selectedIds[0] === object.id) flushSync(() => beginEditing(next, { typed, passage }));
+        return editing.current?.object.id === object.id;
+      }, object.id);
       return;
     }
     if (current.current.linkedCopyIds?.has(object.id)) return;
@@ -7923,19 +7953,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       stickyContinuation.current = null;
       updateRichEdit(saved === 'conflict' ? { saving: false, conflicted: true,
         error: t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') }
-        : { saving: false, needsExplicitSave: true, error: t('Le brouillon est conservé. Réessayez pour confirmer la note.') });
+        : { saving: false, needsExplicitSave: true, error: t('Le brouillon est conservé. Réessayez pour confirmer le post-it.') });
       return;
     }
     let next: BoardObject | undefined;
     let receipt: { revision: number; consume: () => boolean } | undefined;
-    let failure = t('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
+    let failure = t('Le post-it est enregistré. Le post-it suivant n’a pas pu être ouvert.');
     if (!task.signal.aborted) {
       try {
         next = awaited ? undefined : blankNoteAfter(object.id);
         // Un modèle se remplit : la place attend déjà.
         if (next) current.current.onBlankFollower?.(object.id);
         else if (gridId && !current.current.freeNotesOverGrids) {
-          if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
+          if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter un post-it suivant.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {
             next = prepared.note;
@@ -9057,9 +9087,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
     canvas.focus({ preventScroll: true });
     requestDraw();
+    const { left } = props.stickySketchMode!;
     return () => {
+      const { strokes, gesture } = stickySketchDraft.current!;
+      const drawn = gesture && 'pencil' in gesture && gesture.pencil.length ? [...strokes, gesture.pencil] : strokes;
       resetStickySketchGesture(canvas);
       stickySketchDraft.current = undefined;
+      left(drawn);
       refreshResizeCursor(canvas);
       requestDraw();
     };
@@ -9088,10 +9122,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!stroke) { setStickySketchLimit(true); return; }
       if (stroke === gesture.pencil) return;
       gesture.pencil = stroke;
+      current.current.stickySketchMode?.touched();
     } else {
       const strokes = eraseStickySketchStroke(draft.strokes, point);
       if (strokes === draft.strokes) return;
       draft.strokes = strokes;
+      current.current.stickySketchMode?.touched();
       setStickySketchLimit(false);
     }
     requestDraw();
@@ -10044,7 +10080,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const draft = stickySketchDraft.current;
       const gesture = draft?.gesture;
       if (!draft || gesture?.pointerId !== pointerId) return;
-      if (!save || !sketch.isCurrent() || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
+      // Le post-it a pu changer à l’instant : le trait se finit quand même, et le croquis qui se referme le rend à son auteur.
+      if (!save || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
       updateStickySketchGesture(draft, gesture, localPoint(event, canvas));
       draft.gesture = undefined;
       if ('pencil' in gesture && gesture.pencil.length) draft.strokes = [...draft.strokes, gesture.pencil];
@@ -10548,9 +10585,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const onOwnText = action.pressed && hitTest(action.pressed, true)?.id !== action.sourceId && hitTest(action.pressed)?.id === action.sourceId;
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
       // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
+      if (action.begunPrivate && click && action.fromPoint) return;
       if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
+        // Tiré pendant la manche, lâché après elle : la personne croit encore écrire pour elle seule, et cette note est vide.
+        if (action.begunPrivate) return;
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
           || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.
@@ -10588,6 +10628,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
       }
+      if (action.begunPrivate && current.current.keepDrawn) { current.current.keepDrawn(object); return; }
       if (action.type === 'connector' && !click) {
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
         // L’objet de départ a disparu pendant le tracé : il n’y a plus rien à relier.
@@ -11582,14 +11623,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             surface.current?.focus({ preventScroll: true });
           }} menu={tableMenu} context={tableContext}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
-        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
+        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {typing.awaiting && <textarea ref={nextField} className="canevif-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
         aria-label={t('Texte suivant')} maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">{t('Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.')}</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">{t('Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.')}</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">{t('Dans un post-it non vide, Tab l’enregistre et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.')}</span>}
         {listKeys && <span className="sr-only" id="list-editor-keys">{t('Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.')}</span>}
         <textarea
           key={field.object.id}

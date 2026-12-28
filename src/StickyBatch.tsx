@@ -22,7 +22,7 @@ const previewLength = 120;
 function explainIssue(issue: StickyBatchIssue) {
   if (issue.kind === 'input-too-long') return t('La saisie dépasse 65\u202f536 caractères. Répartissez les idées en plusieurs lots.');
   if (issue.kind === 'note-too-long') return t('La ligne {line} dépasse {noteLength} caractères. Raccourcissez cette idée.', { line: issue.line, noteLength: stickyBatchLimits.noteLength });
-  return t('Le lot dépasse {notes} notes. Répartissez les idées en plusieurs lots.', { notes: stickyBatchLimits.notes });
+  return t('Le lot dépasse {notes} post-it. Répartissez les idées en plusieurs lots.', { notes: stickyBatchLimits.notes });
 }
 
 function explainCellIssue(issue: StickyCellIssue) {
@@ -72,7 +72,7 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
       accepted = true;
     } catch (cause) {
       if (inFlight.current === attempt) {
-        setSubmitError(cause instanceof Error && cause.message ? cause.message : t('La création des notes a échoué. Réessayez.'));
+        setSubmitError(cause instanceof Error && cause.message ? cause.message : t('La création des post-it a échoué. Réessayez.'));
       }
     } finally {
       if (inFlight.current === attempt) {
@@ -105,32 +105,32 @@ export default function StickyBatch({ canCreate, unavailable, onSubmit, onClose 
         }}/>
       <p id={`${field}-hint`} className="field-hint">
         {mode === 'lines' ? <>{t('Collez ou saisissez jusqu’à {notes} idées de {noteLength} caractères chacune. Certains symboles comptent double.', { notes: stickyBatchLimits.notes, noteLength: stickyBatchLimits.noteLength })}</>
-          : <>{t('Copiez les cellules dans votre tableur, puis collez-les ici. Chaque cellule renseignée devient une note et les cellules vides gardent leur place.')}</>}
+          : <>{t('Copiez les cellules dans votre tableur, puis collez-les ici. Chaque cellule renseignée devient un post-it et les cellules vides gardent leur place.')}</>}
       </p>
       {fieldError && <p id={`${field}-error`} className="form-error" role="alert">{fieldError}</p>}
     </div>
     {!parsed.issue && <div className="sticky-batch-preview">
-      <p role="status">{plural(count, '{count} note à créer', '{count} notes à créer', { count })}</p>
+      <p role="status">{plural(count, '{count} post-it à créer', '{count} post-it à créer', { count })}</p>
       {parsed.mode === 'cells' && parsed.layout && <small>
         {plural(parsed.layout.rows, '1 ligne', '{count} lignes', { count: parsed.layout.rows })} × {plural(parsed.layout.columns, '1 colonne', '{count} colonnes', { count: parsed.layout.columns })}
       </small>}
-      {count > 0 && <ul role="list" aria-label={parsed.mode === 'lines' ? t('Aperçu des notes') : t('Aperçu des cellules')}>
+      {count > 0 && <ul role="list" aria-label={parsed.mode === 'lines' ? t('Aperçu des post-it') : t('Aperçu des cellules')}>
         {parsed.mode === 'lines' ? parsed.notes.slice(0, previewCount).map((note, index) => <li key={index}>{previewText(note)}</li>)
           : parsed.layout?.cells.slice(0, previewCount).map(cell => <li key={`${cell.row}-${cell.column}`} className="sticky-batch-cell">
             <span className="sticky-batch-cell-position">{t('Ligne {row}, colonne {column}', { row: cell.row + 1, column: cell.column + 1 })}</span>
             <span>{previewText(cell.text)}</span>
           </li>)}
       </ul>}
-      {count > previewCount && <small>{parsed.mode === 'lines' ? t('Les {count} premières notes sont affichées.', { count: previewCount })
+      {count > previewCount && <small>{parsed.mode === 'lines' ? t('Les {count} premiers post-it sont affichés.', { count: previewCount })
         : t('Les {count} premières cellules renseignées sont affichées.', { count: previewCount })}</small>}
     </div>}
     {!canCreate && <p className="field-hint" role="status">{unavailable ?? t('La création est indisponible pour le moment.')}</p>}
-    {pending && <p className="field-hint" role="status">{t('Création des notes en cours…')}</p>}
+    {pending && <p className="field-hint" role="status">{t('Création des post-it en cours…')}</p>}
     {submitError && <p className="form-error" role="alert">{submitError}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={pending}
         onClick={() => { if (!inFlight.current) onClose(); }}>{t('Annuler')}</button>
-      <button type="submit" className="button button-primary" disabled={pending || !canSubmit}>{t('Créer les notes')}</button>
+      <button type="submit" className="button button-primary" disabled={pending || !canSubmit}>{t('Créer les post-it')}</button>
     </div>
   </form>;
 }

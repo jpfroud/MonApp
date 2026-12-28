@@ -22,7 +22,7 @@ export async function enter(person, board, again = false, tries = 2) {
   const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
   for (const limit = Date.now() + 30_000; !await canvasOf(page).isVisible() && Date.now() < limit; await page.waitForTimeout(500)) if (await retry.isVisible()) await retry.click().catch(() => {});
   // Page restée blanche, son programme n’ayant pas pu venir : la personne recharge.
-  if (tries > 0 && !await canvasOf(page).isVisible() && !await page.evaluate(() => document.querySelector('#root')?.childElementCount).catch(() => 0)) { person.blank = (person.blank ?? 0) + 1; return enter(person, board, true, tries - 1); }
+  if (tries > 0 && !await canvasOf(page).isVisible() && await page.evaluate(() => !document.querySelector('#root')?.childElementCount || Boolean(document.querySelector('#root .tarde'))).catch(() => true)) { person.blank = (person.blank ?? 0) + 1; return enter(person, board, true, tries - 1); }
   await expect(canvasOf(page)).toBeVisible();
   await expect(live(page)).toBeAttached({ timeout: 60_000 });
   await page.evaluate(() => window.storm.watch());
@@ -105,6 +105,11 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
     const { page, name } = person;
     const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
     if (!await canvasOf(page).isVisible() && await retry.isVisible()) { await retry.click(); return note(name, 'retried'); }
+    // Page qui n’a pas pu s’ouvrir : après un moment, la personne la recharge, autant de fois qu’il le faut.
+    if (await page.locator('#root .tarde').isVisible()) {
+      note(name, 'late');
+      return void await enter(person, board, true).then(() => note(name, 'reopened'), () => note(name, 'still-late'));
+    }
     const box = await canvasOf(page).boundingBox();
     if (!box) return note(name, 'nothing', { why: 'pas de tableau' });
     const at = (x, y) => [box.x + box.width / 2 + (x - person.view.x) * person.view.zoom, box.y + box.height / 2 + (y - person.view.y) * person.view.zoom];
@@ -324,6 +329,8 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
   await Promise.all([houses, lead]);
   note('fin', 'calm');
   for (const person of people) { person.line.delay = () => 0; person.line.down = false; await person.context.setOffline(false); }
+  // Le réseau est revenu : une page restée fermée se rouvre, et rend ce qui y était écrit avant la coupure.
+  for (const person of people) if (!await canvasOf(person.page).isVisible()) await enter(person, board, true).then(() => note(person.name, 'reopened'), error => note(person.name, 'closed', { text: String(error).slice(0, 300) }));
   const shown = {};
   const same = async () => {
     const saved = await savedScene(people[0], board);
@@ -376,10 +383,11 @@ const words = text => new Set(String(text ?? '').split(/\s+|(?=§)/u).filter(Boo
 export function judge({ people, result, history, stored, initial }) {
   const problems = [], notes = [];
   for (const line of result.different) problems.push(`écran différent : ${line}`);
-  for (const { who, kind, text } of result.journal) {
+  for (const { who, kind, text, at } of result.journal) {
     if (kind === 'pageerror') problems.push(`erreur dans la page de ${who} : ${text}`);
     if (kind === 'failed' && /sans réponse/u.test(text)) problems.push(`page de ${who} sans réponse : ${text}`);
-    if (kind === 'closed') problems.push(`tableau pas rouvert par ${who} : ${text}`);
+    // Fermée par un réseau encore mauvais, puis rouverte : la suite juge ce qu’elle a gardé.
+    if (kind === 'closed' && !result.journal.some(later => later.who === who && later.kind === 'reopened' && later.at > at)) problems.push(`tableau pas rouvert par ${who} : ${text}`);
   }
   // Ce qu’une page a reçu comme enregistré l’est, au même rang.
   const byRevision = new Map(history.map(row => [row.revision, row]));

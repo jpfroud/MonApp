@@ -54,7 +54,7 @@ async function openSummary(page, command = false) {
   }
   const host = command ? palette(page) : page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(host, label).click();
-  await expect(dialog(page).getByRole('heading', { name: 'Extraits des notes sélectionnées', exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('heading', { name: 'Extraits des post-it sélectionnés', exact: true })).toBeVisible();
 }
 
 async function boardWriter(page, baseURL, boardId) {
@@ -118,19 +118,19 @@ test('the local summary cites selected notes, clears stale quotes and navigates 
     await expect(repeated).toHaveCount(1);
     await expect(repeated.getByRole('button')).toHaveCount(2);
     await expect(dialog(page).getByText(/Mots-clés communs.*dossier/u)).toBeVisible();
-    await expect(dialog(page)).toContainText('3 notes citées sur 3');
+    await expect(dialog(page)).toContainText('3 post-it cités sur 3');
     await expect(excerptList(page).getByText('Rendez-vous jeudi matin.', { exact: true })).toBeVisible();
 
     const updateRevision = await writer.write({ kind: 'update', objectId: objects[0].id, patch: { text: rewrite } });
     await expect(excerptList(page)).toHaveCount(0);
-    await expect(dialog(page).getByText('Une note a changé depuis le calcul de l’aperçu.', { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText('Un post-it a changé depuis le calcul de l’aperçu.', { exact: true })).toBeVisible();
     const refresh = button(dialog(page), 'Recalculer l’aperçu');
     await expect(refresh).toBeFocused();
     await refresh.press('Enter');
     const changed = excerptList(page).getByRole('listitem').filter({ hasText: rewrite });
     await expect(changed).toBeVisible();
     await expect(excerptList(page).getByText('Rendez-vous jeudi matin.', { exact: true })).toHaveCount(0);
-    await changed.getByRole('button', { name: /^Aller à la note source /u }).press('Enter');
+    await changed.getByRole('button', { name: /^Aller au post-it source /u }).press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(rewrite);
     const after = await json(await viewer.request.get(boardPath(board.id)));

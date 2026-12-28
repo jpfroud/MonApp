@@ -44,8 +44,8 @@ test('direct color and tag clustering opens the existing guarded preview and per
   const id = await importBoard(page, notes);
   const canvas = await open(page, id);
   const original = await snapshot(page, id);
-  const dialog = page.getByRole('dialog', { name: 'Regrouper des notes' });
-  const mode = dialog.getByRole('combobox', { name: 'R\u00e9partition des notes' });
+  const dialog = page.getByRole('dialog', { name: 'Regrouper des post-it' });
+  const mode = dialog.getByRole('combobox', { name: 'R\u00e9partition des post-it' });
   const props = page.getByRole('complementary', { name: 'Propri\u00e9t\u00e9s' });
   if (await props.isVisible()) await button(props, 'Fermer le volet').click();
   for (const [label, modeValue] of [['Regrouper par auteur', 'author'], ['Regrouper par mots-cl\u00e9s', 'keyword']]) {
@@ -122,8 +122,8 @@ test.describe('compact touch', () => {
     const color = menu.getByRole('menuitem', { name: 'Regrouper par couleur' });
     expect((await color.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await color.tap();
-    const dialog = page.getByRole('dialog', { name: 'Regrouper des notes' });
-    await expect(dialog.getByRole('combobox', { name: 'R\u00e9partition des notes' })).toHaveValue('color');
+    const dialog = page.getByRole('dialog', { name: 'Regrouper des post-it' });
+    await expect(dialog.getByRole('combobox', { name: 'R\u00e9partition des post-it' })).toHaveValue('color');
     await button(dialog, 'Fermer').tap();
     await expect(dialog).toHaveCount(0);
   });

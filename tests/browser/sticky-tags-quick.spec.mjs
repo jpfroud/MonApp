@@ -67,7 +67,7 @@ test('edits sticky tags from the selection toolbar and returns keyboard focus wh
     await expect(properties(page)).toBeHidden();
 
     await showObjectProperties(reader, 'Étiquettes, liens et actions');
-    await expect(properties(reader).getByRole('region', { name: 'Étiquettes de la note', exact: true })
+    await expect(properties(reader).getByRole('region', { name: 'Étiquettes du post-it', exact: true })
       .getByText(reused, { exact: true })).toBeVisible();
     await expect(button(reader, label)).toHaveCount(0);
     await expect(reader.getByRole('textbox', { name: 'Nouvelle étiquette', exact: true })).toHaveCount(0);

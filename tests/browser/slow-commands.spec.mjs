@@ -258,7 +258,7 @@ test('le niveau de verrou choisi pendant que le verrou s’enregistre est appliq
   await expect.poll(mode).toBe('ordinary');
   await canvas.press('Control+z');
   await expect.poll(mode).toBe('open');
-  await expect(button(page, 'Verrouiller la note')).toBeVisible();
+  await expect(button(page, 'Verrouiller le post-it')).toBeVisible();
   await everythingConfirmed(page);
 
   receipts.hold();
@@ -267,7 +267,7 @@ test('le niveau de verrou choisi pendant que le verrou s’enregistre est appliq
   await button(page, 'Options de verrouillage').click();
   await expect(level('Tout membre peut déverrouiller')).toBeVisible();
   receipts.resume();
-  await expect(button(page, 'Déverrouiller la note')).toBeVisible();
+  await expect(button(page, 'Déverrouiller le post-it')).toBeVisible();
   await level('Seuls les animateurs peuvent déverrouiller').click();
   await expect.poll(mode).toBe('facilitator');
 });

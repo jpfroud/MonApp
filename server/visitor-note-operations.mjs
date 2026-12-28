@@ -32,14 +32,14 @@ function operationId(value) {
 }
 
 function noteText(value) {
-  if (typeof value !== 'string' || !value.isWellFormed()) throw invalid('Texte de note invalide.');
+  if (typeof value !== 'string' || !value.isWellFormed()) throw invalid('Texte de post-it invalide.');
   return value;
 }
 
 function richTextValue(value) {
   if (value === null) return null;
   const text = noteText(value);
-  if (text.length > boardRichTextLimits.text) throw invalid('Le texte de la note dépasse la taille autorisée.');
+  if (text.length > boardRichTextLimits.text) throw invalid('Le texte du post-it dépasse la taille autorisée.');
   return text;
 }
 
@@ -331,7 +331,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
   if (operation.kind === 'rich-text' && !isShape && !changesFreeTextStyle && matches(richFields)) {
     const { expectedCreatedRevision, observedRevision } = operation;
     if (!Number.isSafeInteger(expectedCreatedRevision) || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
-      throw invalid('La révision observée de la note est invalide.');
+      throw invalid('La révision observée du post-it est invalide.');
     }
     const expectedText = richTextValue(operation.expectedText);
     const text = richTextValue(operation.text);
@@ -350,7 +350,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
     const fields = hasColor ? [...createFields, 'color'] : createFields;
     const allowed = object.type === 'sticky' || (object.type === 'text' && supportsFreeText && !hasColor);
     if (!allowed || !exactFields(object, round ? [...fields, 'shape'] : fields)) {
-      throw invalid('Création de note invalide.');
+      throw invalid('Création de post-it invalide.');
     }
     const id = operationId(operation.id);
     const validated = boardObjectInput({ ...object, id: operationId(object.id), text: noteText(object.text) });
@@ -359,10 +359,10 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
       ...(round && { shape: 'ellipse' }) } };
   }
 
-  if (operation.kind !== 'update' || !matches(updateFields)) throw invalid('Opération de note invalide.');
+  if (operation.kind !== 'update' || !matches(updateFields)) throw invalid('Opération de post-it invalide.');
   const { expectedCreatedRevision } = operation;
   if (!Number.isSafeInteger(expectedCreatedRevision)) {
-    throw invalid('La révision de création de la note est invalide.');
+    throw invalid('La révision de création du post-it est invalide.');
   }
   const id = operationId(operation.id);
   const objectId = identifier(operation.objectId);
@@ -403,7 +403,7 @@ export function visitorNoteOperation(input, supportsFreeText = false, supportsBa
     const field = expected.fill === null ? 'color' : 'fill';
     const next = patch[field];
     if (!exactFields(patch, [field]) || typeof next !== 'string' || !noteColorHex.test(next)) {
-      throw invalid('Indiquez une couleur hexadécimale pour le champ de couleur actif de la note.');
+      throw invalid('Indiquez une couleur hexadécimale pour le champ de couleur actif du post-it.');
     }
     const entries = Object.entries(expected).filter(([, value]) => value !== null);
     const validated = entries.length ? operationInput({ id, kind: 'update', objectId, patch: Object.fromEntries(entries) }).patch : {};

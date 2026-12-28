@@ -15,6 +15,8 @@ Rien de planifié ne tourne avant que la v3 soit dans la branche de référence,
 
 GitHub arrête les flux planifiés d’un dépôt public resté 60 jours sans activité. Ils se relancent dans l’onglet **Actions**.
 
+L’heure d’un réveil n’est pas garantie : GitHub le retarde, parfois le saute, quand ses serveurs sont chargés ([documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)). Le 27 décembre 2026, les trois réveils du jour sont partis avec six à sept heures de retard ; celui de la surveillance, prévu à 3 h 41 UTC, à 10 h 41. Avant de le dire perdu, attendre la fin de la journée.
+
 ## Ce qui se fusionne seul
 
 Uniquement des correctifs npm (x.y.**Z**) venus de Dependabot, publiés depuis au moins sept jours, quand **toute** la CI est verte sur leur commit exact et que la branche n’a pas avancé.
@@ -55,7 +57,7 @@ Un seul ticket, tenu par `github-actions`. Il s’ouvre à la première alerte, 
 - « Contrôle interne » : un défaut possible dans le code de Canevif, ou un secret possible. Le ticket est public et n’en dit pas plus. Une session retrouve le détail avec `scripts/ci/semgrep.sh` et `scripts/agent/secrets.sh --tout` ; un vrai secret se révoque d’abord.
 - « Déjà étudiées » : failles du système de la base lues une par une par un agent, sans chemin trouvé à travers Canevif ([lot 87](../../specs/018-experience-mural/lots/87-postgresql-16-16.md), liste dans `scripts/ci/failles-etudiees.json`). **Ce n’est pas un accord** : sans lui, elles gardent le ticket ouvert. Une autre version du paquet ou un correctif paru les remet parmi les alertes ordinaires.
 - **Contrôle non joué** : rien ne prouve que tout va bien. Relancer la passe, puis en chercher la cause.
-- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, EXC-07 pour 17 failles de l’image PostgreSQL livrée avec elles, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
+- Une faille acceptée disparaît du ticket jusqu’à la date de son accord, pour la version et l’image exactes. Aujourd’hui : EXC-06 pour les versions 1.0.x, EXC-07 pour 17 failles de l’image PostgreSQL livrée avec elles, EXC-08 pour une de plus dans `vim`, et EXC-02 pour les versions d’essai d’avant. L’image reconstruite est couverte quand `package.json` porte une version 1.0.x ; le relais ne l’est jamais ([registre](../security/controls.md#exceptions)).
 
 | Contrôle | Ce qu’il lit | Ce qu’il ne voit pas |
 |---|---|---|

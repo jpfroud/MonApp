@@ -36,7 +36,7 @@ export default function StickyTags({ tags, colors, limit = stickyTagLimit, canEd
   }
 
   if (!canEdit && !tags.length) return null;
-  return <section className="sticky-tags" aria-label={t('Étiquettes de la note')} aria-busy={pending || undefined}>
+  return <section className="sticky-tags" aria-label={t('Étiquettes du post-it')} aria-busy={pending || undefined}>
     {showHeading && <h3>{t('Étiquettes')}</h3>}
     {!!tags.length && <ul aria-label={t('Étiquettes appliquées')}>{tags.map(tag => <li key={stickyTagKey(tag)} style={chipColors(colors?.get(stickyTagKey(tag)))}>
       <span>{tag}</span>{canEdit && <button type="button" aria-label={t('Retirer l’étiquette {tag}', { tag })} disabled={pending} onClick={() => update(tags.filter(value => value !== tag), tags)}><span aria-hidden="true">×</span></button>}
@@ -48,7 +48,7 @@ export default function StickyTags({ tags, colors, limit = stickyTagLimit, canEd
         <button type="submit" className="button button-secondary" disabled={pending || full || !label || assigned.has(stickyTagKey(label))}>{t('Ajouter')}</button>
       </form>
       {!!input.trim() && !label && <small>{t('Utilisez au moins une lettre ou un chiffre.')}</small>}
-      {full ? <small>{t('Cette note a déjà {limit} étiquettes, le maximum.', { limit })}</small> : <>
+      {full ? <small>{t('Ce post-it a déjà {limit} étiquettes, le maximum.', { limit })}</small> : <>
         <button className="text-button sticky-tag-choices" type="button" aria-expanded={!!choices} onClick={() => setChoices(choices ? null : available())}>{t('Étiquettes utilisées sur le tableau')}</button>
         {options && (options.length ? <label className="sticky-tag-reuse">{t('Réutiliser une étiquette')}<select value="" disabled={pending} onChange={event => {
           const value = event.currentTarget.value;

@@ -230,9 +230,9 @@ const answerLimit = 20_000;
 
 /**
  * Joue `steps` gestes. `slow` : durée au-delà de laquelle une réponse de la page est un défaut.
- * `pictures` : début du chemin où garder les images différentes. `only` : ne jouer que ces gestes, pour réduire un défaut trouvé. `log` reçoit chaque geste avant qu’il parte.
+ * `pictures` : début du chemin où garder les images différentes. `only` : ne jouer que ces gestes, pour réduire un défaut trouvé. `tools` ajoute les outils glissés depuis la barre. `log` reçoit chaque geste avant qu’il parte.
  */
-export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, log = () => {}, start, pictures }) {
+export async function playRandomly(page, { seed, steps, boardId, slow = 1000, round = 20, only, tools = false, log = () => {}, start, pictures }) {
   const problems = [];
   const wire = [];
   let trail;
@@ -402,10 +402,31 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     'coller une image': async roll => { await page.mouse.move(...at(roll)); await paste({ image: plainPng(roll.whole(1, 90), roll.whole(1, 90), [roll.whole(0, 255), roll.whole(0, 255), roll.whole(0, 255)]).toString('base64') }); },
     'parcourir au clavier': async roll => { await press(roll.pick(['Alt+ArrowRight', 'Alt+ArrowLeft', 'Alt+Home', 'Alt+End', 'Tab', 'Tab', 'Enter'])); },
     'échapper': release,
+    'outil glissé': async roll => {
+      await release();
+      const names = ['Post-it (N)', 'Texte (T)', 'Formes et connecteurs', 'Icônes', 'Carte mentale', 'Tableaux et zones'];
+      const tool = roll.pick(names);
+      const from = await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: tool, exact: true }).boundingBox({ timeout: 1500 });
+      if (!from) return;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(...at(roll), { steps: roll.whole(1, 6) });
+      const key = roll.chance(0.3) && roll.pick(['Escape', 'n', 'v', 'Tab', 'Shift', 'Control+z', 'Alt+1', 'Delete']);
+      if (key) await press(key);
+      const wheel = roll.chance(0.1);
+      if (wheel) await page.mouse.wheel(0, 120);
+      log(`    outil : ${tool}${key ? `, ${key} pendant le geste` : ''}${wheel ? ', molette' : ''}`);
+      await page.mouse.move(...at(roll), { steps: roll.whole(1, 6) });
+      await page.mouse.up();
+      await settle('outil lâché');
+      await page.waitForTimeout(100);
+      if (await page.getByTestId('placement-preview').count()) note('outil resté collé', 'l’aperçu reste après le lâcher');
+      if (roll.chance(0.4)) await write(someText(roll).slice(0, 100));
+    },
   };
   const weights = [[10, 'choisir'], [4, 'ajouter au choix'], [5, 'entourer'], [1, 'tout choisir'], [10, 'tirer'], [2, 'tirer une copie'], [9, 'étirer ou tourner'], [1, 'agrandir au clavier'], [3, 'pousser'], [3, 'grouper'], [2, 'dissocier'],
     [2, 'verrouiller'], [3, 'copier et coller'], [2, 'dupliquer'], [2, 'supprimer'], [5, 'annuler'], [3, 'rétablir'], [9, 'molette'], [2, 'cadrer'], [2, 'plan'], [12, 'clic droit'], [8, 'barre de l’objet'], [6, 'écrire'],
-    [4, 'créer au clavier'], [4, 'créer en tirant'], [2, 'double-clic dans le vide'], [3, 'dessiner'], [3, 'relier'], [2, 'objet suivant relié'], [2, 'coller du texte'], [1, 'coller une image'], [2, 'parcourir au clavier'], [3, 'échapper']];
+    [4, 'créer au clavier'], [4, 'créer en tirant'], [2, 'double-clic dans le vide'], [3, 'dessiner'], [3, 'relier'], [2, 'objet suivant relié'], [2, 'coller du texte'], [1, 'coller une image'], [2, 'parcourir au clavier'], [3, 'échapper'], ...tools ? [[12, 'outil glissé'], [6, 'rétablir'], [6, 'annuler']] : []];
   const undoButton = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
   const redoButton = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
   /** Tout annuler, puis tout rétablir : le tableau doit revenir à ses deux états. */
@@ -432,6 +453,8 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     await release();
     await press('Escape');
     await settle('fin de tour');
+    // Un geste sur beaucoup d’objets s’enregistre encore, et l’annulation qui le suit attend : l’historique ne se lit qu’après.
+    for (let wait = 0; wait < 100 && !/En direct/u.test(await answer(page.locator('#connection-status').textContent(), 'fin de tour')); wait++) await page.waitForTimeout(100);
     // Des gestes annulés au hasard peuvent encore se rétablir : l’état de référence est la fin de l’historique.
     await walkHistory(redoButton, 'Control+Shift+z');
     const after = await agree(`après ${step}`);

@@ -1,7 +1,7 @@
 ﻿# Met Canevif à jour depuis les versions publiées de ce dépôt. Lu par canevif.ps1 et canevif-kubernetes.ps1 pour -MettreAJour.
 # Lancé seul, par installer.ps1, il reconnaît ce qui est installé sur ce PC et relance le bon script. Sans Canevif, il propose de l'installer.
 # Rien n'est lancé avant que la somme publiée du ZIP soit vérifiée. Aucun réglage ne change ni le dépôt, ni les hôtes.
-$depot = 'jpfroud/MonApp'
+$depot = 'jpfroud/canevif'
 $hoteApi = 'https://api.github.com'
 $hoteSite = 'https://github.com'
 # GitHub sert ses fichiers depuis un sous-domaine de githubusercontent.com. Aucune redirection ne mène ailleurs, ni hors de HTTPS.

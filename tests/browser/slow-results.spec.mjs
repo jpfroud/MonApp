@@ -178,8 +178,8 @@ test('un regroupement confirmé après coup laisse à la personne ce qu’elle a
   await canvas.press('Shift+F10');
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
   await button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans une zone').click();
-  const dialog = page.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-  await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par couleur' });
+  const dialog = page.getByRole('dialog', { name: 'Regrouper des post-it', exact: true });
+  await dialog.getByRole('combobox', { name: 'Répartition des post-it', exact: true }).selectOption({ label: 'Par couleur' });
   await button(dialog, 'Prévisualiser le regroupement').click();
   receipts.hold();
   await button(dialog, 'Créer les zones').click();
@@ -439,7 +439,7 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
       }
       const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
       await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('De moi');
-      await page.keyboard.press('Escape');
+      await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
       await expect(returned).toHaveCount(0);
       await expect.poll(shown).toBeUndefined();
       await everythingConfirmed(page);

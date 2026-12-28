@@ -189,7 +189,7 @@ test('« Déplacer la note » place la note même quand un rangement en grille s
   await expect.poll(async () => (await grid()).gridArea.noteIds).toEqual([note.id]);
   const placed = await noted('Un');
   await page.mouse.click(...at(placed.x + 50, placed.y + 80));
-  await button(bar(page), 'Déplacer la note').click();
+  await button(bar(page), 'Déplacer le post-it').click();
   await page.mouse.move(...at(420, 260));
   await page.mouse.click(...at(420, 300));
   await settle(async () => (await grid()).gridArea.noteIds, []);

@@ -131,7 +131,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const border = stickyBorderEnabled(note);
     return <>
       <TextControls objectId={note.id} whole={label(note)}
-        size={<FontSizeControl label={t('Taille du texte de la note')} auto value={note.fontSize} shown={note.fontSize ?? noteSize(note, editing.formats.get(note.id))}
+        size={<FontSizeControl label={t('Taille du texte du post-it')} auto value={note.fontSize} shown={note.fontSize ?? noteSize(note, editing.formats.get(note.id))}
           change={fontSize => update({ fontSize } as VisitorPatch)}/>}
         align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => update({ textAlign })}/>}/>
       <BarGroup>
@@ -295,7 +295,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   return <ObjectBar pinned={more} focusCanvas={focusCanvas} label={t('Mise en forme de la sélection')} kind={single ? object.type : undefined}
     owner={JSON.stringify([editing.scope, selection.map(({ id }) => id), gestures.tableCells?.selection])}>
     {move && <BarGroup key="lead"><MoveHandle objectId={move.object.id} run={move.run}
-      label={!single ? t('Déplacer la sélection') : object.type === 'sticky' ? t('Déplacer la note') : t('Déplacer l’objet')}/></BarGroup>}
+      label={!single ? t('Déplacer la sélection') : object.type === 'sticky' ? t('Déplacer le post-it') : t('Déplacer l’objet')}/></BarGroup>}
     {content}
   </ObjectBar>;
 }

@@ -111,7 +111,7 @@ export function RemoveRoomDialog({ room, rooms, accountId, restoreFocus, close, 
   </Departure>;
 }
 
-const LostNotes = ({ notes }: { notes: number }) => notes > 0 && <li>{plural(notes, 'Votre note privée non révélée sera effacée.', '{notes} notes privées non révélées, écrites par vous, seront effacées.', { notes })}</li>;
+const LostNotes = ({ notes }: { notes: number }) => notes > 0 && <li>{plural(notes, 'Votre post-it privé non révélé sera effacé.', '{notes} post-it privés non révélés, écrits par vous, seront effacés.', { notes })}</li>;
 
 type RoomMembership = { canLeave: boolean; reason?: string; reasonPhrase?: unknown; owned?: number; kept?: number; lost?: number; notes?: number; token?: string };
 

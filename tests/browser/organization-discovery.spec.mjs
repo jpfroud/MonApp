@@ -54,7 +54,7 @@ test('organization owners maintain private discovery rules and analyse contents 
     await button(admin, 'Ajouter une règle').click();
     const name = admin.getByRole('textbox', { name: 'Nom de la règle', exact: true });
     const field = admin.getByRole('textbox', { name: 'Expression 1', exact: true });
-    const notes = admin.getByRole('checkbox', { name: 'Notes', exact: true });
+    const notes = admin.getByRole('checkbox', { name: 'Post-it', exact: true });
     await expect(name).toBeFocused();
     await name.fill(ruleName);
     await field.fill(phrase);

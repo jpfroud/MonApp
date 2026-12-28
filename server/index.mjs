@@ -108,6 +108,7 @@ import { generalAccessInput } from './general-access.mjs';
 import { heldBodyLimit } from './private-held-content.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
+import { createResponseProgress } from './response-progress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
 import { startViewInput } from './start-view.mjs';
@@ -246,6 +247,11 @@ function requireVisitorCommentAccount(request, userId) {
 
 function failNotFound() {
   throw new RequestError(404, 'not_found', 'Ressource introuvable.');
+}
+
+/** Le chemin que lira la route : « /./api/… » et une adresse entière y mènent aussi. Vide si l’adresse est illisible. */
+function addressOf(request) {
+  try { return new URL(request.url, 'http://canevif.local').pathname; } catch { return ''; }
 }
 
 function requestUrl(request) {
@@ -391,7 +397,7 @@ export function createCanevifServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
   secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
+  groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
   mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -401,6 +407,11 @@ export function createCanevifServer({
   let maintenance = true;
   const canvasWriteBatching = groupCanvasWrites ?? (env.CANEVIF_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
+  const answers = createResponseProgress({ ...answerLimits, owner(request) {
+    // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
+    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
+  } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
   const allowsBoardReadGrants = hasPublicOrigin
     ? request => secureCookies && ingress.allowsHost(request)
@@ -3309,7 +3320,7 @@ export function createCanevifServer({
       case 'presenter-notes': {
         if (!itemId || (method !== 'GET' && method !== 'PUT')) break;
         if (request.headers['x-canevif-account'] !== user.id) {
-          throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes privées.');
+          throw new RequestError(403, 'presenter_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour accéder à vos notes de présentation.');
         }
         const frameId = segment(itemId);
         const principal = organizationMemberPrincipal(request, user, hash);
@@ -3898,11 +3909,16 @@ export function createCanevifServer({
       return json(response, 503, { ok: false, code: 'service_draining' });
     }
     if (leaving) response.setHeader('Connection', 'close');
+    if (!answers.follow(request, response)) return;
     responses.add(response);
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
     const handler = withPageLanguage(request.headers['x-canevif-language'], async () => {
+      const address = addressOf(request);
+      if (request.method === 'GET' && address.startsWith('/api/') && !address.startsWith('/api/health') && !answers.admits(request)) {
+        throw Object.assign(new RequestError(503, 'answers_waiting', 'Trop de demandes en cours. Réessayez dans un instant.'), { retryAfter: 1 });
+      }
       if (isFormerPage(request.headers)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour continuer.');
       // Pas sur un fichier : un cache partagé pourrait garder le témoin avec lui.
       const former = request.url.startsWith('/api/') && formerCookies(request.headers.cookie);

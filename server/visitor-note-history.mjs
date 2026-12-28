@@ -17,7 +17,7 @@ const historyTables = ['board_visitor_note_history_v12', 'board_visitor_note_his
   'board_visitor_note_history_v2', 'board_visitor_note_history'];
 const historyColumns = 'board_id, author_id, original_revision, object_id, generation, before, undo_revision, redo_revision, discarded';
 const unavailable = () => new RequestError(409, 'visitor_history_unavailable', 'Cette action ne correspond plus à votre historique.');
-const conflict = () => new RequestError(409, 'visitor_history_conflict', 'La note ou votre historique a changé. Cette action ne peut plus être reprise.');
+const conflict = () => new RequestError(409, 'visitor_history_conflict', 'Le post-it ou votre historique a changé. Cette action ne peut plus être reprise.');
 
 const historySchema = table => `
   CREATE TABLE IF NOT EXISTS ${table} (

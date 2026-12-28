@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Point } from './model';
+import { holdsBoardFocus } from './typing/typed-keys';
 
 export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export type PlacementBox = Point & {
@@ -9,7 +10,8 @@ export type PlacementBox = Point & {
   target?: Point & { width: number; height: number };
 };
 export type PlaceChoice<T> = (choice: T, position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
-type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T };
+/** `keyed` : une touche a été pressée pendant le geste. */
+type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T; keyed?: boolean };
 /** Actions propres au bouton : `click` remplace la pose au clic, `hold` répond à un appui long sans bouger. */
 type ButtonActions = { click: (event: MouseEvent<HTMLButtonElement>) => void; hold?: (button: HTMLButtonElement) => void };
 const holdDelay = 500;
@@ -39,12 +41,15 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
       event.preventDefault();
     };
     window.addEventListener('pointerdown', anotherContact, true);
+    const keyPressed = () => { if (drag.current) drag.current.keyed = true; };
+    window.addEventListener('keydown', keyPressed, true);
     window.addEventListener('blur', cancel);
     // La molette zoome ou déplace la vue : l’aperçu ne correspondrait plus à l’endroit visé. Un simple appui reste un clic.
     const viewMoved = () => { if (drag.current?.moved) cancel(); };
     window.addEventListener('wheel', viewMoved, { capture: true, passive: true });
     return () => {
       window.removeEventListener('pointerdown', anotherContact, true);
+      window.removeEventListener('keydown', keyPressed, true);
       window.removeEventListener('blur', cancel);
       window.removeEventListener('wheel', viewMoved, true);
     };
@@ -91,7 +96,12 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
       onMouseDown(event: MouseEvent<HTMLButtonElement>) {
         if (event.button === 0) event.preventDefault();
       },
-      onBlur: cancel,
+      onBlur(event: FocusEvent<HTMLButtonElement>) {
+        // Le tableau reprend le curseur quand une création se termine : le geste commencé depuis continue, et Échap l’abandonne encore.
+        // Repris par un raccourci, il abandonne le geste.
+        if (drag.current && !drag.current.keyed && holdsBoardFocus(event.relatedTarget)) event.currentTarget.focus({ preventScroll: true, focusVisible: false });
+        else cancel();
+      },
       onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(own)),
       onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(own)),
       onLostPointerCapture: cancel,

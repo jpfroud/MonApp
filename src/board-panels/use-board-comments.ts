@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
 import { underCoverNotice } from '../outline/covers';
+import { catchTypedTail, typedWithin } from '../typing/unasked-close.ts';
 import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
@@ -157,10 +158,15 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
   useLayoutEffect(() => {
     if (!lost) return;
     keepDraft();
+    const draft = cardId ? drafts.get(cardId) : undefined;
+    // Fermée au milieu d’une phrase : la suite rejoint le brouillon, au lieu d’agir sur le tableau.
+    if (cardId && draft && typedWithin(1500)) {
+      catchTypedTail(draft.text, text => { if (drafts.get(cardId)?.text === draft.text) drafts.set(cardId, { ...draft, text }); });
+    }
     setCard(null);
     const { activeElement } = document;
     if (activeElement === document.body || cardElement?.contains(activeElement)) focusCanvas();
-  }, [cardElement, focusCanvas, keepDraft, lost]);
+  }, [cardElement, cardId, drafts, focusCanvas, keepDraft, lost]);
   // Une carte perdue ne se dessine plus : privée de son fil, elle montrerait un champ neuf qui prendrait le clavier.
   const shown = lost ? null : card;
 
