@@ -4083,17 +4083,14 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 }
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
-function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>, revision: number) {
+function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
   // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
   // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
   for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
     if (!now) continue;
     const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
-    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) {
-      state.foreign.add(id);
-      state.others.miss(id, revision);
-    }
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
     if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
@@ -4149,7 +4146,7 @@ const arrangedWithOthers = ({ frameParentId, mindMapParentId }: BoardObject) => 
 
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
-function keepMissedLooks(state: SyncState, before: StoredLooks, revision: number) {
+function keepMissedLooks(state: SyncState, before: StoredLooks) {
   for (const name of ['richTextFormats', 'tableTextFormats', 'textBackgrounds', 'tableLayouts'] as const) {
     const was = before[name] as ReadonlyMap<string, unknown> | undefined;
     if (!was) continue;
@@ -4158,7 +4155,6 @@ function keepMissedLooks(state: SyncState, before: StoredLooks, revision: number
       if (!state.objects.has(id) || state.pendingByObject.has(id) || JSON.stringify(was.get(id)) === JSON.stringify(look)) continue;
       state.foreign.add(id);
       state.foreignLook.add(id);
-      state.others.miss(id, revision);
     }
   }
 }
@@ -8166,7 +8162,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 immediatePublicationPending.current = true;
               }
               const received = objectIndex(data.objects);
-              keepMissedChanges(state, received, data.revision);
+              keepMissedChanges(state, received);
               // Ce que personne n’a changé pendant la coupure est encore ce que l’auteur voyait.
               for (const [opId, held] of state.held) {
                 const id = operationObjectId(state.pending.get(opId)!);
@@ -8174,7 +8170,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 if (state.others.since([id], held.revision) || held.at === undefined && state.elsewhere.since([id], held.revision)) continue;
                 if (stillSeen(state.objects.get(id), received.get(id), JSON.stringify(former.get(id)) === JSON.stringify(lookOf(state, id)))) held.revision = data.revision;
               }
-              keepMissedLooks(state, looks, data.revision);
+              keepMissedLooks(state, looks);
               state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
@@ -12404,12 +12400,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const saved = history?.objectConversion;
     const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
-    // Supprimé, converti ou récrit par quelqu’un d’autre depuis, un objet reste tel quel : les autres reprennent leur type.
-    // Une conversion à confirmer repart telle quelle. Le serveur refuse tout le lot pour un seul objet touché, même déplacé.
-    const since = history?.afterRevision ?? 0;
-    const rewritten = (id: string) => sync.others.touched(id, since);
-    const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !rewritten(id)) : targets;
+    // Supprimé ou converti depuis, un objet reste tel quel, et les autres reprennent leur type. Récrit, le serveur le nomme : lui seul le sait
+    // après une coupure. Une conversion à confirmer repart telle quelle.
+    const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type) : targets;
     const left = targets.length - kept.length;
+    const tellLeft = (count: number) => setNotice(plural(count, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count }));
     const plan = kept.flatMap(({ id, type }) => {
       const step = saved?.items.find(item => item.objectId === id);
       // Une copie remise par « Rétablir » a un nouvel identifiant : la preuve vise l’ancienne, le même choix se refait donc à neuf.
@@ -12418,7 +12413,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return target ? [{ id, type, target, previousId: renewed ? undefined : step?.requestId }] : [];
     });
     if (left && !kept.length) (direction === 'undo' ? setUndoHistory : setRedoHistory)(entries => entries.filter(item => item !== history));
-    if (left) setNotice(plural(left, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count: left }));
+    if (left) tellLeft(left);
     if (!plan.length) return;
     const targetsShapes = isConversionShapeType(destination?.type) || Boolean(saved?.shapeTargetConversion);
     const shapeConversion = plan.some(({ type, target }) => isConversionShapeType(type) || isConversionShapeType(target));
@@ -12479,7 +12474,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       attempt = { order: ++sync.historyOrder, options: { ...options, destination }, inputs };
     }
-    const { inputs, order } = attempt;
+    const { order } = attempt;
+    let { inputs } = attempt;
     const flight = new AbortController();
     const connection = socket.current;
     conversionAttempt.current = attempt;
@@ -12488,7 +12484,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const current = () => !flight.signal.aborted && conversionAttempt.current === attempt && sync.draftScope === scope
       && !sync.terminal && sync.ready && sync.writeAllowed && socket.current === connection && connection.readyState === WebSocket.OPEN;
     try {
-      for (let retry = true; ; retry = false) {
+      let retry = true;
+      for (;;) {
         try {
           const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]);
           const headers = { 'X-Canevif-Account': user.id };
@@ -12537,6 +12534,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setNotice(errorText(error));
               return;
             }
+            const refused = history && error.details && typeof error.details === 'object' && 'objectIds' in error.details ? error.details.objectIds : undefined;
+            if (Array.isArray(refused)) {
+              const others = inputs.filter(({ currentObject }) => !refused.includes(currentObject.id));
+              if (others.length && others.length < inputs.length) {
+                tellLeft(targets.length - others.length);
+                inputs = others;
+                conversionAttempt.current = attempt = { ...attempt!, inputs };
+                retry = true;
+                continue;
+              }
+            }
             conversionAttempt.current = undefined;
             if (code === 'object_conversion_note_reactions' && !history && destination) {
               setReactionLoss({ targets: inputs.map(({ currentObject: { id, type } }) => ({ id, type })), destination, tags: countNoteTags(inputs) });
@@ -12550,6 +12558,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return;
           }
           if (!retry) return;
+          retry = false;
         }
       }
     } finally {

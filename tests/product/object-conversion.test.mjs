@@ -774,8 +774,15 @@ test('several objects change type together, once, or not at all', async t => {
   assert.deepEqual([repeated.status, repeated.data], [200, done.data]);
 
   const after = await f.scene();
-  const undo = await send(f.owner, after.objects.map((object, index) => intent(after, object, null, {
-    target: before.objects[index].type, look: null, previousId: items[index].requestId })));
+  const back = scene => scene.objects.map((object, index) => intent(scene, object, null, {
+    target: before.objects[index].type, look: null, previousId: items[index].requestId }));
+  // Un objet changé depuis, ne serait-ce que de rang : rien ne s’écrit, et la réponse le nomme pour que la page demande les autres.
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'update', objectId: text.id, patch: { layer: 9 } })).type, 'op');
+  const changed = await f.scene();
+  const partly = await send(f.owner, back(changed));
+  assert.deepEqual([partly.status, partly.data.code, partly.data.objectIds], [409, 'object_conversion_changed', [text.id]]);
+  assert.deepEqual(await f.scene(), changed);
+  const undo = await send(f.owner, back(changed).filter(({ currentObject }) => currentObject.id !== text.id));
   assert.equal(undo.status, 201, JSON.stringify(undo.data));
-  assert.deepEqual((await f.scene()).objects, before.objects);
+  assert.deepEqual((await f.scene()).objects, before.objects.map((object, index) => object.id === text.id ? changed.objects[index] : object));
 });

@@ -4457,6 +4457,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     statement.updateRevision.run(settled.at(-1)?.revision ?? revision, time, boardId);
     return { receipt: { requestId, connectorId, revision }, commit: { op, userId, revision }, settled };
   }
+  const changedConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'object_conversion_note_dependencies', 'object_conversion_shape_dependencies']);
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
 
   function requirePortableNoteForConversion(boardId, userId, object, generation, releases = []) {
@@ -4482,10 +4483,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  /** Annuler nomme les objets qui ne peuvent plus reprendre leur type : rien n’est écrit, la page redemande sans eux. */
   function convertBoardObjects(boardId, userId, inputs, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      return inputs.map(input => convertObject(boardId, userId, input.currentObject.id, input, principal));
+      const undoing = inputs.some(({ previousId }) => previousId);
+      const refused = [];
+      let refusal;
+      const results = inputs.map(input => {
+        try { return convertObject(boardId, userId, input.currentObject.id, input, principal); } catch (error) {
+          if (!undoing || !changedConversionCodes.has(error.code)) throw error;
+          refusal ??= error;
+          refused.push(input.currentObject.id);
+          return undefined;
+        }
+      });
+      if (refusal) throw Object.assign(refusal, { objectIds: refused });
+      return results;
     });
   }
 

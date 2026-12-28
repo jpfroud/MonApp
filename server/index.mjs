@@ -3980,6 +3980,7 @@ export function createCanevifServer({
       else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : lost ? 503 : 500, {
         code: expected ? error.code : 'internal_error', ...spoken(expected ? error.spoken : 'Une erreur est survenue.'),
+        ...(expected && error.objectIds && { objectIds: error.objectIds }),
       });
     });
     handlers.add(handler);

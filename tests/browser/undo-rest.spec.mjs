@@ -150,7 +150,7 @@ test('une grille et un post-it choisis ensemble se déplacent ensemble', async (
   await expect.poll(places).toEqual(before);
 });
 
-for (const change of ['supprimé', 'complété', 'déplacé', 'déplacé pendant une coupure']) test(`changer de type s’annule quand quelqu’un a ${change} un des objets`, async ({ page, browser, baseURL }) => {
+for (const change of ['supprimé', 'complété', 'déplacé', 'déplacé pendant une coupure', 'mis au premier plan pendant une coupure']) test(`changer de type s’annule quand quelqu’un a ${change} un des objets`, async ({ page, browser, baseURL }) => {
   const link = await slowReceipts(page);
   const objects = [-400, -150, 100].map((x, index) => item('sticky', x, -80, 160, 160, { text: `Note ${index}` }));
   const f = await pair({ page, browser, baseURL }, objects);
@@ -162,7 +162,7 @@ for (const change of ['supprimé', 'complété', 'déplacé', 'déplacé pendant
     await expect.poll(async () => (await f.read()).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
     await undoReady(page);
     if (change.includes('coupure')) await link.down();
-    await f.write(change === 'supprimé' ? { kind: 'delete', objectId: objects[1].id } : change.startsWith('déplacé') ? { kind: 'update', objectId: objects[1].id, patch: { y: 200 } }
+    await f.write(change === 'supprimé' ? { kind: 'delete', objectId: objects[1].id } : change.startsWith('mis au') ? { kind: 'update', objectId: objects[1].id, patch: { layer: 5 } } : change.startsWith('déplacé') ? { kind: 'update', objectId: objects[1].id, patch: { y: 200 } }
       : { kind: 'update', objectId: objects[1].id, patch: { text: 'Note 1, complétée' }, expectedText: 'Note 1' });
     if (change.includes('coupure')) { link.up(); await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 }); }
     await f.undo();
@@ -211,6 +211,33 @@ test('après une coupure, changer de type s’annule encore pour tous', async ({
     await f.write({ kind: 'update', objectId: other.id, patch: { x: 380 } });
     link.up();
     await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+    await f.undo();
+    await expect.poll(types).toEqual(['sticky', 'sticky', 'sticky', 'sticky']);
+  } finally { await f.close(); }
+});
+
+test('changer de type, confirmé après une coupure, s’annule encore', async ({ page, browser, baseURL }) => {
+  const link = await slowReceipts(page);
+  const objects = [-400, -150, 100].map((x, index) => item('sticky', x, -80, 160, 160, { text: `Note ${index}` }));
+  const other = item('sticky', 350, -80, 160, 160, { text: 'Ailleurs' });
+  const f = await pair({ page, browser, baseURL }, [...objects, other]);
+  try {
+    for (const [index, { x }] of objects.entries()) { if (index) await page.keyboard.down('Shift'); await page.mouse.click(...f.at(x + 80, 0)); }
+    await page.keyboard.up('Shift');
+    // Le serveur enregistre, mais la page n’en apprend rien avant la coupure.
+    link.hold();
+    await page.route('**/object-conversion', async route => { await route.fetch(); await route.abort(); }, { times: 2 });
+    await button(page, 'Changer de type').click();
+    await page.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
+    const types = async () => (await f.read()).map(({ type }) => type).sort();
+    await expect.poll(types).toEqual(['sticky', 'text', 'text', 'text']);
+    await expect(button(page, 'Confirmer la conversion')).toBeVisible();
+    await link.down();
+    await f.write({ kind: 'update', objectId: other.id, patch: { x: 380 } });
+    link.up();
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+    await button(page, 'Confirmer la conversion').click();
+    await undoReady(page);
     await f.undo();
     await expect.poll(types).toEqual(['sticky', 'sticky', 'sticky', 'sticky']);
   } finally { await f.close(); }

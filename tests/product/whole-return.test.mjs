@@ -218,6 +218,51 @@ test('l’expiration, l’archivage et la perte de l’accès emportent ce qui a
   assert.notEqual((await revoked.call(revoked.owner, revoked.notePath)).note.text, null);
 });
 
+test('remises d’un seul coup, trois étapes retrouvent leur rang, leur consigne et leur masque', async t => {
+  const f = await fixture(t);
+  const zones = ['Une', 'Deux', 'Trois'].map((text, index) => item('frame', text, { x: index * 500, w: 400, h: 300 }));
+  const id = await f.board([]);
+  await f.call(f.owner, `${pathOf(id)}/share`, 'POST', { email: f.guest.email, role: 'editor' });
+  const client = await f.open(id);
+  const plan = `${pathOf(id)}/presentation-outline`;
+  const { draftScope } = client.snapshot;
+  let observedRevision;
+  for (const object of zones) ({ revision: observedRevision } = await client.write({ kind: 'create', object }));
+  const read = async () => (await f.call(f.owner, plan, 'GET', undefined, 200, outline)).outline;
+  const patch = async (path, body) => f.call(f.owner, plan + path, 'PATCH', { ...body, draftScope }, 200, outline);
+  for (const { id: objectId } of zones) await patch('', { action: 'add', objectId, kind: 'frame', observedRevision, expectedVersion: (await read()).version });
+  for (const { id: objectId, generation } of (await read()).steps) {
+    await patch('/instructions', { objectId, generation, text: `Consigne ${objectId}`, observedRevision, expectedVersion: null, expectedOutlineVersion: (await read()).version });
+  }
+  const batch = async (to, operations) => {
+    const id = operations[0].id;
+    const answer = to.socket.next(message => message.type === 'ops' && message.operations[0].op.id === id || message.op?.id === id || message.id === id && message.type === 'batch-error');
+    to.socket.send({ type: `op-batch-${operations[0].kind}`, id, draftScope: to.snapshot.draftScope, operations });
+    const { type, code, message } = await answer;
+    assert.notEqual(type, 'batch-error', `${code} ${message}`);
+  };
+  const generations = () => new Map(f.inspect(sql => sql.prepare('SELECT id, created_revision AS made FROM board_objects WHERE board_id = ? AND deleted = 0').all(id)).map(({ id, made }) => [id, made]));
+  const remove = () => { const made = generations(); return batch(client, zones.map(({ id: objectId }) => ({ id: randomUUID(), kind: 'delete', objectId, expectedCreatedRevision: made.get(objectId) }))); };
+  const put = to => batch(to, zones.map(object => ({ id: randomUUID(), kind: 'create', object })));
+  const kept = () => f.inspect(sql => sql.prepare('SELECT object_id, generation, text FROM board_outline_instructions WHERE board_id = ?').all(id));
+
+  await patch('/covers', { action: 'hide', objectId: zones[1].id, generation: (await read()).steps[1].generation });
+  await remove();
+  await put(client);
+  const { steps } = await read();
+  const stored = f.inspect(sql => JSON.parse(sql.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?').get(id).steps));
+  assert.deepEqual(steps.map(({ id }) => id), zones.map(({ id }) => id));
+  assert.deepEqual(stored.map(({ id, hidden }) => [id, Boolean(hidden)]), zones.map(({ id }, index) => [id, index === 1]));
+  for (const { id: objectId, generation } of steps) assert.deepEqual(kept().filter(row => row.object_id === objectId).map(({ generation, text }) => [generation, text]), [[generation, `Consigne ${objectId}`]]);
+
+  // Remises d’un coup par un éditeur qui n’anime pas, elles ne rentrent pas au plan.
+  await patch('/covers', { action: 'reveal', objectId: zones[1].id, generation: steps[1].generation });
+  await remove();
+  await put(await f.open(id, f.guest));
+  assert.equal((await scene(f, id)).length, 3);
+  assert.deepEqual((await read()).steps, []);
+});
+
 test('l’archivage laisse sa consigne à un objet présent qu’une coupe ancienne attendait encore', async t => {
   const f = await staged(t);
   f.inspect(sql => sql.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)')

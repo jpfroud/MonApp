@@ -410,7 +410,7 @@ Il n’est pas utile de les signaler.
 
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
 - **Fond d’un texte** : absent d’une version enregistrée du tableau, d’une archive JSON et d’un texte copié avec son groupe. *En attendant* : remettre le fond.
-- **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : dupliquer l’image avant de la remplacer.
+- **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : tant que la partie rognée peut servir, ajouter la nouvelle image à côté plutôt que remplacer l’ancienne.
 - **Même compte dans deux onglets** : annuler dans l’un la création d’un objet le retire, avec ce que l’autre onglet y a ajouté. Rétablir le ramène.
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 

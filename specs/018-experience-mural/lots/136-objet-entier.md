@@ -85,7 +85,7 @@ Un agent neuf : aucun bloquant, trois importants, deux mineurs, tous corrigés.
 
 Un agent neuf : aucun bloquant, un important, trois mineurs, tous corrigés.
 
-- **Important** : après une reconnexion, un objet déplacé par quelqu’un **avant** le changement de type restait converti. La page retient maintenant quand chaque objet a été écrit par un autre : `undo-rest`.
+- **Important** : après une reconnexion, un objet déplacé par quelqu’un **avant** le changement de type restait converti. Voir la cinquième relecture : `undo-rest`.
 - Croquis dans une grille coupée : son étape perdait sa consigne (`grid-area-clipboard-runtime`).
 - Une ligne `:cut:` oubliée effaçait, à l’archivage, la consigne d’un objet présent (`whole-return.test`).
 - TM-029 ne parlait pas de la grille coupée.
@@ -99,6 +99,15 @@ Un agent neuf : aucun bloquant, un important, trois mineurs, tous corrigés.
 | Tous au plan, chacun avec sa consigne | 0,7 s | 5,0 s | 3,7 s |
 
 Pendant ce temps, seul ce tableau attend.
+
+### Cinquième relecture, sur ces corrections
+
+Un agent neuf : aucun bloquant, deux importants, un mineur, tous sur « Changer de type » après une coupure, reproduits puis corrigés.
+
+- Un objet mis au premier plan par un autre pendant la coupure empêchait tout le lot de revenir.
+- Une conversion confirmée après la coupure passait pour l’écriture d’un autre, et son annulation se perdait.
+- **Cause commune** : la page devinait qui avait changé quoi. Le serveur nomme maintenant les objets qu’il refuse (`objectIds`), sans rien écrire, et la page redemande les autres. Un serveur en 1.0.5 ne les nomme pas : tout le lot est alors refusé, comme avant.
+- Essai ajouté : trois étapes remises d’un seul coup, dont une masquée ; puis par un éditeur qui n’anime pas (`whole-return.test`).
 
 Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir » en mode privé ; une coupe en attente garde l’ancien texte si quelqu’un le récrit au même instant ; pendant une mise à jour pod par pod, l’annulation d’un dépôt dans un planificateur peut être refusée par un pod en 1.0.5.
 
