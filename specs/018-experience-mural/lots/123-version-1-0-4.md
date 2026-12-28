@@ -2,11 +2,11 @@
 
 **But.** Relire ensemble les lots 101 à 109, corriger, éprouver, puis geler la 1.0.4 avec la rigueur de la [1.0.3](100-version-1-0-3.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Relue et corrigée. Reste : passe entièrement verte, puis gel et essais de l’image.
+**État.** Relue et corrigée. Passe `52260902144` (`6251081a`) entièrement verte sous les trois moteurs, restauration par Docker Compose comprise ; les corrections qui suivent attendent la leur.
 
 ## Relecture de l’ensemble
 
-Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qui sépare la 1.0.3 de la 1.0.4. **Un bloquant et cinq importants, corrigés.**
+Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qui sépare la 1.0.3 de la 1.0.4. **Un bloquant et cinq importants, corrigés.** Un quatrième agent a relu ces corrections : aucun bloquant, un important et deux mineurs corrigés, un mineur laissé.
 
 | Corrigé | Déjà en 1.0.3 | Essai rouge sans le correctif |
 |---|---|---|
@@ -17,6 +17,8 @@ Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qu
 | Longue file de gestes : une liste refusée pour débit repassait après la suivante | Non | `seen-writes` |
 | API par jeton et participation : plafonds comptés par réseau, comme les autres entrées | Oui | `activity-audience-limits` |
 | Accusé perdu entre une 1.0.3 et une 1.0.4 : écriture de cellules enregistrée, annoncée refusée | Non | `table-rich-cell-runtime` |
+| Texte refusé pendant que la personne écrit ailleurs : la fenêtre prenait les lettres suivantes. Elle attend une pause. Trouvé par le banc, graine 3302 | Oui | `slow-results` |
+| Propriétés : mon propre envoi, pas encore affiché, passait pour le texte d’une autre personne | Non | `unsaved-writing`, vu une fois sous WebKit |
 | Message repris d’une file : le bail du tableau se vérifie comme à l’arrivée | Oui | – |
 | La restauration dit que mots de passe et identités associées reviennent aussi | Oui | – |
 
@@ -25,7 +27,16 @@ Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qu
 ## Les deux causes à établir
 
 - **`canvas-comment-threads:391`** : l’essai. Il comptait la pastille du brouillon pour celle du commentaire, puis cliquait dans la bulle encore ouverte. Un menu ouvert ailleurs pendant l’envoi reste bien ouvert : essayé. Playwright 1.66.1, qui n’y était pour rien, est reprise ici ; la PR nº 11 peut se fermer.
-- **`pod-trials`, 15,8 s** : la machine d’essai saturée. **Pas revu à cette valeur.** Quand un tableau change de pod, ses 120 pages reviennent ensemble par le relais. Sous trois fois la charge, jusqu’à 54 liaisons à la fois dépassent leurs 2 s et recommencent ; une page qui ne trouve pas son pod en 9 s recommence encore. Sur plus de 150 remplacements de pod, attente la plus longue : 9,3 s sous cette charge, 0,8 s sans elle, aucune écriture perdue. Ouvrir les liaisons par seize réduit les reprises de dix fois, mais pas l’attente : essayé, non gardé.
+- **`pod-trials`, 15,8 et 20,1 s** : deux délais qui expirent l’un après l’autre, dans le relais entre pods, et une foule d’essai qui ne ressemblait pas à de vraies pages.
+  - **Mécanisme.** Quand un tableau change de pod, le nouveau, occupé à 100 %, n’accepte qu’une dizaine de liaisons par seconde ; au bout de 2 s, le relais abandonnait celles qui attendaient leur poignée de main, et toutes recommençaient ensemble. Après 9 s, il répondait « indisponible », la page essayait l’autre pod et reperdait 9 s.
+  - **Corrigé** : un pod occupé n’est plus pris pour un pod injoignable (`server/pod-relay.mjs`, `handshake`). Essai rouge avant : `tests/product/pod-relay.test.mjs`. Un pod mort ou figé se voit toujours en quelques secondes, par la surveillance et le bail.
+  - **La foule de l’essai** ne s’annonçait pas comme la page d’aujourd’hui : le serveur la prenait pour une page d’avant la 1.0.0 et relisait la base, à l’arrêt, à chaque texte. Elle s’annonce maintenant comme la vraie page.
+  - **Une vraie personne peut-elle attendre 20 s sur quatre cœurs ?** Pas dans ces mesures : 0,8 s au plus sans autre charge, et le tableau ci-dessous sous une charge très supérieure. La mise à jour **depuis** la 1.0.3 garde l’ancien délai tant qu’un pod ancien relaie.
+
+| Attente la plus longue, 120 personnes, mise à jour puis retour | 1.0.3 | 1.0.4 sans le correctif | 1.0.4 |
+|---|---|---|---|
+| Quatre cœurs, trois épreuves à la fois et quatre calculs sans fin, foule d’avant | 21,6 s | 14,2 s (et 22,5 s avec les bancs) | 17,8 s |
+| Même charge, pages comme aujourd’hui | 5,1 s | 3,9 s | 3,6 s |
 
 ## Page d’une version, serveur de l’autre
 
@@ -33,7 +44,7 @@ Vraie 1.0.3 (`1f56e3ed`) et 1.0.4, HTTPS, dans les deux sens : `scripts/agent/es
 
 - Déplacer, supprimer et écrire pendant l’arrêt : tout s’enregistre sur l’autre version, **y compris après la reconnexion demandée en HTTPS**.
 - Direct, annulation, puis série privée de 60 post-it, révélée et vue par l’autre personne : réussis.
-- Deux pods de versions différentes, pages et pannes au hasard (`STORM_AUTRE`) : voir « Bancs ».
+- Deux pods de versions différentes, pages et pannes au hasard (`STORM_AUTRE`) : graines 3101 à 3106, 0 défaut.
 - Une fenêtre jamais ouverte avant la mise à jour ne s’ouvre pas dans une page ancienne. La page propose de recharger. Même comportement qu’avant.
 
 ## Après la mise en ligne, un vrai Windows
@@ -66,5 +77,6 @@ Joué sur la 1.0.3 en ligne, passe `52250633130` : **réussi**. GitHub répond 3
 ## Reste
 
 - Retour en 1.0.3, puis nouvelle 1.0.4, sur un navigateur partagé : une session de la première 1.0.4, encore valable, peut revenir. Se déconnecter avant un retour.
-- 110 visiteurs qui écrivent tous sur 1 000 objets : au-delà de 200 ms, voir « Bancs ».
+- **Limite acceptée par le pilotage, à écrire dans la page** : 110 visiteurs qui écrivent tous, avec 20 membres sur 1 000 objets, arrêtent le serveur jusqu’à 390 ms (1 396 ms en 1.0.3). Quand un seul membre écrit : 47 à 70 ms. Le partage de la différence ira en 1.0.5.
+- Grille du volet enregistrée à l’instant où l’écriture se ferme, puis refusée : les cellules ne sont pas rendues. Déjà en 1.0.3.
 - Une relecture humaine de la sécurité reste à faire.
