@@ -138,6 +138,19 @@ test('an administrator lifts no copy restriction, names the access they see, and
   assert.equal((await publish(f.admin, [label('ouvert', false), label('secret', true)])).status, 200, 'poser une restriction reste permis');
   assert.equal(code(await publish(f.admin, [label('ouvert', false), label('secret', false)])), '403 classification_restriction_owner_only');
   assert.equal((await publish(f.owner, [label('ouvert', false), label('secret', false)])).status, 200);
+  // Retirer un niveau que le propriétaire ferme aux visiteurs le leur ouvrirait : lui seul le peut, qu’un tableau le porte ou non.
+  const db = new DatabaseSync(f.database.path);
+  db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids) VALUES (?, 'read', 1, '["ouvert"]')`).run(f.organization.id);
+  assert.equal(code(await publish(f.admin, [label('ouvert', false)])), '403 classification_rules_owner_only');
+  // Même refus pour un niveau où il ferme l’IA.
+  db.prepare("UPDATE organization_visitor_link_policies SET mode = 'closed', version = 2, allowed_label_ids = '[]' WHERE organization_id = ?").run(f.organization.id);
+  const at = new Date().toISOString();
+  db.prepare("INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived) VALUES (?, 'Réglage de l’IA', ?, ?, ?, '#ffffff', 4)").run(`space-ai:${f.organization.id}`, f.owner.id, at, at);
+  db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, 'settings', ?, 0)").run(`space-ai:${f.organization.id}`, JSON.stringify({ id: 'settings', enabled: true, blockedLabels: ['secret'], revision: 1 }));
+  db.close();
+  assert.equal(code(await publish(f.admin, [label('ouvert', false)])), '403 classification_rules_owner_only');
+  assert.equal((await publish(f.admin, [label('ouvert', false), label('secret', false), label('autre', false)])).status, 200, 'le reste du catalogue lui reste ouvert');
+  assert.equal((await publish(f.owner, [label('ouvert', false)])).status, 200);
 
   const roster = `/api/spaces/${f.space.id}/members`;
   assert.equal(code(await f.call(f.admin, `${roster}/${f.member.id}`, 'PUT', { role: 'editor' })), '400 invalid_request');

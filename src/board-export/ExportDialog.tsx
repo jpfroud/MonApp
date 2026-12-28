@@ -62,7 +62,7 @@ export default function ExportDialog({ refusal, hiddenSteps, offer, framesOnly, 
     format === 'svg' && content === 'part' && t('Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.'),
     lost && t('La sélection n’existe plus. Choisissez ce qu’il faut exporter.'),
     gaps.linked > 0 && content !== 'selection' && linkedCopiesText(gaps.linked),
-    gaps.covered && (content === 'board' || content === 'zones') && t('Les étapes masquées du plan sont exportées avec leur contenu.'),
+    gaps.covered && !(format === 'json' && hiddenSteps > 0) && (content === 'board' || content === 'zones') && t('Les étapes masquées du plan sont exportées avec leur contenu.'),
     long && busy && t('Un export est déjà en cours.'),
   ].filter(Boolean);
 

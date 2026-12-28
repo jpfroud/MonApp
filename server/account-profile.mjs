@@ -15,6 +15,7 @@ export function createIdentityLinks(db) {
   const ofUser = db.prepare('SELECT issuer, linked_at FROM oidc_identities WHERE user_id = ? ORDER BY linked_at, issuer');
   const remove = db.prepare('DELETE FROM oidc_identities WHERE user_id = ?');
   const registry = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_sso_policies'");
+  const suspensions = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_member_suspensions'");
   return {
     list: userId => ofUser.all(userId).map(({ issuer, linked_at }) => ({ provider: providerName(issuer), linkedAt: linked_at })),
     remove: userId => Number(remove.run(userId).changes),
@@ -23,7 +24,10 @@ export function createIdentityLinks(db) {
       if (!registry.get()) return null;
       const roles = db.prepare(`SELECT m.role FROM organization_members m JOIN main.organization_sso_policies p ON p.organization_id = m.organization_id
         WHERE m.user_id = ? AND p.enforced IS NOT 0`).all(userId).map(({ role }) => role);
-      return roles.includes('owner') ? 'owner' : roles.length ? 'member' : null;
+      if (roles.length) return roles.includes('owner') ? 'owner' : 'member';
+      // Désactivée, la personne retrouvera l’espace tel quel à sa réactivation : son identité se retire aux mêmes conditions.
+      return suspensions.get() && db.prepare(`SELECT 1 FROM organization_member_suspensions m JOIN main.organization_sso_policies p ON p.organization_id = m.organization_id
+        WHERE m.user_id = ? AND p.enforced IS NOT 0 LIMIT 1`).get(userId) ? 'member' : null;
     },
   };
 }

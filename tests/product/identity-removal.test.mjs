@@ -88,6 +88,11 @@ test('un espace à connexion obligatoire demande une preuve fraîche, et son pro
     .run(organization, issuer, 'a'.repeat(64));
 
   assert.equal(store.accountProfile.read(user.id, hash).identityRemoval, 'verification');
+  // Désactivée, la personne retrouvera l’espace à sa réactivation : le mot de passe seul ne suffit toujours pas.
+  db.exec(`CREATE TABLE IF NOT EXISTS organization_member_suspensions (organization_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (organization_id, user_id)) STRICT, WITHOUT ROWID;
+    DELETE FROM organization_members WHERE user_id = '${user.id}'; INSERT INTO organization_member_suspensions VALUES ('${organization}', '${user.id}');`);
+  assert.equal(store.accountProfile.read(user.id, hash).identityRemoval, 'verification');
+  db.exec(`DELETE FROM organization_member_suspensions; INSERT INTO organization_members (organization_id, user_id, role) VALUES ('${organization}', '${user.id}', 'member');`);
   assert.equal(store.accountProfile.read(user.id, hash, () => true).identityRemoval, 'password');
   await assert.rejects(auth.removeIdentity(own.request, { password }, () => false), { status: 403, code: 'identity_proof_required' });
   const refused = randomUUID();

@@ -307,6 +307,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       return currentOutline(boardId, everyStep).steps.map(({ id }) => ({ id }));
     },
     covers: covers.list,
+    /** Étapes masquées, et celles supprimées sous leur rideau : une version d’avant peut les ramener. */
+    everHidden: boardId => [...covers.list(boardId), ...covers.deleted(boardId)].map(({ id }) => id),
     /** Dans un tableau neuf, masque ces objets comme ils l’étaient dans leur origine. Le reste du plan ne suit pas une copie. */
     cover(boardId, ids) {
       const wanted = new Set(ids);

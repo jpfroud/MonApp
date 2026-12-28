@@ -129,7 +129,6 @@ export function createOidc(config, auth, store, state, startKey) {
   /** Le fournisseur certifie l’adresse même du compte : `true`. Sinon, les espaces dont l’administration a autorisé l’association. */
   const clearance = async (userId, identity) => identity.emailVerified && identity.email === store.accountEmail(userId) ? true
     : grants.standing(store.identityLinks.reservedBy(userId), userId);
-  const spend = (cleared, userId) => cleared === true ? undefined : grants.spend(cleared, userId);
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
   });
@@ -294,6 +293,9 @@ export function createOidc(config, auth, store, state, startKey) {
       return { authorizationUrl: authorization.href };
     },
     allowLink: (organizationId, userId) => grants.allow(organizationId, userId),
+    linkAllowed: async (organizationId, userId) => (await grants.standing([organizationId], userId)).size > 0,
+    /** Une autorisation ne survit ni à un départ ni à une désactivation. */
+    forgetLink: (organizationId, userId) => grants.spend([organizationId], userId),
     async finishLogin(request, response, action, input) {
       if (!config.autoLogin || !expectedHost(request)) throw expiredLogin();
       const handle = incomingCookie(request);
@@ -311,6 +313,7 @@ export function createOidc(config, auth, store, state, startKey) {
       if (flow.claimed || !await flows.claim(handle, flow)) throw expiredLogin();
       try {
         requireSignedOut(request);
+        const reserving = completing ? [] : store.identityLinks.reservedBy(entry.accountId);
         const confirmation = completing ? undefined : {
           accountId: entry.accountId, email: input.email, password: input.password, current,
           cleared: await clearance(entry.accountId, entry.identity),
@@ -323,7 +326,7 @@ export function createOidc(config, auth, store, state, startKey) {
           throw identityLinkReserved();
         }
         if (!result.associationRequired) {
-          if (confirmation) await spend(confirmation.cleared, entry.accountId);
+          await grants.spend(reserving, entry.accountId);
           return result;
         }
         if (!completing || !await current() || !result.accountId) throw expiredLogin();
@@ -434,14 +437,15 @@ export function createOidc(config, auth, store, state, startKey) {
         if (entry.mode === 'link') {
           const { hash, user } = entry.session;
           if (!await finish()) return fail();
-          const cleared = store.identityLinks.reservedBy(user.id).length
+          const reserving = store.identityLinks.reservedBy(user.id);
+          const cleared = reserving.length
             ? await clearance(user.id, loginProfile(iss, sub, verifiedAt, await addressed(configured, tokens, sub))) : new Set();
           if (!store.identityLinks.allows(user.id, cleared)) {
             refused('oidc_link_reserved');
             return { location: '/?oidc=reserved' };
           }
           if (!store.linkOidcIdentity(iss, sub, hash, user.id, cleared)) return refused('oidc_link_refused');
-          await spend(cleared, user.id);
+          await grants.spend(reserving, user.id);
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();

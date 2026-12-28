@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
 const kinds = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
 
-async function fixture(t, objects) {
+async function fixture(t, objects, stickyTags) {
   const database = await temporaryDatabase();
   const app = await startServer(database.path, { staticDir: null });
   t.after(async () => { try { await app.close(); } finally { await database.close(); } });
   const [owner, editor] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
   async function call(actor, path, { method = 'GET', body, headers, status = 200 } = {}) {
     const response = await request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers } });
-    assert.equal(response.status, status, `${method} ${path} ${response.data?.code ?? ''}`);
+    assert.equal(response.status, status, `${method} ${path} ${response.data?.code ?? ''} ${response.data?.message ?? ''}`);
     return response.data;
   }
-  const { board: { id: source } } = await call(owner, '/api/boards/import', { method: 'POST', body: { name: 'Origine', objects }, status: 201 });
+  const { board: { id: source } } = await call(owner, '/api/boards/import', { method: 'POST', status: 201,
+    body: stickyTags ? { format: 'canevif-board', version: 3, name: 'Origine', scene: { objects, textFormats: [], gridAreas: [], stickyTags } } : { name: 'Origine', objects } });
   const path = `/api/boards/${source}`;
   await call(owner, `${path}/share`, { method: 'POST', body: { email: editor.email, role: 'editor' } });
   const outline = `${path}/presentation-outline`;
@@ -30,7 +31,7 @@ async function fixture(t, objects) {
     const { generation } = plan.outline.steps.find(({ id }) => id === step.id);
     await call(owner, `${outline}/covers`, { method: 'PATCH', body: { action, objectId: step.id, generation, draftScope: scene.draftScope } });
   }
-  return { owner, editor, call, path, source, pin, cover };
+  return { app, owner, editor, call, path, source, pin, cover };
 }
 
 test('a hidden step stays hidden in the linked copies of another board, and comes back when shown', async t => {
@@ -147,4 +148,30 @@ test('a copy keeps hidden steps hidden, and an archive leaves them behind for wh
   const { board: imported } = await importing(mine.hiddenSteps, 201);
   assert.deepEqual(await covered(f.owner, imported.id), hidden);
   for (const wrong of [['inconnu'], [step.id, step.id], 'tout']) await importing(wrong, 400);
+
+  // Supprimée depuis, l’étape masquée revient masquée avec la version d’avant.
+  const live = connectBoard(f.app.url, f.source, f.owner.cookie);
+  t.after(() => live.close());
+  await live.open;
+  const id = randomUUID();
+  live.send({ type: 'op', draftScope: (await f.call(f.owner, f.path)).draftScope, op: { id, kind: 'delete', objectId: step.id } });
+  await live.next(message => message.op?.id === id);
+  const { board: later } = await f.call(f.owner, `${f.path}/versions/${version.version.id}`, { method: 'POST', body: { name: 'Plus tard' }, status: 201 });
+  assert.deepEqual(await covered(f.owner, later.id), hidden);
+});
+
+test('an archive names neither the hidden parent of a node nor a tag only hidden notes carry', async t => {
+  const node = (text, mindMapParentId, fields) => object('rect', text, { shape: 'rounded-rectangle', mindMapParentId, h: 56, ...fields });
+  const zone = object('frame', 'Zone', { x: 0, y: 0, w: 300, h: 300 });
+  const root = node('Sujet', null, { frameParentId: zone.id });
+  const child = node('Branche', root.id, { x: 400 });
+  const note = object('sticky', 'Réponse', { x: 900, tags: ['Secrète'] });
+  const other = object('sticky', 'Énoncé', { x: 1300, tags: ['Commune'] });
+  const f = await fixture(t, [zone, root, child, note, other], [{ label: 'Secrète', color: '#e5484d' }, { label: 'Commune', color: '#3b82f6' }]);
+  for (const item of [zone, note]) { await f.pin(item); await f.cover('hide', item); }
+  const archive = await f.call(f.editor, `${f.path}/native-archive`, { headers: { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Text-Highlights': '1',
+    'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Cell-Formats': '1' } });
+  assert.deepEqual(archive.objects.map(({ id }) => id).sort(), [child.id, other.id].sort());
+  assert.deepEqual(archive.stickyTags.map(({ label }) => label), ['Commune']);
+  for (const secret of [zone.id, root.id, note.id, 'Secrète']) assert.equal(JSON.stringify(archive).includes(secret), false, secret);
 });

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
 import {
-  armTool, chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openBoardSearch, openOutlineActions, presentationOutlinePanel, registerByApi,
+  armTool, chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openBoardSearch, openExport, openOutlineActions, presentationOutlinePanel, registerByApi,
 } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -125,6 +125,26 @@ test('the tile of a step inside a hidden area shows the curtain, not its content
     await expect(tile(readerPlan).locator('.outline-tile-cover')).toBeVisible();
     await expect(tile(readerPlan)).toHaveText('Étape masquée');
     await expect(tile(ownerPlan), 'qui anime garde sa vignette').toContainText(inside.text);
+  } finally { await context.close(); }
+});
+
+test('the backup window says whether hidden steps leave with the file, to whoever facilitates and to others', async ({ browser, baseURL, page: owner }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const editor = await context.newPage();
+    const [, editorEmail] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(editor, 'Ari Modification')]);
+    const { area, inside } = scene();
+    const board = await plannedBoard(owner, [area, inside], [area, inside]);
+    await grantByApi(owner, board.id, editorEmail, 'editor');
+    await button(await openPlan(owner, board.id), 'Masquer Décision').click();
+    await expect(curtains(owner)).toHaveCount(1);
+    await editor.goto(`/?board=${board.id}`);
+    await expect(curtains(editor)).toHaveCount(1);
+    for (const [page, kept] of [[owner, true], [editor, false]]) {
+      const dialog = await openExport(page, 'Exporter le tableau (JSON)');
+      await expect(dialog.getByText('Une étape masquée ne sera pas copiée.', { exact: true })).toHaveCount(kept ? 0 : 1);
+      await expect(dialog.getByText('Les étapes masquées du plan sont exportées avec leur contenu.', { exact: true })).toHaveCount(kept ? 1 : 0);
+    }
   } finally { await context.close(); }
 });
 

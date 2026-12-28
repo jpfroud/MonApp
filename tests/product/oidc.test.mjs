@@ -4868,4 +4868,14 @@ test('an approval to link lasts one day and serves once', { timeout: 30_000 }, a
   assert.equal(await link('Identite-Invitee'), '/?oidc=linked');
   f.executeFixtureSql('DELETE FROM oidc_identities WHERE user_id = ?', invited.id);
   assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'used once');
+
+  // Une personne désactivée retrouvera l’espace à sa réactivation : ni son mot de passe ni une autorisation déjà donnée n’y associe une identité.
+  const allow = async () => (await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).status;
+  const allowed = async () => (await h.call(owner, `${organizationPath}/audit?type=organization.identity_link.allowed`)).data.events.length;
+  assert.deepEqual([await allow(), await allow(), await allowed()], [200, 200, 2], 'repeating an approval still standing writes no line');
+  f.executeFixtureSql('CREATE TABLE IF NOT EXISTS organization_member_suspensions (organization_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (organization_id, user_id)) STRICT, WITHOUT ROWID');
+  f.executeFixtureSql('DELETE FROM organization_members WHERE user_id = ?', invited.id);
+  f.executeFixtureSql('INSERT INTO organization_member_suspensions VALUES (?, ?)', organization.id, invited.id);
+  assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'suspended');
+  f.executeFixtureSql('DELETE FROM organization_member_suspensions');
 });

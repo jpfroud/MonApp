@@ -78,12 +78,13 @@ export function createVisitorAnimators({ allowed, paused, report = () => {}, now
       if (fields !== 2 || message.id !== null && typeof message.id !== 'string') throw invalid('Demande de suivi invalide.');
       if (!watcher.listed) throw invalid('Demande de suivi invalide.');
       const board = boards.get(watcher.boardId);
+      if (message.id !== null && watcher.following === message.id) return;
       watcher.following = null;
       watcher.view = undefined;
       if (message.id === null) return;
       const refuse = reason => watcher.tell({ type: 'visitor-follow-ended', id: message.id, reason });
       if (!board.people.has(message.id)) return refuse('left');
-      if (halts(watcher.boardId)) return refuse('paused');
+      // Un vote ou une manche privée l’arrête au passage suivant, avant toute vue : une demande ne lit pas la base.
       watcher.following = message.id;
     },
     detach(client) {

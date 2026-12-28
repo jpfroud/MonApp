@@ -90,14 +90,16 @@ const accessRanks = ['viewer', 'commenter', 'editor'];
 const accessGrantsShare = 3;
 /** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
 const transferEvents = ['board.ownership.transferred'];
+/** Un tableau sorti de l’espace ne laisse que cette ligne : aucun partage répété ne la chasse. */
+const departureEvents = ['board.moved_out', 'board.moved_in'];
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && ![...responsibilityEvents, ...accessEvents].includes(type) && !roomTextEvents.includes(type));
-const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved/u.test(type) && !transferEvents.includes(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved/u.test(type) && ![...transferEvents, ...departureEvents].includes(type));
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -214,7 +216,10 @@ const closedBoard = `(organization_audit.board_id IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM board_members opened WHERE opened.board_id = organization_audit.board_id AND opened.user_id = @reader))`;
 /** Une analyse automatique ne se produit que selon le contenu : pour un tableau fermé, son existence même se tait. */
 const readable = `(type <> 'board.classification.automatic_changed' OR NOT ${closedBoard})`;
-const events = `SELECT ${auditColumns.join(', ')}, ${closedBoard} AS closed,
+/** Parti de l’espace, un tableau reste nommé par son identifiant sur la ligne de son départ : c’est tout ce qui permet de le retrouver. */
+const departed = `(type = 'board.moved_out' AND NOT EXISTS (SELECT 1 FROM organization_boards here
+  WHERE here.board_id = organization_audit.board_id AND here.organization_id = organization_audit.organization_id))`;
+const events = `SELECT ${auditColumns.join(', ')}, (${closedBoard} AND NOT ${departed}) AS closed,
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
   (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id,
   CASE WHEN type = 'board.ownership.transferred' THEN (SELECT t.actor_id FROM board_ownership_transfers t WHERE t.board_id = organization_audit.board_id

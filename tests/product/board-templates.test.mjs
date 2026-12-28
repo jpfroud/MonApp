@@ -238,6 +238,10 @@ test('un modèle dont le tableau devient réservé est suspendu pour tous, et re
   assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [undefined, undefined]);
   assert.equal((await use(f.other, template.id)).status, 201);
   await assign('prive');
+  // Son auteur n’ouvre plus le tableau : l’état reste, sa cause se tait.
+  f.sql(db => db.prepare('DELETE FROM board_members WHERE board_id = ? AND user_id = ?').run(boardId, f.member.id));
+  assert.deepEqual((await list(f.member)).map(({ suspended, unavailable }) => [suspended, unavailable]), [[undefined, true], [undefined, true]]);
+  refused(await use(f.member, own.id), 409, 'template_unavailable');
   assert.equal((await f.call(f.member, at(own.id), 'DELETE')).status, 200, 'its author still removes it');
 });
 

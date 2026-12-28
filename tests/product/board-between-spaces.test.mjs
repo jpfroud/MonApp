@@ -78,9 +78,18 @@ test('a board moves to another of its owner’s spaces, exactly as previewed', {
   const [left, entered] = [await journal(first, from), await journal(second, to)];
   assert.deepEqual([left.map(({ type }) => type), entered.map(({ type }) => type)], [['board.moved_out'], ['board.moved_in']]);
   for (const [events, foreign] of [[left, to], [entered, from]]) for (const secret of [foreign.id, foreign.room.id]) assert.equal(JSON.stringify(events).includes(secret), false, 'neither space learns the other');
+  // Parti, le tableau garde son identifiant sur la seule ligne de son départ ; de retour, il se tait de nouveau.
+  const named = async () => (await ok(first, `${from.path}/audit?limit=100`)).events.filter(({ boardId }) => boardId === f.board.id).map(({ type }) => type);
+  assert.deepEqual(await named(), ['board.moved_out']);
   for (const table of ['organization_board_grants', 'board_classifications', 'organization_boards']) {
     assert.deepEqual(f.db.prepare(`SELECT DISTINCT organization_id AS id FROM ${table} WHERE board_id = ?`).all(f.board.id).map(({ id }) => id).filter(id => id !== to.id), [], table);
   }
+  const back = await f.move(from.room, (await f.preview(from.room)).data.preview.token);
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.deepEqual(await named(), []);
+  const repeat = f.db.prepare("INSERT INTO organization_audit (id, organization_id, type, actor_id, board_id, created_at) VALUES (lower(hex(randomblob(16))), ?, 'board.moved_out', ?, ?, ?)");
+  for (let index = 0; index < 19; index += 1) repeat.run(from.id, owner.id, f.board.id, new Date().toISOString());
+  assert.equal((await f.move(to.room, (await f.preview(to.room)).data.preview.token)).data.code, 'board_departure_limited');
 });
 
 test('a restricted board, a stranger’s room, a guest or a reader never crosses', { timeout: 40_000 }, async t => {

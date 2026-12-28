@@ -83,6 +83,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -502,6 +503,7 @@ const boardInviteSchema = `CREATE TABLE IF NOT EXISTS board_invites (
 const colors = ['#decff5', '#c7e9e0', '#fff0bc', '#f7cedf', '#c8dcfa'];
 const now = () => new Date().toISOString();
 const ownershipTransfersPerDay = 20;
+const boardDeparturesPerDay = 20;
 const userSummary = ({ id, name, email }) => ({ id, name, email });
 const boardMemberJoins = `JOIN board_members m ON b.id = m.board_id
   LEFT JOIN organization_boards l ON l.board_id = b.id`;
@@ -899,6 +901,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     changeOwner: 'UPDATE boards SET owner_id = ? WHERE id = ?',
     changeArchiveOwner: 'UPDATE board_archive_dates SET owner_id = ? WHERE board_id = ?',
     memberRole: 'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+    recentDepartures: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'board.moved_out' AND actor_id = ? AND created_at > ?",
     recentOwnershipTransfers: 'SELECT count(*) AS count FROM board_ownership_transfers WHERE board_id = ? AND created_at > ?',
     recordOwnershipTransfer: 'INSERT INTO board_ownership_transfers (board_id, actor_id, target_id, created_at) VALUES (?, ?, ?, ?)',
     insertDraftScope: 'INSERT INTO board_draft_scopes (board_id, user_id, draft_scope) VALUES (?, ?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
@@ -3300,6 +3303,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
+    ownerRules: organizationId => ({ aiBlocks: labelId => boardAi.blocks(organizationId, labelId), visitorsAdmit: organizationVisitorPolicy.admits(organizationId) }),
   });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
@@ -5149,7 +5153,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
-    const { tags } = boardTags.read(boardId);
+    const { tags: every } = boardTags.read(boardId);
+    const tags = curtain ? carriedTagColors(every, objects) : every;
     return { revision: board.revision, objects,
       ...(hiddenSteps && { hiddenSteps }), ...(omittedSteps && { omittedSteps }),
       ...portableTableFields(layouts),
@@ -6910,9 +6915,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return access(boardId, userId);
     },
     /** Lu au moment de servir : la restriction peut arriver après la publication, et repartir. */
-    nowReserved: boardId => {
+    opens: (boardId, userId) => Boolean(access(boardId, userId)),
+    nowReserved: (boardId, origin) => {
       const scope = organizations.boardScope(boardId);
-      return Boolean(scope) && boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
+      return scope?.organization_id === origin && boardClassification.label(boardId, scope.organization_id)?.restrictReplication === true;
     },
     reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
     privateRound: boardId => privateWorkshop.isActive(boardId),
@@ -7483,7 +7489,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin, earlierBoard, recordBoard: (...receipt) => statement.recordBoardImport.run(...receipt),
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
-      readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags, hiddenSteps: boardId => presentationOutline.covers(boardId).map(({ id }) => id),
+      readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags, hiddenSteps: presentationOutline.everHidden,
       readPresentation(boardId, snapshot) {
         const ordered = presentationSequences.captureFrameOrder(boardId);
         if (!ordered.length) return null;
@@ -8570,6 +8576,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const { plan, basis } = inspectBoardMove(board, destination, binding, previous?.version ?? 0, time);
         const expires = spaceMoveReceipts.verify(time, previewToken, basis);
         if (plan.leaving) {
+          if (statement.recentDepartures.get(board.organization_id, userId, new Date(time - 24 * 60 * 60 * 1000).toISOString()).count >= boardDeparturesPerDay) {
+            throw new RequestError(429, 'board_departure_limited', 'Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.');
+          }
           // Dit à l’espace quitté avant que le tableau n’en sorte ; il n’y apprend ni l’espace ni le salon d’arrivée.
           recordBoardEvent(boardId, 'board.moved_out', userId, { createdAt: new Date(time).toISOString() });
         }

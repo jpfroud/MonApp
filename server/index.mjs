@@ -1543,7 +1543,10 @@ export function createCanevifServer({
         const input = await readJson(request, false, 4096);
         requirePrincipalSession(request, principal);
         if (memberId) refreshOrganizationAccess({ revokedBoardIds: [], ...suspensions.reactivate(organizationId, principal, memberId, reactivationInput(input)) }, memberId);
-        else for (const { userId, ...change } of suspensions.suspend(organizationId, principal, suspensionInput(input))) refreshOrganizationAccess(change, userId);
+        else for (const { userId, ...change } of suspensions.suspend(organizationId, principal, suspensionInput(input))) {
+          refreshOrganizationAccess(change, userId);
+          if (oidc.enabled) await oidc.forgetLink(organizationId, userId);
+        }
         return json(response, 200, { ok: true });
       }
       if (section === 'administrators' || section === 'ownership') {
@@ -1610,8 +1613,8 @@ export function createCanevifServer({
         if (!target || url.search || method !== 'POST') return failNotFound();
         const principal = departurePrincipal(request, user, hash);
         const memberId = segment(target);
-        store.identityLinks.authorize(organizationId, memberId, principal);
         if (!oidc.enabled) return failNotFound();
+        store.identityLinks.authorize(organizationId, memberId, principal, { standing: await oidc.linkAllowed(organizationId, memberId) });
         return json(response, 200, { expiresAt: new Date(await oidc.allowLink(organizationId, memberId)).toISOString() });
       }
       if (section === 'member-rules') {
@@ -1805,10 +1808,12 @@ export function createCanevifServer({
             const handover = handoverInput(input);
             const { transferred, ...change } = store.organizationDepartures.handOver(organizationId, user.id, memberId, hash, handover, departurePrincipal(request, user, hash));
             refreshOrganizationAccess(change, memberId);
+            if (oidc.enabled) await oidc.forgetLink(organizationId, memberId);
             if (transferred) live.publishOrganizationChange(handover.heirId);
             return json(response, 200, { ok: true });
           }
           refreshOrganizationAccess(store.organizations.revokeMember(organizationId, user.id, memberId, principal), memberId);
+          if (oidc.enabled) await oidc.forgetLink(organizationId, memberId);
           return json(response, 200, { ok: true });
         }
       }
@@ -3100,6 +3105,7 @@ export function createCanevifServer({
         const { members, changed } = store.changeFacilitator(boardId, user.id, identifier(segment(itemId)), facilitator, principal);
         if (changed) {
           live.refreshMembers(boardId);
+          visitorAnimators?.refresh(boardId);
           live.publishNotifications([identifier(segment(itemId))], boardId);
         }
         return json(response, 200, { members });

@@ -2091,5 +2091,8 @@
   "Le mode privé est terminé : ce texte, écrit avant sa fin, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.": "Private mode has ended: this text, written before it ended, wasn’t shown to others. Save it again to show it.",
   "Les étapes masquées de l’archive sont invalides.": "The archive’s hidden steps are invalid.",
   "La classification de ce tableau interdit la copie : il ne quitte pas son espace.": "This board’s classification prevents copying, so it can’t leave its workspace.",
-  "Votre espace conserve ce tableau : il ne peut pas en partir.": "Your workspace is retaining this board, so it can’t leave."
+  "Votre espace conserve ce tableau : il ne peut pas en partir.": "Your workspace is retaining this board, so it can’t leave.",
+  "Ce modèle n’est pas disponible pour le moment.": "This template isn’t available right now.",
+  "Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.": "You have moved 20 boards out of this workspace in one day. Try again tomorrow.",
+  "Un niveau retiré ferme l’IA ou les liens visiteurs, pas celui qui le remplacerait. Seul le propriétaire de l’espace peut le retirer.": "A level you are removing turns off AI or visitor links, and the one that would replace it does not. Only the workspace owner can remove it."
 }

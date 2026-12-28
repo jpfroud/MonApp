@@ -180,6 +180,8 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
         return { ...policy(organizationId), mayChange: owner, labels: labelsOf(organizationId) };
       }, 'DEFERRED');
     },
+    /** Le réglage du propriétaire ferme-t-il l’IA à ce niveau ? */
+    blocks: (organizationId, labelId) => policy(organizationId).blockedLabels.includes(labelId),
     changePolicy(organizationId, principal, input) {
       const { enabled, blockedLabels, expectedRevision } = aiPolicyInput(input);
       return transaction(() => {

@@ -63,8 +63,12 @@ export function withoutObjects(all, left) {
     if (hiddenGroups.has(object.groupId)) delete object.groupId;
     if (object.frameParentId != null && !byId.has(object.frameParentId)) delete object.frameParentId;
     if (object.prototypeTargetId != null && !byId.has(object.prototypeTargetId)) delete object.prototypeTargetId;
-    // L’étiquette d’une branche se lit entre deux nœuds : elle ne survit pas à celui qui reste.
-    if (object.mindMapParentId != null && !byId.has(object.mindMapParentId)) delete object.mindMapBranchLabel;
+    // Privé de son parent, un nœud de carte mentale devient une racine, sans l’allure de sa branche.
+    if (object.mindMapParentId != null && !byId.has(object.mindMapParentId)) {
+      object.mindMapParentId = null;
+      delete object.mindMapBranchStyle;
+      delete object.mindMapBranchLabel;
+    }
     return object;
   });
 }

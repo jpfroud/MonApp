@@ -164,7 +164,7 @@ function publishedLabelIndex(published) {
   return new Map(JSON.parse(published).labels.map(label => [label.id, label]));
 }
 
-export function createBoardClassification(db, { archiveNow = Date.now, discoveryLevelReferences = () => [] } = {}) {
+export function createBoardClassification(db, { archiveNow = Date.now, discoveryLevelReferences = () => [], ownerRules = () => ({ aiBlocks: () => false, visitorsAdmit: () => false }) } = {}) {
   const organization = db.prepare('SELECT 1 FROM organizations WHERE id = ?');
   const catalogByOrg = db.prepare('SELECT * FROM organization_classifications WHERE organization_id = ?');
   const publishedCatalogs = db.prepare(`SELECT organization_id, published FROM organization_classifications
@@ -289,17 +289,33 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
    * Un tableau fermé à qui publie ne retient pas la publication : le refus dirait quel niveau son contenu a reçu. Son niveau retiré monte au
    * suivant qui reste, restreint s’il l’était. Rend ce qui a changé, pour le journal de ceux qui ouvrent ces tableaux.
    */
-  function raiseClosed(organizationId, reader, { published, draft }) {
+  function heirs({ published, draft }) {
     const before = [...publishedLabelIndex(published ?? '{"labels":[]}').values()];
     const after = [...publishedLabelIndex(draft).values()];
     const kept = new Map(after.map(label => [label.id, label]));
-    const heir = id => {
+    return { before, kept, heir(id) {
       if (id === null || kept.has(id)) return id;
       const rank = before.findIndex(label => label.id === id);
       const strict = before[rank]?.restrictReplication === true;
       const fits = label => kept.has(label.id) && (!strict || kept.get(label.id).restrictReplication === true);
       return (rank < 0 ? undefined : before.slice(rank + 1).find(fits))?.id ?? after.findLast(label => !strict || label.restrictReplication === true)?.id ?? null;
-    };
+    } };
+  }
+
+  /**
+   * Un niveau retiré dont l’héritier rouvrirait l’IA ou les liens visiteurs, que seul le propriétaire de l’espace règle. Le catalogue et ces
+   * réglages en décident seuls : la réponse est la même que des tableaux fermés portent ce niveau ou non.
+   */
+  function loosensOwnerRules(organizationId, current) {
+    const { before, kept, heir } = heirs(current);
+    const removed = before.filter(({ id }) => !kept.has(id));
+    if (!removed.length) return false;
+    const { aiBlocks, visitorsAdmit } = ownerRules(organizationId);
+    return removed.some(({ id }) => aiBlocks(id) && !aiBlocks(heir(id)) || !visitorsAdmit(id) && visitorsAdmit(heir(id)));
+  }
+
+  function raiseClosed(organizationId, reader, current) {
+    const { before, kept, heir } = heirs(current);
     const moved = [];
     for (const { board_id: boardId, label_id: labelId, version, automatic, base_label_id: baseId } of closedLevels.all({ organizationId, reader })) {
       const [next, base] = [heir(labelId), heir(baseId)];
@@ -352,6 +368,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       if (publishedChanged) {
         if (keepRestrictions && liftsRestriction(current)) {
           throw new RequestError(403, 'classification_restriction_owner_only', 'Seul le propriétaire de l’espace peut lever la restriction de copie d’un niveau.');
+        }
+        if (keepRestrictions && loosensOwnerRules(organizationId, current)) {
+          throw new RequestError(403, 'classification_rules_owner_only', 'Un niveau retiré ferme l’IA ou les liens visiteurs, pas celui qui le remplacerait. Seul le propriétaire de l’espace peut le retirer.');
         }
         const impact = impactFor(organizationId, current, reader);
         if (impact.unprotected) {

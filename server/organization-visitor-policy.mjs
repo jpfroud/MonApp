@@ -264,6 +264,12 @@ export function createOrganizationVisitorPolicy(db, {
   const retire = db.prepare('DELETE FROM board_visitor_links WHERE id IN (SELECT link_id FROM board_visitor_link_organizations WHERE organization_id = ?)');
 
   return {
+    /** Les niveaux ouverts aux visiteurs, tels que le propriétaire les a réglés ; `null` : sans classification. */
+    admits(organizationId) {
+      const current = policy.get(organizationId);
+      const allowed = current && current.mode !== 'closed' ? JSON.parse(current.allowed_label_ids) : [];
+      return labelId => allowed.includes(labelId ?? unclassified);
+    },
     retireLinks: organizationId => retire.run(organizationId),
     /** Durée la plus longue d’un lien de ce tableau, en heures. */
     maximumHours(boardId) {

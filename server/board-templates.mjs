@@ -42,7 +42,7 @@ function details(input) {
  * espaces de ce compte dont la preuve d’identité est valable, avec son rôle.
  */
 export function createBoardTemplates(db, {
-  transaction, requireCurrentSession, requireCopy, requireOrganizationSso, requireMembership, administers, roleOf, spaces, reservesCopies, nowReserved,
+  transaction, requireCurrentSession, requireCopy, requireOrganizationSso, requireMembership, administers, roleOf, spaces, reservesCopies, nowReserved, opens,
   privateRound, capture, createBoard, audit, catalog = readTemplateCatalog(),
 }) {
   const delivered = new Map(catalog.map(template => [template.id, template]));
@@ -69,15 +69,18 @@ export function createBoardTemplates(db, {
   /** Un modèle suit le tableau d’où il vient : tant que celui-ci interdit la copie, il ne sert plus. La restriction levée, il revient tel quel. */
   const suspended = row => {
     const { boardId, organizationId: origin } = about(row);
-    return Boolean(origin) && nowReserved(boardId);
+    return Boolean(origin) && nowReserved(boardId, origin);
   };
-  const heldBack = () => new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.');
+  /** La cause ne se dit qu’à l’auteur qui ouvre encore ce tableau : pour un autre, elle en dirait le niveau. */
+  const knowsWhy = (row, userId) => opens(about(row).boardId, userId);
+  const heldBack = (row, userId) => knowsWhy(row, userId) ? new RequestError(409, 'template_suspended', 'Ce modèle est suspendu : le tableau d’où il vient ne permet plus la copie.')
+    : new RequestError(409, 'template_unavailable', 'Ce modèle n’est pas disponible pour le moment.');
 
   function summary(row, userId, scope, organizationId) {
     const { description, category, objects, bytes, w, h } = about(row);
     const uuid = row.id.slice(row.id.lastIndexOf(':') + 1);
     return {
-      ...(suspended(row) && { suspended: true }),
+      ...(suspended(row) && { [knowsWhy(row, userId) ? 'suspended' : 'unavailable']: true }),
       id: scope === 'mine' ? `mine.${uuid}` : `space.${organizationId}.${uuid}`, scope, ...(organizationId && { organizationId }),
       name: row.name, description, category, createdAt: row.created_at, objects, bytes, w, h,
       // Le nom de l’auteur n’accompagne pas un modèle ; l’espace retrouve son geste au journal.
@@ -116,7 +119,7 @@ export function createBoardTemplates(db, {
     // Son auteur l’apprend et peut le renommer ou le retirer. Pour les autres, administration comprise, il n’existe plus.
     if (suspended(row)) {
       if (row.owner_id !== userId) throw missing();
-      if (!held) throw heldBack();
+      if (!held) throw heldBack(row, userId);
     }
     return { scope, organizationId, row, boardId, background, template: summary(row, userId, scope, organizationId),
       payload: () => statement.part.get('scene', row.id).payload };
