@@ -118,6 +118,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
 - **Contenu verrouillé d’une zone** : drapeau `areaLockedContent`. Seul un lot de zone le déplace (`followers`, `server/store.mjs`), et `followsAreaResize` décide s’il peut changer de zone.
 - **Modification simple** d’une ligne : `fromId` et `toId` acceptent `null` pour détacher. Les points 3 et 4 de `points` portent les côtés de départ et d’arrivée, `(0,0)` pour automatique.
 - **`frameParentId`** ne change qu’avec `expectedFrameLayout`. Un lot atomique ordinaire tient 200 opérations, un lot de zone 600.
+- **Mots mis en forme d’une cellule** : rangés par identifiants de ligne et de colonne. Toute écriture du texte d’un tableau les fait suivre par `cellWords` (`src/App.tsx`) et `followCellWords` (`src/table-cells/cell-word-formats.ts`), dans `cellFormats` de l’opération ; `writeCellWords` les compare côté serveur.
 - **Texte enrichi** : l’opération `op-rich-text` ne porte que `text`. **Lots de post-it** : une seule famille de réglage par lot.
 - **Objet verrouillé, côté page** : `drawRestingLock` (`src/selection-marks.ts`), `refuseLocked` et `unlockAllActions` (`src/App.tsx`). Un geste nouveau qu’un verrou empêche appelle `onLockedGesture`.
 - **Verrou d’animation** : contrat `sqlite-v2`, limité aux post-it, textes et ellipses posés sur le tableau. Les rectangles demandent la migration facultative `sqlite-v3`, désactivée.

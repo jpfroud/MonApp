@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import type { PageIcon } from './icon-library/pdf-icons.ts';
 import type { PageText, WideFont } from './pdf-text.ts';
-import { frameContentSelection } from './frame-layout.ts';
+import { areaContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameBox } from '../server/frame-appearance.mjs';
 import { frameRootFrames } from '../server/frame-hierarchy.mjs';
@@ -51,7 +51,7 @@ export async function renderSelectedFramesPdf(objects: BoardObject[], selection:
   if (!frames.length) throw new Error(t('Sélectionnez au moins une zone pour l’export PDF.'));
   if (frames.length > pageLimit) throw new Error(t('Sélectionnez au plus {pageLimit} zones pour l’export PDF.', { pageLimit }));
   return encodeBoardPdf(frames.map(frame => {
-    const content = frameContentSelection(objects, [frame.id]);
+    const content = areaContentSelection(objects, [frame.id]);
     return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, referenceScene, side) };
   }), progress);
 }

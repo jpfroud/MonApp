@@ -41,6 +41,10 @@ const requests = {
   timelineMilestones: (store, boardId, userId, ...rest) => store.timelineMilestones.update(boardId, userId, ...rest),
   presenterNote: (store, boardId, userId, ...rest) => store.presenterNotes.set(boardId, userId, ...rest),
   saveFrameStage: (store, boardId, userId, ...rest) => store.frameStages.save(boardId, userId, ...rest),
+  restoreArchive: (store, boardId, userId, ...rest) => store.restoreArchivedBoard(boardId, userId, ...rest),
+  placeScene: (store, boardId, userId, ...rest) => store.scenePlacements.change(boardId, userId, ...rest),
+  revealPart: (store, boardId, userId, ...rest) => store.privateWorkshop.revealPart(boardId, userId, ...rest),
+  finishReveal: (store, boardId, userId, ...rest) => store.privateWorkshop.change(boardId, userId, ...rest),
   revealFrameStage: (store, boardId, userId, ...rest) => store.frameStages.reveal(boardId, userId, ...rest),
 };
 /** Les regroupements de post-it, par façon de regrouper. */
@@ -75,13 +79,15 @@ export const deskWork = {
   },
   /** La même écriture, faite par sa page pendant une manche privée. */
   privateCommand: (store, ...given) => store.writtenInPrivate(() => deskWork.command(store, ...given)),
+  /** La même, avec ce que voyait son auteur (seen-writes.mjs). */
+  seenCommand: (store, boardId, seen, fromPrivateRound, ...given) => store.withSeen(seen, () => deskWork[fromPrivateRound ? 'privateCommand' : 'command'](store, boardId, ...given)),
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
     try { return askedBy(member, () => withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)))); }
     catch (error) {
       // Le bail peut manquer avant même que les droits soient lus : à qui n’en a pas, rien ne dit que ce tableau existe.
-      if (isLeaseLost(error) && !store.access(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
+      if (isLeaseLost(error) && !store.reaches(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
       throw error;
     }
   },

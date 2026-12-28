@@ -5,7 +5,7 @@ import type { TableCell } from '../table-style';
 import type { TypingPlace } from './typing-previews';
 
 /** Une saisie que la page précédente n’a pas pu finir. `base` : le texte de l’objet quand elle a commencé, inconnu pour une cellule. */
-export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell };
+export type KeptText = { objectId: string; text: string; base?: string; cell?: TableCell } & Pick<TypingPlace, 'format' | 'savedFormat'>;
 type KeptRecord = { id: string; userId: string; boardId: string; savedAt: number; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
 
 /** Assez pour rouvrir un onglet fermé par erreur ; au-delà, la saisie s’efface à la prochaine ouverture d’un tableau. */
@@ -193,16 +193,17 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
 
   const keeper = {
     write(next: TypingPlace) {
-      const { objectId, text, base, cell } = next;
+      const { objectId, text, base, cell, format, savedFormat } = next;
       const { changed } = next;
       if (stopped || privateRound || !changed || !allowed(objectId)) {
         if (place) forget();
         return;
       }
       if (samePlace(place, next)) {
-        if (place?.text === text) return;
+        if (place?.text === text && JSON.stringify(place.format) === JSON.stringify(format)) return;
       } else if (place) forget();
-      place = { objectId, text, ...(base !== undefined && { base }), ...(cell && { cell }) };
+      place = { objectId, text, ...(base !== undefined && { base }), ...(cell && { cell }),
+        ...(format !== undefined && { format, savedFormat }) };
       if (!timer) timer = window.setTimeout(save, saveInterval);
     },
     finish() {

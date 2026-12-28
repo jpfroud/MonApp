@@ -21,6 +21,17 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
 - **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
 - **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
+- **Cellule avec un mot en gras** : s’écrit, se fusionne, se double et se supprime comme les autres, et garde son gras.
+- **Plusieurs cellules** : `Ctrl+C`, `Ctrl+X` et `Ctrl+V` y marchent. Une plage d’Excel avec un guillemet n’est plus refusée. Un collage trop long dit ce qui a été coupé.
+- **Écrire aussitôt après un double-clic dans une grille** : les premières lettres ne se perdent plus.
+- **Zones** : `Ctrl+X` coupe un planificateur ; un texte s’y agrandit, une icône y change de couleur ; ce qu’on aligne ou relie hors d’une zone ne part plus avec elle.
+- **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
+- **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
+- **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
+- **Page fermée avec des modifications en attente** : un autre de vos onglets sur ce tableau les enregistre aussitôt, sans passer sur un travail plus récent.
+- **Droit de modifier retiré pendant l’envoi** : toute modification perdue se dit, même un simple déplacement.
+- **Grandes sélections** : déplacer 1 000 objets s’enregistre en 3 secondes environ, au lieu de 15. Au-delà de 600 objets avec une zone, la page dit pourquoi rien ne bouge.
+- **`Tab` sans liaison** : il ouvre le post-it suivant, comme en ligne.
 
 ### Changé
 

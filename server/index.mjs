@@ -56,7 +56,7 @@ import { boardCoverBodyLimit, decodeBoardCoverBase64 } from './board-covers.mjs'
 import { boardSpaceMoveInput } from './board-space-move.mjs';
 import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-shared-view.mjs';
 import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
-import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
+import { syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
@@ -2272,8 +2272,8 @@ export function createCanevifServer({
           if (!input) {
             const scopes = request.headersDistinct['x-canevif-draft-scope'];
             if (scopes?.length !== 1) throw new RequestError(403, 'write_scope_changed', 'Rouvrez le tableau en édition.');
-            const preview = store.previewStickyUnlockAll(boardId, user.id, identifier(scopes[0]), principal, live.hasActiveBreakout(boardId));
-            return json(response, 200, { preview });
+            const scope = identifier(scopes[0]);
+            return sendWritten(response, await readBoard('unlockPreview', reader, () => ({ boardId, scope, principal, breakoutActive: live.hasActiveBreakout(boardId) })));
           }
           const { receipt, commits } = await boardRequests.write(boardId, 'unlockAll', member, () => [input, principal, live.hasActiveBreakout(boardId)], publishLocks);
           return json(response, commits ? 201 : 200, { receipt });
@@ -2355,14 +2355,9 @@ export function createCanevifServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans courbure ni bouts, sans tracé façonné, ou sans surlignage.
-          let projection;
-          for (const [version, highlights] of [['11', true], ['11', false], ['10', true], ['10', false], ['9', true], ['9', false]]) {
-            projection = store.syncedCopies.read(boardId, user.id, undefined, true, version, principal, true, highlights);
-            if (projection.etag === input.witness) break;
-          }
-          const href = resolveSyncedCellLink(projection, identifier(segment(itemId)), input);
-          response.writeHead(303, { Location: href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+          const answer = await readBoard('cellLink', reader, { boardId, copyId: identifier(segment(itemId)), link: input, principal });
+          if (!answer) return;
+          response.writeHead(303, { Location: answer.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
           return response.end();
         }
         if (pins?.length !== 1 || pins[0] !== user.id) throw new RequestError(403, 'synced_copy_account_changed', 'Rouvrez le tableau avec le compte actif.');
@@ -2411,13 +2406,15 @@ export function createCanevifServer({
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
-          const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
-            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
+          const answer = await readBoard('linkedCopies', reader, { boardId, validator: validators?.length === 1 ? validators[0] : undefined,
+            compact: Boolean(formats), frames: frames?.[0], principal, richText: Boolean(richText), highlights: readsHighlights(request) });
+          if (!answer) return;
+          const { etag, body, ssoLease } = answer;
           setSyncedCopyLease(response, ssoLease);
           response.setHeader('Vary', formats ? 'X-Canevif-Projection, X-Canevif-Frame-Projection, X-Canevif-Synced-Text-Formats, X-Canevif-Text-Highlights' : 'X-Canevif-Projection');
           if (richText) response.setHeader('X-Canevif-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
-          if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
+          if (body) return sendWritten(response, answer);
           response.writeHead(304, { 'Cache-Control': 'no-store' });
           response.end();
           return;
@@ -3419,8 +3416,9 @@ export function createCanevifServer({
           auth.requireSession(request);
           const { returnToSpaceId, ...unknown } = body;
           if (Object.keys(unknown).length) throw invalid('La restauration n’accepte que le salon annoncé.');
-          return json(response, 200, { board: store.restoreArchivedBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash),
-            returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId)) });
+          const principal = organizationMemberPrincipal(request, user, hash);
+          return json(response, 200, { board: await boardRequests.write(boardId, 'restoreArchive', member, [principal,
+            returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId)]) });
         }
         break;
       case 'local-data-key': {
@@ -3453,12 +3451,16 @@ export function createCanevifServer({
           throw new RequestError(403, 'scene_placement_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         store.scenePlacements.authorize(boardId, user.id, principal);
-        const { receipt, commits, boardTags } = await withinBudget(user.id, request, scenePlacementBodyLimit, async charge => {
+        const { receipt, commits } = await withinBudget(user.id, request, scenePlacementBodyLimit, async charge => {
           const command = scenePlacementInput(await readJson(request, false, scenePlacementBodyLimit));
           requirePrincipalSession(request, principal);
-          return store.scenePlacements.change(boardId, user.id, command, principal, charge);
+          const rereads = store.scenePlacements.rereads(boardId, user.id, command, principal);
+          if (rereads) charge(rereads);
+          return boardRequests.write(boardId, 'placeScene', member, [command, principal], placed => {
+            live.publishScenePlacement(boardId, placed.commits, placed.boardTags);
+            return placed;
+          });
         });
-        live.publishScenePlacement(boardId, commits, boardTags);
         return json(response, commits.length ? 201 : 200, { receipt });
       }
       case 'workshop': {
@@ -3785,29 +3787,42 @@ export function createCanevifServer({
         if (method === 'POST' && !itemId) {
           const action = privateWorkshopAction(Number(request.headers['content-length']) > 32 * 1024
             ? await withinBudget(user.id, request, heldBodyLimit, () => readJson(request, false, heldBodyLimit)) : await readJson(request, false, 32 * 1024));
-          const change = laid => {
-            requirePrincipalSession(request, principal);
-            const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal, laid);
+          const publish = ({ state, commits, notify }) => {
             live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
             return state;
           };
+          const change = () => {
+            requirePrincipalSession(request, principal);
+            return publish(store.privateWorkshop.change(boardId, user.id, action, principal));
+          };
           if (['close', 'reveal-own'].includes(action.action)) {
-            const laid = new Map();
+            // Chaque part s’écrit dans un poste, à sa place derrière les gestes déjà reçus.
+            let laid = new Map();
             let resume;
+            const news = live.revealNews(boardId);
+            requirePrincipalSession(request, principal);
+            store.privateWorkshop.countReveal(user.id);
             try {
-              for (let first = true; ; first = false) {
+              for (;;) {
                 const state = await revealTurn(boardId, async () => {
                   // Le reste demeure privé : la révélation se redemande au serveur suivant.
                   if (draining || closing) throw new RequestError(503, 'service_draining', 'Le serveur redémarre. Relancez la révélation dans un instant.');
                   requirePrincipalSession(request, principal);
-                  const part = store.privateWorkshop.revealPart(boardId, user.id, action, principal, laid, first);
-                  if (!part) return change(laid);
-                  resume ??= visitorLive?.hold(boardId) ?? (() => {});
-                  await live.publishRevealPart(boardId, part.commits, part.authors);
+                  const part = await boardRequests.write(boardId, 'revealPart', member, [action, principal, laid], part => {
+                    if (part) {
+                      resume ??= visitorLive?.hold(boardId) ?? (() => {});
+                      news.publish(part.commits, part.authors);
+                    }
+                    return part;
+                  });
+                  if (!part) return boardRequests.write(boardId, 'finishReveal', member, [action, principal, laid], publish);
+                  ({ laid } = part);
+                  await live.revealPause(boardId);
                 });
                 if (state) return json(response, 200, state);
               }
             } finally {
+              news.end();
               resume?.();
             }
           }

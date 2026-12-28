@@ -27,7 +27,7 @@ export type GridAreaNoteChange = { id: string; kind: 'create' | 'delete'; create
 export type GridAreaReceipt<Plan = GridAreaPlan> = { id: string; firstRevision: number; lastRevision: number; inverse: Plan; noteChange?: GridAreaNoteChange };
 export type GridAreaEdit =
   | { kind: 'create'; id: string; placement: AreaPlacement }
-  | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number }
+  | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number; /** Le post-it demandé ne viendra pas. */ failed?: () => void }
   /** `noteIds` : l’ordre voulu quand la grille prend des post-it à sa nouvelle place. */
   | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'>; noteIds?: readonly string[] }
   | { kind: 'remove'; source: BoardObject }

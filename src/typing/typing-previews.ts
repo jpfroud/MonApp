@@ -12,7 +12,7 @@ export type TypingFrame = { updates: TypingPreview[]; removed: string[]; reset?:
 /** Ce que le canevas peint : les aperçus de chaque objet, le plus récent en dernier. */
 export type TypingOverlay = { byObject: ReadonlyMap<string, readonly TypingPreview[]>; repaint?: () => void };
 /** `base` et `changed` restent sur l’appareil : le texte de l’objet à l’ouverture du champ, et s’il a changé depuis. */
-export type TypingPlace = { objectId: string; cell?: TableCell; text: string; format?: BoardLabelTextFormat | null; base?: string; changed?: boolean };
+export type TypingPlace = { objectId: string; cell?: TableCell; text: string; format?: BoardLabelTextFormat | null; /** Mise en forme enregistrée à l’ouverture du champ. */ savedFormat?: BoardLabelTextFormat | null; base?: string; changed?: boolean };
 /** La liaison ouverte de cette page. Sans texte, le champ est toujours ouvert ; sans objet, il se ferme. */
 export type TypingChannel = { waiting: number; post: (message: { epoch: string; objectId?: string; cell?: TableCell; text?: string; format?: TypingStyle | null }) => void };
 export type TypingControl = { overlay: TypingOverlay; write: (place: TypingPlace) => void; finish: () => void };
