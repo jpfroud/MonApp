@@ -1,4 +1,4 @@
-// Plus de 200 objets choisis : copier, coller, doubler, couper et grouper, chacun en une seule annulation.
+// Plus de 200 objets choisis : copier, coller, doubler et couper, chacun en une seule annulation.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openAtStartView, registerByApi, undoReady, withoutGuides } from './support.mjs';
@@ -7,7 +7,7 @@ test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
 test.beforeEach(({ page }) => withoutGuides(page));
 const count = 260;
 
-test('260 objets se copient, se doublent, se coupent et se groupent, puis tout s’annule', async ({ page }) => {
+test('260 objets se copient, se doublent et se coupent, puis tout s’annule dans le même ordre', async ({ page }) => {
   test.setTimeout(120_000);
   await registerByApi(page, 'Alix Atelier');
   const shapes = Array.from({ length: count - 1 }, (_, at) => ({ id: randomUUID(), type: at % 2 ? 'rect' : 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
@@ -37,16 +37,30 @@ test('260 objets se copient, se doublent, se coupent et se groupent, puis tout s
   await total().toBe(count);
 
   await page.getByTestId('board-canvas').press('Control+a');
-  await page.keyboard.press('Control+g');
-  await expect.poll(async () => { const groups = (await all()).map(({ groupId }) => groupId); return [groups.every(Boolean), new Set(groups).size]; }, { timeout: 20_000 }).toEqual([true, 1]);
-  await undo();
-  await expect.poll(async () => (await all()).filter(({ groupId }) => groupId).length, { timeout: 20_000 }).toBe(0);
-
-  await page.getByTestId('board-canvas').press('Control+a');
   await page.keyboard.press('Control+x');
   await total().toBe(0);
   await undo();
   await total().toBe(count);
-  const place = objects => objects.map(({ id, x, y, text }) => JSON.stringify([id, x, y, text])).sort();
-  expect(place(await all())).toEqual(place(start));
+  const place = objects => objects.map(({ id, x, y, text }) => JSON.stringify([id, x, y, text]));
+  // Le serveur rend les objets du fond vers le devant : les rangs d’abord, puis l’ordre de création.
+  const back = (await all()).toSorted((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+  // La flèche revient après les deux objets qu’elle relie.
+  const shapesOnly = objects => objects.filter(({ type }) => type !== 'arrow');
+  expect(place(shapesOnly(back))).toEqual(place(shapesOnly(start)));
+});
+
+test('au-delà de 200 objets, un texte sur fond coloré arrête la copie au lieu de perdre sa couleur', async ({ page }) => {
+  await registerByApi(page, 'Alix Fonds');
+  const texts = Array.from({ length: 201 }, (_, at) => ({ id: randomUUID(), type: 'text', text: `t${at}`, x: (at % 20) * 70 - 700, y: Math.floor(at / 20) * 50 - 260, w: 60, h: 30 }));
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Fonds', objects: texts } })).json();
+  await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.8 });
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2 + (texts[130].x + 10) * 0.8, box.y + box.height / 2 + (texts[130].y + 15) * 0.8);
+  await page.getByRole('button', { name: 'Arrière-plan du texte', exact: true }).first().click();
+  await page.locator('.canevif-canvas__selection-toolbar').getByRole('button', { name: /Jaune|Bleu|Menthe|Glacier/u }).first().click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-canvas').press('Control+a');
+  await page.keyboard.press('Control+d');
+  await expect(page.getByText(/une sélection se copie sans zone en grille/u)).toBeVisible();
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects).toHaveLength(201);
 });

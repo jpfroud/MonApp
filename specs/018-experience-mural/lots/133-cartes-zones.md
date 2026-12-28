@@ -2,7 +2,7 @@
 
 La fiche annoncée par le pilotage n’était pas sur la branche : celle-ci a été écrite pendant le lot.
 
-Version visée : 1.0.6. Base : `e6806f98`. Première tranche faite ; le reste est listé en bas.
+Version visée : 1.0.6. Base : `e6806f98`. Liste faite, sauf les trois points de « Reste ».
 Source : enquêtes K, B, C, D et I jouées sur `7ae1d12c`.
 
 ## Résultat
@@ -14,6 +14,28 @@ Source : enquêtes K, B, C, D et I jouées sur `7ae1d12c`.
 | C48 | Un nœud supprimé puis rétabli après le départ de son parent revient et commence sa propre carte |
 | C55 | « Zone seule » part même autour d’un objet verrouillé, qui ne bouge pas. Annuler l’y range de nouveau |
 | K61 | Une zone rangée dans une autre s’ajoute au plan, depuis son menu et depuis le volet, sous la zone qui la tient |
+| C26 | Un nœud étiré sur ses voisins les écarte, en une seule annulation |
+| C40, C72 | Avec une étape masquée, déplacer ou ranger une carte ne bouge plus la moitié visible ; un nœud masqué ne quitte pas sa zone |
+| C41 | Un nœud ajouté près d’une étape masquée naît à découvert et reçoit la frappe |
+| K64 | Deux personnes ajoutent au même instant : la seconde enregistrée range son nœud à côté du premier |
+| C42 | Plusieurs post-it lâchés dans une grille s’y rangent ensemble, à la case visée |
+| K63, D34 | Un post-it entre dans une zone devenue grille pendant le geste, ou dessinée à l’instant sur un réseau lent |
+| B7 | Objet relié retiré avec sa zone, zone seule ou texte mis en forme : la flèche reste où on la voyait, l’annulation la rend |
+| K59 | Copier, couper et doubler jusqu’à 2 000 objets simples, chacun en une seule annulation |
+| K32 | Volet du planificateur : titre, noms, ordre et ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran |
+| K77, C32 | Pendant une saisie, la barre ne couvre plus le champ, et le bouton du milieu déplace la vue sans fermer le texte |
+| K27 | Légende d’image au premier niveau du clic droit ; ancien nom choisi en renommant ; Ctrl+E et Ctrl+/ depuis un volet ; nom du dernier éditeur aligné comme le texte |
+| B4 | « Tout membre peut déverrouiller » verrouille toute une sélection mêlée |
+| B17, B49 | Cadre d’une courbe au plus près du trait ; cadre de cellule caché pendant l’étirement |
+| B46 | Un tracé converti en forme reste dans son croquis |
+| B52 | « Avancer » et « Reculer d’un niveau » passent un groupe ou une carte d’un bloc |
+| C29, C30, C31 | Recherche : résultat tourné montré en entier, « suivant » après une suppression, cellule trouvée affichée |
+| C73 | Les nœuds masqués par le plan ne se comptent plus dans une branche repliée |
+| D5 | Un geste retenu par une réponse perdue part au retour, sauf si une autre personne a changé l’objet |
+| I9, I12 | Miniature relue après avoir masqué une étape ; direct refusé en 503 quand la base est arrêtée |
+| I29 | Sonde inchangée. L’exploitation dit de surveiller l’espace disque et le code 53100 |
+
+**Non reproduits, sans correction** : C5 (« pourrions-nous » se coupe après son trait d’union), B7 chez un visiteur, et deux finitions de K27 : le message faux d’un croquis choisi, et la dernière ligne coupée d’un post-it changé en losange. Pour K77, la moitié « tableau neuf sous les barres » non plus, essayée sur le tableau dynamique seulement.
 
 C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait rien. Une taille implicite (17) et la même taille écrite comptaient pour deux états, et un nœud qui rétrécissait en hauteur en s’élargissant notait une poussée de trop.
 
@@ -23,22 +45,22 @@ C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait ri
 - **C24, plusieurs nœuds choisis** : ils gardent leur taille, comme avant. Le serveur compare la taille lue au moment du geste, et l’ajustement rendrait l’annulation impossible (trouvé à la relecture).
 - **C43, verrou d’animation** : il ne prend toujours que les nœuds visibles ; la branche repliée suit au verrou ordinaire, comme le contenu d’un tableau.
 - **C55** : une grille ou une zone verrouillée refuse encore, avec le message d’avant. Un objet verrouillé après « Zone seule » revient lui aussi à l’annulation s’il tient en entier dans la zone ; si l’animation le retient, la zone revient sans lui. Un visiteur garde le refus d’avant.
+- **K59, « Grouper » reste à 200** : essayé objet par objet, puis retiré à la relecture. L’envoi dure jusqu’à une demi-minute, un refus laisserait un groupe à moitié fait, et le groupe d’une autre personne pourrait être écrasé. Il faut un lot plus grand au serveur.
+- **K59, limite de 200 gardée** avec une zone en grille, un tableau, un croquis, un texte mis en forme ou sur fond coloré : ils partent en un lot. Un message le dit.
+- **K32** : le volet s’ouvre dans « Propriétés », au lieu d’un volet de plus.
+- **C26** : seuls les voisins recouverts déclenchent l’écart ; rétrécir ne rapproche rien.
 - **C49** : le nœud orphelin n’est pas empêché ; il s’affiche comme une carte et ne se perd plus (C48).
+
+## Proposition à trancher
+
+- **I22**, journal des modifications (`board_operations`) : 707 octets par modification, jamais purgé. Rien n’a été effacé. L’exploitation dit maintenant de le mesurer. Pour le borner, proposition : garder tout ce que lisent l’annulation, l’historique, les versions et la reprise d’un envoi, soit au moins 90 jours par tableau, puis purger par petits lots, option éteinte par défaut, après un essai de restauration. Lot à part, avec accord du propriétaire.
 
 ## Contrôles
 
-- `tsc`, compilation, textes.
-- **Parcours `cards-and-areas`**, nouveau : ses cinq premiers essais de correction échouent sur la version d’avant. Un autre garde l’annulation d’une mise en forme commune, qui marchait déjà.
-- **Trois moteurs**, sept fichiers (cartes, plan, « Zone seule ») : 46 sur 46 sous chacun. Une trentaine d’autres fichiers de zones et de plan sous Chromium, avant la relecture.
-- **Suite produit entière**, une fois, avant la dernière fusion : 4 184 essais, 4 120 réussis, 58 ignorés, 6 échecs, dont 5 écarts attendus du pont. Le sixième, `organization-sso-runtime`, échoue aussi sur la branche commune sans ce lot (`0a0de2e4`) : le message d’`oidc.mjs` ne commence plus par « OIDC ». À corriger par son lot.
-- Trois essais serveur décrivaient l’ancien refus : deux pour la zone emboîtée au plan, un pour l’objet verrouillé. Réécrits.
-- `mind-map:126` et `mind-map-chosen-size:26` ont changé avec C24 : le premier compare à part les places des nœuds, rendues exactes après toutes les annulations.
-- **Relecture indépendante** : un défaut bloquant (annulation d’une mise en forme commune), deux importants (verrou d’animation d’une branche repliée, objet retenu après « Zone seule »), cinq conseils. Tous corrigés. Le verrou d’animation levé sur une branche repliée a son essai, rouge sans la correction.
-- **390 px** : nœud agrandi, menu « Ajouter à » et message d’ajout au plan regardés, rien ne déborde des barres.
+CTRL
 
 ## Reste
 
-- Cartes : C72 et C40 (étape masquée), C41 (Tab refusé), K64 (deux Tab au même instant), C26 (nœud étiré sur ses voisins), C49 au serveur.
-- Zones : K63, C5, C11, C42 ; B7 dans ses cas restants.
-- Partie 3 entière, après la fusion du lot 121 : K59, K32, K77, K27 ; B4, B17, B46, B49, B52 ; C29 à C32, C73 ; D5, D34 ; I9, I12, I29 ; I22, proposition seulement.
-- Aucun de ces numéros n’a été rejoué ici : ni confirmé ni écarté.
+- **C49** au serveur : empêcher un nœud orphelin. Il ne se perd plus (C48).
+- **K59** : « Grouper » au-delà de 200, et les sélections avec grille, tableau ou mise en forme.
+- **C24** : plusieurs nœuds choisis gardent leur taille.

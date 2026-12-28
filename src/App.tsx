@@ -372,7 +372,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
   reverseSelectionRichFont, type SelectionRichFont } from './mind-map-rich-font';
 import { arrange, arrangementUnitCount, foldedBranches, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
-  readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
+  readClipboardScene, readableSelectionText, withinEnrichedLimit, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import { fullPictureSides, largestImage } from './board-export/largest-image';
@@ -2808,6 +2808,8 @@ const placementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'rotation', 'frame
 
 /** `placed` : un déplacement ou une suppression en route ne changent pas le contenu, et n’empêchent donc pas la copie de ce qui est affiché. */
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState, placed = false): ClipboardScene {
+  // Un fond de paragraphe et une condition de prototype partent aussi en un seul lot.
+  withinEnrichedLimit(objects.length, objects.some(object => state.textBackgrounds.has(object.id) || object.prototypeBranch));
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
     return format ? [{ objectId: object.id, format }] : [];
@@ -4753,8 +4755,6 @@ function withoutLostParents(operations: BoardOperation[], present: (id: string) 
   });
 }
 
-/** Objets d’un groupe, au plus. */
-const groupedLimit = 2000;
 const sketched = (object: BoardObject) => object.type === 'pen' || ['rect', 'ellipse', 'line', 'arrow'].includes(object.type) && !object.fromId && !object.toId && object.mindMapParentId === undefined;
 
 /** Le texte d’un nœud, ou la taille de ses lettres, change : le nœud s’y ajuste. */
@@ -9471,7 +9471,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const tableLayers = track && sync.tableContents && operations.some(operation => operation.kind === 'delete' && readProjected(operation.objectId)?.type === 'table')
       ? layersUnderContents(currentAreaScene(), new Set(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []))) : undefined;
     const removals = track && !richSelection ? operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []) : [];
-    const ranks = removals.length && removals.length <= 200 ? returnRanks(projectObjects(sync), new Set(removals)) : undefined;
+    // Comparer chaque retrait à tout le tableau coûte trop au-delà : les objets reviennent alors dans leur ordre, sans rang entre ceux qui restent.
+    const ranks = !removals.length ? undefined : removals.length <= 600 ? returnRanks(projectObjects(sync), new Set(removals))
+      : { layers: new Map<string, number>(), raised: new Map<string, number>(), order: painted(operations.flatMap(({ kind, ...operation }) => kind === 'delete' && 'objectId' in operation ? getProjectedObject(sync, operation.objectId) ?? [] : []), projectObjects(sync)).map(({ id }) => id) };
     const seated = track ? cellArrivals.current(operations) : undefined;
     for (const operation of operations) {
       const id = operationObjectId(operation);
@@ -9754,7 +9756,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const objects = projectObjects(sync);
     const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
     if (!next) return;
-    const former = mindMapPushes.current.get(id) ?? [];
+    const former = mindMapPushes.current.get(id) ?? [], fits = mindMapFits.current.get(id);
     const pushes = [...former];
     // Plusieurs agrandissements se défont ensemble : chaque branche retourne d’où le premier l’a prise.
     const returns = new Map<string, { from: Point; to: Point }>();
@@ -9776,8 +9778,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const operations = moveMindMapNodes(new Map([[id, next.box], ...moves]));
     // Une étape masquée peut retenir une des branches à écarter : le nœud grandit alors seul, sans déplacer la moitié visible.
     if (!enqueueOperations(operations, false, moves.size && moves.size < 200 && coverPanels.current.length ? { reject: (_message, code) => {
-      if (code !== 'presentation_outline_step_hidden') return false;
       mindMapPushes.current.set(id, former);
+      if (fits) mindMapFits.current.set(id, fits); else mindMapFits.current.delete(id);
+      if (code !== 'presentation_outline_step_hidden') return false;
       return enqueueOperations(moveMindMapNodes(new Map([[id, next.box]])), false);
     } } : undefined)) return;
     mindMapFits.current.set(id, { ...size, least });
@@ -14053,8 +14056,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const selection = action === 'front' || action === 'back' ? withTables(chosen).filter(object => picked.has(object.id) || !object.locked) : chosen;
     const places = action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back';
     const branches = places ? withMindMapBranches(selection) : selection;
-    const groups = action === 'group' || action === 'ungroup';
-    if (branches.length > (groups ? groupedLimit : 200)) { setNotice(groups ? t('Groupez au plus {groupedLimit} objets à la fois.', { groupedLimit }) : t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
+    if (branches.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
     if (branches.some(object => object.locked)) { setNotice(t('Déverrouillez tous les objets de la sélection pour les organiser.')); return; }
     if (action === 'group' && !sync.drawingChoices && selection.some(object => object.rotationActive === true)) {
       setNotice(t('Remettez les formes à zéro degré avant de les grouper.'));
@@ -14093,8 +14095,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
       }
       if (!isPackingArrangement(action)) {
-        // Un lot indivisible tient 200 objets : un grand groupe part objet par objet, en une seule annulation.
-        const sent = groups && operations.length > 200 ? enqueueOperations(operations) : enqueueAtomic(operations);
+        const sent = enqueueAtomic(operations);
         if (action !== 'front' && action !== 'back' || operations.length && !sent) return;
         const held = heldFrameOrder(projectObjects(sync), new Set(selection.map(object => object.id)), action === 'front' ? 1 : -1);
         if (held) setNotice(held);
@@ -19146,12 +19147,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return step ? executeLayerStep(step) : false;
   }, () => ({ ...untouchedRule(), ready: settledRule().ready }));
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
-  const groupableSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+  const eligibleArrangementSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
-    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= groupedLimit
+    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
-  const eligibleArrangementSelection = groupableSelection && arrangementSelection.length <= 200;
   const eligibleSelection = eligibleArrangementSelection && arrangementUnits > 1;
   const canArrangeSelected = contextMenuEnabled && eligibleSelection;
   const areaSelection = packingLayout ? (packingLayout.ok ? packingLayout.objects : []) : arrangementSelection;
@@ -21075,7 +21075,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (single && backward) organization.push(menuItem(t('Ordre'), t('Reculer d’un niveau'), 'layers', () => moveLayer('backward')));
       organization.push(menuItem(t('Ordre'), t('Mettre à l’arrière-plan'), 'layers', () => executeArrangement('back'), { shortcut: 'Control+[ Meta+[' }));
     }
-    const grouping = menuSources && groupableSelection && selection.length === arrangementSelection.length
+    const grouping = menuSources && eligibleArrangementSelection && selection.length === arrangementSelection.length
       && menuSourcesCurrent(sync, selection.map(object => object.id), menuSources)
       && arrangementSelection.every(object => !isGridArea(object) && !inGridArea(object));
     if (grouping && arrangementUnits > 1 && (sync.drawingChoices || arrangementSelection.every(object => object.rotationActive !== true))) {

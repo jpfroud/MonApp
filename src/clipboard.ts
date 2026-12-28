@@ -111,9 +111,9 @@ function withinObjectLimit(count: number) {
   if (count > objectLimit) throw new Error(t('Sélectionnez au maximum {objectLimit} objets à la fois.', { objectLimit }));
 }
 
-function withinEnrichedLimit(count: number, enriched: boolean) {
+export function withinEnrichedLimit(count: number, enriched: boolean) {
   if (enriched && count > enrichedLimit) {
-    throw new Error(t('Au-delà de {enrichedLimit} objets, une sélection se copie sans zone en grille, tableau, croquis ni texte mis en forme.', { enrichedLimit }));
+    throw new Error(t('Au-delà de {enrichedLimit} objets, une sélection se copie sans zone en grille, tableau, croquis, ni texte mis en forme ou sur fond coloré.', { enrichedLimit }));
   }
 }
 
