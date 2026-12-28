@@ -470,6 +470,40 @@ test('un texte refusé pendant que j’écris ailleurs : la fenêtre attend la f
   } finally { await peer.close(); }
 });
 
+for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplacement s’enregistre, texte changé ailleurs entre-temps : ${formatted ? 'mis en forme, il reste sous les yeux de son auteur' : 'les deux textes sont réunis'}`, async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, at, id, left, read, receipts, step } = await openBoard(page, member);
+    await guest.goto('/');
+    const editor = page.locator('.canevif-canvas__editor');
+    const text = async () => (await read()).find(object => object.id === left.id).text;
+    // Deux post-it groupés partent en un lot, dont la réponse tarde.
+    receipts.hold();
+    await step('Shift+ArrowRight', [10, 0]);
+    await page.mouse.dblclick(...at(left.x + 70, left.y + 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+End');
+    if (formatted) await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.type(' neuve');
+    // Elle quitte le champ ; son texte attend la réponse au déplacement.
+    await page.mouse.click(...at(-300, 300));
+    await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { text: 'Bruno. Gauche' }, expectedText: 'Gauche' });
+    receipts.resume();
+    if (!formatted) {
+      await expect.poll(text).toBe('Bruno. Gauche neuve');
+      await expect(editor).toHaveCount(0);
+      return;
+    }
+    await expect(page.getByRole('button', { name: 'Fermer le brouillon', exact: true })).toBeVisible();
+    // Un geste ailleurs ne le ferme pas.
+    await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
+    await expect(editor).toHaveValue('Gauche neuve');
+    expect(await text()).toBe('Bruno. Gauche');
+  } finally { await peer.close(); }
+});
+
 test('annuler une suppression rend aussi ce que la même personne venait de changer dans un autre onglet', async ({ page }) => {
   const { apart, canvas, id, noted, pick, receipts } = await openBoard(page);
   const other = await page.context().newPage();
