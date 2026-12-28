@@ -28,11 +28,13 @@ C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait ri
 ## Contrôles
 
 - `tsc`, compilation, textes.
-- **Parcours `cards-and-areas`**, nouveau : ses cinq essais de correction échouent sur la version d’avant. Le sixième garde l’annulation d’une mise en forme commune, qui marchait déjà.
+- **Parcours `cards-and-areas`**, nouveau : ses cinq premiers essais de correction échouent sur la version d’avant. Un autre garde l’annulation d’une mise en forme commune, qui marchait déjà.
 - **Trois moteurs**, sept fichiers (cartes, plan, « Zone seule ») : 46 sur 46 sous chacun. Une trentaine d’autres fichiers de zones et de plan sous Chromium, avant la relecture.
-- **Suite produit**, 58 fichiers de zones, cartes, plan et texte : 471 essais, 449 réussis, 18 ignorés, un écart attendu du pont et trois essais à revoir. Ces trois décrivaient l’ancien refus : deux pour la zone emboîtée au plan, un pour l’objet verrouillé ; réécrits, ils passent. Suite entière non jouée.
+- **Suite produit entière**, une fois, avant la dernière fusion : 4 184 essais, 4 120 réussis, 58 ignorés, 6 échecs, dont 5 écarts attendus du pont. Le sixième, `organization-sso-runtime`, échoue aussi sur la branche commune sans ce lot (`0a0de2e4`) : le message d’`oidc.mjs` ne commence plus par « OIDC ». À corriger par son lot.
+- Trois essais serveur décrivaient l’ancien refus : deux pour la zone emboîtée au plan, un pour l’objet verrouillé. Réécrits.
 - `mind-map:126` et `mind-map-chosen-size:26` ont changé avec C24 : le premier compare à part les places des nœuds, rendues exactes après toutes les annulations.
-- **Relecture indépendante** : un défaut bloquant (annulation d’une mise en forme commune), deux importants (verrou d’animation d’une branche repliée, objet retenu après « Zone seule »), cinq conseils. Corrigés, sauf l’essai du verrou d’animation d’une branche repliée : écrit d’après la lecture, pas joué. Les écrans n’ont pas été regardés à 390 px.
+- **Relecture indépendante** : un défaut bloquant (annulation d’une mise en forme commune), deux importants (verrou d’animation d’une branche repliée, objet retenu après « Zone seule »), cinq conseils. Tous corrigés. Le verrou d’animation levé sur une branche repliée a son essai, rouge sans la correction.
+- **390 px** : nœud agrandi, menu « Ajouter à » et message d’ajout au plan regardés, rien ne déborde des barres.
 
 ## Reste
 
