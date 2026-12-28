@@ -9,7 +9,10 @@ export const layerStepChanged = () => new RequestError(409, 'layer_step_changed'
 export function layerStepBatchInput(input) {
   const guard = requireRecord(input.layerStep);
   const { objectId, neighborId, direction, observedRevision, originRevision } = guard;
-  if (Object.keys(input).length !== 5 || Object.keys(guard).length !== 5
+  // `lastId` : dernier voisin d’un bloc tenu par un groupe ou une carte mentale, passé en une fois.
+  const block = Object.hasOwn(guard, 'lastId');
+  if (Object.keys(input).length !== 5 || Object.keys(guard).length !== (block ? 6 : 5)
+    || block && [objectId, neighborId].includes(identifier(guard.lastId))
     || identifier(objectId) === identifier(neighborId) || ![1, -1].includes(direction)
     || !Number.isSafeInteger(observedRevision) || !Number.isSafeInteger(originRevision)
     || originRevision < 0 || originRevision > observedRevision) {
@@ -32,11 +35,10 @@ export function checkLayerStepOrder(rows, { operations, guard }, held = () => fa
   const index = before.findIndex(object => object.id === objectId);
   const neighbor = index + direction;
   if (index < 0 || before[neighbor]?.id !== neighborId) throw layerStepChanged();
-  // Des voisins tenus par un groupe ou une carte mentale se passent d’un bloc.
-  let last = neighbor;
-  if (held(neighborId)) while (Math.abs(last - index) < layerStepLimit && before[last + direction] && held(before[last + direction].id)) last += direction;
+  const last = guard.lastId === undefined ? neighbor : before.findIndex(object => object.id === guard.lastId);
+  if (last < 0 || direction * (last - neighbor) < 0 || Math.abs(last - index) > layerStepLimit) throw layerStepChanged();
   const crossed = before.slice(Math.min(neighbor, last), Math.max(neighbor, last) + 1);
-  if (last !== neighbor && crossed.some(object => ranks.has(object.id))) throw layerStepChanged();
+  if (last !== neighbor && crossed.some(object => ranks.has(object.id) || !held(object.id))) throw layerStepChanged();
   const affected = new Set([objectId, ...crossed.map(object => object.id), ...ranks.keys()]);
   const start = before.findIndex(object => affected.has(object.id));
   if (start + affected.size > before.length || before.slice(start, start + affected.size)

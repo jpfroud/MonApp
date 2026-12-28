@@ -3,10 +3,11 @@ import type { BoardObject } from './model';
 export type LayerStepGuard = {
   objectId: string; neighborId: string; direction: 1 | -1;
   observedRevision: number; originRevision: number;
+  /** Dernier voisin d’un bloc tenu par un groupe ou une carte mentale, d’où repart l’annulation. */
+  lastId?: string;
 };
 type Rank = { objectId: string; patch: { layer: number } };
-/** `last` : dernier voisin passé avec le premier, d’où repart l’annulation. */
-export type LayerStep = { guard: LayerStepGuard; changes: Rank[]; last?: string };
+export type LayerStep = { guard: LayerStepGuard; changes: Rank[] };
 
 const limit = 1e8;
 const batchLimit = 200;
@@ -91,7 +92,7 @@ export function layerSteps(objects: readonly BoardObject[], target: BoardObject,
     }
     if (!changes) return;
     return { guard: { objectId: target.id, neighborId: neighbor.id, direction,
-      observedRevision: revision, originRevision: revision }, changes, ...(run > 1 && { last: ordered[index + direction * run].id }) };
+      observedRevision: revision, originRevision: revision, ...(run > 1 && { lastId: ordered[index + direction * run].id }) }, changes };
   }
   return { forward: plan(1), backward: plan(-1) };
 }

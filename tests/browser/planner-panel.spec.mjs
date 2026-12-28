@@ -59,3 +59,20 @@ test('un lecteur voit les noms sans pouvoir les changer', async ({ page, browser
     await expect(panel.getByRole('button')).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+test('un nom de colonne changé par une autre personne pendant la frappe n’est pas écrasé', async ({ page, context }) => {
+  const { id, titles } = await placed(page);
+  const other = await context.newPage();
+  await withoutGuides(other);
+  await openAtStartView(other, id);
+  await selectFromSearch(other, (await titles())[0], { properties: true });
+  const name = view => view.getByRole('region', { name: 'Planificateur', exact: true }).getByRole('textbox', { name: 'Nom de la colonne 1', exact: true });
+  await name(page).fill('Fait par Anne');
+  await name(other).fill('Livré');
+  await name(other).press('Enter');
+  await expect.poll(async () => (await titles())[0]).toBe('Livré');
+  await page.waitForTimeout(400);
+  await name(page).press('Enter');
+  await page.waitForTimeout(1_200);
+  expect((await titles())[0]).toContain('Livré');
+});

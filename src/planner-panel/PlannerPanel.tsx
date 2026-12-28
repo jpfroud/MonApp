@@ -5,7 +5,8 @@ import { t } from '../i18n/text.ts';
 import './planner-panel.css';
 
 export type PlannerCommands = {
-  rename?: (zone: BoardObject, text: string) => void;
+  /** `from` : le nom lu au premier signe tapé. Changé depuis par une autre personne, il n’est pas écrasé. */
+  rename?: (zone: BoardObject, text: string, from: string | null) => void;
   step: (column: BoardObject, by: -1 | 1) => void;
   /** Rend la colonne créée, dont le nom attend la frappe dans le volet. */
   add?: () => string | undefined;
@@ -16,12 +17,13 @@ function NameField({ label, zone, readOnly, rename, fresh }: { label: string; zo
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (fresh) { field.current?.focus(); field.current?.select(); } }, [fresh]);
   const [draft, setDraft] = useState<string>();
+  const from = useRef<string | null>(null);
   const name = zone.text ?? '';
   const save = () => {
-    if (draft !== undefined && draft.trim() && draft.trim() !== name) rename?.(zone, draft.trim());
+    if (draft !== undefined && draft.trim() && draft.trim() !== name) rename?.(zone, draft.trim(), from.current);
     setDraft(undefined);
   };
-  return <input ref={field} aria-label={label} value={draft ?? name} maxLength={200} readOnly={readOnly || !rename} onChange={event => setDraft(event.target.value)} onBlur={save}
+  return <input ref={field} aria-label={label} value={draft ?? name} maxLength={200} readOnly={readOnly || !rename} onChange={event => { if (draft === undefined) from.current = zone.text ?? null; setDraft(event.target.value); }} onBlur={save}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === 'Enter') { event.preventDefault(); save(); }

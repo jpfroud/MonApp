@@ -101,3 +101,61 @@ test('un tracé converti en forme avance avec son croquis', async ({ page }) => 
   expect(objects[0].groupId).toBeTruthy();
   expect(objects[1].groupId).toBe(objects[0].groupId);
 });
+
+test('deux notes glissées ensemble, l’une dans une zone juste dessinée, arrivent toutes les deux quand le serveur répond tard', async ({ page }) => {
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(wire => { setTimeout(() => socket.send(wire), 900); });
+  });
+  const board = await areaBoard(page, { objects: [item('sticky', 'Dehors', 100, -330, 80, 80), item('sticky', 'Dedans', 100, -100, 80, 80)] });
+  await page.keyboard.press('f');
+  await page.mouse.move(...await at(page, -500, -200));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, -100, 150), { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await page.mouse.move(...await at(page, 60, -360));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 240, 20), { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.move(...await at(page, 140, -60));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, -260, -60), { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(5_000);
+  const { objects } = await board.archive(), named = text => objects.find(object => object.text === text);
+  expect([named('Dehors').x, named('Dedans').x]).toEqual([-300, -300]);
+  expect(named('Dedans').frameParentId).toBe(objects.find(({ type }) => type === 'frame').id);
+  expect(named('Dehors').frameParentId ?? null).toBe(null);
+});
+
+test('une zone vidée, supprimée puis rendue pendant une coupure ne retient pas la suite', async ({ page }) => {
+  let deaf = false, cut = () => {};
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    if (deaf) deaf = false;
+    const server = socket.connectToServer();
+    socket.onMessage(wire => { if (!deaf) server.send(wire); });
+    server.onMessage(wire => { if (!deaf) socket.send(wire); });
+    cut = () => socket.close({ code: 1011 });
+  });
+  const zone = item('frame', 'Départ', -500, -250, 300, 300);
+  const board = await areaBoard(page, { objects: [zone, item('sticky', 'Note', -450, -150, 100, 100, { frameParentId: zone.id }), item('sticky', 'Ailleurs', 250, 150, 100, 100)] });
+  deaf = true;
+  await page.mouse.move(...await at(page, -400, -100));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 100, -100), { steps: 8 });
+  await page.mouse.up();
+  await page.mouse.click(...await at(page, -350, 30));
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  await page.mouse.move(...await at(page, 300, 200));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 300, 300), { steps: 5 });
+  await page.mouse.up();
+  await cut();
+  const place = async name => { const { x, y } = (await board.archive()).objects.find(({ text }) => text === name); return [x, y]; };
+  await expect.poll(() => place('Ailleurs'), { timeout: 15_000 }).toEqual([250, 250]);
+  await expect.poll(() => place('Note')).toEqual([50, -150]);
+});
