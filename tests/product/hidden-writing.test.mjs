@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { lostWriting, receiveWriting } from '../../src/unsaved-writing.ts';
+
+const place = { accountId: 'anne', boardId: 'protege' };
+const other = { accountId: 'anne', boardId: 'autre' };
+/** Ouvre un tableau, et rend ce qu’il reçoit. */
+function opened(at) {
+  const texts = [];
+  const close = receiveWriting(text => texts.push(text), at);
+  return { texts, close };
+}
+beforeEach(() => { lostWriting.close(); lostWriting.open('anne'); });
+
+test('un texte caché ne se lit nulle part, sauf sur son tableau et par son compte', () => {
+  lostWriting.hide(place);
+  lostWriting.add(['secret']);
+  assert.deepEqual(lostWriting.read(), []);
+  assert.equal(lostWriting.hidden(), place);
+  for (const at of [undefined, other, { ...place, accountId: 'bruno' }]) assert.deepEqual(opened(at).texts, []);
+  assert.deepEqual(opened({ ...place }).texts, ['secret']);
+  assert.equal(lostWriting.hidden(), undefined);
+});
+
+test('le tableau caché ne reçoit plus rien, et ce qui se ferme avec lui se cache', () => {
+  const board = opened(place);
+  lostWriting.hide(place);
+  lostWriting.add(['fermé avec lui']);
+  board.close();
+  assert.deepEqual(board.texts, []);
+  assert.deepEqual(opened(place).texts, ['fermé avec lui']);
+});
+
+test('rendu, le texte reste celui d’un tableau protégé tant qu’on ne quitte pas ce tableau', () => {
+  lostWriting.hide(place);
+  lostWriting.add(['secret']);
+  lostWriting.leave();
+  opened(place).close();
+  assert.equal(lostWriting.guards(place), true);
+  lostWriting.leave();
+  assert.equal(lostWriting.guards(place), false);
+  lostWriting.add(['ailleurs']);
+  assert.deepEqual(lostWriting.read(), ['ailleurs']);
+});
+
+test('déconnexion voulue, autre compte et abandon effacent', () => {
+  const hide = () => { lostWriting.hide(place); lostWriting.add(['secret']); };
+  hide();
+  lostWriting.open('anne');
+  assert.equal(lostWriting.hidden(), place, 'la même personne le garde');
+  lostWriting.open('bruno');
+  assert.equal(lostWriting.hidden(), undefined);
+  for (const erase of [() => lostWriting.close(), () => lostWriting.keepOnly('bruno'), () => lostWriting.keepOnly(undefined),
+    () => lostWriting.drop(), () => lostWriting.drop({ ...place })]) {
+    lostWriting.open('anne');
+    hide();
+    erase();
+    lostWriting.open('anne');
+    assert.deepEqual(opened(place).texts, []);
+  }
+  hide();
+  lostWriting.drop(other);
+  lostWriting.keepOnly('anne');
+  assert.deepEqual(opened(place).texts, ['secret']);
+});

@@ -28,17 +28,21 @@ export function withHeldFormats(held: HeldTexts, formats: ReadonlyMap<string, Bo
 
 /** Garde chacun de ces textes sur l’appareil : la page peut se fermer avant le retour de la liaison. */
 export function createHeldKeepers(userId: string, boardId: string, allowed: () => boolean) {
-  const kept = new Map<string, { finish: () => void; leave: () => void }>();
+  const kept = new Map<string, { finish: () => void; leave: () => void; keeps: () => boolean }>();
   const release = (id: string) => { kept.get(id)?.finish(); kept.delete(id); };
   return {
-    keep(objectId: string, { before, after }: HeldText) {
+    /** `replaced` efface la copie d’une page fermée, une fois celle-ci écrite à sa place. */
+    keep(objectId: string, { before, after }: HeldText, replaced?: () => Promise<void>) {
       release(objectId);
       const keeper = createTypingKeeper(userId, boardId, allowed, true);
       const unwatch = watchKeeper(keeper);
+      keeper.replaces(replaced);
       keeper.write({ objectId, text: after.text ?? '', base: before.text ?? '', changed: true, format: after.format, savedFormat: before.format });
       const leave = () => { unwatch(); void keeper.close(); };
-      kept.set(objectId, { finish: () => { keeper.finish(); leave(); }, leave });
+      kept.set(objectId, { finish: () => { keeper.finish(); leave(); }, leave, keeps: keeper.keeps });
     },
+    /** Ce texte est sur l’appareil, ou y part. */
+    keeps: (objectId: string) => kept.get(objectId)?.keeps() ?? false,
     release,
     /** Le tableau se ferme : ce qui n’est pas parti reste sur l’appareil. */
     close() { for (const { leave } of kept.values()) leave(); kept.clear(); },

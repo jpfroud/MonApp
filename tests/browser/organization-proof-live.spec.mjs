@@ -119,7 +119,7 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       await context.setOffline(false);
       // Une annonce ne prouve rien : le serveur refuse encore, le texte reste caché.
       await page.evaluate(() => { window.denials = 0; });
-      const announce = () => page.evaluate(account => { (window.annonce ??= new BroadcastChannel('canevif-identity-proof')).postMessage(account); }, user.id);
+      const announce = () => page.evaluate(account => { (window.annonce ??= new BroadcastChannel('canevif-identity')).postMessage({ accountId: account, proven: true }); }, user.id);
       await announce();
       await expect.poll(() => page.evaluate(() => window.denials)).toBeGreaterThan(0);
       await expect(page.getByText('Un texte que vous écriviez n’a pas été enregistré.')).toBeVisible();
@@ -136,7 +136,8 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       // Onglet refusé par le navigateur : continuer ici reste possible, en le sachant.
       await page.evaluate(() => { window.open = () => null; });
       await page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Continuer sans mon texte', exact: true })).toBeVisible();
+      await expect(page.getByText('Le navigateur a refusé d’ouvrir un onglet.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Oublier ce texte', exact: true })).toBeVisible();
       await page.evaluate(() => { delete window.denials; });
       networkLost = false;
       await announce();

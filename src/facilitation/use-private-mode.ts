@@ -641,6 +641,13 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   }, [accountId, boardId, busy, receive]);
 
   /** Vrai tant qu’un changement n’est pas confirmé, ou qu’un texte rendu reste à copier : quitter le tableau le perdrait. */
+  /** Le tableau se démonte : les textes encore à copier, et ceux que le serveur n’a pas reçus. */
+  const unsentTexts = useCallback(() => {
+    const { drafts, state, waiting } = work.current;
+    const known = new Map(state?.notes.map(note => [note.id, note]));
+    return [...givenBack.current.texts, ...waiting.map(note => note.text),
+      ...[...drafts].flatMap(([id, { note }]) => note ? unsent(id, note, known.get(id), false).text ?? [] : [])];
+  }, [unsent]);
   const hasUnsaved = useCallback(() => work.current.drafts.size > 0 || work.current.waiting.length > 0 || givenBack.current.texts.length > 0, []);
   const leaveNotice = useCallback(() => {
     const { drafts, waiting, offline } = work.current;
@@ -662,7 +669,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       setCut(lost ? cutPasteNotice(lost, privateNoteLimits.text) : '');
     },
     keepsObjects: state?.objects ?? true, keepsContents: state?.contents ?? true, unsavedIds: drafts, offline, unsaved, dismissUnsaved: () => setUnsaved(nothingUnsaved), selectedId, editingId,
-    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, leaveNotice,
+    canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, unsentTexts, leaveNotice,
   };
 }
 

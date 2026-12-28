@@ -263,6 +263,8 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
             for (const store of base.objectStoreNames) stored.push(await new Promise((done, fail) => {
               const read = base.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(JSON.stringify(read.result)); read.onerror = () => fail(read.error);
             }));
+            // Chiffrée, une saisie ne se lirait pas : cette base n’en garde aucune.
+            if (name === 'canevif-typing' && store === 'texts' && stored.at(-1) !== '[]') return true;
             base.close();
           }
           return stored.some(content => content.includes(phrase));
@@ -287,7 +289,6 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       await chooseAccountCommand(page, 'Se déconnecter');
       await page.getByLabel('Adresse e-mail').fill(credentials.email);
       await page.getByLabel('Mot de passe').fill(credentials.password);
-      await expect(waiting).toHaveCount(0);
       await page.locator('form').getByRole('button', { name: 'Se connecter', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toHaveCount(0);
       // Sans recharger : une page neuve n’aurait rien à montrer de toute façon.

@@ -131,7 +131,7 @@ import { canvasToolAllowed, creationAllowed, noHiddenTool, hiddenTools, offeredP
 import RefusedText from './facilitation/RefusedText';
 import ArchiveDialog from './ArchiveBoardDialog';
 import { catchTypedTail, typedWithin, writingNow } from './typing/unasked-close.ts';
-import { lostWriting, type ProtectedPlace, receiveWriting, useUnsavedWriting, writingOpen } from './unsaved-writing';
+import { lostWriting, receiveWriting, useUnsavedWriting, writingOpen } from './unsaved-writing';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
 import { useVoting } from './facilitation/use-voting';
@@ -224,7 +224,7 @@ import type { DropReason } from './command-queue';
 import type { HeldAgain } from './typing/use-resumed-typing';
 import type { KeptText } from './typing/kept-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
-import { announceIdentityProof, watchIdentityProof, type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
+import { announceIdentity, HiddenWriting, watchIdentity, type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
   takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
 import InvitationConsent from './sharing/InvitationConsent';
@@ -646,13 +646,14 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestination, sessionLost, boardPending, identityEnabled, identityFailed, registration }: {
+function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestination, sessionLost, sessionAgain, boardPending, identityEnabled, identityFailed, registration }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
   invitation: IdentityInvitation | null;
   participationId?: string;
   replayDestination?: { boardId: string; replayId: string };
   sessionLost: boolean;
+  sessionAgain: () => void;
   /** Tableau désigné par l’adresse : il s’ouvrira après la connexion, si la personne y a droit. */
   boardPending?: string;
   identityEnabled: boolean;
@@ -707,7 +708,7 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
   return <AuthShell>
     <h1 id="auth-title">{mode === 'login' ? t('Ouvrez votre espace') : t('Créez votre compte')}</h1>
     {sessionLost && lost.length > 0 && <RefusedText texts={lost} reason={t('Votre session s’est terminée avant l’enregistrement.')} close={lostWriting.forget}/>}
-    {sessionLost && <HiddenWriting/>}
+    <HiddenWriting/>
     {sessionLost && mode === 'login' && <p className="auth-notice" role="status">{t('Votre session est terminée. Reconnectez-vous pour continuer.')}</p>}
     <p>{participationId ? t('Identifiez-vous pour participer à l’atelier.') : replayDestination ? t('Identifiez-vous pour lire le parcours partagé.') : invitationPending ? t('Identifiez-vous pour accepter l’invitation.') : boardPending ? t('Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.') : mode === 'login' ? t('Retrouvez vos tableaux et votre équipe.') : t('Créez un tableau et invitez votre équipe.')}</p>
     <form className="stack-form" onSubmit={submit} key={mode}>
@@ -719,7 +720,7 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
     </form>
     {mode === 'login' && <p className="auth-hint">{t('Mot de passe oublié\u202f? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.')}</p>}
     {mode === 'login' && identityFailed && <><p className="form-error" role="alert">{identityError}</p><p className="auth-hint">{identityHelp}</p></>}
-    {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
+    {mode === 'login' && identityEnabled && <IdentitySignIn again={sessionAgain} disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={invitation ? () => {
         forgetParticipationIntent();
         forgetReplayIntent();
@@ -841,16 +842,18 @@ export default function App() {
   const lastUser = useRef<string>(undefined);
   const endDeparted = useRef(() => {});
   /** Entrée d’un compte. Avant tout affichage : rien de la personne d’avant ne passe à celle qui se connecte. */
-  const enter = useCallback((account: User) => { lostWriting.open(account.id); setUser(account); }, []);
+  const enter = useCallback((account: User) => { lostWriting.open(account.id); announceIdentity(account.id); setUser(account); }, []);
   // Déconnexion voulue dans un autre onglet : ce qui était écrit ici s’oublie aussi, au lieu d’attendre sous les yeux de la personne suivante.
+  const departures = useRef(0);
   useEffect(() => watchDepartures(account => {
     if (account !== lastUser.current) return;
+    const departure = ++departures.current;
     signedOut.current = true;
     lostWriting.close();
     setSessionLost(false);
     // Reconnectée aussitôt dans l’autre onglet, la même personne continue ici : sa saisie compte de nouveau. Sinon, cet onglet se ferme sans attendre.
     void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
-      if (account !== lastUser.current) return;
+      if (account !== lastUser.current || departure !== departures.current) return;
       if (!present || present.id !== account) return endDeparted.current();
       signedOut.current = false;
       lostWriting.open(present.id);
@@ -900,7 +903,6 @@ export default function App() {
   const currentBoardIdentity = useRef({ accountId: user?.id, boardId, loggingOut });
   currentBoardIdentity.current = { accountId: user?.id, boardId, loggingOut };
   const verificationBlocked = Boolean(boardVerification && boardVerification.accountId === user?.id && boardVerification.boardId === boardId);
-  const hiddenWriting = useSyncExternalStore(lostWriting.watch, () => !!user && !!boardId && lostWriting.hides({ accountId: user.id, boardId }));
   const invitationRecovery = pendingInvitation?.accountId === user?.id && sameInvitation(pendingInvitation?.invitation, invitationToken)
     ? pendingInvitation : undefined;
 
@@ -913,10 +915,30 @@ export default function App() {
   }, []);
   /** Redemande le tableau au serveur : lui seul dit si l’identité est prouvée. */
   const verifyBoardAgain = useCallback(() => setBoardVerification(undefined), []);
+  /** La session a pris fin ici, un texte caché attend : la même personne s’est peut-être reconnectée dans un autre onglet. */
+  const readSessionAgain = useCallback(() => {
+    void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
+      if (present && !currentBoardIdentity.current.accountId) { setSessionLost(false); enter(present); }
+    }).catch(() => {});
+  }, [enter]);
+  const blocked = useRef(verificationBlocked);
+  blocked.current = verificationBlocked;
+  useEffect(() => watchIdentity((account, proven) => {
+    lostWriting.keepOnly(account);
+    const here = currentBoardIdentity.current.accountId;
+    if (proven && blocked.current && account === here) verifyBoardAgain();
+    if (!here && lostWriting.hidden()) readSessionAgain();
+  }), [readSessionAgain, verifyBoardAgain]);
+  // Une page figée par le navigateur n’a pas entendu une déconnexion ni un autre compte.
   useEffect(() => {
-    if (!verificationBlocked) return;
-    return watchIdentityProof(account => { if (account === currentBoardIdentity.current.accountId) verifyBoardAgain(); });
-  }, [verificationBlocked, verifyBoardAgain]);
+    const thaw = (event: PageTransitionEvent) => {
+      if (event.persisted && lostWriting.hidden()) void request<{ user: User | null }>('/auth/me').then(({ user: present }) => lostWriting.keepOnly(present?.id)).catch(() => {});
+    };
+    window.addEventListener('pageshow', thaw);
+    return () => window.removeEventListener('pageshow', thaw);
+  }, []);
+  // Le tableau quitté, par l’adresse ou par une commande : ce qui se ferme ensuite ne vient plus de lui.
+  useLayoutEffect(() => () => lostWriting.leave(), [boardId]);
 
   const registerLeaveGuard = useCallback((guard: () => boolean) => {
     boardLeaveGuard.current = guard;
@@ -992,7 +1014,7 @@ export default function App() {
             AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]))
             .then(result => result.user, () => null);
           if (controller.signal.aborted) return;
-          if (verified && account?.id === accountId) announceIdentityProof(accountId);
+          if (verified && account?.id === accountId) announceIdentity(accountId, true);
           if (account?.id === accountId && window.location.href === landing.href) {
             if (returningInvitation) {
               if (invitationIntent?.confirm) holdInvitation(returningInvitation);
@@ -1353,7 +1375,6 @@ export default function App() {
       setParticipation(undefined);
     }
     if (id !== boardId) {
-      lostWriting.leave();
       setSnapshot(null);
       setBoardVerification(undefined);
       setBoardId(id);
@@ -1453,7 +1474,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button></main>;
   if (!user) return <AuthScreen invitation={invitationToken} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); enter(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); enter(demoUser); }}/>;
+    sessionLost={sessionLost} sessionAgain={readSessionAgain} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); enter(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); enter(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -1495,28 +1516,28 @@ export default function App() {
         : <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>}
     </main>;
   }
-  if (!boardId) return <BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} forgetInvitedOrganization={() => setInvitedOrganization(null)} identity={identity} identityOutcome={identityOutcome}
+  if (!boardId) return <><HiddenWriting bar boardId=""/><BoardLibrary key={user.id} user={user} openBoard={openBoard} openSearchResult={result => openBoard(result.boardId, result.kind === 'comment' ? result.sourceId : undefined, result.kind === 'object' ? result.sourceId : undefined)} logout={logout} onSessionEnded={loseSession} invitationError={invitationError} inbox={inbox} initialOrganizationId={invitedOrganization} forgetInvitedOrganization={() => setInvitedOrganization(null)} identity={identity} identityOutcome={identityOutcome}
     identityVerified={identityVerification?.accountId === user.id ? identityVerification.verified : undefined}
-    canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/>;
+    canRedirectForIdentity={() => !loggingOut && boardLeaveGuard.current?.() !== false}/></>;
   if (verificationBlocked) return <main className="loading-page"><Mark large/>
     <h1>{t('Vérifier l’identité d’organisation')}</h1>
     <p role="alert">{t('Vérifiez votre identité d’organisation pour accéder à ce tableau.')}</p>
-    <HiddenWriting place={{ accountId: user.id, boardId }}/>
+    <HiddenWriting boardId={boardId}/>
     {identity?.enabled && identity.linked && isVerificationBoardId(boardId)
       ? <IdentityVerificationForm key={`${user.id}:${boardId}`} accountId={user.id} boardId={boardId} canRedirect={() => {
         const current = currentBoardIdentity.current;
         return !current.loggingOut && current.accountId === user.id && current.boardId === boardId && boardFromUrl() === boardId;
-      }} onCancel={() => openBoard(null)} waitingText={hiddenWriting ? { again: verifyBoardAgain,
-        drop: () => lostWriting.drop({ accountId: user.id, boardId }) } : undefined}/>
+      }} onCancel={() => openBoard(null)} again={verifyBoardAgain}/>
       : <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button>}
   </main>;
-  if (archivedScene?.accountId === user.id && archivedScene.scene.id === boardId && canvasModule) return <ArchivedBoardView key={boardId} Canvas={canvasModule.default} archive={archivedScene.scene} accountId={user.id} request={request}
+  if (archivedScene?.accountId === user.id && archivedScene.scene.id === boardId && canvasModule) return <><HiddenWriting bar boardId={boardId}/><ArchivedBoardView key={boardId} Canvas={canvasModule.default} archive={archivedScene.scene} accountId={user.id} request={request}
     close={() => openBoard(null)} restored={outcome => {
       if (outcome) { homeNotice = outcome; openBoard(null); return; }
       setArchivedScene(null);
       setLoadAttempt(value => value + 1);
-    }}/>;
+    }}/></>;
   if (boardError) return <main className="loading-page"><Mark large/><p role="alert">{boardError.message}</p>
+    <HiddenWriting boardId={boardId}/>
     {boardError instanceof ApiRequestError && [403, 404].includes(boardError.status) && <RequestBoardAccess key={boardId} boardId={boardId} accountId={user.id}/>}
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>{t('Mes tableaux')}</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>{t('Réessayer')}</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">{t('Ouverture du tableau…')}</p></main>;
@@ -1590,12 +1611,6 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
       : moveLoadError ? <p className="form-error" role="alert">{t('Le déplacement du tableau est indisponible.')}</p>
         : <p className="field-hint" role="status">{t('Chargement des salons…')}</p>}
   </Dialog>;
-}
-
-/** Un texte d’un tableau protégé attend dans la page : il se dit, sans se montrer. */
-function HiddenWriting({ place }: { place?: ProtectedPlace }) {
-  const hidden = useSyncExternalStore(lostWriting.watch, () => lostWriting.hides(place));
-  return hidden ? <p role="status">{t('Un texte que vous écriviez n’a pas été enregistré.')} {t('Il attend dans cet onglet, sans s’afficher. Vous le retrouverez sur son tableau, une fois votre identité vérifiée. Fermer ou recharger cet onglet l’efface.')}</p> : null;
 }
 
 function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnded, invitationError, inbox, initialOrganizationId, forgetInvitedOrganization, identity, identityOutcome,
@@ -5936,7 +5951,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Rend les textes mis en forme qui attendaient la liaison : ils ne partiront plus. */
   const giveBackHeldTexts = useRef(() => {});
   /** Ceux que cet appareil ne garde pas, sur un tableau protégé par son organisation : la page est seule à les tenir. */
-  const takeUnkeptTexts = useRef((): string[] => []);
+  const takeUnkeptTexts = useRef((_everything?: boolean, _except?: string): string[] => []);
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
@@ -5965,6 +5980,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [returnClosedText]);
   // Accès retiré pendant une manche : la barre du mode privé n’est plus là pour rendre le texte commencé.
   const { unsaved: privateUnsaved, dismissUnsaved: dismissPrivateUnsaved } = privateMode;
+  const privateUnsent = useRef(privateMode.unsentTexts);
+  privateUnsent.current = privateMode.unsentTexts;
+  const heldTextKeepers = useRef<ReturnType<typeof createHeldKeepers>>(undefined);
   useLayoutEffect(() => {
     if (!accessLost || !privateUnsaved.texts.length) return;
     for (const text of privateUnsaved.texts) returnTypedText(text, t('Vous n’avez plus accès à ce tableau.'));
@@ -5987,11 +6005,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     paused: accessLost || loggingOut || panel === 'workshop' && workshopSection === 'activities' });
   // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
-  const resumeHeldText = useRef((_kept: KeptText): HeldAgain => 'refused');
+  const resumeHeldText = useRef((_kept: KeptText, _forget: () => Promise<void>): HeldAgain => 'refused');
   useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
     find: id => objects.find(object => object.id === id), isPrivate: () => cursorChatPrivate.current,
     resumed: () => setNotice(t('Votre saisie a été retrouvée.')),
-    holdAgain: kept => resumeHeldText.current(kept),
+    holdAgain: (kept, forget) => resumeHeldText.current(kept, forget),
     giveBack: (text, reason, forget) => {
       if (!text.trim()) return void forget().catch(() => {});
       forgetReturned.current.push(forget);
@@ -7062,8 +7080,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (revoked && recovering) void giveBackStranded(null, new Map(state.objects));
       state.objects.clear();
       for (const { text } of presenterDrafts.current.values()) {
-        if (!revoked) lostWriting.add([text]);
-        else if (text.trim()) returnTypedText(text, t('Vous n’avez plus accès à ce tableau.'));
+        if (text.trim()) returnTypedText(text, revoked ? t('Vous n’avez plus accès à ce tableau.') : unsavedTextNotice('context'));
       }
       presenterDrafts.current.clear();
       clearPending(state);
@@ -7089,23 +7106,49 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setUndoHistory([]);
       setRedoHistory([]);
       setAccessLost(true);
+      hideReturnedTexts();
     }
 
-    /** Le tableau se démonte avec la session : ce qu’il tenait encore attend sur l’écran de connexion. */
-    function endSession() {
-      // Tableau protégé : hors session, rien ne prouve plus qui regarde l’écran.
-      if (organizationProofDeadline.current) {
-        lostWriting.hide({ accountId: user.id, boardId: initialBoard.id });
-        lostWriting.add([typing.unfinished()]);
+    const place = { accountId: user.id, boardId: initialBoard.id };
+    /** Les textes rendus d’un tableau protégé ne restent pas à l’écran au-delà de la preuve, même l’accès déjà perdu. */
+    function hideReturnedTexts() {
+      window.clearTimeout(organizationProofTimer);
+      if (!alive || !organizationProofDeadline.current) return;
+      if (remainingOrganizationProof() > 0) {
+        organizationProofTimer = window.setTimeout(hideReturnedTexts, Math.min(1_000, Math.ceil(remainingOrganizationProof())));
+        return;
       }
-      lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...takeUnkeptTexts.current()]);
+      if (!returnedTexts.current.length) return;
+      lostWriting.hide(place);
+      lostWriting.add(returnedTexts.current);
+      onOrganizationVerificationRequired(initialBoard.id, user.id);
+    }
+
+    /** Le tableau va se démonter : tout ce qu’il tient et que rien d’autre ne garde, relevé d’un coup, avant que l’accès se ferme. */
+    function gatherWriting(hidden: boolean) {
+      if (hidden) lostWriting.hide(place);
+      const open = typing.unfinished();
+      const lone = open && (hidden || !typing.keeper.keeps()) ? open : undefined;
+      lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...privateUnsent.current(),
+        ...[...presenterDrafts.current.values()].map(({ text }) => text), ...takeUnkeptTexts.current(hidden, lone?.objectId), ...lone ? [lone.text] : []]);
+      presenterDrafts.current.clear();
+      returnedTexts.current = [];
+      if (hidden) typing.keeper.finish();
+    }
+
+    /** Le tableau se démonte avec la session : ce qu’il tenait encore attend sur l’écran de connexion. `changed` : un autre compte est entré. */
+    function endSession(changed = false) {
+      // Tableau protégé : hors session, rien ne prouve plus qui regarde l’écran.
+      const hidden = Boolean(organizationProofDeadline.current) || lostWriting.guards(place);
+      gatherWriting(hidden);
+      if (changed) lostWriting.drop(place);
+      loseAccess(false);
       onSessionEnded();
     }
 
     function requireOrganizationVerification() {
       if (state.terminal) return;
-      lostWriting.hide({ accountId: user.id, boardId: initialBoard.id });
-      lostWriting.add([...returnedTexts.current, ...takeUnkeptTexts.current(), typing.unfinished()]);
+      gatherWriting(true);
       loseAccess(false);
       window.clearTimeout(organizationProofTimer);
       window.clearTimeout(retryTimer);
@@ -7372,8 +7415,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } else if (accountId === user.id && !finalCheck) {
             connect(true);
           } else if (accountId || finalCheck) {
-            loseAccess(false);
-            if (accountId !== user.id) endSession();
+            if (accountId !== user.id) endSession(accountId !== undefined && accountId !== null);
+            else loseAccess(false);
           } else resumeRenewedSession();
         }, wait ?? renewalDelays[attempt]);
       }
@@ -7539,8 +7582,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         // hors traduction : motifs de fermeture écrits par le serveur
         if (event.code === 1008 && ['Access revoked', 'Session ended', 'Session expired'].includes(event.reason)) {
-          loseAccess(event.reason === 'Access revoked');
-          if (event.reason !== 'Access revoked') endSession();
+          if (event.reason === 'Access revoked') loseAccess(true);
+          else endSession();
           return;
         }
         if (!proofCurrent()) return;
@@ -7566,8 +7609,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               return;
             }
             if (typeof details === 'object' && details !== null && 'code' in details && details.code === 'board_account_changed') {
-              loseAccess(false);
-              endSession();
+              endSession(true);
               return;
             }
             if (!renewingBeforeSnapshot) {
@@ -7577,8 +7619,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
           }
           if (!renewingBeforeSnapshot && response && [401, 404].includes(response.status)) {
-            loseAccess(response.status === 404);
             if (response.status === 401) endSession();
+            else loseAccess(true);
             return;
           }
         }
@@ -7914,6 +7956,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 monotonic: Math.min(start.monotonic + budget, previous?.monotonic ?? Infinity),
                 wall: Math.min(start.wall + budget, previous?.wall ?? Infinity),
               };
+              // Protégé pendant la frappe : ce que l’appareil gardait déjà s’efface, la page le tient seule.
+              if (!previous) { typing.keeper.finish(); for (const [id, held] of state.heldTexts) heldTextKeepers.current?.keep(id, held); }
               scheduleProofCheck();
               if (state.terminal) return;
             }
@@ -11928,16 +11972,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     beginRichText(objectId)(objectId, ...args), [beginRichText]);
 
   // Sans liaison, un texte mis en forme se ferme comme un autre : il attend ici, reste à l’écran, et part au retour.
-  const keepsHeldTexts = () => !organizationProofDeadline.current;
-  const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, keepsHeldTexts));
+  const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, () => !organizationProofDeadline.current));
+  heldTextKeepers.current = heldKeepers;
   const heldSubmit = useRef(submitRichText);
   heldSubmit.current = submitRichText;
-  const setHeldText = useCallback((id: string, held?: HeldText) => {
+  const setHeldText = useCallback((id: string, held?: HeldText, replaced?: () => Promise<void>) => {
     const texts = new Map(sync.heldTexts);
     if (held) texts.set(id, held);
     else texts.delete(id);
     sync.heldTexts = texts;
-    if (held) heldKeepers.keep(id, held);
+    if (held) heldKeepers.keep(id, held, replaced);
     else {
       heldKeepers.release(id);
       // Un envoi resté sans réponse n’a plus rien à reconnaître : il bloquerait la copie de cet objet.
@@ -11954,33 +11998,36 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     else setNotice(t('Une mise en forme faite sans liaison n’a pas pu être enregistrée.'));
   }, [returnTypedText, setHeldText, sync]);
   giveBackHeldTexts.current = () => { for (const id of [...sync.heldTexts.keys()]) giveBackHeldText(id, 'context'); };
-  takeUnkeptTexts.current = () => {
-    if (keepsHeldTexts()) return [];
-    const texts = [...sync.heldTexts.values()].flatMap(({ before, after }) => after.text?.trim() && after.text !== before.text ? [after.text] : []);
-    for (const id of [...sync.heldTexts.keys()]) setHeldText(id);
-    return texts;
+  takeUnkeptTexts.current = (everything, except) => {
+    const unkept = [...sync.heldTexts].filter(([id]) => everything || !heldKeepers.keeps(id));
+    for (const [id] of unkept) setHeldText(id);
+    return unkept.flatMap(([id, { before, after }]) => id !== except && after.text?.trim() && after.text !== before.text ? [after.text] : []);
   };
   const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after, formatted, submit) => {
     const known = sync.heldTexts.get(objectId);
     if ((canSendNow() || !formatted) && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
     const text = after.text === (before.text ?? '') ? before.text : after.text;
     setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format }, ...(submit && !known && { submit }) });
-    if (!canSendNow()) setNotice(keepsHeldTexts() ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
+    if (!canSendNow()) setNotice(heldKeepers.keeps(objectId) ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
       : t('Ce texte partira au retour de la liaison. D’ici là, gardez cette page ouverte.'));
     publishScene();
     return true;
   }, [publishScene, setHeldText, sync]);
   /** Une page fermée avant le retour de la liaison avait gardé ce texte : il reprend son attente. */
-  resumeHeldText.current = ({ objectId, text, base = '', format = null, savedFormat = null }) => {
+  resumeHeldText.current = ({ objectId, text, base = '', format = null, savedFormat = null }, forget) => {
     // Un objet créé sans liaison s’affiche avant que le serveur le confirme.
     const object = getProjectedObject(sync, objectId);
     if (!object) return removesObject(objectId) ? 'gone' : 'refused';
     const known = sync.heldTexts.get(objectId);
-    if (known) return sameHeldValue(known.after, { text, format }) ? 'held' : 'refused';
+    if (known) {
+      if (!sameHeldValue(known.after, { text, format })) return 'refused';
+      if (heldKeepers.keeps(objectId)) void forget().catch(() => {});
+      return 'held';
+    }
     if (!richTextLabel(object) || !editorRole) return 'refused';
     if (!canEdit) return 'later'; // Un vote en cours, par exemple.
     // Un texte vide se lit parfois comme absent : le serveur compare avec ce qu’il a.
-    setHeldText(objectId, { before: { text: base === (object.text ?? '') ? object.text ?? null : base, format: savedFormat }, after: { text, format } });
+    setHeldText(objectId, { before: { text: base === (object.text ?? '') ? object.text ?? null : base, format: savedFormat }, after: { text, format } }, forget);
     refresh();
     return 'held';
   };

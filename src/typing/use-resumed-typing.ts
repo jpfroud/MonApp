@@ -5,7 +5,7 @@ import { t } from '../i18n/text.ts';
 
 const retryInterval = 100;
 const retryLimit = 10_000;
-const forgetDelay = 2000;
+
 /** `gone` : son auteur a supprimé l’objet. `later` : il ne peut pas écrire en ce moment. */
 export type HeldAgain = 'held' | 'gone' | 'later' | 'refused';
 const notices = {
@@ -26,8 +26,8 @@ export function useResumedTyping({ keeper, ready, ...board }: {
   /** Montre le texte à copier ; `forget` l’efface de l’appareil une fois la fenêtre fermée. */
   giveBack: (text: string, reason: string, forget: () => Promise<void>) => void;
   resumed: () => void;
-  /** Un texte fini sans liaison reprend son attente. */
-  holdAgain: (kept: KeptText) => HeldAgain;
+  /** Un texte fini sans liaison reprend son attente. Repris, `forget` efface l’ancienne copie une fois la nouvelle écrite. */
+  holdAgain: (kept: KeptText, forget: () => Promise<void>) => HeldAgain;
 }) {
   const latest = useRef(board);
   latest.current = board;
@@ -56,15 +56,13 @@ export function useResumedTyping({ keeper, ready, ...board }: {
         const object = find(kept.objectId);
         if (kept.held && object && isPrivate()) return give('private');
         if (kept.held) {
-          const answer = latest.current.holdAgain(kept);
+          const answer = latest.current.holdAgain(kept, forget);
           if (answer === 'gone') return forget();
           if (answer === 'later' && waited < retryLimit) {
             await new Promise(resolve => { window.setTimeout(resolve, retryInterval); });
             continue;
           }
           if (answer !== 'held') return give(object ? 'closed' : 'missing');
-          // La nouvelle page l’écrit d’abord à son tour sur l’appareil. S’il est déjà parti, le relire ne change rien.
-          window.setTimeout(() => void forget().catch(() => {}), forgetDelay);
           return;
         }
         if (!object) return give('missing');

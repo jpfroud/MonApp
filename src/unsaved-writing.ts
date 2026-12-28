@@ -66,10 +66,16 @@ export const lostWriting = {
   forget: () => { if (waiting.length) keep(kept.filter(item => item.place)); },
   /** Le tableau protégé se cache : ses textes, ceux de ses fenêtres compris, attendent sans se montrer. */
   hide: (place: ProtectedPlace) => { hiding = place; receive = undefined; },
-  /** Un texte attend sans se montrer, pour cette place ou pour n’importe laquelle. */
-  hides: (place?: ProtectedPlace) => kept.some(item => place ? samePlace(item.place, place) : item.place),
-  /** Son auteur renonce aux textes de ce tableau. */
-  drop: (place: ProtectedPlace) => keep(kept.filter(item => !samePlace(item.place, place))),
+  /** Le tableau du premier texte qui attend sans se montrer. */
+  hidden: () => kept.find(item => item.place)?.place,
+  /** Ce tableau s’est caché dans cette page, et elle lui a rendu ses textes : il est protégé, même avant de le redire. */
+  guards: (place: ProtectedPlace) => samePlace(hiding, place),
+  /** Son auteur renonce à ses textes cachés ; `place` : à ceux de ce tableau. */
+  drop: (place?: ProtectedPlace) => { if (lostWriting.hidden()) keep(kept.filter(item => item.place && place ? !samePlace(item.place, place) : !item.place)); },
+  /** Ce navigateur appartient maintenant à ce compte : les textes cachés des autres s’effacent. */
+  keepOnly: (accountId: string | undefined) => {
+    if (kept.some(item => item.place && item.place.accountId !== accountId)) keep(kept.filter(item => !item.place || item.place.accountId === accountId));
+  },
   /** Déconnexion voulue : ce qui se ferme ensuite, tableau démonté compris, s’oublie aussi. */
   close: () => { closed = true; hiding = undefined; keep([]); },
   /** Un compte entre : il ne reçoit rien de ce qui précède, sauf ses propres textes cachés, qui attendent encore leur tableau. */
@@ -84,8 +90,10 @@ export const lostWriting = {
 /** Le tableau ouvert reçoit les saisies fermées par autre chose que leur auteur. `place` : le sien, que le serveur vient d’ouvrir à ce compte. */
 export function receiveWriting(next: (text: string) => void, place?: ProtectedPlace) {
   receive = next;
-  if (!samePlace(hiding, place)) hiding = undefined;
   const mine = kept.filter(item => !item.place || samePlace(item.place, place));
+  // Rendus, ils restent ceux d’un tableau protégé : la session peut finir avant que le direct le redise.
+  if (mine.some(item => item.place)) hiding = place;
+  else if (!samePlace(hiding, place)) hiding = undefined;
   if (mine.length) keep(kept.filter(item => !mine.includes(item)));
   mine.forEach(item => next(item.text));
   return () => { if (receive === next) receive = undefined; };

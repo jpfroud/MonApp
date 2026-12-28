@@ -1,10 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { getApiError, type User } from './model';
 import { identityVerificationLifetime, isVerificationBoardId, readIdentityInvitationIntent, readIdentityVerificationIntent,
   type IdentityInvitationIntent, type IdentityVerificationIntent } from './identity-verification-intent';
 import './identity-connection.css';
 import { t } from './i18n/text.ts';
 import { rich } from './i18n/rich';
+import { lostWriting } from './unsaved-writing';
 
 const requestBudget = 8_000;
 const retryFallback = 5_000;
@@ -14,19 +15,19 @@ const verificationIntentKey = 'canevif-oidc-verification';
 const invitationIntentKey = 'canevif-oidc-invitation';
 type BeforeRedirect = () => (() => void) | undefined;
 
-const proofChannel = 'canevif-identity-proof';
-/** Un onglet vient de prouver l’identité de ce compte. Le message ne prouve rien : qui l’entend redemande le tableau au serveur. */
-export function announceIdentityProof(accountId: string) {
+const identityChannel = 'canevif-identity';
+/** Un compte vient d’entrer dans ce navigateur ; `proven` : son identité d’organisation aussi est vérifiée. L’annonce ne prouve rien : qui l’entend redemande au serveur. */
+export function announceIdentity(accountId: string, proven = false) {
   try {
-    const channel = new BroadcastChannel(proofChannel);
-    channel.postMessage(accountId);
+    const channel = new BroadcastChannel(identityChannel);
+    channel.postMessage({ accountId, proven });
     channel.close();
   } catch { /* L’autre onglet garde son bouton. */ }
 }
-export function watchIdentityProof(proven: (accountId: unknown) => void) {
+export function watchIdentity(heard: (accountId: string, proven: boolean) => void) {
   try {
-    const channel = new BroadcastChannel(proofChannel);
-    channel.onmessage = event => proven(event.data);
+    const channel = new BroadcastChannel(identityChannel);
+    channel.onmessage = ({ data }) => { if (typeof data?.accountId === 'string') heard(data.accountId, data.proven === true); };
     return () => channel.close();
   } catch { return () => {}; }
 }
@@ -155,6 +156,7 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
   const [inTab, setInTab] = useState(false);
+  const [blocked, setBlocked] = useState(false);
 
   useEffect(() => {
     function resume(event: PageTransitionEvent) {
@@ -175,11 +177,22 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
     }
   }, []);
 
-  /** `tab` : onglet déjà ouvert par le geste, où continuer sans quitter cette page. Il se referme si la demande n’aboutit pas. */
-  async function begin(action: 'start' | 'link' | 'verify', body: string, beforeRedirect?: BeforeRedirect, accountId?: string, tab?: Window) {
-    if (request.current || cooldown.current || redirecting.current) { tab?.close(); return; }
-    let sent = false;
+  async function begin(action: 'start' | 'link' | 'verify', body: string, beforeRedirect?: BeforeRedirect, accountId?: string) {
+    if (request.current || cooldown.current || redirecting.current) return;
     setInTab(false);
+    setBlocked(false);
+    /** Un texte caché ne vit que dans cette page : elle reste, et la suite se passe dans un autre onglet, refermé si la demande n’aboutit pas. */
+    let tab: Window | null = null;
+    let sent = false;
+    if (lostWriting.hidden()) {
+      try {
+        // Ouvert pendant le geste, sinon le navigateur le refuse. Il emporte une copie de la destination, que cette page oublie.
+        const undoPreparation = beforeRedirect?.();
+        tab = window.open('', '_blank');
+        undoPreparation?.();
+      } catch { setError(t('Navigation annulée.')); return; }
+      if (!tab) { setBlocked(true); return; }
+    }
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(requestBudget)]);
     request.current = controller;
@@ -212,7 +225,6 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
         setError(t('L’adresse de connexion est indisponible.'));
         return;
       }
-      const undoPreparation = beforeRedirect?.();
       if (tab) {
         if (tab.closed) return;
         // Le fournisseur ne doit pas pouvoir déplacer cette page.
@@ -222,6 +234,7 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
         setInTab(true);
         return;
       }
+      const undoPreparation = beforeRedirect?.();
       try { window.location.assign(target); }
       catch (error) { undoPreparation?.(); throw error; }
       redirecting.current = true;
@@ -250,7 +263,36 @@ function useIdentityFlow(onBusyChange?: (working: boolean) => void) {
     return true;
   }
 
-  return { begin, cancel, busy, throttled, navigating, error, inTab };
+  return { begin, cancel, busy, throttled, navigating, error, inTab, blocked };
+}
+
+/** Un texte d’un tableau protégé attend dans cette page : il se dit, sans se montrer, et son auteur peut y renoncer. */
+export function HiddenWriting({ boardId, bar = false }: { boardId?: string; bar?: boolean }) {
+  const place = useSyncExternalStore(lostWriting.watch, lostWriting.hidden);
+  if (!place) return null;
+  return <div className={`hidden-writing${bar ? ' hidden-writing-bar' : ''}`}>
+    <p role="status">{t('Un texte que vous écriviez n’a pas été enregistré.')} {t('Il attend dans cet onglet, sans s’afficher. Vous le retrouverez sur son tableau, une fois votre identité vérifiée. Fermer ou recharger cet onglet l’efface.')}</p>
+    <div className="button-row">
+      {boardId !== undefined && place.boardId !== boardId && <a className="button button-secondary" href={`/?board=${encodeURIComponent(place.boardId)}`}
+        onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          // Sans recharger : la page tient le texte.
+          event.preventDefault();
+          window.history.pushState(null, '', event.currentTarget.href);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }}>{t('Ouvrir son tableau')}</a>}
+      <button type="button" className="button button-secondary" onClick={() => lostWriting.drop()}>{t('Oublier ce texte')}</button>
+    </div>
+  </div>;
+}
+
+/** Suite dans l’autre onglet, ou refus du navigateur. */
+function TabNotice({ flow, again }: { flow: ReturnType<typeof useIdentityFlow>; again?: () => void }) {
+  const hidden = useSyncExternalStore(lostWriting.watch, lostWriting.hidden);
+  if (!hidden) return null;
+  if (flow.blocked) return <p className="form-error" role="alert">{t('Le navigateur a refusé d’ouvrir un onglet. Autorisez-le pour ce site, ou oubliez votre texte pour continuer ici.')}</p>;
+  return flow.inTab ? <><p role="status">{t('Continuez dans l’onglet ouvert, puis revenez ici : votre texte vous attend.')}</p>
+    {again && <button type="button" className="button button-secondary" onClick={again}>{t('J’ai terminé')}</button>}</> : null;
 }
 
 export function AutomaticIdentitySignIn({ onReturn }: { onReturn: (failed: boolean) => void }) {
@@ -351,7 +393,9 @@ export function IdentityAssociation({ association, onUser, onReturn }: {
   </>;
 }
 
-export function IdentitySignIn({ disabled = false, invitationPending, onBusyChange, beforeRedirect }: {
+export function IdentitySignIn({ disabled = false, invitationPending, onBusyChange, beforeRedirect, again }: {
+  /** Connectée dans un autre onglet : relit la session. */
+  again?: () => void;
   disabled?: boolean;
   invitationPending: boolean;
   onBusyChange?: (working: boolean) => void;
@@ -366,6 +410,7 @@ export function IdentitySignIn({ disabled = false, invitationPending, onBusyChan
     </button>
     {invitationPending && <p className="field-hint" id="invitation-sign-in-hint">{t('Après la connexion, vous reviendrez à cette invitation pour la confirmer.')}</p>}
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
+    <TabNotice flow={flow} again={again}/>
   </div>;
 }
 
@@ -390,6 +435,7 @@ export function IdentityLinkForm({ onCancel, beforeRedirect, accountId }: { onCa
     <p className="dialog-subtitle">{t('Confirmez votre mot de passe Canevif pour continuer vers votre organisation.')}</p>
     <label>{t('Mot de passe actuel')}<input ref={password} autoComplete="current-password" type="password" required maxLength={256} disabled={flow.busy}/></label>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
+    <TabNotice flow={flow}/>
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={flow.navigating} onClick={() => {
         if (password.current) password.current.value = '';
@@ -400,48 +446,27 @@ export function IdentityLinkForm({ onCancel, beforeRedirect, accountId }: { onCa
   </form>;
 }
 
-export function IdentityVerificationForm({ accountId, boardId, canRedirect, onCancel, beforeRedirect, waitingText }: {
+export function IdentityVerificationForm({ accountId, boardId, canRedirect, onCancel, beforeRedirect, again }: {
   accountId: string; boardId?: string; canRedirect: () => boolean; onCancel: () => void; beforeRedirect?: BeforeRedirect;
-  /** Un texte attend dans cette page, que la redirection viderait : la vérification se fait dans un autre onglet. */
-  waitingText?: { again: () => void; drop: () => void };
+  /** Vérifiée dans un autre onglet : redemande le tableau. */
+  again?: () => void;
 }) {
   const flow = useIdentityFlow();
-  const [blocked, setBlocked] = useState(false);
-
-  function here() {
-    if (!canRedirect()) return;
-    void flow.begin('verify', '{}', () => {
-      if (!canRedirect()) throw new Error(t('Navigation annulée.'));
-      const undo = beforeRedirect ? beforeRedirect() : rememberIdentityVerification(accountId, boardId);
-      waitingText?.drop();
-      return undo;
-    }, accountId);
-  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!waitingText) return here();
     if (!canRedirect()) return;
-    // L’onglet s’ouvre pendant le geste, sinon le navigateur le refuse. Il emporte une copie de la destination.
-    const forget = rememberIdentityVerification(accountId, boardId);
-    const tab = window.open('', '_blank');
-    forget?.();
-    setBlocked(!tab);
-    if (!tab) return;
     void flow.begin('verify', '{}', () => {
       if (!canRedirect()) throw new Error(t('Navigation annulée.'));
-      return undefined;
-    }, accountId, tab);
+      return beforeRedirect ? beforeRedirect() : rememberIdentityVerification(accountId, boardId);
+    }, accountId);
   }
 
   return <form className="stack-form identity-link-form" aria-busy={flow.busy} onSubmit={submit}>
     <p className="dialog-subtitle">{t('Confirmez auprès de votre organisation l’identité associée à ce compte Canevif.')}</p>
     {flow.error && <p className="form-error" role="alert">{flow.error}</p>}
-    {waitingText && blocked && <p className="form-error" role="alert">{t('Le navigateur a refusé d’ouvrir un onglet. Autorisez-le pour ce site, ou continuez ici sans garder votre texte.')}</p>}
-    {waitingText && flow.inTab && <p role="status">{t('Terminez la vérification dans l’onglet ouvert, puis revenez ici : votre texte vous attend.')}</p>}
+    <TabNotice flow={flow} again={again}/>
     <div className="dialog-actions">
-      {waitingText && blocked && <button type="button" className="button button-secondary" disabled={flow.busy || flow.throttled} onClick={here}>{t('Continuer sans mon texte')}</button>}
-      {waitingText && flow.inTab && <button type="button" className="button button-secondary" onClick={waitingText.again}>{t('J’ai terminé')}</button>}
       <button type="button" className="button button-secondary" disabled={flow.navigating}
         onClick={() => { if (flow.cancel()) onCancel(); }}>{boardId ? t('Mes tableaux') : t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={flow.busy || flow.throttled}>
