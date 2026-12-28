@@ -12401,9 +12401,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
     // Supprimé, converti ou récrit par quelqu’un d’autre depuis, un objet reste tel quel : les autres reprennent leur type.
-    // Une conversion à confirmer repart telle quelle. Après une reconnexion, la page ne sait plus qui a changé quoi : le serveur en juge.
+    // Une conversion à confirmer repart telle quelle. Le serveur refuse tout le lot pour un seul objet touché, même déplacé. Après une
+    // reconnexion, la page ne sait plus quand un objet a changé : tout objet touché par quelqu’un d’autre reste.
     const since = history?.afterRevision ?? 0;
-    const rewritten = (id: string) => sync.others.knows(since) && sync.others.since([id], since) && sync.foreignContent.has(id);
+    const rewritten = (id: string) => sync.others.knows(since) ? sync.others.since([id], since) : sync.foreign.has(id) || sync.foreignLook.has(id);
     const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !rewritten(id)) : targets;
     const left = targets.length - kept.length;
     const plan = kept.flatMap(({ id, type }) => {
@@ -16314,7 +16315,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Dans un champ, une image ou un post-it vide copié du tableau y écrirait « Sélection Canevif : 1 objet ».
     function pasteInField(event: ClipboardEvent) {
       const field = event.target;
-      if (!event.clipboardData || !(field instanceof Element) || isBoardCanvasSurface(field) && !field.matches('.canevif-canvas__editor') || !field.closest('input,textarea,[contenteditable]:not([contenteditable="false"])') || !isWordlessSelection(event.clipboardData)) return;
+      if (!event.clipboardData || !(field instanceof Element) || isBoardCanvasSurface(field) && !writesInField(field) || !field.closest('input,textarea,[contenteditable]:not([contenteditable="false"])') || !isWordlessSelection(event.clipboardData)) return;
       event.preventDefault();
       event.stopPropagation();
       setNotice(wordlessPaste);

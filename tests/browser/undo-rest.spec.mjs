@@ -150,7 +150,8 @@ test('une grille et un post-it choisis ensemble se déplacent ensemble', async (
   await expect.poll(places).toEqual(before);
 });
 
-for (const change of ['supprimé', 'complété']) test(`changer de type s’annule quand quelqu’un a ${change} un des objets`, async ({ page, browser, baseURL }) => {
+for (const change of ['supprimé', 'complété', 'déplacé', 'déplacé pendant une coupure']) test(`changer de type s’annule quand quelqu’un a ${change} un des objets`, async ({ page, browser, baseURL }) => {
+  const link = await slowReceipts(page);
   const objects = [-400, -150, 100].map((x, index) => item('sticky', x, -80, 160, 160, { text: `Note ${index}` }));
   const f = await pair({ page, browser, baseURL }, objects);
   try {
@@ -159,7 +160,10 @@ for (const change of ['supprimé', 'complété']) test(`changer de type s’annu
     await button(page, 'Changer de type').click();
     await page.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
     await expect.poll(async () => (await f.read()).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
-    await f.write(change === 'supprimé' ? { kind: 'delete', objectId: objects[1].id } : { kind: 'update', objectId: objects[1].id, patch: { text: 'Note 1, complétée' }, expectedText: 'Note 1' });
+    if (change.includes('coupure')) await link.down();
+    await f.write(change === 'supprimé' ? { kind: 'delete', objectId: objects[1].id } : change.startsWith('déplacé') ? { kind: 'update', objectId: objects[1].id, patch: { y: 200 } }
+      : { kind: 'update', objectId: objects[1].id, patch: { text: 'Note 1, complétée' }, expectedText: 'Note 1' });
+    if (change.includes('coupure')) { link.up(); await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 }); }
     await f.undo();
     await expect.poll(async () => (await f.read()).filter(({ id }) => id !== objects[1].id).map(({ type }) => type)).toEqual(['sticky', 'sticky']);
     if (change === 'complété') expect((await f.read()).find(({ id }) => id === objects[1].id).text).toBe('Note 1, complétée');

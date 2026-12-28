@@ -2,7 +2,7 @@
 
 **But.** Un objet supprimé puis remis par Ctrl+Z ou par le journal retrouve ce qui lui était lié. Ensuite, les constats laissés par les lots [112](112-annuler.md) et [126](126-annuler-fin.md). Une seule garde, une seule mécanique.
 
-**État.** Partie 1 enregistrée en local et relue. Partie 2 en cours. Rien de poussé avant « DÉGEL ».
+**État.** Parties 1 et 2 enregistrées en local et relues. Rien de poussé avant « DÉGEL ».
 
 ## Partie 1 : la racine commune
 
@@ -35,9 +35,58 @@ Un agent neuf : aucun bloquant, un important, sept mineurs, tous corrigés.
 
 ## Partie 2
 
+Reproduit avant correction, sauf mention.
+
 | Numéros | Ce qui change | Essai |
 |---|---|---|
-| C13, C52 | Une colonne de planificateur dupliquée ou collée s’annule : la place rangée par le serveur n’est pas un changement | `planner-undo` |
+| C13, C52 | Une colonne de planificateur dupliquée ou collée s’annule : la place et les étiquettes rangées par le serveur ne sont pas un changement | `planner-undo` |
 | C45 | Une note reprise retrouve l’étiquette que la colonne avait retirée | `planner-undo` |
 | C8 | Deux planificateurs côte à côte gardent leurs colonnes | `planner-undo` |
-| C33 | **Non reproduit** : la largeur revient. Essai gardé, sans correction | `planner-undo` |
+| A50 | Une série privée s’annule et se rétablit d’un coup | `private-undo` |
+| C47 | En mode privé, le dernier geste se défait le premier, commun ou privé ; « Rétablir » dans l’ordre inverse | `private-undo` |
+| C79 | La copie d’une grille, supprimée puis remise, s’annule encore | `undo-rest` |
+| B35 | Une forme sans fond ni texte laisse cliquer ce qu’elle entoure ; elle se prend par son bord, ou une fois choisie | `undo-rest` |
+| G52 | Une grille récupérée par le journal garde l’ordre de ses post-it | `undo-rest` |
+| B24 | Dans un champ, coller une image ou un post-it vide du tableau ne tape plus « Sélection Canevif » ; un message l’explique | `undo-rest` |
+| B42 | Couper un texte en gras puis coller aussitôt recolle ce texte | `undo-rest` |
+| B51 | Un post-it coupé de la dernière rangée, recollé sans bouger, revient dans sa grille | `undo-rest` |
+| C53 | Une grille choisie avec d’autres objets se déplace avec eux, et l’ensemble s’annule | `undo-rest` |
+| A68 | « Changer de type » et « Tout remplacer » s’annulent même si quelqu’un a supprimé ou récrit un des objets ; le sien reste | `undo-rest`, `find-replace` |
+| G76 | Supprimer un document dit combien de suggestions en attente s’effacent | `document-suggestions.test` |
+| I31 | Un trait ou une image refusé après une coupure se copie, pour le coller ailleurs | `held-writes` |
+
+- **C33, non reproduit** : la largeur des colonnes revient. Essai gardé, sans correction.
+- **Nœud de carte mentale déplacé puis rangé par quelqu’un** : déjà corrigé par le lot 112, essai d’`undo-keeps-others` vert.
+- **Trouvé en chemin** : le plan ouvert ne montrait pas l’étape revenue sans recharger. Corrigé, `whole-return.spec`.
+
+### Seconde relecture
+
+Un agent neuf, sur la partie 2 et les corrections de sécurité : aucun bloquant, six importants, douze mineurs. Les corrections de sécurité tiennent d’après sa lecture.
+
+| Important | Suite |
+|---|---|
+| Après une reconnexion, annuler un changement de type perdait l’étape | Corrigé, essai `undo-rest` |
+| « Confirmer la conversion » ne confirmait plus une annulation | Corrigé, **sans essai** |
+| Deux Ctrl+Z rapides en mode privé sautaient le geste privé | Corrigé, essai `private-undo` |
+| Colonne dupliquée dont les étiquettes changent à la pose | Corrigé, essai `planner-undo` |
+| Bandeau « pas enregistré » montré à un éditeur pendant un vote | Corrigé, **sans essai** |
+| Couper une **grille** puis annuler ne rend pas les étapes de ses post-it | **Pas corrigé** : ils ne laissent aucune copie de secours |
+
+### Troisième relecture, sur ces corrections
+
+Un agent neuf : aucun bloquant, trois importants, deux mineurs, tous corrigés.
+
+- Un objet seulement **déplacé** par quelqu’un faisait perdre l’annulation d’un changement de type, coupure comprise : `undo-rest`.
+- Mode privé, réponses lentes : un geste commun encore en route n’était pas compté, une annulation en route l’était deux fois : `private-undo`.
+- Étiquettes comparées sans la casse (`planner-undo`) ; collage par le menu du navigateur (**sans essai**).
+
+**Ces cinq dernières corrections n’ont pas été relues à leur tour.**
+
+Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir » en mode privé ; une coupe en attente garde l’ancien texte si quelqu’un le récrit au même instant ; pendant une mise à jour pod par pod, l’annulation d’un dépôt dans un planificateur peut être refusée par un pod en 1.0.5.
+
+## Décisions prises en autonomie
+
+- **Qui rattache** : une étape, une vue partagée ou un lien ne revient que par la personne qui a supprimé, ou par quelqu’un qui pourrait le refaire. Autre choix : tout rendre à tous. Retour en arrière : `own` dans `whole-return.mjs`.
+- **Forme sans fond** (B35, noté « à trancher ») : on prend ce qu’elle entoure entièrement, sinon elle. Retour en arrière : `isHollow` dans `src/Canvas.tsx`.
+- **Rang d’une étape absente** : elle reste derrière celle qu’elle suivait. Avant, une étape masquée passait à la fin.
+- **Image ou post-it vide collé dans un champ** : un message, plutôt que poser l’objet à côté.

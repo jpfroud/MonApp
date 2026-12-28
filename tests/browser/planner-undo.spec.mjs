@@ -36,7 +36,7 @@ const title = ({ x, y }) => [x + 60, y - 20];
 
 for (const filled of [false, true]) test(`une colonne ${filled ? 'aux étiquettes à part' : 'vide'}, dupliquée, s’annule et se rétablit`, async ({ page }) => {
   const objects = planner(-500, -300);
-  const card = note('Carte', objects[1].x + 20, objects[1].y + 20, { frameParentId: objects[1].id, tags: ['Fait', 'Client'] });
+  const card = note('Carte', objects[1].x + 20, objects[1].y + 20, { frameParentId: objects[1].id, tags: ['fait', 'Client'] });
   if (filled) objects[1].gridArea.noteIds.push(card.id);
   const f = await open(page, filled ? [...objects, card] : objects);
   const before = await f.shape();

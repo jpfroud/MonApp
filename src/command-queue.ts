@@ -113,6 +113,8 @@ type Action = Origin & {
   failedAt?: number;
   /** Déjà annulée, ou déjà rétablie. */
   spent?: boolean;
+  /** Étape que cette annulation défait, une fois partie. */
+  step?: number;
   /** Sommet de la pile à rétablir, avant cette annulation. */
   undone?: unknown;
 };
@@ -167,10 +169,18 @@ export class CommandQueue {
     this.#observe();
     return this.#actions.some(action => action.kind !== 'undo' && pending(action));
   }
-  /** Étape que viserait une annulation demandée maintenant, sans celles que d’autres visent déjà ; 0 s’il n’y en a pas. */
+  /**
+   * Étape que viserait une annulation demandée maintenant ; 0 s’il n’y en a pas, l’infini si son action n’a pas encore de numéro. Un geste
+   * qui attend sa réponse compte déjà, une étape qu’une annulation vise encore ne compte plus.
+   */
   get next() {
     this.#observe();
-    return this.#top();
+    const { absorbed } = this.environment;
+    const undos = this.#actions.filter(action => action.kind === 'undo' && pending(action));
+    const taken = new Set(undos.map(({ step }) => step));
+    const waiting = this.#actions.filter(action => action.kind !== 'undo' && pending(action)).flatMap(({ orders }) => orders.length ? orders : [Infinity]);
+    const steps = [...new Set([...this.environment.steps(), ...waiting])].filter(order => !taken.has(order) && !absorbed?.(order)).sort((a, b) => b - a);
+    return steps[undos.filter(({ step }) => step === undefined).length] ?? 0;
   }
   /** Une étape à rétablir arrive. */
   get undoing() { return this.#actions.some(action => action.kind === 'undo' && pending(action)); }
@@ -443,6 +453,7 @@ export class CommandQueue {
   }
 
   #start(held: Held, step: number) {
+    if (held.kind === 'undo') held.step = step;
     held.undone = this.environment.undone();
     const outer = this.#running;
     this.#running = held;
