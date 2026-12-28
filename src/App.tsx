@@ -13531,7 +13531,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const areas = currentAreaScene();
         const places = new Map(operations.flatMap(operation => operation.kind === 'update' ? [[operation.objectId, operation.patch] as const] : []));
         const carried = sync.tableContents ? carriedPlaces(areas, places) : places;
-        const { parents } = placedMembers(areas, carried);
+        // Une zone rangée avec son contenu le garde : il se compare à la place où elle arrive.
+        const arrived = [...carried.keys()].some(id => areas.objects.get(id)?.type === 'frame')
+          ? currentAreaScene([...areas.objects.values()].map(object => ({ ...object, ...carried.get(object.id) }))) : areas;
+        const { parents } = placedMembers(arrived, carried);
         if (carried !== places || parents.size) {
           if (carried.size > areaMemberLimit) { setNotice(t('Ces tableaux portent trop d’objets pour ce rangement : {areaMemberLimit} au plus d’un seul geste.', { areaMemberLimit })); return; }
           const updates = areaUpdates(areas.objects, parents, carried);
