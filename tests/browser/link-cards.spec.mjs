@@ -336,7 +336,7 @@ test('an invitation pasted among lines or in private mode never leaves its token
   await expect(page.locator('body')).toContainText('Collez son adresse seule');
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Terminer', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await paste(page, `Venez ici ${invitation}`);
   await expect(page.locator('body')).toContainText('Venez ici Tableau Canevif');

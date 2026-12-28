@@ -151,7 +151,7 @@ import { opensEmpty, usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
 import { voteMenuActions } from './facilitation/vote-menu';
 import VotingSetup, { VotingSetupWindow, type VotingDraft } from './facilitation/VotingSetup';
-import { acceptsVote } from '../server/voting-objects.mjs';
+import { acceptsVote, voteText } from '../server/voting-objects.mjs';
 import FacilitatorV3ReleasePanel from './FacilitatorV3ReleasePanel';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
@@ -260,7 +260,8 @@ import type { SharedTableViewAccess, SharedTableViewState } from './TableSharedV
 import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
-import LiveTimer, { useTimerInUse, workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
+import { useOpenActivity } from './facilitation/use-open-activity';
+import LiveTimer, { followTimer, useTimerInUse, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
 import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice, wideImage } from './board-files';
 import { embeddedImages, localImageAccept, localImageType, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
@@ -4867,6 +4868,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
   const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
   const [presentationOutline, setPresentationOutline] = useState<PresentationOutlineState>();
+  const knownOutline = useRef(presentationOutline);
+  knownOutline.current = presentationOutline;
   const [outlineOrderStatus, setOutlineOrderStatus] = useState('');
   const loadedOutlineScope = useRef<string | undefined>(undefined);
   const [outlineRefresh, setOutlineRefresh] = useState(0);
@@ -5547,6 +5550,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cursorChatLayer = useRef<CursorChatLayerHandle>(null);
   const cursorChatPrivate = useRef(Boolean(initialSnapshot.privateRoundActive));
   const votingChanged = useRef<() => void>(undefined);
+  const [activityChanges, setActivityChanges] = useState(0);
   const [votingChanges, setVotingChanges] = useState(0);
   const { allowed: cursorChatAllowed, draft: cursorChatDraft, messages: cursorChatMessages, open: openCursorChat,
     close: closeCursorChat, update: updateCursorChat, submit: submitCursorChat, applyPolicy: applyCursorChatPolicy, clearMessages: clearCursorChatMessages,
@@ -5690,7 +5694,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setPrivateWorkshopRevision(value => value + 1);
     if (facilitating) return;
     setBarMenu(current => current?.id === 'facilitate' ? undefined : current);
-    setFacilitation(current => current?.live ? current : undefined);
+    setFacilitation(current => current?.live || current?.tool === 'voting' ? current : undefined);
+    // Son bouton est parti avec le rôle : le clavier revient au tableau.
+    const frame = window.requestAnimationFrame(() => { if (document.activeElement === document.body) canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }); });
+    return () => window.cancelAnimationFrame(frame);
   }, [facilitating]);
   const organizationBoard = Boolean(initialBoard.organizationId);
   const canReadBoardFiles = board.role === 'owner' || !board.classification?.restrictReplication;
@@ -5743,7 +5750,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ? presentationFrames.find(frame => frame.id === breakoutSession.frameId && frame.w > 0 && frame.h > 0) : undefined;
   breakoutNavigation.current = Boolean(navigationFrame);
   const areaGesturesAvailable = sync.areaBatches && status === 'live' && !privateRoundActive && !navigationFrame
-    && !presentationOpen && !sharedPresentation && !presentationOffer;
+    && !presentationOpen && !sharedMode;
   areaGestures.current = areaGesturesAvailable;
   const canUseSharedTableView = canReplicateContent && contentReady && status === 'live'
     && !presenting && !navigationFrame && !privateRoundActive;
@@ -5805,7 +5812,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => { if (voting.launched) setFacilitation(current => current?.tool === 'voting' ? undefined : current); }, [voting.launched]);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision,
     returnObjects: objects => setHeldImages(held => holdImages(held, objects)) });
-  const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
+  const privateBarShown = !presenting && privateRoundActive;
   /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
   const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
   const privateLayer = privateRoundActive ? privateMode : undefined;
@@ -5925,7 +5932,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
   const votes = useShownVotes({ access: accessLost || loggingOut ? null : votingAccess, voting, changes: votingChanges, spread: 120,
-    memory: { storage: 'local', key: `canevif:hidden-votes:${user.id}:${board.id}` }, stayOnBoard: presenting, say: setNotice });
+    memory: { storage: 'local', key: `canevif:hidden-votes:${user.id}:${board.id}` }, stayOnBoard: presenting || privateRoundActive, say: setNotice });
   useEffect(() => {
     votingChanged.current = () => {
       voting.changed();
@@ -5933,6 +5940,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }, [voting.changed]);
   const voteMarks = useVoteMarks(voting, votes.shown?.entries);
+  const openActivity = useOpenActivity({ boardId: board.id, accountId: user.id, changes: activityChanges,
+    paused: accessLost || loggingOut || panel === 'workshop' && workshopSection === 'activities' });
   // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
   useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
@@ -6069,6 +6078,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const planPresentation = outlineAvailable && presentationOpen && (!sharedMode || sharedPlan);
   // La barre de présentation et sa consigne prennent la place des barres du bas.
   const [presentationDock, setPresentationDock] = useState<HTMLDivElement | null>(null);
+  const [voteBand, setVoteBand] = useState<HTMLElement | null>(null);
+  const voteBoundary = useMemo(() => voteBand && { current: voteBand }, [voteBand]);
   const presentationBoundary = useMemo(() => presentationDock && { current: presentationDock }, [presentationDock]);
   const desktopOutlineOpen = panel === 'presentation-outline' && !compactBoard && !canvasOnly && outlineAvailable && !remoteOutline;
   const dialogOutlineRequested = dialog === 'presentation-outline';
@@ -7073,7 +7084,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function connect(renewed = false) {
       waitingRetry = false;
       if (!alive || !proofCurrent()) return;
-      setWorkshopTimer(null);
+      // Le minuteur continue ici : la page se tait sinon au moment où il finit. Le retour le remet à l’heure.
       state.ready = false;
       state.readyPublished = false;
       updateReplicationAccess({ connected: false });
@@ -7325,7 +7336,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           updateReplicationAccess({ renewingSession: true });
           setRenewingSession(true);
         }
-        setWorkshopTimer(null);
+        if (sessionRenewed) setWorkshopTimer(null);
         clearSyncedCopies();
         closeSyncedAction();
         updateReplicationAccess({ connected: false });
@@ -7758,6 +7769,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // Supprimé, l’objet quitte le plan. Rétabli, il n’y revient que s’il était masqué : le service annonce alors son rideau avant lui.
             const former = (step: { id: string; generation: number }) => step.id === objectId && step.generation < revision;
             setOutlineCovers(current => current?.some(former) ? current.filter(step => !former(step)) : current);
+            // Annuler rend l’objet, pas son étape : le dire avant que la consigne ne manque.
+            if (operation.kind === 'delete' && state.pending.has(operation.id) && knownOutline.current?.steps.some(former)) {
+              setNotice(t('L’objet a aussi quitté le plan de présentation, avec sa consigne. Annuler rend l’objet, pas son étape.'));
+            }
             setPresentationOutline(current => {
               if (!current?.steps.some(former)) return current;
               return { ...current, steps: current.steps.filter(step => !former(step)) };
@@ -7849,7 +7864,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               if (state.terminal) return;
             }
             window.clearTimeout(renewalSnapshotTimer);
-            setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
+            setWorkshopTimer(shown => followTimer(shown, data.workshopTimer));
             receiveWorkshopTools(data.workshopTools, true);
             state.contentLibrary = data.contentLibrary === true;
             state.templates = data.templates === true;
@@ -8206,6 +8221,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               if (returned) endPresentation();
             }
             if (returned) {
+              setActivityChanges(count => count + 1);
               window.clearTimeout(workshopWait);
               workshopWait = undefined;
               if (data.breakoutIdle !== false || data.board.role === 'viewer') {
@@ -8394,8 +8410,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPrivateWorkshopRevision(value => value + 1);
             break;
           case 'voting-changed': votingChanged.current?.(); return;
+          case 'activities-changed': setActivityChanges(count => count + 1); return;
           case 'workshop-timer':
-            if (receivedSnapshot && !state.terminal) setWorkshopTimer(workshopLiveDeadline(data.timer));
+            if (receivedSnapshot && !state.terminal) setWorkshopTimer(shown => followTimer(shown, data.timer));
             return;
           case 'workshop-tools':
             if (receivedSnapshot && !state.terminal) receiveWorkshopTools(data.workshopTools);
@@ -10390,8 +10407,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setDialog('reactions');
   }
 
+  /** Vue d’avant la présentation, rendue à sa fin. */
+  const viewBeforePresenting = useRef<BoardView>(undefined);
+  /** « La présentation est terminée » attend un instant ; une autre qui commence le retire. */
+  const endNotice = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(endNotice.current), []);
   const enterPresentation = useCallback((sessionId: string | null, inCanvas = false) => {
     if (breakoutNavigation.current || coverPickingRef.current) return;
+    window.clearTimeout(endNotice.current);
+    if (!inCanvas && !diagramPresentation.current.local) viewBeforePresenting.current = { ...viewCenter.current };
     resumeNavigation();
     // Une présentation remplace aussi une vue que quelqu’un guide.
     changeFollowing(null);
@@ -10411,6 +10435,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [changeFollowing, panel, resumeNavigation]);
   // Un mouvement peut encore arriver avant l’affichage : le curseur se retire une fois la présentation montrée.
   useLayoutEffect(() => { if (presenting) handlePresence(null); }, [handlePresence, presenting]);
+  // La barre du mode privé attend la fin d’une présentation pour soi : son début se dit quand même.
+  const presentingAlone = useRef(false);
+  presentingAlone.current = presenting && !sharedMode;
+  useEffect(() => {
+    if (privateRoundActive && presentingAlone.current) setNotice(t('Le mode privé a commencé. Terminez votre présentation pour y participer.'));
+  }, [privateRoundActive]);
 
   /** Suit le plan s’il a des étapes, sinon l’ordre des zones ; sans l’un ni l’autre, montre le tableau entier. */
   async function startPresentation() {
@@ -10919,9 +10949,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     // Restée couverte d’elle-même, la page retrouve en partant ce que dit le serveur.
     setSharedPresentation(current => current?.interrupted || current?.held ? announcedPresentation.current : current);
+    const view = viewBeforePresenting.current;
+    viewBeforePresenting.current = undefined;
     frameCamera.current = window.requestAnimationFrame(() => {
       if (fromCanvas) canvasArea.current?.querySelector<HTMLCanvasElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
-      else { showWholeBoard(); presentationButton.current?.focus(); }
+      else {
+        if (view) setCameraCommand(previous => ({ action: 'start', view, token: (previous?.token ?? 0) + 1 }));
+        else showWholeBoard();
+        presentationButton.current?.focus();
+      }
     });
   }, [showWholeBoard]);
 
@@ -11090,7 +11126,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     : planTitles;
 
   useEffect(() => {
-    if (sharedMode && !activeShared) { leavePresentation(); return; }
+    if (sharedMode && !activeShared) {
+      leavePresentation();
+      // Finie par une manche privée, le mode privé le dit déjà.
+      // Le serveur annonce la fin juste avant la manche.
+      window.clearTimeout(endNotice.current);
+      endNotice.current = window.setTimeout(() => { if (!cursorChatPrivate.current) setNotice(t('La présentation est terminée.')); }, 250);
+      return;
+    }
     if (sharedPresentation?.canControl && sharingIntent.current === 'left') {
       sharingIntent.current = false;
       sendSharedPresentation({ type: 'shared-presentation-stop', id: sharedPresentation.id });
@@ -11110,6 +11153,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (sharedCanvas) setPanel(previousPanel.current);
     else {
       previousPanel.current = panel === 'presentation-outline' ? null : panel;
+      viewBeforePresenting.current ??= { ...viewCenter.current };
       setPanel(null);
       setSelectedIds([]);
       changeFollowing(null);
@@ -20427,9 +20471,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (facilitating && typeof observed === 'object' && observed !== null && 'mode' in observed && observed.mode === 'facilitator') {
         action.write(() => lockLevel.change('open', target.id));
       } else {
-        setNotice(!facilitating && observed === false && isV3ReleaseTarget(target, sync.facilitatorLockV3Release) ? t('Seules les personnes qui animent le tableau peuvent lever ce verrou.')
+        setNotice(!facilitating ? t('Seules les personnes qui animent le tableau peuvent lever ce verrou.')
           : t('Le verrou d’animation se gère dans les propriétés.'));
-        setPanel('properties');
+        // Une case grisée n’apprendrait rien de plus à qui ne peut pas la changer.
+        if (facilitating) setPanel('properties');
       }
     } catch (error) {
       if (isCurrent()) setNotice(errorText(error));
@@ -22798,13 +22843,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const privateCreationTools: BoardTool[] = [...stickyTools, ...(privateKeepsObjects ? [
     ...(offered('text') ? [panelTool('text', t('Texte'), <Type size={20}/>, { shortcut: 'T' })] : []),
     ...(workshopShapesAllowed ? [panelTool('shapes', t('Formes et connecteurs'), <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
-    ...drawTools,
+    ...(compactBoard ? drawTools : []),
     ...(privateKeepsContents ? [
       ...(compactBoard ? photoTools : []),
       ...(offered('icons') ? [panelTool('icons', t('Icônes'), <Smile size={20}/>)] : []),
       ...(workshopImagesAllowed ? [panelTool('images', t('Images'), <ImageIcon size={20}/>)] : []),
       ...(offered('tables') ? [panelTool('tables', t('Tableaux et zones'), <Table2 size={20}/>)] : []),
     ] : []),
+    ...(compactBoard ? [] : drawTools),
   ] : [])];
   /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
   const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: t('Modèles'), icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
@@ -22846,7 +22892,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     { id: 'tables', label: t('Tableaux et zones'), icon: <Table2 size={18}/> },
     { id: 'drawing', label: t('Dessiner'), icon: <PencilLine size={18}/> },
     { id: 'content', label: t('Cartes, documents, code et graphiques'), icon: <FileText size={18}/> },
-    ...(sync.contentLibrary ? [{ id: 'library' as const, label: t('Bibliothèque de contenu'), icon: <LibraryBig size={18}/> }] : []),
+    ...(sync.contentLibrary ? [{ id: 'library' as const, label: sync.templates ? t('Bibliothèque de contenu et modèles') : t('Bibliothèque de contenu'), icon: <LibraryBig size={18}/> }] : []),
     { id: 'import', label: t('Importer'), icon: <Upload size={18}/> },
   ];
 
@@ -22987,9 +23033,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
         </>}
-        {facilitation?.tool === 'voting' && facilitating && !loggingOut && !accessLost && <VotingSetupWindow title={facilitationTitles.voting} close={() => closeFacilitation(true)}>
+        {facilitation?.tool === 'voting' && !loggingOut && !accessLost && <VotingSetupWindow title={facilitationTitles.voting} close={() => closeFacilitation(true)}>
           <VotingSetup draft={votingDraft} trace={draft => { closeFacilitation(false); setVotingDraft({ ...draft, tracing: true }); }} objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
-              blocked={voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
+              blocked={!facilitating ? t('Vous n’animez plus ce tableau. Votre réglage reste ici tant que cette fenêtre est ouverte.') : voting.round ? t('Un vote est déjà en cours sur ce tableau.') : privateRoundActive ? t('Terminez le mode privé avant de lancer un vote.') : undefined}
               start={round => voting.perform(round).then(started => {
                 if (!started) return false;
                 handlePresence(null);
@@ -23112,6 +23158,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onNudge={press => { nudgePress.current = press; }} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
+          writingEnded={!editorRole}
           turnsSelection={canTurnSelection && !dialog && !turning && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking}
           shapeRotationDrag={selectedIds.length === 1 && supportsRotation(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
@@ -23154,7 +23201,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           selectionToolbarMove={toolbarMoveTarget && !canvasSketchScope
             ? { object: toolbarMoveTarget, place: placeableTarget && (() => startNotePlacement(placeableTarget)) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
-          selectionToolbarTopBoundary={phoneBoard && panel === 'outline' ? sidePanelColumn : headerBars}
+          selectionToolbarTopBoundary={phoneBoard && panel === 'outline' ? sidePanelColumn : presenting && voteBoundary || headerBars}
           selectionToolbarRightBoundary={compactBoard && (phoneBoard || panel !== 'outline') ? undefined : sidePanelColumn}
           selectionToolbarBottomBoundary={presentationBoundary ?? bottomBars}
           selectionToolbarBars={canvasBars}
@@ -23225,14 +23272,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           actions={availableContextActions} close={closeBoardContext}/>}
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">{activeShared?.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         {!presentationBar && liveTimer()}
-        {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
+        {/* Une seule barre à cette place : celle du mode privé, puis celle du vote. Les textes privés à reprendre se rangent sous celle-ci. */}
         {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
-          objects={withoutCovered(objects, coveredSteps.hidden)} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
+          objects={withoutCovered(objects, coveredSteps.hidden)} covered={coveredSteps.hidden} onBand={setVoteBand} touch={canvasTouchInput || compactBoard} live={status === 'live'} votes={votes}
           openResults={votes.openPage}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
         {privateRoundActive && !loggingOut && !accessLost && !presenting && canEdit && !privateMode.editingId && <PrivateNoteBar mode={privateMode} focusCanvas={focusBoardSurface}/>}
         {votes.page && !loggingOut && !accessLost && <VotingResults key={votes.page.id ?? ''} access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canExport={canReplicateContent} canManage={facilitating} voteOpen={Boolean(voting.round)}
-          exists={id => Boolean(getProjectedObject(sync, id))} covered={id => coveredSteps.hidden.has(id)} close={votes.closePage}
+          exists={id => Boolean(getProjectedObject(sync, id))} linked={id => linkedCopyIds.has(id)} shownText={id => voteText(getProjectedObject(sync, id)!)} covered={id => coveredSteps.hidden.has(id)} close={votes.closePage}
           picture={id => votedPicture(canvasModule, withoutCovered(objects, coveredSteps.hidden), id, scene.richTextFormats, tagColors)}
           show={results => {
             votes.choose(results);
@@ -23282,6 +23329,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
               ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
             release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
+          {!presenting && !voting.joined && openActivity.activity && <div className="board-attention">
+            <ListChecks size={16} aria-hidden="true"/><span role="status">{t('Activité ouverte : {prompt}', { prompt: openActivity.activity.prompt })}</span>
+            <button type="button" className="button button-primary" onClick={() => openWorkshop('activities')}>{t('Répondre')}</button>
+            <IconButton icon="close" label={t('Masquer l’invitation à répondre')} onClick={openActivity.dismiss}/>
+          </div>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
             <Icon name="play" size={16}/><span role="status">{t('{name} présente ce tableau.', { name: sharedPresentation.host.name })}</span>
             <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>{t('Rejoindre la présentation')}</button>
@@ -23323,7 +23375,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return step?.instructionPreview && !coveredSteps.hidden.has(step.id) && <StepInstruction key={`${step.id}:${step.generation}`} id={step.id} generation={step.generation}
               preview={step.instructionPreview} refresh={outlineRefresh} read={readOutlineInstruction}/>;
           }}
-          onDock={setPresentationDock} startFullscreen={!sharedMode}
+          topBand={Boolean(voteBand)} onDock={setPresentationDock} startFullscreen={!sharedMode}
           onFocus={focusPresentationFrame} onWhole={frameWholeBoard} onExit={closePresentation}
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled, interrupted: activeShared.interrupted,
@@ -23760,7 +23812,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {BreakoutFrames ? <BreakoutFrames session={breakoutSession} canManage={facilitating} canStop={board.role === 'owner'} ready={canEdit && status === 'live'}
         blocked={privateRoundActive ? t('Terminez la réflexion privée pour ouvrir les groupes.')
           : sharedPresentation ? t('Terminez la présentation commune pour ouvrir les groupes.') : ''}
-        error={breakoutError} frames={slideFrames} editors={breakoutEditors} copyFrames={createBreakoutCopies} send={sendBreakout} refocus={refocusBreakout}/>
+        error={breakoutError} frames={withoutCovered(slideFrames, coveredSteps.hidden)} editors={breakoutEditors} copyFrames={createBreakoutCopies} send={sendBreakout} refocus={refocusBreakout}/>
         : breakoutLoadError ? <p className="form-error" role="alert">{t('Les groupes d’atelier n’ont pas pu être chargés.')}</p>
           : <p className="field-hint" role="status">{t('Ouverture des groupes d’atelier…')}</p>}
     </Dialog>}

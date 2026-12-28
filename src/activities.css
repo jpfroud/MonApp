@@ -53,7 +53,7 @@
   padding: 0;
 }
 
-.activity-form :is(input:not([type='radio']), select, textarea) {
+.activity-form :is(input:not([type='radio'], [type='checkbox']), select, textarea) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
