@@ -282,7 +282,14 @@ test('une session fermée hors du service pendant que l’écriture attend son t
   await f.waits();
   await query(f.base, 'DELETE FROM sessions WHERE user_id = $1', [f.editor.id]);
   await released;
-  await writer.next(message => message.opId === second && message.code === 'unauthorized', 10_000);
+  // Le contrôle des sessions, toutes les cinq secondes, peut fermer la liaison avant que le refus ne parte.
+  const outcome = await writer.next(message => message.opId === second, 10_000).then(({ code }) => code, ({ message }) => message);
+  assert.match(outcome, /^unauthorized$|liaison fermée, \d+ Session ended/u);
+  // L’écriture de l’autre personne passe après celle-ci : une fois acceptée, le sort de la première est réglé.
+  const owner = await f.join(f.owner, id);
+  const last = owner.write({ kind: 'create', object: note() });
+  assert.equal((await owner.answered(last)).code, undefined);
+  assert.ok((await f.recorded(f.owner, id)).includes(last));
   assert.ok(!(await f.recorded(f.editor, id)).includes(second));
   assert.ok(first);
 });
