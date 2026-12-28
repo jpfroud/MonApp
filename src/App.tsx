@@ -14663,7 +14663,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               return true;
             }
             refuse(message, order, heldPrivate(code));
-            return true;
           } })));
           const order = sync.historyOrder;
           if (!sent) refuse(t('Attendez la synchronisation du tableau, puis réessayez.'));
