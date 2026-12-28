@@ -49,7 +49,12 @@ Laissé : une étape « avancer d’un niveau » peut se retirer après l’annu
 
 ## Contrôles
 
-En cours.
+- **Trois moteurs** : `undo-not-stuck`, `undo-order`, `undo-keeps-others`, `grid-note-return`, `table-contents`, 64 sur 64 sous chacun.
+- **Chromium, 139 fichiers voisins** (copies, sélection, zones, cartes, planificateur, verrous, tableaux) : 840 verts, 3 rouges. `table-rich-cell` venait de ce lot : corrigé, rejoué vert. `new-area-table-typing:206` et `sticky-selection-fill:57` échouent aussi sur `882e2c20`, sans ce lot : cause pas cherchée.
+- **Suite produit** : 4 025 verts sur 4 090, 58 ignorés, 7 rouges : les 5 écarts attendus, plus `long-gestures` et `pod-trials`, verts rejoués seuls.
+- **Banc à plusieurs**, deux pods. Ordinaire : 11201 et 11202. Annuler et rétablir sans cesse : 11211, 11212 et 11231 à 11236. Aucun défaut.
+- **Graine 11213, un rouge** : un texte tapé jamais enregistré. Rejouée ensuite sept fois sur ce code : verte. Sur `882e2c20`, trois rouges du même genre en six fois. Le défaut existait donc avant ; **sa cause n’est pas établie**, ni si le texte a été proposé à copier.
+- La dernière correction (message d’une cellule verrouillée) est postérieure aux trois moteurs : rejouée sous Chromium seulement. Écrans pas regardés à 1440 et 390 px : seuls des messages changent.
 
 ## Reprise
 
