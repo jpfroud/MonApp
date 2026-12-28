@@ -40,6 +40,7 @@ Sans essai propre : C34 (texte), le message de D7 et B48 (essais existants accor
 - Relecture par un agent neuf en lecture seule : aucun bloquant, quatre importants, tous corrigés avec un essai ; mineurs 5 et 7 corrigés sans essai propre, 6 corrigé par le même calcul que la souris. 
 - D30 relue à part, par un second agent neuf. Trouvé et corrigé : droit d’écrire retiré, un seul des deux textes revenait (défaut ancien) ; la réunion échouait dans plusieurs ordres de refus ; un mot tapé dans les deux onglets se doublait. La correction, relue à son tour, laissait un doublon rare et n’incluait pas les cellules page ouverte : corrigés. Huit essais rouges avant, verts sous les trois moteurs ; ces deux derniers points n’ont pas été relus. Toutes les suites refusées se réunissent maintenant en une fois, quand la dernière a sa réponse.
 - Reste de cette relecture : entre le retrait de l’ancien brouillon et l’ajout du texte réuni, une page tuée à cet instant perdrait le texte. Le cas ordinaire est concerné aussi, avant ce lot.
+- Fusionné avec la 1.0.4 (lot 123) : la réunion des onglets passe par le même mécanisme que les refus reçus quand la page s’en va (`src/leaving-page.ts`). Sans lui, un texte était perdu : essai rouge avant, vert sous les trois moteurs.
 - Pas de regard sur écran à 390 px en dehors de l’essai du Kanban.
 
 ## Non reproduits, sans correction

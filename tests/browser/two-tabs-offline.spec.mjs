@@ -207,11 +207,13 @@ test('dernière réponse reçue pendant que la page s’en va : le texte refusé
   await later.goto(`/?board=${f.id}`);
   await expect.poll(() => refused && Boolean(release)).toBe(true);
   later.on('dialog', dialog => void dialog.accept());
-  await later.route('**/depart-lent', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.fulfill({ contentType: 'text/html', body: '<p>Ailleurs</p>' }); });
-  await later.evaluate(() => { setTimeout(() => { location.href = '/depart-lent'; }); });
-  await later.waitForTimeout(400);
+  // Un téléchargement annonce le même départ qu’une fermeture, et laisse voir ce que la page fait ensuite.
+  await later.route('**/fichier', route => route.fulfill({ contentType: 'application/octet-stream', headers: { 'Content-Disposition': 'attachment; filename="essai.bin"' }, body: 'essai' }));
+  await later.evaluate(() => { window.addEventListener('beforeunload', () => { window.departs = true; }); setTimeout(() => { location.href = '/fichier'; }); });
+  await expect.poll(() => later.evaluate(() => window.departs)).toBe(true);
   release();
-  await expect(later.getByText('Ailleurs')).toBeVisible();
+  await later.waitForTimeout(700);
+  await later.close();
   const next = await context.newPage();
   await next.goto(`/?board=${f.id}`);
   await expect(next.getByRole('dialog', { name: /^Textes? non ajoutés?$/u }).getByRole('textbox')).toHaveValue('Bonsoir à tous', { timeout: 20_000 });
