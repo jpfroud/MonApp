@@ -13403,7 +13403,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
-      if (code === 'text_changed' && replaysCells(entry.undo, entry.redo) && (cellReplays.current.get(present) ?? 0) < 3) {
+      if ((code === 'text_changed' || code === 'table_extras_changed') && replaysCells(entry.undo, entry.redo) && (cellReplays.current.get(present) ?? 0) < 3) {
         cellReplays.current.set(present, (cellReplays.current.get(present) ?? 0) + 1);
         replayCellStep(present, 'undo');
         return true;
@@ -13626,7 +13626,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
-      if (code === 'text_changed' && replaysCells(entry.redo, entry.undo) && (cellReplays.current.get(present) ?? 0) < 3) {
+      if ((code === 'text_changed' || code === 'table_extras_changed') && replaysCells(entry.redo, entry.undo) && (cellReplays.current.get(present) ?? 0) < 3) {
         cellReplays.current.set(present, (cellReplays.current.get(present) ?? 0) + 1);
         replayCellStep(present, 'redo');
         return true;
@@ -14881,7 +14881,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!found && !own && !format) return null;
     const content = table.text ?? serializeTableText(rows);
     return { kind: 'update' as const, objectId: id, patch: { text: content, tableFields: fields, tableRowLayout: rowLayout, ...(own && sync.tableLookEdits && { points: writeTableStyle({ ...plain, ...(left && { words: left }) }) }) },
-      expectedText: content, expectedTableFields: { generation: state.generation, fields, rowLayout }, cellFormats: { expected, next: cells.length ? { version: 1 as const, cells } : null } };
+      ...(own && sync.tableLookEdits && sync.tableColumns && { expectedTableExtras: tableExtrasMark(table.points) }), expectedText: content, expectedTableFields: { generation: state.generation, fields, rowLayout }, cellFormats: { expected, next: cells.length ? { version: 1 as const, cells } : null } };
   }
 
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */

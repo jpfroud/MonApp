@@ -1,5 +1,6 @@
 import { boardRichTextLimits, normalizeBoardTextFormat, readBoardRichTextLinks, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextRun } from '../../server/board-rich-text.mjs';
-import type { TableExtraWords } from '../../server/table-extras.mjs';
+import { readTableExtras, type TableExtraWords } from '../../server/table-extras.mjs';
+import type { Point } from '../model';
 import { rebaseBoardRichTextDraft } from '../board-rich-text-draft.ts';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
 import { applyBoardRichTextSelectionLink } from '../board-rich-text-selection.ts';
@@ -140,4 +141,13 @@ export function placeTableWords(formats: ReadonlyMap<string, BoardCellTextFormat
 export function shownWords(server: TableWords | undefined, { row, column, text, words }: { row: number; column: number; text: string; words?: BoardLabelTextFormat }) {
   const kept = server?.get(`${row}:${column}`);
   return kept && kept.label.basis === normalizeBoardRichTextLines(text) ? kept : words;
+}
+
+/** Mots rangés dans les `points` d’un tableau, pour ce contenu. */
+export function pointWords(rows: Rows, points: readonly Point[] | undefined): TableWords {
+  const words = placeStyledWords(rows, readStyledWords(readTableExtras(points).extras?.w));
+  return new Map([...words ?? []].flatMap(([place, entry]) => {
+    const [row, column] = place.split(':').map(Number), label = wordsLabel(rows[row][column], entry);
+    return label ? [[place, withWrittenLinks(rows[row][column], label)] as const] : [];
+  }));
 }

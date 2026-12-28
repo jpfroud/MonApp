@@ -83,7 +83,8 @@ function changeDynamic(table: BoardObject, next: (dynamic: DynamicStyle) => Dyna
   if (!style.dynamic) return t('Ce tableau n’est plus dynamique.');
   const dynamic = next(style.dynamic);
   if (dynamic !== style.dynamic && style.dynamic.newer && (dynamic.views !== style.dynamic.views || dynamic.columns !== style.dynamic.columns)) return t('Rechargez la page : ce tableau a été réglé avec une version plus récente.');
-  return extrasFit({ ...extrasOf(dynamic), w: writeStyledWords(style.words) }) ? { style: { ...style, dynamic } } : t('Ce tableau a trop de choix ou de vues.');
+  const w = writeStyledWords(style.words);
+  return extrasFit({ ...extrasOf(dynamic), w }, undefined, { ...extrasOf(style.dynamic), w }) ? { style: { ...style, dynamic } } : t('Ce tableau a trop de choix ou de vues.');
 }
 
 export const renameTable = (table: BoardObject, name: string) => changeDynamic(table, dynamic => ({ ...dynamic, name }));

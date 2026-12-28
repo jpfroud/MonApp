@@ -7,5 +7,5 @@ export const tableExtrasLimit: number;
 export function isTableExtra(point: Point): boolean;
 export function readTableExtras(points: readonly Point[] | undefined): { extras?: Required<TableExtras>; newer?: Point[] };
 export function writeTableExtras(extras: TableExtras): Point[];
-export function reorderTableExtras(extras: TableExtras, columns: readonly (number | null)[]): TableExtras;
+export function reorderTableExtras(extras: TableExtras, columns: readonly (number | null)[], rows?: readonly (number | null)[]): TableExtras;
 export function tableExtrasMark(points: readonly Point[] | undefined): string;

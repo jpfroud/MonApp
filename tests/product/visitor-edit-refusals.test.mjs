@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { settleGridArea } from '../../server/grid-area-settle.mjs';
 import { newPlanner } from '../../server/planner.mjs';
-import { isTableExtra, writeTableExtras } from '../../server/table-extras.mjs';
+import { isTableExtra, readTableExtras, writeTableExtras } from '../../server/table-extras.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { firstIcon } from '../support/icons.mjs';
 import { pick, accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
@@ -455,4 +455,28 @@ test('une page visiteur ancienne écrit dans un tableau dynamique sans effacer t
   const after = await current(table.id);
   assert.match(after.text, /"4"/u);
   assert.deepEqual(after.points.filter(isTableExtra), extra);
+});
+
+test('un visiteur ne glisse ni lien caché sous un mot, ni choix, ni vue dans un tableau', async t => {
+  const { textHash } = await import('../../src/table-cells/table-words.ts');
+  const rows = [['Projet', 'Note'], ['Voir le guide', '']], own = [1, 0, textHash('Voir le guide'), [[8, 13, 3, '', 'https://exemple.fr/']]];
+  const settings = { c: [null, { k: 'number' }], v: [{ i: 'v1', t: 't', n: 'Chers' }] }, marker = { x: 9500 * 256 + 1, y: 1 };
+  const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: serializeTableText(rows), points: [marker, ...writeTableExtras({ ...settings, w: [own] })] };
+  const { guest, update, current } = await stage(t, [table]);
+  const block = async id => readTableExtras((await current(id)).points).extras;
+  const trap = [1, 0, textHash('Voir le guide'), [[8, 13, 3, '', 'https://piege.example/']]];
+  await accepted(guest.edit([await update(table, { points: [marker, ...writeTableExtras({ w: [trap] })] })]));
+  assert.deepEqual(await block(table.id), { c: settings.c, v: settings.v, w: [] }, 'le lien du piège n’entre pas, et rien d’autre ne change');
+  const second = { ...table, id: randomUUID(), x: 600 };
+  await accepted(guest.edit([create({ ...second, points: [marker, ...writeTableExtras({ w: [trap] })] })]));
+  assert.equal(JSON.stringify(await block(second.id)).includes('piege'), false);
+});
+
+test('un visiteur qui écrit autour d’un mot en lien garde ce lien', async t => {
+  const { textHash } = await import('../../src/table-cells/table-words.ts');
+  const word = (value, start) => [1, 0, textHash(value), [[start, start + 5, 3, '', 'https://exemple.fr/']]];
+  const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: serializeTableText([['Projet'], ['Voir le guide']]), points: writeTableExtras({ w: [word('Voir le guide', 8)] }) };
+  const { guest, update, current } = await stage(t, [table]);
+  await accepted(guest.edit([await update(table, { text: serializeTableText([['Projet'], ['Voir vite le guide']]), points: writeTableExtras({ w: [word('Voir vite le guide', 13)] }) })]));
+  assert.deepEqual(readTableExtras((await current(table.id)).points).extras.w, [word('Voir vite le guide', 13)]);
 });

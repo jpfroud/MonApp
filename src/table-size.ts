@@ -4,7 +4,8 @@ import type { BoardObject, Point } from './model';
 import { plainCanvasLines } from './plain-text-lines.ts';
 import type { TableContentChange } from './table-structure';
 import { t } from './i18n/text.ts';
-import { followStyledWords, setCellWords, wordsLabel } from './table-cells/table-words.ts';
+import { extrasFit, extrasOf } from './dynamic-table/dynamic-table-style.ts';
+import { followStyledWords, setCellWords, wordsLabel, writeStyledWords } from './table-cells/table-words.ts';
 import { cellFont, cellLook, formatMetrics } from './table-cell-format.ts';
 import { cellKey, followSizes, layoutTable, tableCellPadding, writeTableStyle, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
 import { hiddenRanks } from './table-view.ts';
@@ -105,6 +106,8 @@ export function tableWithWords(table: BoardObject, { row, column, change }: NonN
   if (typeof format === 'string') return format;
   if (style.later) return t('Rechargez la page : ce tableau a été réglé avec une version plus récente.');
   const { words: _, ...plain } = style, words = setCellWords(style.words, place, text, format);
+  const settings = style.dynamic ? extrasOf(style.dynamic) : {};
+  if (!extrasFit({ ...settings, w: writeStyledWords(words) }, undefined, { ...settings, w: writeStyledWords(style.words) })) return t('Ce tableau a déjà trop de mots mis en forme. Retirez-en avant d’en ajouter.');
   return { style: { ...plain, ...(words && { words }) } };
 }
 

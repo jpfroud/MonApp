@@ -1678,8 +1678,7 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
 function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, point: Vector, zoom: number, context?: CanvasRenderingContext2D | null) {
   if (object.opacity === 0) return;
   if (copy.type === 'table') {
-    const formats = syncedTableFormats(copy, object.id);
-    return formats && linkedTableCellLinkAt(object, point, zoom, formats);
+    return linkedTableCellLinkAt(object, point, zoom, syncedTableFormats(copy, object.id) ?? { scope: object.id, formats: new Map() });
   }
   if (copy.type !== 'frame') return;
   const layout = linkedFrameLayout(object, copy.framePreview);
@@ -1689,8 +1688,8 @@ function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, poin
   for (let index = drawing.objects.length - 1; index >= 0; index--) {
     const child = drawing.objects[index];
     if (child.opacity === 0 || !hitObject(child, local, zoom * scale, drawing.byId, context)) continue;
-    const formats = drawing.tableFormats?.get(child.id);
-    return child.type === 'table' && formats ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
+    const formats = drawing.tableFormats?.get(child.id) ?? new Map();
+    return child.type === 'table' ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
   }
 }
 

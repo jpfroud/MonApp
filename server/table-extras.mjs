@@ -43,27 +43,27 @@ export function writeTableExtras({ c = [], v = [], w = [] }) {
 }
 
 /** Les réglages suivent leurs colonnes. `columns` : pour chaque colonne d’arrivée, son rang d’origine, ou null si elle est neuve. */
-export function reorderTableExtras({ c = [], v = [], w = [] }, columns) {
-  const to = rank => columns.indexOf(rank);
-  return { ...(w.length && { w: w.filter(cell => to(cell[1]) >= 0).map(([row, column, ...words]) => [row, to(column), ...words]) }), c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
+export function reorderTableExtras({ c = [], v = [], w = [] }, columns, rows) {
+  const to = rank => columns.indexOf(rank), line = rank => rows ? rows.indexOf(rank) : rank;
+  return { ...(w.length && { w: w.filter(cell => to(cell[1]) >= 0 && line(cell[0]) >= 0).map(([row, column, ...words]) => [line(row), to(column), ...words]) }), c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
     ...(to(g) >= 0 && { g: to(g) }), ...(Array.isArray(s) && to(s[0]) >= 0 && { s: [to(s[0]), s[1]] }),
     ...(Array.isArray(f) && { f: f.filter(entry => to(entry?.[0]) >= 0).map(([column, ...test]) => [to(column), ...test]) }),
     ...(Array.isArray(h) && { h: h.map(to).filter(rank => rank >= 0) }) })) };
 }
 
-/** Rang d’origine de chaque colonne, d’après son contenu : une page ancienne déplace, ajoute ou retire des colonnes entières. */
-function columnOrder(before, after) {
-  const content = rows => rows[0].map((_, column) => JSON.stringify(rows.map(row => row[column])));
-  const old = content(before), next = content(after), used = new Set();
+/** Rang d’origine de chaque ligne ou colonne, d’après son contenu : une page ancienne en déplace, en ajoute ou en retire d’entières. */
+function lineOrder(before, after, titles) {
+  const old = before.map(line => JSON.stringify(line)), next = after.map(line => JSON.stringify(line)), used = new Set();
   const take = found => { if (found >= 0) used.add(found); return found >= 0 ? found : null; };
-  const even = before[0].length === after[0].length;
-  // Deux colonnes vides se ressemblent : celle qui n’a pas bougé garde d’abord son rang.
+  const even = old.length === next.length;
+  // Deux lignes vides se ressemblent : celle qui n’a pas bougé garde d’abord son rang.
   const stayed = next.map((value, index) => even && old[index] === value ? take(index) : null);
   const order = next.map((value, index) => stayed[index] ?? take(old.findIndex((other, rank) => !used.has(rank) && other === value)));
-  if (order.some(from => from === null) && even) return order.map((from, index) => from ?? (used.has(index) ? null : take(index)));
-  // Une ligne ajoutée ou une cellule changée en même temps : le titre désigne encore la colonne.
-  return order.map((from, index) => from ?? take(before[0].findIndex((head, column) => !used.has(column) && head.trim() && head === after[0][index])));
+  if (even) return order.map((from, index) => from ?? (used.has(index) ? null : take(index)));
+  // Une cellule changée en même temps : le titre désigne encore la colonne.
+  return titles ? order.map((from, index) => from ?? take(before.findIndex((line, rank) => !used.has(rank) && line[0].trim() && line[0] === after[index][0]))) : order;
 }
+const turned = rows => rows[0].map((_, column) => rows.map(row => row[column]));
 
 /** Une page 1.0.5 récrit `points` sans ce bloc : le serveur le lui rend, chaque réglage avec sa colonne. */
 export function keepTableExtras(operation, readObject) {
@@ -76,11 +76,14 @@ export function keepTableExtras(operation, readObject) {
   let kept = newer ?? [];
   if (extras) {
     const before = parseTableText(table.text), after = patch.text === undefined ? before : parseTableText(patch.text);
-    const order = columnOrder(before, after);
-    const same = order.length === before[0].length && order.every((from, index) => from === index);
+    const order = lineOrder(turned(before), turned(after), true);
+    // Les lignes se comparent colonnes remises en place : une colonne ajoutée ne les fait pas toutes changer.
+    const rows = lineOrder(before.map(row => order.map(from => from === null ? '' : row[from])), after.map(row => row.map((cell, column) => order[column] === null ? '' : cell)));
+    const still = (ranks, count) => ranks.length === count && ranks.every((from, index) => from === index);
+    const same = still(order, before[0].length) && still(rows, before.length);
     if (same && patch.points === undefined) return operation;
     const block = table.points.filter(isTableExtra);
-    try { kept = same ? block : writeTableExtras(reorderTableExtras(extras, order)); } catch { kept = block; }
+    try { kept = same ? block : writeTableExtras(reorderTableExtras(extras, order, rows)); } catch { kept = block; }
   }
   return { ...operation, patch: { ...patch, points: [...(patch.points ?? table.points.filter(point => !isTableExtra(point))), ...kept] } };
 }
@@ -100,4 +103,31 @@ export function checkTableExtras({ expectedTableExtras: expected, patch }, table
   if (expected !== undefined && table.type === 'table' && patch?.points && tableExtrasMark(table.points) !== expected) {
     throw new RequestError(409, 'table_extras_changed', 'Les réglages de ce tableau viennent de changer. Réessayez.');
   }
+}
+
+const styleOf = ([, , flags, color, link]) => JSON.stringify([flags, color ?? '', link ?? '']);
+const runsOf = (w, rows) => w.flatMap(([row, column, , runs]) => (Array.isArray(runs) ? runs : []).filter(Array.isArray).map(run => ({ style: styleOf(run), link: run[4], text: String(rows[row]?.[column] ?? '').slice(run[0], run[1]) })));
+
+/**
+ * Un visiteur écrit dans les cellules sans régler types, choix, vues ni mots mis en forme. Sa page fait suivre les mots quand il tape autour :
+ * n’entrent que des styles déjà présents, et un lien seulement sous le même mot. Le reste vient du tableau enregistré.
+ */
+export function visitorTablePatch(patch, table) {
+  if (table.type !== 'table' || patch.points === undefined && patch.text === undefined) return patch;
+  const asked = (patch.points ?? []).filter(isTableExtra);
+  const plain = { ...patch, ...(patch.points && { points: patch.points.filter(point => !isTableExtra(point)) }) };
+  const kept = keepTableExtras({ kind: 'update', objectId: table.id, patch: plain }, () => table).patch;
+  const sent = asked.length ? readTableExtras(asked).extras : undefined, own = readTableExtras(kept.points ?? table.points).extras;
+  if (!sent?.w.length || !own?.w.length) return kept;
+  const known = runsOf(readTableExtras(table.points).extras?.w ?? [], parseTableText(table.text)), rows = parseTableText(patch.text ?? table.text);
+  const w = sent.w.filter(cell => runsOf([cell], rows).every(run => known.some(other => other.style === run.style && (!run.link || other.text === run.text))));
+  try { return { ...kept, points: [...(kept.points ?? table.points).filter(point => !isTableExtra(point)), ...writeTableExtras({ ...own, w })] }; } catch { return kept; }
+}
+
+/** Un tableau qu’un visiteur crée ou colle n’apporte pas de lien caché sous un mot. */
+export function withoutWordLinks(object) {
+  const extras = object.type === 'table' && object.points?.some(isTableExtra) ? readTableExtras(object.points).extras : undefined;
+  if (!extras?.w.some(([, , , runs]) => Array.isArray(runs) && runs.some(run => Array.isArray(run) && run.length > 4))) return object;
+  const w = extras.w.map(([row, column, hash, runs]) => [row, column, hash, (Array.isArray(runs) ? runs : []).filter(Array.isArray).map(run => run.slice(0, 4))]);
+  return { ...object, points: [...object.points.filter(point => !isTableExtra(point)), ...writeTableExtras({ ...extras, w })] };
 }

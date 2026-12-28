@@ -1,4 +1,4 @@
-import { keepTableExtras } from './table-extras.mjs';
+import { visitorTablePatch, withoutWordLinks } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -416,10 +416,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return carried;
   }
 
-  function update(session, revision, id, object, createdRevision, asked, proposal, carriedIds, scaledIds) {
+  function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds, scaledIds) {
     const { id: boardId } = session;
-    // Un visiteur écrit dans les cellules sans régler types, choix ni vues : sa page, même ancienne, ne les efface pas.
-    const { patch } = object.type === 'table' ? keepTableExtras({ kind: 'update', objectId: object.id, patch: asked }, () => object) : { patch: asked };
     const moves = visitorGeometryFields.some(field => has(patch, field));
     const carried = Boolean(carriedIds?.has(object.id));
     if (moves && !carried && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
@@ -556,8 +554,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
-      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId, carried, scaled);
+      if (kind === 'create') return create(guarded, revision, operationId, withoutWordLinks(object), { shared, format: format ?? undefined });
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object), frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);

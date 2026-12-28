@@ -2,10 +2,10 @@ import { canvasInk, inkOnFill, objectBodyFill, overlaidColor } from './canvas-ob
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { readTableExtras, writeTableExtras } from '../server/table-extras.mjs';
+import { readTableExtras, writeTableExtras, type TableExtras, type TableExtraWords } from '../server/table-extras.mjs';
 import { placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
-import { extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
+import { extrasFit, extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
@@ -82,6 +82,13 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
   return { fills, merges, ...(later && { later }), ...(words && { words }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
+/** Une saisie ne se refuse jamais faute de place : les mots mis en forme en trop, les derniers du tableau, redeviennent ordinaires. */
+function extrasBlock(settings: TableExtras, words: TableExtraWords[]) {
+  const kept = [...words];
+  while (kept.length && !extrasFit({ ...settings, w: kept }, 0)) kept.pop();
+  return writeTableExtras({ ...settings, w: kept });
+}
+
 export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic, words, later }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
@@ -96,7 +103,7 @@ export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, 
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
     if (alpha) points.push({ x: fillAddress(row, column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
-  return [...points, ...writeFormatPoints(formats), ...later ?? writeTableExtras({ ...(dynamic && extrasOf(dynamic)), w: writeStyledWords(words) })];
+  return [...points, ...writeFormatPoints(formats), ...later ?? extrasBlock(dynamic ? extrasOf(dynamic) : {}, writeStyledWords(words))];
 }
 
 export function rangesMeet(first: TableRange, second: TableRange) {
@@ -283,7 +290,7 @@ function followLine(before: readonly string[], after: readonly string[], index: 
 /** Une ligne ou une colonne retirée laisse le texte et le fond d’une fusion à sa première cellule restante. */
 export function keepMergedContent(rows: TableRows, style: TableStyle, order: TableOrder): { rows: TableRows; style: TableStyle } {
   const next = rows.map(cells => [...cells]);
-  const fills = new Map(style.fills), formats = new Map(style.formats);
+  const fills = new Map(style.fills), formats = new Map(style.formats), words = new Map(style.words);
   for (const { row, column, rows: height, columns: width } of style.merges) {
     const first = (axis: readonly (number | null)[], start: number, size: number) => axis.find(from => from !== null && from >= start && from < start + size);
     const toRow = first(order.rows, row, height), toColumn = first(order.columns, column, width);
@@ -294,8 +301,10 @@ export function keepMergedContent(rows: TableRows, style: TableStyle, order: Tab
     const format = style.formats?.get(cellKey(row, column));
     if (format) formats.set(cellKey(toRow, toColumn), format);
     else formats.delete(cellKey(toRow, toColumn));
+    const word = style.words?.get(cellKey(row, column));
+    if (word) words.set(cellKey(toRow, toColumn), word);
   }
-  return { rows: next, style: withFormats({ ...style, fills }, formats) };
+  return { rows: next, style: withFormats({ ...style, fills, ...(words.size && { words }) }, formats) };
 }
 
 export function removeIndex(length: number, index: number): (number | null)[] {

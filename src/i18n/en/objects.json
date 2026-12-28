@@ -257,6 +257,7 @@
   "Ce qui est tranché, ce qui reste ouvert": "What’s settled, what’s still open",
   "Ce tableau a atteint sa taille maximale.": "This table has reached its maximum size.",
   "Ce tableau a déjà ses {count} lignes.": "This table already has its {count} rows.",
+  "Ce tableau a déjà trop de mots mis en forme. Retirez-en avant d’en ajouter.": "This table already has too many formatted words. Remove some before adding more.",
   "Ce tableau a déjà {count} cellules avec des mots mis en forme.": "This table already has {count} cells with formatted words.",
   "Ce tableau a trop de choix ou de vues.": "This table has too many choices or views.",
   "Ce tableau n’a plus que {room} ligne : déposez moins de post-it. | Ce tableau n’a plus que {room} lignes : déposez moins de post-it.": {
@@ -1058,7 +1059,6 @@
   "Rechercher des cartes": "Search cards",
   "Rechercher une carte": "Search for a card",
   "Rechercher une carte à relier": "Search for a card to link",
-  "Reconnectez-vous pour mettre des mots en forme.": "Reconnect to format words.",
   "Reconnectez-vous pour modifier la grille.": "Sign in again to edit the table.",
   "Redimensionner": "Resize",
   "Regrouper par": "Group by",

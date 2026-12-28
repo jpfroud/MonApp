@@ -54,3 +54,21 @@ test('un lien douteux ne passe pas, une adresse écrite reste à côté d’un m
   const bad = after(object, tableWithWords(object, { row: 1, column: 0, change: (_, value) => format(value, { start: 0, end: 4, link: 'javascript:alert(1)' }) }));
   assert.ok(tableCellLinks(bad).every(({ href }) => href.startsWith('https://')));
 });
+
+test('une saisie passe même quand les réglages remplissent leur place', () => {
+  const rows = [['A', 'B', 'C'], ...Array.from({ length: 3 }, (_, row) => [`mot ${row}`, '', ''])];
+  let object = table(rows);
+  const link = letter => `https://exemple.fr/${letter.repeat(1900)}`;
+  for (const [row, letter] of [[1, 'a'], [2, 'b'], [3, 'c']]) object = after(object, tableWithWords(object, { row, column: 0, change: (_, value) => format(value, { start: 0, end: 3, link: link(letter) }) }));
+  assert.match(tableWithWords(object, { row: 1, column: 0, change: (_, value) => format(value, ...[...value].map((_, at) => ({ start: at, end: at + 1, color: `#00000${at}`, link: link('d') }))) }), /trop de mots/u);
+  const typed = after(object, { rows: rows.map((cells, row) => row === 1 ? [`${'x'.repeat(200)} mot 0`, '', ''] : cells) });
+  assert.match(typed.text, /x{200} mot 0/u);
+  assert.equal(Object.keys(words(typed)).length, 3);
+});
+
+test('une page 1.0.5 qui trie laisse les mots à leur ligne, même entre deux textes identiques', () => {
+  const rows = [['A', 'B'], ['OK', 'un'], ['OK', 'deux']], object = bold(table(rows), 1, 0, 0, 2);
+  const older = next => ({ ...object, ...keepTableExtras({ kind: 'update', objectId: 't', patch: { text: text(next), points: [] } }, () => object).patch });
+  assert.deepEqual(words(older([rows[0], rows[2], rows[1]])), { '2:0': 'OK' });
+  assert.deepEqual(words(older([rows[0], ['OK', ''], rows[1], rows[2]])), { '2:0': 'OK' });
+});
