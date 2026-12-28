@@ -380,7 +380,8 @@ test('résultats ouverts : le texte d’un objet masqué ne reparaît pas quand 
       };
     }), { board: f.board, objectId: secret.id });
     await expect.poll(async () => (await f.get(f.host)).objects.length).toBe(1);
-    await expect(results).toContainText('Objet supprimé');
+    await f.member.waitForTimeout(800);
+    await expect(results).toContainText('Contenu masqué');
     await expect(f.member.locator('html')).not.toHaveAttribute('data-leaked', 'oui');
     await expect(results).not.toContainText('Le lauréat');
   } finally { await Promise.all(f.contexts.map(context => context.close())); }
