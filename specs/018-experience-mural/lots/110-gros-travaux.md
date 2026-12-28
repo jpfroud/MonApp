@@ -34,6 +34,7 @@ Tout premier import d’une base neuve, avant ses statistiques : 3,2 s avant, 16
 - Nouveaux essais : `tests/product/account-turns.test.mjs` et deux dans `long-gestures` (le service répond pendant une grande création ; une copie arrêtée ou dont la session se ferme ne paraît pas, et s’efface).
 - `board-batch-import-staging` : l’essai comptait toute ligne de recherche avant publication ; il compte maintenant celle du tableau. L’absence de résultat pour les autres y reste vérifiée par une vraie recherche.
 - L’essai des copies liées de `long-gestures` a échoué une fois, puis réussi à tous les passages suivants. Cause non établie.
+- Après fusion de la 1.0.4 : 222 essais des domaines touchés, 219 réussis, 2 ignorés, 1 écart attendu du pont. Types, textes, compilation et secrets : bons.
 - Parcours navigateur et suite entière : non joués.
 
 ## Relecture de sécurité
