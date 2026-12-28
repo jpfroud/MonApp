@@ -1,0 +1,31 @@
+/** Où une ligne peut se couper dans une suite de lettres sans espace, et quels mots méritent de rétrécir plutôt que d’être coupés. */
+
+const unspaced = /[\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+const words = new Intl.Segmenter('und', { granularity: 'word' });
+const softHyphen = '\u00ad';
+
+/** Morceaux d’un mot entre lesquels la ligne se coupe : mots du thaï, du lao, du khmer et du birman, césure proposée par un tiret conditionnel. */
+export function wordPieces(text: string): string[] {
+  if (!text.includes(softHyphen) && !unspaced.test(text)) return [text];
+  return text.split(/(?<=\u00ad)/u).flatMap(part => unspaced.test(part) ? Array.from(words.segment(part), ({ segment }) => segment) : [part]);
+}
+
+/** Mots et espaces d’une ligne, prêts à être coupés. */
+export const lineTokens = (line: string): string[] => (line.match(/[ \t]+|[^ \t]+/gu) ?? []).flatMap(wordPieces);
+
+/** Texte d’une ligne tel qu’il se peint : le tiret conditionnel qui la termine se voit. */
+export const paintedText = (text: string) => text.replaceAll('\t', '    ').replace(/\u00ad$/u, '-');
+
+/** « anticonstitutionnellement » : au-delà, une suite de lettres est une adresse, un code ou un nom composé, et se coupe. */
+const longestCommonWord = 25;
+const commonWord = /^[\p{L}\p{M}'’\-\u00ad]+$/u;
+
+/** Mot courant : le texte rétrécit pour le garder entier. La ponctuation qui l’entoure ne compte pas. */
+export function isCommonWord(token: string) {
+  const word = token.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
+  return word.length <= longestCommonWord && commonWord.test(word);
+}
+
+/** `false` : aucun mot ne se coupe ; `long` : les mots courants restent entiers. */
+export type WordBreaks = boolean | 'long';
+export const mayBreak = (token: string, breaks: WordBreaks) => breaks === 'long' ? !isCommonWord(token) : breaks;

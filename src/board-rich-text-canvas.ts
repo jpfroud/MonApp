@@ -12,9 +12,10 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 import { keepSigns } from './french-signs.ts';
 import { drawLineMark, remember, writesText } from './distant-text.ts';
-import { graphemes, longestFit, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
+import { graphemes, longestFit, plainCanvasLines, visibleLines, wholeLines } from './plain-text-lines.ts';
 import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
-import { fitsShapeText, smallestShapeTextSize } from './shape-text-size.ts';
+import { fitsShapeText, smallestCommonWordSize, smallestShapeTextSize } from './shape-text-size.ts';
+import { lineTokens, mayBreak, paintedText, type WordBreaks } from './word-breaks.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
   stickyUnitNote, wrapsBetweenCharacters } from './sticky-text-layout.ts';
 
@@ -59,20 +60,18 @@ function canvasFont(style: BoardRichTextSegmentStyle, size: number, fallback: st
 
 function tokenize(line: string, start: number): Token[] {
   const tokens: Token[] = [];
-  for (const { index, segment } of graphemes.segment(line)) {
-    const from = start + index, to = from + segment.length;
-    const whitespace = segment === ' ' || segment === '\t';
-    const last = tokens.at(-1);
-    if (last && last.whitespace === whitespace) {
-      last.end = to;
-      last.boundaries.push(to);
-    } else tokens.push({ start: from, end: to, whitespace, boundaries: [from, to] });
+  let from = start;
+  for (const piece of lineTokens(line)) {
+    const to = from + piece.length;
+    tokens.push({ start: from, end: to, whitespace: !/[^ \t]/u.test(piece),
+      boundaries: [from, ...Array.from(graphemes.segment(piece), ({ index, segment }) => from + index + segment.length)] });
+    from = to;
   }
   return tokens;
 }
 
 function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: (paragraph: Paragraph) => number, limit: number,
-  breakWords: boolean, strandSigns: boolean, measure: (paragraph: Paragraph, start: number, end: number) => number) {
+  breakWords: WordBreaks, strandSigns: boolean, measure: (paragraph: Paragraph, start: number, end: number) => number) {
   const lines: Line[] = [];
   let complete = true;
   let breaksWord = false;
@@ -108,7 +107,7 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       if (start === to) continue;
       if (measure(paragraph, from, to) <= width) { end = to; continue; }
       const splitsWord = !wrapsBetweenCharacters(source.slice(from, to));
-      if (splitsWord && !breakWords) return { lines, complete: false };
+      if (splitsWord && !mayBreak(source.slice(from, to), breakWords)) return { lines, complete: false };
       breaksWord ||= splitsWord;
       const last = boundaries.length - 1;
       for (let at = 0; at < last;) {
@@ -197,10 +196,10 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     return context?.measureText(text).width ?? [...text].length * size * 0.55;
   }
   function measure(from: number, to: number, style: BoardRichTextSegmentStyle, size: number) {
-    return measureText(source.slice(from, to).replaceAll('\t', '    '), style, size);
+    return measureText(paintedText(source.slice(from, to)), style, size);
   }
   const ratio = sticky ? stickyTextLeading : 1.35;
-  function wrap(size: number, breakWords = true, strandSigns = true) {
+  function wrap(size: number, breakWords: WordBreaks = true, strandSigns = true) {
     const gap = size * .35;
     const steps = new Map<number, number>();
     const markerWidths = new Map<string, number>();
@@ -235,7 +234,13 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   // Des passages en gras ou une liste prennent plus de place que le texte simple.
   function fitShapeText() {
     let fitted = base.fontSize;
-    if (fitsShapeText(object)) while (fitted > smallestShapeTextSize && !wrap(fitted).complete) fitted = Math.max(smallestShapeTextSize, fitted - 1);
+    if (!fitsShapeText(object)) return fitted;
+    const shows = (size: number, breakWords: WordBreaks) => {
+      const { lines, complete } = wrap(size, breakWords);
+      return complete && lines.length <= wholeLines(box.height, size * ratio);
+    };
+    while (fitted > smallestShapeTextSize && !shows(fitted, true)) fitted = Math.max(smallestShapeTextSize, fitted - 1);
+    for (let whole = fitted; whole >= smallestCommonWordSize; whole -= 1) if (shows(whole, 'long')) return whole;
     return fitted;
   }
   const size = sticky ? fitStickyTextSize(fitText, object, box.width, box.height, wrap) : fitShapeText();
@@ -411,7 +416,7 @@ export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanva
     const bottom = Math.min(lineTop + layout.leading, baseline + layout.descent);
     for (const { start, end, x, width, style } of line.segments) {
       const left = textLeft + x;
-      painter.text?.(layout.source.slice(start, end).replaceAll('\t', '    '), left, baseline, style);
+      painter.text?.(paintedText(layout.source.slice(start, end)), left, baseline, style);
       if (style.underline || style.link) painter.rule?.(left, baseline + layout.size * .09, width, thickness, style.color);
       if (style.strikethrough) painter.rule?.(left, baseline - layout.size * .3, width, thickness, style.color);
       if (style.link) painter.link?.({ start, end }, { x: left, y: top, width, height: bottom - top });
@@ -420,7 +425,7 @@ export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanva
 }
 
 function measuredAdvance(layout: Layout, start: number, end: number, style: BoardRichTextSegmentStyle) {
-  const text = layout.source.slice(start, end).replaceAll('\t', '    ');
+  const text = paintedText(layout.source.slice(start, end));
   const context = text ? textMeasure() : null;
   if (!context) return text.length * layout.size * 0.55;
   context.font = canvasFont(style, layout.size, layout.fallback);

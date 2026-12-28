@@ -147,6 +147,7 @@ import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kin
 import { cameFromBoard } from './keyboard/board-keys';
 import { awaitingField, restingField, writesInField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
+import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
 import { useCloseUp } from './typing/use-close-up';
@@ -2821,6 +2822,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const nudgePress = useRef(0);
   const beforeTextInput = useRef<TextSelection | null>(null);
   const editorChanged = useRef(false);
+  /** Saisie composée en cours dans un texte sans mise en forme : elle ne fait qu’une étape. */
+  const plainComposition = useRef(false);
   const draftSteps = useRef<ReturnType<typeof createDraftHistory>>(undefined);
   const richInputSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
@@ -2913,6 +2916,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const nextField = useRef<HTMLTextAreaElement>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
+  /** Objet en cours de saisie, vu présent et modifiable. */
+  const editedPresent = useRef<string>(undefined);
   const interruptedSaves = useRef(new Set<object>());
   const shapeRichTextSave = useRef<AbortController | null>(null);
   const stickyToOpen = useRef<{ id: string; from: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
@@ -4974,6 +4979,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       keepDraft(activeEdit);
       stopEditing(false);
     }
+    // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
+    if (!editing.current) editedPresent.current = undefined;
+    else if (!editing.current.connectorLabel) {
+      const { object: { id } } = editing.current;
+      const present = objectsById.current.get(id);
+      if (present && !present.locked) editedPresent.current = id;
+      else if ((editedPresent.current === id || previous.some(object => object.id === id && !object.locked)) && props.canEdit && !props.placePrivateNote && !stickyContinuation.current) {
+        editedPresent.current = undefined;
+        closeUnsaved(editing.current, present ? 'unable' : 'object');
+      }
+    }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -5781,7 +5797,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   useLayoutEffect(() => {
     const textarea = editor.current;
-    if (!textarea || !editing.current?.rich) return;
+    if (!textarea || !editing.current) return;
     const rememberSelection = (event: InputEvent) => {
       // « Annuler » du menu du navigateur ou du téléphone.
       if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
@@ -7734,6 +7750,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Une composition ne fait qu’une étape, une fois finie.
     if (next?.rich && !next.rich.composing && !richComposition.current) (draftSteps.current ??= createDraftHistory())
       .follow(next.rich.session, { value: next.value, format: next.rich.format, selection: next.rich.selection });
+    else if (next && !next.rich && !plainComposition.current) (draftSteps.current ??= createDraftHistory())
+      .follow(next.object.id, { value: next.value, format: null, selection: editor.current && editor.current.value === next.value ? textSelection(editor.current) : undefined });
+    else if (!next) draftSteps.current?.follow(null, { value: '', format: null });
     setEdit(next);
     if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format, savedFormat: next.rich.session.expectedFormat }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
@@ -7796,6 +7815,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         : t('Ce changement ne peut pas conserver la structure de la liste.'));
       return false;
     }
+    if ('full' in result) current.current.onInteractionError?.(t('La liste est pleine\u00a0: la ligne suivante est hors de la liste.'));
     return applyRichInputChange(result);
   }
 
@@ -7844,15 +7864,31 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** « Annuler » et « Rétablir » d’un champ mis en forme, texte et mise en forme ensemble. Faux s’il ne reste aucune étape. */
   function stepDraft(direction: 'undo' | 'redo') {
     const active = editing.current;
-    if (!active?.rich || active.rich.saving || richComposition.current) return false;
+    if (!active || active.rich?.saving || richComposition.current || plainComposition.current) return false;
     const state = draftSteps.current?.[direction]();
     if (!state) return false;
+    if (!active.rich) {
+      richInputSelection.current = state.selection;
+      updateEdit({ ...active, value: state.value });
+      requestDraw();
+      return true;
+    }
     caretColumn.current = undefined;
     return applyRichInputChange({ value: state.value, format: state.format, selection: state.selection });
   }
 
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
     const active = editing.current;
+    const written = !richComposition.current && !event.currentTarget.readOnly && clipboardWriting(event.clipboardData);
+    if (written) {
+      event.preventDefault();
+      const safe = withoutSecretLinks(written, window.location.origin);
+      const cut = cutFromPaste(event.currentTarget, safe, objectTextLimit);
+      document.execCommand('insertText', false, safe);
+      if (safe !== written) current.current.onInteractionError?.(maskedInvitationNotice);
+      else if (cut) current.current.onInteractionError?.(cutPasteNotice(cut, objectTextLimit));
+      return;
+    }
     if (!active?.rich) return;
     const { richTextLists, richTextLinks, richTextHighlights, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
     const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
@@ -8123,6 +8159,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else props.ownWrites?.returnText(value, 'context');
   }
 
+  /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
+  function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
+    if (rich?.saving) interruptedSaves.current.add(rich.session);
+    clearRichComposition();
+    stopEditing(false);
+    if (rich?.saving || value === (object.text ?? '')) return;
+    const { onDraftKept, ownWrites } = props;
+    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
+    surface.current?.focus({ preventScroll: true });
+    ownWrites.returnClosed(value, reason);
+  }
+
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
   const leaveField = useRef(() => {});
   leaveField.current = () => {
@@ -8137,6 +8186,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const active = editing.current;
     if (!active) return;
     if (stickyContinuation.current) {
+      // La suite est déjà tapée : l’objet suivant se crée pour la recevoir.
+      if (save && typing.holds()) return;
       stickyContinuation.current.abort();
       if (save) return;
       stickyContinuation.current = null;
@@ -11764,6 +11815,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           onCompositionStart={event => {
             const draft = editing.current;
             editorChanged.current = true;
+            plainComposition.current = Boolean(draft && !draft.rich);
             if (!draft?.rich) return;
             clearRichComposition();
             richComposition.current = { draft, before: textSelection(event.currentTarget), saveOnEnd: false };
@@ -11771,6 +11823,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             updateRichEdit({ composing: true });
           }}
           onCompositionEnd={event => {
+            if (plainComposition.current) {
+              plainComposition.current = false;
+              if (editing.current) updateEdit({ ...editing.current });
+              return;
+            }
             const composition = richComposition.current;
             if (!composition) return;
             const textarea = event.currentTarget;
@@ -11807,7 +11864,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 const lineBreak = input.inputType === 'insertLineBreak' || input.inputType === 'insertParagraph';
                 if ((space || lineBreak) && value === active.value.slice(0, before.start) + (space ? ' ' : '\n') + active.value.slice(before.end)) {
                   const list = changeBoardRichTextListWithKey(active.value, active.rich.format, before, space ? ' ' : 'Enter');
-                  if (list) { applyListChange(list); return; }
+                  if (list) {
+                    // Le gras choisi avant « - » est parti avec le tiret : il revient à la frappe.
+                    const mark = space ? active.rich.format?.label.runs?.find(run => run.start < before.start && run.end >= before.start) : undefined;
+                    if (applyListChange(list) && mark) {
+                      const { start: _start, end: _end, link: _link, ...typing } = mark;
+                      updateRichEdit({ typing });
+                    }
+                    return;
+                  }
                 }
               }
               const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
@@ -11847,7 +11912,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               updateRichEdit({ typing: undefined });
               return;
             }
-            if (stepping && active?.rich && stepDraft(stepping)) {
+            if (stepping && active && stepDraft(stepping)) {
               event.preventDefault();
               return;
             }
@@ -11859,7 +11924,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 selection: value === active.value ? textSelection(event.currentTarget) : { start: value.length, end: value.length } });
               return;
             }
-            if (stepping && active?.rich && !undoing) {
+            if (stepping && active && !undoing) {
               // L’historique du navigateur ne connaît pas ce que la page a écrit ici : il rendrait un texte abîmé.
               event.preventDefault();
               return;
@@ -11893,7 +11958,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               }
             }
             if (current.current.richTextLists && active?.rich && !event.currentTarget.readOnly
-                && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ')) {
+                && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ' || key === 'Backspace')) {
               const selection = textSelection(event.currentTarget);
               const result = changeBoardRichTextListWithKey(active.value, active.rich.format, selection, key, shiftKey);
               if (applyListChange(result)) { event.preventDefault(); return; }

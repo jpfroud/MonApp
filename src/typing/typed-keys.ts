@@ -11,6 +11,9 @@ export const awaitingField = 'next';
 export const writtenLine = '\u2028';
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
+/** Fin de frappe gardée quand la personne a refermé le texte, puis quitté l’objet. */
+export const leftBoard = '\x1b\x1b';
+
 /** Texte dicté, composé ou collé : aucun de ses signes ne doit passer pour une touche à rejouer. */
 export function receivedText(text: string) {
   return text.replace(/\r\n?|[\n\v]/gu, writtenLine).replace(/\t/gu, ' ').replace(/\x1b/gu, '');
@@ -67,14 +70,20 @@ export function isTypedKey(event: PressedKey, mac = onMac()) {
  */
 export function typedAhead(text: string | undefined, event: PressedKey & { repeat: boolean }, requested = false, mac?: boolean) {
   const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  if (text?.endsWith(leftBoard) && isTypedKey(event, mac)) return text;
   const written = requested && !text && viewKeys.has(key) && !altKey && !ctrlKey && !metaKey;
   if (written || isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
   if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || startsComposition(event)) return;
   if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
+  // Deux Échap ont tout refermé : les touches d’après étaient des raccourcis, elles ne s’écrivent nulle part.
+  if (text.endsWith(leftBoard)) return text;
+  // Ctrl+Entrée finit le texte, comme Échap.
+  if ((ctrlKey || metaKey) && !altKey && key === 'Enter') return /[\t\x1b]$/u.test(text) ? text : text + '\x1b';
   if (altKey || ctrlKey || metaKey) return;
   // Maj+Tab ne referme pas le texte : dans une liste, il remonte d’un niveau, autant de fois que pressé.
   if (key === 'Tab' && shiftKey) return text.endsWith('\x1b') ? text : `${text}\v`;
   const closed = /[\t\x1b]$/u.test(text);
+  if (key === 'Escape' && text.endsWith('\x1b') && !event.repeat) return `${text}\x1b`;
   if (key === 'Escape' || key === 'Tab') return closed ? text : text + (key === 'Tab' ? '\t' : '\x1b');
   if (key === 'Backspace') return closed ? text : Array.from(graphemes.segment(text), ({ segment }) => segment).slice(0, -1).join('');
   if (key === 'Enter') return `${text}\n`;

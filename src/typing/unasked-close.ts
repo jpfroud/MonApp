@@ -81,6 +81,8 @@ export function watchUnaskedClose() {
       return;
     }
     if (tail) {
+      // Tab passait au post-it suivant : ce qui vient après en est la suite, sur une autre ligne.
+      if (key === 'Tab' && !event.shiftKey && !command && (tail.text || typedWithin(pause))) { extendTail(tail, `${tail.text}\n`); swallow(event); return; }
       if (leaves) { endTail(); forget(); quit(); return; }
       // Coller : l’événement qui suit donne le contenu.
       if (command && key.toLowerCase() === 'v') return;

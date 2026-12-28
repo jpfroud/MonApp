@@ -64,6 +64,8 @@ export type OwnWrites = {
   apply: (gesture: CanvasGesture) => void;
   /** Rend à la personne un texte qui n’a pas pu être enregistré après une attente. */
   returnText: (text: string, reason: DropReason) => void;
+  /** Le champ s’est fermé sans son auteur : ce qu’il tape encore rejoint le texte rendu. */
+  returnClosed: (text: string, reason: DropReason) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */

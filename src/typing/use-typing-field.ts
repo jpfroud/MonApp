@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { aimsAtBoard } from '../keyboard/board-keys';
-import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, plainAhead, receivedText, restingField, startsComposition, typedAhead, writtenLine } from './typed-keys';
+import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, leftBoard, plainAhead, receivedText, restingField, startsComposition, typedAhead, writtenLine } from './typed-keys';
 
 /** Au-delà, une lettre encore enfoncée est un geste. macOS ne répète pas une lettre tenue dans un champ de texte. */
 const holdDelay = 500;
@@ -45,11 +45,13 @@ type TypingControl = {
   rest: () => void;
   write: (event: KeyboardEvent) => boolean;
   release: () => void;
+  /** De la frappe attend l’objet suivant, en cours de création : ne pas y renoncer. */
+  holds: () => boolean;
   afterSave: (open: () => boolean, wanted?: string) => void;
   expect: (id: string) => void;
   giveUp: (id: string) => void;
 };
-const idle: TypingControl = { composing: () => false, follows: () => false, await: () => undefined, rest: () => undefined, write: () => false, release: () => undefined, afterSave: () => undefined, expect: () => undefined, giveUp: () => undefined };
+const idle: TypingControl = { composing: () => false, follows: () => false, await: () => undefined, rest: () => undefined, write: () => false, release: () => undefined, holds: () => false, afterSave: () => undefined, expect: () => undefined, giveUp: () => undefined };
 
 const pastes = ({ key, altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) => !altKey
   && ((ctrlKey || metaKey) && key.toLowerCase() === 'v' || shiftKey && key === 'Insert');
@@ -231,6 +233,11 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if ((code === 'Enter' || code === 'Space') && !replayed.defaultPrevented) document.execCommand('insertText', false, text[end]);
       const later = text.slice(end + 1);
       if (!later) return;
+      if (code === 'Escape' && later === '\x1b') {
+        focusCanvas();
+        relay(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }));
+        return;
+      }
       const still = edited();
       // Même texte, encore ouvert : une ligne de plus, ou un Tab qui n’a changé qu’un niveau de liste.
       if (code !== 'Escape' && still?.id === id && !still.saving) {
@@ -273,6 +280,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       ahead = undefined;
       if (edited) leaveNext();
       if (to && !text) return;
+      // Le clic qui a fini cette frappe a pris le curseur au champ : elle s’y écrit d’abord.
+      if (edited && text.endsWith(leftBoard)) latest.current.field.current?.focus({ preventScroll: true });
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
       // Un croquis dit lui-même pourquoi il ne prend pas la frappe.
       else if ((text || openNext && !to && !kept.wanted) && !(to && latest.current.target() === to && latest.current.closed())) latest.current.refuse(text && plainAhead(text));
@@ -354,7 +363,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       awaitNext();
     };
     const rest = () => { if (!timer) timer = window.setTimeout(arm, 0); };
-    control.current = { rest, write, afterSave, expect, giveUp, composing: () => Boolean(composed),
+    control.current = { rest, write, afterSave, expect, giveUp, composing: () => Boolean(composed), holds: () => Boolean(ahead?.text && !ahead.open),
       follows: () => followsField && inNext(document.activeElement),
       await: () => { if (latest.current.edited()?.saving) queueMicrotask(awaitFromField); },
       release: () => { if (expected || ahead || latest.current.nextField.current) queueMicrotask(release); } };
@@ -362,7 +371,10 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     window.addEventListener('pointerdown', event => {
       mouse = event.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches;
       pressed = true;
-      if (!ahead?.open) lose();
+      // Un clic ailleurs finit le texte qui attend l’objet suivant : il s’y écrira, puis rien ne restera choisi.
+      if (ahead?.text && !ahead.open && latest.current.edited()?.saving && event.target === latest.current.canvas.current) {
+        ahead.text = ahead.text.replace(/[\t\x1b]+$/u, '') + leftBoard;
+      } else if (!ahead?.open) lose();
       giveUp();
       if (event.target === latest.current.canvas.current) becomeGesture();
       forget();
@@ -520,6 +532,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     /** Reprend un geste quand la saisie en cours sera enregistrée, ou dit qu’elle reste ouverte. */
     afterSave: (open: () => boolean, wanted?: string) => control.current.afterSave(open, wanted),
     /** Cet objet s’ouvrira à la réponse du serveur : la frappe l’attend. */
+    holds: () => control.current.holds(),
     expect: (id: string) => control.current.expect(id),
     /** Il ne s’ouvrira pas : la frappe gardée revient à la personne. */
     giveUp: (id: string) => control.current.giveUp(id),

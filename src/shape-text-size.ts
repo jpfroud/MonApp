@@ -3,7 +3,8 @@ import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
 import { keepSigns, signShrink } from './french-signs.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
-import { graphemes, visibleLines } from './plain-text-lines.ts';
+import { graphemes, wholeLines } from './plain-text-lines.ts';
+import { isCommonWord, lineTokens, paintedText } from './word-breaks.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 
 /** Taille du texte d’une forme tant que personne n’en a choisi une et qu’il y tient. */
@@ -11,6 +12,8 @@ export const shapeTextSize = 17;
 export const smallestShapeTextSize = 5;
 /** Au-dessus de cette taille, réduire le texte vaut mieux que couper un mot. */
 const smallestWholeWordSize = 10;
+/** Même règle pour un mot courant, qui se lit encore un peu plus petit. */
+export const smallestCommonWordSize = 7;
 const leading = 1.35;
 
 /** Sans taille choisie, le texte d’une forme rétrécit pour se voir en entier. Un nœud de carte mentale grandit, lui. */
@@ -41,6 +44,7 @@ function joined(parts: Word[], width: number): Word | undefined {
 function wrap(paragraphs: Word[][], width: number, limit: number) {
   let lines = 0;
   let breaksWord = false;
+  let breaksCommon = false;
   let strandsSign = false;
   for (const words of paragraphs) {
     let used = 0;
@@ -57,28 +61,30 @@ function wrap(paragraphs: Word[][], width: number, limit: number) {
       if (space) continue;
       if (word.width <= width) { used = word.width; continue; }
       breaksWord = true;
+      breaksCommon ||= isCommonWord(word.text);
       word.letters ??= Array.from(graphemes.segment(word.text), ({ segment }) => measureText(segment));
       for (const letter of word.letters) {
         if (used > 0 && used + letter > width) { lines += 1; used = 0; }
         used += letter;
       }
     }
-    if (lines > limit) return { complete: false, breaksWord, strandsSign };
+    if (lines > limit) return { complete: false, breaksWord, breaksCommon, strandsSign };
   }
-  return { complete: true, breaksWord, strandsSign };
+  return { complete: true, breaksWord, breaksCommon, strandsSign };
 }
 
 function fit(object: BoardObject, text: string, width: number, height: number) {
   context = textMeasure();
   if (context) context.font = `${object.fontStyle ?? 'normal'} ${object.fontWeight === 'bold' ? 700 : 550} ${shapeTextSize}px Inter, Segoe UI, sans-serif`;
-  const paragraphs = text.split('\n').map(line => (line.match(/[ \t]+|[^ \t]+/gu) ?? [])
-    .map(word => ({ text: word, width: measureText(word.replaceAll('\t', '    ')) })));
+  const paragraphs = text.split('\n').map(line => lineTokens(line)
+    .map(word => ({ text: word, width: measureText(paintedText(word)) })));
   let broken: number | undefined;
+  let brokenLong: number | undefined;
   let stranded: number | undefined;
   for (let size = shapeTextSize; size >= smallestShapeTextSize; size -= 1) {
     // Un demi pour cent de marge : une largeur déduite n’est pas tout à fait celle qui sera peinte.
     const room = width * (size === shapeTextSize ? 1 : 0.995) * shapeTextSize / size;
-    const { complete, breaksWord, strandsSign } = wrap(paragraphs, room, visibleLines(height, size * leading));
+    const { complete, breaksWord, breaksCommon, strandsSign } = wrap(paragraphs, room, wholeLines(height, size * leading));
     if (complete && !breaksWord) {
       if (!strandsSign) return size;
       stranded ??= size;
@@ -89,7 +95,9 @@ function fit(object: BoardObject, text: string, width: number, height: number) {
       continue;
     }
     if (complete) broken ??= size;
-    if (broken !== undefined && size <= smallestWholeWordSize) return broken;
+    if (complete && !breaksCommon) brokenLong ??= size;
+    if (brokenLong !== undefined && size <= smallestWholeWordSize) return brokenLong;
+    if (broken !== undefined && size <= smallestCommonWordSize) return broken;
   }
   return stranded ?? broken ?? smallestShapeTextSize;
 }
