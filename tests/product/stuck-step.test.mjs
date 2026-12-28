@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
 import { painted, returnRanks } from '../../src/paint-order.ts';
-import { fitsAreaBatch, freeSteps, locksOf, outsideLockedAreas, singled, stepLost } from '../../src/stuck-step.ts';
+import { fitsAreaBatch, freeSteps, locksOf, outsideLockedAreas, stepLost } from '../../src/stuck-step.ts';
 
 const box = (id, x = 0, fields = {}) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, ...fields });
 
@@ -42,19 +42,21 @@ test('le verrou de l’objet passe avant celui de sa zone, et un objet sorti de 
   assert.deepEqual(freeSteps([other, step], new Map([[1, { locks: ['parti'], revision: 0 }]]), 0, read).map(({ order }) => order), [2, 1]);
 });
 
-test('un lot de zone ne prend que des places gardées ; réduit à un objet, il part seul', () => {
+test('un lot de zone ne prend que des places gardées ', () => {
   const guard = { x: 0, y: 0, parentId: null };
   const move = (objectId, patch = { x: 1 }, expectedFrameLayout = guard) => ({ kind: 'update', objectId, patch, ...(expectedFrameLayout && { expectedFrameLayout }) });
   assert.equal(fitsAreaBatch([move('a'), move('b')]), true);
   for (const other of [move('b', { rotation: 4 }), move('b', { x: 1 }, null), move('b', { x: 1 }, { ...guard, drop: {} }), { kind: 'delete', objectId: 'b' }]) assert.equal(fitsAreaBatch([move('a'), other]), false);
   assert.equal(fitsAreaBatch([move('a')]), false);
-  assert.deepEqual(singled([move('a', { x: 1 }, { ...guard, drop: {} })]), [move('a')]);
 });
 
 test('une suite automatique attend avec son geste', () => {
   const step = (order, id, follows) => ({ order, ...(follows && { follows }), undo: [{ kind: 'update', objectId: id, patch: { x: 0 } }], redo: [] });
   const history = [step(1, 'x'), { ...step(2, 'g'), undo: [...step(2, 'g').undo, ...step(2, 'a').undo] }, step(3, 'a', 2), step(4, 'g')];
   assert.deepEqual(freeSteps(history, new Map([[4, { locks: ['g'], revision: 0 }]]), 0, id => ({ id, locked: id === 'g' })).map(({ order }) => order), [1]);
+  // Et le geste attend sa suite, même s’ils ne touchent pas au même objet.
+  const apart = [step(1, 'x'), step(2, 'a'), step(3, 'g', 2)];
+  assert.deepEqual(freeSteps(apart, new Map([[3, { locks: ['g'], revision: 0 }]]), 0, id => ({ id, locked: id === 'g' })).map(({ order }) => order), [1]);
 });
 
 test('beaucoup d’objets au même rang se calculent vite, et l’objet rendu ne les cache pas', () => {
@@ -69,6 +71,9 @@ test('une zone verrouillée ne reprend pas un objet ; une grille garde sa règle
   const scene = area => id => ({ zone: { id: 'zone', type: 'frame', locked: true, ...area }, a: box('a') })[id];
   const body = { kind: 'update', objectId: 'a', patch: { x: 5, frameParentId: 'zone' }, expectedFrameLayout: { x: 0 } };
   assert.deepEqual(outsideLockedAreas([body], [], scene()).bodies, [{ kind: 'update', objectId: 'a', patch: { x: 5 } }]);
+  // Le serveur refuse un rattachement sans la place de départ.
+  const elsewhere = id => id === 'a' ? box('a', 0, { frameParentId: 'autre' }) : scene()(id);
+  assert.deepEqual(outsideLockedAreas([{ ...body, expectedFrameLayout: { x: 0, y: 0, parentId: 'autre', drop: {} } }], [], elsewhere).bodies[0].expectedFrameLayout, { x: 0, y: 0, parentId: 'autre' });
   const guard = (x, parentId) => ({ x, y: 0, parentId, drop: { w: 1 } });
   const step = outsideLockedAreas([{ ...body, expectedFrameLayout: guard(90, null) }, { kind: 'update', objectId: 'b', patch: { x: 6 }, expectedFrameLayout: guard(91, null) }],
     [{ kind: 'update', objectId: 'a', patch: { x: 90, frameParentId: null }, expectedFrameLayout: guard(5, 'zone') }, { kind: 'update', objectId: 'b', patch: { x: 91 }, expectedFrameLayout: guard(6, null) }], scene());
