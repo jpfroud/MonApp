@@ -17,3 +17,11 @@ test('sans plan, l’ordre des zones ne change pas', () => {
   assert.deepEqual(planPages([a, b, note], [b, a]).map(({ id }) => id), ['b', 'a']);
   assert.deepEqual(inPlanOrder([a, b, c], [{ id: 'c' }]).map(({ id }) => id), ['c', 'a', 'b']);
 });
+
+test('une zone écartée de la présentation ne revient pas par le plan, et un plan trop long laisse la place aux zones', () => {
+  assert.deepEqual(planPages([a, b, c], [a, c], [{ id: 'b' }, { id: 'c' }]).map(({ id }) => id), ['c', 'a']);
+  const notes = Array.from({ length: 30 }, (_, index) => ({ ...note, id: `n${index}` }));
+  const steps = [...notes, b, a].map(({ id }) => ({ id }));
+  assert.equal(planPages([a, b, c, ...notes], [a, b, c], steps, { limit: 40 }).length, 33);
+  assert.deepEqual(planPages([a, b, c, ...notes], [a, b, c], steps, { limit: 30 }).map(({ id }) => id), ['b', 'a', 'c']);
+});

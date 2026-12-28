@@ -11,9 +11,11 @@ const breathing = 24;
 
 /**
  * Les pages d’un export « dans l’ordre du plan » : chaque étape, un post-it ou un texte compris, puis les zones qui n’y sont pas, pour ne rien
- * laisser de côté. Sans plan, les zones seules, dans l’ordre donné.
+ * laisser de côté. Sans plan, les zones seules, dans l’ordre donné. Une zone principale absente de `frames` a été écartée de la présentation :
+ * elle ne revient pas par le plan. Un plan plus long que le fichier permis laisse la place aux zones ; l’export dit ce qui manque.
  */
-export function planPages(objects: readonly BoardObject[], frames: readonly BoardObject[], steps: readonly PlanStep[] = []): PlanPage[] {
+export function planPages(objects: readonly BoardObject[], frames: readonly BoardObject[], steps: readonly PlanStep[] = [],
+  { limit = Infinity, label = (object: BoardObject) => object.text?.trim().split(/\r?\n/u)[0].slice(0, 100) ?? '' } = {}): PlanPage[] {
   const byId = new Map(objects.map(object => [object.id, object]));
   const waiting = new Map(frames.map(frame => [frame.id, frame]));
   const placed = new Set<string>();
@@ -24,11 +26,16 @@ export function planPages(objects: readonly BoardObject[], frames: readonly Boar
     const box = object.type === 'frame' ? frameBox(object) : stepBox(object, byId);
     if (!(box.w > 0 && box.h > 0)) return [];
     const margin = object.type === 'frame' ? 0 : breathing;
-    return [{ id: object.id, title: title?.trim() || object.text?.trim().split(/\r?\n/u)[0].slice(0, 100) || '',
+    return [{ id: object.id, title: title?.trim() || (object.type === 'frame' ? object.text?.trim() : label(object)) || '',
       x: box.x - margin, y: box.y - margin, w: box.w + 2 * margin, h: box.h + 2 * margin }];
   };
-  const planned = steps.flatMap(({ id, title }) => { const object = byId.get(id); return object ? page(object, title) : []; });
-  return [...planned, ...[...waiting.values()].flatMap(frame => page(frame))];
+  const kept = new Set(frames.map(({ id }) => id));
+  const planned = steps.flatMap(({ id, title }) => {
+    const object = byId.get(id);
+    return !object || object.type === 'frame' && object.frameParentId == null && !kept.has(id) ? [] : page(object, title);
+  });
+  const pages = [...planned, ...[...waiting.values()].flatMap(frame => page(frame))];
+  return pages.length > limit ? pages.filter(({ id }) => kept.has(id)) : pages;
 }
 
 /** Rang de chaque zone dans le plan ; celles qui n’y sont pas suivent, dans leur ordre. */

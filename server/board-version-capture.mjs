@@ -89,7 +89,7 @@ export function createVersionTextFormatsReader(db) {
   const cells = prepareActiveTableTextFormatRows(db);
   const marked = prepareActiveHighlights(db);
   const readExtras = createVersionExtrasReader(db);
-  return (boardId, byteBudget) => {
+  return (boardId, byteBudget, options) => {
     const richText = captureVersionFormats(labels.iterate(boardId), byteBudget, maximumVersionRichTextBytes);
     const labelBytes = Buffer.byteLength(richText ?? '');
     const tableTextFormats = captureVersionFormats(cells.iterate(boardId), byteBudget - labelBytes, maximumVersionRichTextBytes - labelBytes);
@@ -102,7 +102,7 @@ export function createVersionTextFormatsReader(db) {
     const extras = readExtras(boardId, bytes => {
       if (markedBytes + bytes > maximumVersionRichTextBytes) throw captureTooLarge();
       if (markedBytes + bytes > byteBudget) throw versionQuotaExceeded();
-    });
+    }, options);
     return { richText, tableTextFormats, highlights, extras, formatBytes: markedBytes + Buffer.byteLength(extras ?? '') };
   };
 }
@@ -147,12 +147,12 @@ function createVersionSceneReader(db) {
   const objects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id');
   const activeTableFields = prepareActiveTableFields(db);
   const readFormats = createVersionTextFormatsReader(db);
-  return (boardId, byteBudget) => {
+  return (boardId, byteBudget, options) => {
     const content = captureVersionObjects(objects.iterate(boardId), byteBudget);
     const tableFields = captureVersionTableFields(activeTableFields(boardId));
     const tableFieldBytes = Buffer.byteLength(tableFields ?? '');
     if (content.bytes + tableFieldBytes > byteBudget) throw versionQuotaExceeded();
-    const { formatBytes, ...formats } = readFormats(boardId, byteBudget - content.bytes - tableFieldBytes);
+    const { formatBytes, ...formats } = readFormats(boardId, byteBudget - content.bytes - tableFieldBytes, options);
     return { content, tableFields, formats, sidecarBytes: tableFieldBytes + formatBytes };
   };
 }
@@ -195,7 +195,7 @@ export function createAutomaticBoardVersionReader(db) {
     const board = basis.get(boardId);
     if (!sameAutomaticVersionClaim(board, expected)) throw captureChanged();
     try {
-      const { content, tableFields, formats } = readScene(boardId, byteBudget);
+      const { content, tableFields, formats } = readScene(boardId, byteBudget, { withMilestones: true });
       return { revision: board.revision, thumbnailColor: board.thumbnailColor, ...content, tableFields, ...formats };
     } catch (error) {
       if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) {

@@ -16592,7 +16592,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!subject.selection) reportExport();
         return;
       }
-      const pages = planPages(objects, orderedPresentationFrames(objects, sequence), steps);
+      const pages = planPages(objects, orderedPresentationFrames(objects, sequence), steps, { limit: module.pageLimit, label: sourceLabel });
       const pdf = await module.renderPlanPdf(objects, renderPage, pages, work.progress);
       work.signal.throwIfAborted();
       output.download(pdf, 'pdf');
@@ -16715,7 +16715,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         byFrame ? readPlanSteps(controller.signal) : [],
       ]);
       const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
-      const frames = byFrame ? planPages(exportObjects, orderedPresentationFrames(exportObjects, sequence), steps) : [];
+      const frames = byFrame ? planPages(exportObjects, orderedPresentationFrames(exportObjects, sequence), steps, { limit: maxSlides, label: sourceLabel }) : [];
       if (byFrame && !frames.length) throw new Error(t('Aucune zone n’est incluse dans cette présentation.'));
       if (frames.length > maxSlides) throw new Error(t('Réduisez la présentation à {maxSlides} zones pour l’export PowerPoint.', { maxSlides }));
       const areas = byFrame ? frames : [undefined];

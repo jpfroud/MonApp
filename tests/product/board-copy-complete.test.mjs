@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { openDatabase } from '../../server/database.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-async function fixture(t, objects = [{ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 150, h: 150, text: 'Seul' }]) {
+async function fixture(t, options = {}) {
+  const objects = [{ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 150, h: 150, text: 'Seul' }];
   const database = await temporaryDatabase();
-  const app = await startServer(database.path, { staticDir: null, secureCookies: false, authRateLimit: false });
+  const app = await startServer(database.path, { staticDir: null, secureCookies: false, authRateLimit: false, ...options });
   t.after(async () => { await app.close(); await database.close(); });
   const owner = await account(app.url, 'Anne Copie');
   const call = async (path, method, body, headers) => {
@@ -61,4 +62,22 @@ test('une version garde le fond du tableau sans zone, et le rend', async t => {
   assert.equal((await call(`${path}/versions/${version.id}`, 'GET', undefined, { 'X-Canevif-Version-Text-Backgrounds': '1' })).background, 'night');
   const { board } = await call(`${path}/versions/${version.id}`, 'POST', { name: 'Reprise' });
   assert.equal(board.background, 'night');
+});
+
+test('une version automatique garde le fond et les jalons, et sa copie les reprend', async t => {
+  let time = Date.UTC(2032, 2, 18, 10, 5), tick;
+  const { call, draftScope, path } = await fixture(t, { versionOptions: { now: () => time, schedule(run) { tick = run; return () => {}; } } });
+  await call(`${path}/appearance`, 'PATCH', { background: 'night', draftScope });
+  const milestones = [{ id: randomUUID(), title: 'Livraison', date: '2032-04-01', color: 'violet' }];
+  const live = async id => (await call(`/api/boards/${id}/timeline-milestones`)).milestones;
+  await call(`${path}/timeline-milestones`, 'PUT', { expectedVersion: 0, draftScope, milestones });
+  const kept = await live(path.split('/').at(-1));
+  time += 60 * 60 * 1000;
+  await tick();
+  const [version] = (await call(`${path}/versions`)).versions;
+  assert.equal(version?.kind, 'automatic');
+  const { board } = await call(`${path}/versions/${version.id}`, 'POST', { name: 'Reprise' });
+  assert.equal(board.background, 'night');
+  assert.deepEqual(await live(board.id), kept);
+  assert.equal(kept.length, 1);
 });

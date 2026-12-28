@@ -23,7 +23,10 @@ const paste = (page, text, html = '') => canvasOf(page).evaluate((element, [plai
   const clipboardData = new DataTransfer();
   if (plain) clipboardData.setData('text/plain', plain);
   if (rich) clipboardData.setData('text/html', rich);
-  element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+  // Firefox recopie le presse-papiers donné, sans son contenu.
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  element.dispatchEvent(event);
 }, [text, html]);
 async function exported(page, command) {
   const dialog = await openExport(page, command);

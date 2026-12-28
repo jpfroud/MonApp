@@ -16,7 +16,7 @@ type PageRenderer = (
 export type PdfProgress = (done: number, total: number) => void;
 type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
-const pageLimit = 30;
+export const pageLimit = 30;
 const imageBudgetMiB = 48;
 // La plus grande image que Mural exporte, 14 000 pixels de côté, partagée entre les pages du document.
 const documentPixels = 14_000 ** 2;

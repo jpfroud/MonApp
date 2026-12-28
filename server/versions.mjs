@@ -390,12 +390,13 @@ export function createVersions(db, {
         const stored = version.kind === 'automatic' ? null : findPresentation.get(version.id);
         const objects = JSON.parse(version.snapshot).map(object => detachVideoAttachment(stripCardAssignee(object)));
         const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
-        const { textBackgrounds: painted, background } = versionExtras.read(boardId, version.id, objects);
+        const { textBackgrounds: painted, background, milestones } = versionExtras.read(boardId, version.id, objects);
         const result = { version: versionSummary(version), objects,
           ...(textBackgrounds && painted.length && { textBackgrounds: painted }), ...(textBackgrounds && background && { background }),
           ...(stored && { presentation: JSON.parse(stored.presentation) }),
           ...(tableFields && { tableFields }),
-          ...(typeof version.timeline_milestones === 'string' && { timelineMilestones: JSON.parse(version.timeline_milestones) }),
+          ...(typeof version.timeline_milestones === 'string' ? { timelineMilestones: JSON.parse(version.timeline_milestones) }
+            : textBackgrounds && milestones && { timelineMilestones: milestones }),
           ...(textFormats && { textFormats: previewRichText(boardId, version, objects, shapeLabels, highlights), ...(shapeLabels && { shapeLabels }) }),
           ...(tableTextFormats && { tableTextFormats: versionTableTextFormats(version, objects, tableFields).flatMap(({ objectId, format }) => {
             const projected = projectTableRichCellFormat(format, { cellLists: true, cellLinks: tableTextLinks });
@@ -548,7 +549,7 @@ export function createVersions(db, {
         try {
           content = captureVersionObjects(iterateObjects(boardId), automaticBudget);
           tableFields = captureVersionTableFields(readTableFields(boardId));
-          formats = captureTextFormats(boardId, automaticBudget - content.bytes - Buffer.byteLength(tableFields ?? ''));
+          formats = captureTextFormats(boardId, automaticBudget - content.bytes - Buffer.byteLength(tableFields ?? ''), { withMilestones: true });
         } catch (error) {
           if (error instanceof RequestError && ['version_too_large', 'version_quota'].includes(error.code)) return [];
           throw error;

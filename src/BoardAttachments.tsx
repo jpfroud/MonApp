@@ -274,7 +274,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     acting.current = controller;
     if (read) readingFile.current = controller;
     const current = () => !life.aborted && !controller.signal.aborted;
-    const signal = AbortSignal.any([life, controller.signal, AbortSignal.timeout(25_000)]);
+    const signal = AbortSignal.any([life, controller.signal, AbortSignal.timeout(120_000)]);
     const headers: Record<string, string> = { 'X-Canevif-Account': accountId };
     if (!read && draftScope) headers['X-Canevif-Draft-Scope'] = draftScope;
     setPending(operation.kind);

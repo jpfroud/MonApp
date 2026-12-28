@@ -21,9 +21,10 @@ export function createVersionExtrasReader(db) {
       SELECT 1 FROM board_operations h WHERE h.board_id = t.board_id AND h.revision > t.applied_revision
       AND json_type(h.payload, '$.objectTypeConversion') = 'object' AND json_extract(h.payload, '$.objectId') = t.object_id
     ) ORDER BY t.object_id`);
-  return (boardId, check = () => {}) => {
+  // Une version nommée garde déjà ses jalons dans leur table.
+  return (boardId, check = () => {}, { withMilestones = false } = {}) => {
     const background = surface.get(boardId)?.background ?? defaultBoardBackground;
-    const milestones = JSON.parse(timeline.get(boardId)?.milestones ?? '[]');
+    const milestones = withMilestones ? JSON.parse(timeline.get(boardId)?.milestones ?? '[]') : [];
     const textBackgrounds = painted.all(boardId).map(({ object_id: objectId, color }) => ({ objectId, color }));
     const kept = { ...(background !== defaultBoardBackground && { background }), ...(milestones.length && { milestones }),
       ...(textBackgrounds.length && { textBackgrounds }) };
