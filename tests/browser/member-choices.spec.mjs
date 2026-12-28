@@ -3,6 +3,14 @@ import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 import { openRoom, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block' });
+const shots = async (page, name) => {
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+};
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
 test('an editor invites from the board until its owner reserves invitations', async ({ page, browser, baseURL }) => {
@@ -21,6 +29,7 @@ test('an editor invites from the board until its owner reserves invitations', as
     const dialog = editor.getByRole('dialog', { name: /^Partager « /u });
     await expect(dialog.getByText('Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.', { exact: true })).toBeVisible();
     await expect(button(dialog, 'Réglages avancés')).toHaveCount(0);
+    await shots(editor, 'partager-editeur');
     await dialog.getByRole('textbox', { name: 'Adresse e-mail', exact: true }).fill(guestEmail);
     await dialog.getByRole('textbox', { name: 'Adresse e-mail', exact: true }).press('Enter');
     await expect(dialog.getByText('3 personnes ont accès', { exact: false })).toBeVisible();
@@ -55,6 +64,8 @@ test('a member creates a room and edits in it, and the space can reserve this', 
     await button(member.getByRole('main'), 'Nouveau salon').click();
     const creation = member.getByRole('dialog', { name: 'Nouveau salon', exact: true });
     await expect(creation.getByLabel('Nom de l’espace de travail')).toHaveCount(0);
+    await expect(creation.getByText(/Vous en serez éditeur/u)).toBeVisible();
+    await shots(member, 'nouveau-salon');
     await creation.getByLabel('Nom du salon').fill('Équipe de Camille');
     await creation.getByLabel('Nom du salon').press('Enter');
     await expect(creation).toHaveCount(0);
@@ -65,6 +76,8 @@ test('a member creates a room and edits in it, and the space can reserve this', 
 
     await page.goto(`/#administration=${organization.id}&rubrique=partage`);
     const rules = page.getByRole('group', { name: 'Ce que les membres peuvent faire', exact: true });
+    await rules.scrollIntoViewIfNeeded();
+    await shots(page, 'droits-des-membres');
     await rules.getByRole('checkbox', { name: /^Créer des salons/u }).uncheck();
     await page.locator('form').filter({ has: rules }).getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Réglage enregistré.', { exact: true })).toBeVisible();

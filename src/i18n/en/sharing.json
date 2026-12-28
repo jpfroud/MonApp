@@ -419,5 +419,8 @@
   "à {email}": "to {email}",
   "« {role} », {until}": "“{role}”, {until}",
   "Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.": "You can give no more access than your own. After that, only the owner can change someone’s access.",
-  "par {name}": "by {name}"
+  "par {name}": "by {name}",
+  "{room}, dans {organization}": "{room}, in {organization}",
+  "Seules les personnes à qui vous avez donné vous-même un droit sur ce tableau, et qui sont membres du nouvel espace, le gardent. L’ancien espace n’y a plus accès et ne l’administre plus. Le lien visiteur, les intégrations, les jetons et les accès par groupe s’arrêtent.": "Only people you gave access to this board yourself, and who are members of the new workspace, keep it. The old workspace loses access and no longer administers it. The visitor link, embeds, tokens and group access stop working.",
+  "La classification de ce tableau interdit la copie : seuls les salons de son espace sont proposés.": "This board’s classification prevents copying, so only rooms in its workspace are offered."
 }

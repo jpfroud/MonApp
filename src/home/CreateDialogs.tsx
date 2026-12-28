@@ -23,7 +23,7 @@ type CreateBoardProps = {
 export function RoomOptions({ rooms }: { rooms: readonly { id: string; name: string; organizationName?: string }[] }) {
   const names = [...new Set(rooms.map(room => room.organizationName))];
   const list = (name?: string) => rooms.filter(room => room.organizationName === name).map(room => <option key={room.id} value={room.id}>{room.name}</option>);
-  return names.length > 1 ? names.map(name => <optgroup key={name} label={name}>{list(name)}</optgroup>) : <>{list(names[0])}</>;
+  return names.length > 1 ? names.map(name => <optgroup key={name ?? ''} label={name ?? t('Cet espace')}>{list(name)}</optgroup>) : <>{list(names[0])}</>;
 }
 
 /** Chaque espace, d’abord sans salon, puis ses salons ; un salon d’un espace où l’on est invité garde le sien. */
@@ -187,7 +187,7 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
         {owned.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         : <label>{t('Nom de l’espace de travail')}<input ref={space} required maxLength={120} defaultValue={proposedSpaceName(userName)} readOnly={busy || Boolean(opened.current)}
           autoComplete="off"/></label>}
-      <p className="field-hint">{t('Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous pourrez y écrire.')}
+      <p className="field-hint">{t('Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous en serez éditeur : vous verrez et pourrez modifier tous ses tableaux.')}
         {!chosen && t(' Il se range dans un espace de travail, créé en même temps.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>

@@ -39,7 +39,7 @@ All your boards are on the home page, along with the ones shared with you.
 **Arrange**
 
 - A room brings together a team’s boards and who can open them. “Access and settings”, at the top of the room, is where you add people from the organization. Any workspace member can create rooms and edit in them. Workspace administrators can reserve this: “What members can do”, in its sharing settings.
-- A board’s … menu lets you rename it, duplicate it, manage its access or archive it. An organization’s board can also move to another room.
+- A board’s … menu lets you rename it, duplicate it, manage its access or archive it. It can also change rooms, or move to another of your workspaces: a preview first says who gains or loses access.
 - `Ctrl/⌘` + click selects several boards, `Shift` + click takes everything in between. You can then add them to your favorites or download their backups. `Esc` clears the selection.
 - On the board, “Board options” has “Details”: who, when and where. “Board information”, in the same place, is where you describe it. “Board cover”, in “Board settings” under “Display”, sets its image.
 
@@ -633,6 +633,7 @@ The people on the board appear at the bottom, and their cursors on the board.
 **Cursors**
 
 - In “Board settings”, under “Display”: “Show cursors” for other people’s, “Share my cursor” for yours. Your avatar, at the bottom, has them too.
+- “Show facilitators to view-only visitors”, in “Board settings”, shows their names, and no one else’s, to anyone with a view-only link, who can then follow their view. It’s off by default.
 - The laser pointer stays visible to everyone, even while your cursor is hidden.
 - With nothing selected, `,` opens a bubble next to your cursor: write, and everyone reads it.
 

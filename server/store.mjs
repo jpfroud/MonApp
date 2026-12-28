@@ -4230,9 +4230,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const movePrincipal = (sessionHash, principal) => principal?.sessionHash === sessionHash ? principal : undefined;
 
+  /** Quitter l’espace vaut une copie au dehors : la même classification l’interdit, au propriétaire du tableau aussi, comme pour un modèle. */
+  const confinedBoard = board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true;
+
   function boardMoveTarget(board, userId, sessionHash, spaceId, principal) {
-    const destination = organizations.boardMoveTarget(board, userId, spaceId);
-    if (!board.organization_id) requireOrganizationSso(organizations.spaceOrganization(destination.id), userId, movePrincipal(sessionHash, principal));
+    const destination = organizations.boardMoveTarget(board, userId, spaceId, { confined: confinedBoard(board) });
+    if (organizations.spaceOrganization(destination.id) !== board.organization_id) requireOrganizationSso(organizations.spaceOrganization(destination.id), userId, movePrincipal(sessionHash, principal));
     return destination;
   }
 
@@ -4244,7 +4247,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function inspectBoardMove(board, destination, binding, version, time) {
     const plan = organizations.planBoardMove(board, destination);
-    const state = board.organization_id ? boardClassification.read(board.id, board.organization_id) : enteringClassification(destination.id, plan.organizationId);
+    const entering = !board.organization_id || plan.leaving;
+    const state = !entering ? boardClassification.read(board.id, board.organization_id) : enteringClassification(destination.id, plan.organizationId);
     const assigned = state.labels.find(label => label.id === state.labelId) ?? null;
     const manual = state.automatic ? state.labels.find(label => label.id === state.automatic.baseLabelId) ?? null : assigned;
     const effective = classificationWithFloor(assigned, manual);
@@ -4252,7 +4256,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(label.restrictReplication && { restrictReplication: true }) };
     const classification = { effective: summary(effective), manual: summary(manual) };
     const invitations = activeBoardInvites.all(board.id, time);
-    const syncedCopiesToCut = board.organization_id ? 0 : boardSyncedCopies.outerCount(board.id);
+    const syncedCopiesToCut = !entering ? 0 : boardSyncedCopies.outerCount(board.id);
     const basis = [binding, version, syncedCopiesToCut, plan.source, destination, plan.rows, plan.destinationActiveBoards, plan.organizationFull, classification,
       state.version, state.catalogVersion, state.labelId, state.automatic?.baseLabelId ?? null, invitations];
     return { plan, basis, classification, syncedCopiesToCut,
@@ -4261,7 +4265,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function boardMoveBinding(board, userId, sessionHash, destinationId) {
-    return [board.id, board.organization_id ?? organizations.spaceOrganization(destinationId), userId, sessionHash, board.draft_scope, destinationId];
+    return [board.id, organizations.spaceOrganization(destinationId), userId, sessionHash, board.draft_scope, destinationId];
   }
 
   const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined,
@@ -8533,7 +8537,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardMoveDestinations(boardId, userId, sessionHash, principal) {
       return transaction(() => {
         const board = ownedBoardForMove(boardId, userId, sessionHash, Date.now(), undefined, principal);
-        return organizations.boardMoveDestinations(board, userId, movePrincipal(sessionHash, principal));
+        return organizations.boardMoveDestinations(board, userId, movePrincipal(sessionHash, principal), { confined: confinedBoard(board) });
       }, 'DEFERRED');
     },
     previewBoardMove(boardId, userId, sessionHash, { destinationSpaceId, draftScope }, principal) {
@@ -8548,7 +8552,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { source: plan.source, destination, access: boardSpaceMoveImpact(plan.rows, roleLevels), classification,
           invitationsToExpire, ...(closesGeneralAccess && { closesGeneralAccess }), destinationActiveBoards: plan.destinationActiveBoards, destinationBoardLimit: plan.destinationBoardLimit,
           canMove: plan.destinationActiveBoards < plan.destinationBoardLimit && !plan.organizationFull,
-          ...(!board.organization_id && { entersOrganization: true, syncedCopiesToCut }), ...spaceMoveReceipts.issue(time, basis) };
+          ...((!board.organization_id || plan.leaving) && { entersOrganization: true, syncedCopiesToCut }),
+          ...(plan.leaving && { leavesOrganization: true, organizationName: organizations.nameOf(plan.organizationId) }), ...spaceMoveReceipts.issue(time, basis) };
       }, 'DEFERRED');
     },
     moveBoard(boardId, userId, sessionHash, { destinationSpaceId, draftScope, previewToken }, principal) {
@@ -8564,9 +8569,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const { plan, basis } = inspectBoardMove(board, destination, binding, previous?.version ?? 0, time);
         const expires = spaceMoveReceipts.verify(time, previewToken, basis);
+        if (plan.leaving) {
+          // Dit à l’espace quitté avant que le tableau n’en sorte ; il n’y apprend ni l’espace ni le salon d’arrivée.
+          recordBoardEvent(boardId, 'board.moved_out', userId, { createdAt: new Date(time).toISOString() });
+        }
         const changes = organizations.placeBoard(board, destination, plan);
         expireBoardInvites.run(boardId);
-        if (!board.organization_id) {
+        if (plan.leaving) boardSyncedCopies.followOrganization(boardId, plan.organizationId);
+        if (!board.organization_id || plan.leaving) {
           revokeBoardReadGrants.run(boardId);
           accessRequests.discardBoard(boardId);
           boardSyncedCopies.adoptByOrganization(boardId, plan.organizationId);
@@ -8574,7 +8584,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           discoverySchedule.enqueue(boardId, plan.organizationId);
         }
         spaceMoveReceipts.record(boardId, expires, previewToken, binding);
-        recordBoardEvent(boardId, 'board.moved', userId, { previousSpaceId: plan.source?.id, createdAt: new Date(time).toISOString() });
+        if (plan.leaving) recordBoardEvent(boardId, 'board.moved_in', userId, { createdAt: new Date(time).toISOString() });
+        else recordBoardEvent(boardId, 'board.moved', userId, { previousSpaceId: plan.source?.id, createdAt: new Date(time).toISOString() });
         const moved = requireBoardWithSso(boardId, userId, undefined, principal);
         return { board: boardSummary(moved), changed: true, ...changes };
       });

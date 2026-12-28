@@ -1182,5 +1182,7 @@
   },
   "Association d’identité autorisée": "Identity link allowed",
   "Autoriser son association": "Allow identity link",
-  "{name} peut associer son identité pendant un jour, depuis « Mon compte ».": "{name} can link their identity for one day, from “My account”."
+  "{name} peut associer son identité pendant un jour, depuis « Mon compte ».": "{name} can link their identity for one day, from “My account”.",
+  "Tableau parti vers un autre espace": "Board moved to another workspace",
+  "Tableau venu d’un autre espace": "Board moved in from another workspace"
 }

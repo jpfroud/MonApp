@@ -12,11 +12,14 @@ type PreviewInput = { destinationSpaceId: string; draftScope: string };
 type MoveInput = PreviewInput & { previewToken: string };
 
 /** `source` est nul pour un tableau personnel ou hors de tout salon. */
-export type BoardSpaceMoveOptions = { source: Space | null; destinations: (Space & { organizationName?: string })[] };
+export type BoardSpaceMoveOptions = { source: Space | null; destinations: (Space & { organizationName?: string })[]; /** La classification interdit la copie : le tableau ne quitte pas son espace. */ confined?: true };
 export type BoardSpaceMovePreview = {
   source: Space | null;
   /** Un tableau personnel entre dans une organisation. */
   entersOrganization?: boolean;
+  /** Il quitte un espace pour celui-ci. */
+  leavesOrganization?: true;
+  organizationName?: string;
   /** Copies liées avec d’autres tableaux, coupées par cette entrée. */
   syncedCopiesToCut?: number;
   destination: Space;
@@ -94,7 +97,7 @@ function ClassificationLevel({ level }: { level: Level | null }) {
 function MoveImpact({ review, heading }: { review: BoardSpaceMovePreview; heading: string }) {
   return <section className="board-space-move-impact" aria-labelledby={heading}>
     <h3 id={heading}>{t('Impact du déplacement')}</h3>
-    <p>{rich('De {from} vers {to}', { from: <strong>{review.source?.name ?? (review.entersOrganization ? t('Tableaux personnels') : t('Sans salon'))}</strong>, to: <strong>{review.destination.name}</strong> })}</p>
+    <p>{rich('De {from} vers {to}', { from: <strong>{review.source?.name ?? (review.entersOrganization ? t('Tableaux personnels') : t('Sans salon'))}</strong>, to: <strong>{review.leavesOrganization ? t('{room}, dans {organization}', { room: review.destination.name, organization: review.organizationName ?? '' }) : review.destination.name}</strong> })}</p>
     <dl>
       {accessKeys.map(key => <div key={key}><dt>{accessLabels[key]}</dt><dd>{review.access[key]}</dd></div>)}
       <div><dt>{t('Liens d’invitation qui expireront')}</dt><dd>{review.invitationsToExpire}</dd></div>
@@ -102,7 +105,9 @@ function MoveImpact({ review, heading }: { review: BoardSpaceMovePreview; headin
       {Boolean(review.syncedCopiesToCut) && <div><dt>{t('Copies liées avec d’autres tableaux qui s’arrêteront')}</dt><dd>{review.syncedCopiesToCut}</dd></div>}
       <div><dt>{t('Tableaux actifs dans la destination')}</dt><dd>{review.destinationActiveBoards} / {review.destinationBoardLimit}</dd></div>
     </dl>
-    <p className="field-hint">{review.entersOrganization
+    <p className="field-hint">{review.leavesOrganization
+      ? t('Seules les personnes à qui vous avez donné vous-même un droit sur ce tableau, et qui sont membres du nouvel espace, le gardent. L’ancien espace n’y a plus accès et ne l’administre plus. Le lien visiteur, les intégrations, les jetons et les accès par groupe s’arrêtent.')
+      : review.entersOrganization
       ? t('Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.')
       : t('Les droits directs et les accès par groupe définis sur le tableau sont conservés. Le lien visiteur et les jetons de lecture du tableau s’arrêtent.')}</p>
     <dl>
@@ -270,6 +275,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
         </select>
       </label> : <p role="status">{options.source ? t('Aucun autre salon privé disponible pour ce tableau.') : t('Aucun salon où vous pouvez ranger ce tableau. Créez-en un depuis l’accueil.')}</p>}
     </>}
+    {options?.confined && <p className="field-hint">{t('La classification de ce tableau interdit la copie : seuls les salons de son espace sont proposés.')}</p>}
     {!connected && <p role="status" className="field-hint">{t('Attendez le retour de la connexion au tableau pour continuer.')}</p>}
     {!draftScope && connected && <p role="status" className="field-hint">{t('Le droit d’édition doit être confirmé avant de poursuivre.')}</p>}
     {review && <MoveImpact review={review} heading={heading}/>}

@@ -39,7 +39,7 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 **Ranger**
 
 - Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation. Tout membre de l’espace crée ses salons et peut y écrire. L’administration de l’espace peut se le réserver : « Ce que les membres peuvent faire », dans son partage.
-- Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.
+- Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Il peut aussi changer de salon, et passer dans un autre de vos espaces : un aperçu dit d’abord qui gagne ou perd l’accès.
 - `Ctrl/⌘` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.
 - Sur le tableau, « Options du tableau » donne « Informations » : qui, quand et où. « Informations du tableau », au même endroit, permet de le décrire. « Couverture du tableau », dans les « Réglages du tableau », rubrique « Affichage », choisit son image.
 
@@ -633,6 +633,7 @@ Les personnes présentes apparaissent en bas, et leurs curseurs sur le tableau.
 **Les curseurs**
 
 - Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.
+- « Montrer les animateurs aux visiteurs en lecture », dans les « Réglages du tableau », montre leur nom, eux seuls, à qui ouvre un lien en lecture, qui peut alors suivre leur vue. Le réglage est éteint au départ.
 - Le pointeur laser, lui, reste visible de tous, même quand votre curseur est masqué.
 - Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.
 

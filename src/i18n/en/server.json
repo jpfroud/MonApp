@@ -2089,5 +2089,7 @@
   "Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.": "Your workspace requires signing in with your organization: a workspace administrator must allow this link first.",
   "Cette personne n’attend aucune autorisation dans cet espace.": "This person isn’t waiting for any approval in this workspace.",
   "Le mode privé est terminé : ce texte, écrit avant sa fin, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.": "Private mode has ended: this text, written before it ended, wasn’t shown to others. Save it again to show it.",
-  "Les étapes masquées de l’archive sont invalides.": "The archive’s hidden steps are invalid."
+  "Les étapes masquées de l’archive sont invalides.": "The archive’s hidden steps are invalid.",
+  "La classification de ce tableau interdit la copie : il ne quitte pas son espace.": "This board’s classification prevents copying, so it can’t leave its workspace.",
+  "Votre espace conserve ce tableau : il ne peut pas en partir.": "Your workspace is retaining this board, so it can’t leave."
 }

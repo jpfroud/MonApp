@@ -59,6 +59,8 @@ export const auditLabels: Record<string, string> = {
   'board.created': t('Tableau créé'),
   'board.renamed': t('Tableau renommé'),
   'board.moved': t('Tableau déplacé'),
+  'board.moved_out': t('Tableau parti vers un autre espace'),
+  'board.moved_in': t('Tableau venu d’un autre espace'),
   'board.details_changed': t('Informations du tableau modifiées'),
   'board.classification.changed': t('Niveau de classification modifié'),
   'board.group.role_changed': t('Accès du groupe modifié'),

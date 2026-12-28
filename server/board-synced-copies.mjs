@@ -499,6 +499,7 @@ export function createBoardSyncedCopies(db) {
   // Un tableau personnel qui entre dans une organisation garde ses copies liées internes ; celles d’autres tableaux s’arrêtent.
   const adopt = db.prepare(`UPDATE board_synced_copies SET organization_id = ?, personal_owner_id = NULL
     WHERE board_id = ? AND source_board_id = board_id AND personal_owner_id IS NOT NULL`);
+  const follow = db.prepare('UPDATE board_synced_copies SET organization_id = ? WHERE board_id = ? AND source_board_id = board_id AND organization_id IS NOT NULL');
   const outerCount = db.prepare(`SELECT count(*) AS count ${activeTargets}
     WHERE (copy.board_id = @boardId OR copy.source_board_id = @boardId) AND copy.board_id <> copy.source_board_id`);
   const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
@@ -551,6 +552,8 @@ export function createBoardSyncedCopies(db) {
       saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
     },
     adoptByOrganization(boardId, organizationId) { adopt.run(organizationId, boardId); },
+    /** D’un espace à l’autre : seules les copies internes au tableau suivent. Les autres gardent leur ancien espace, et s’arrêtent. */
+    followOrganization(boardId, organizationId) { follow.run(organizationId, boardId); },
     outerCount(boardId) { return outerCount.get({ boardId }).count; },
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },
