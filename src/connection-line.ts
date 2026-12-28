@@ -318,7 +318,10 @@ function twinLane(object: BoardObject, from: BoardObject, to: BoardObject, objec
     if (!other || twinPair(other) !== pair) return [];
     const reversed = other.fromId !== object.fromId;
     return other === object || samePath(own, plainPath(other, reversed ? to : from, reversed ? from : to, objects), reversed) ? [id] : [];
-  }).sort();
+  });
+  // L’aperçu d’une liaison qui se tire n’est pas encore dans le relevé.
+  if (!same.includes(object.id)) same.push(object.id);
+  same.sort();
   return same.length > 1 ? { index: same.indexOf(object.id), count: same.length } : undefined;
 }
 

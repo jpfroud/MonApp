@@ -132,8 +132,8 @@ test('aligner et ranger mesurent ce qu’on voit d’un objet tourné, et une id
 test('une branche repliée suit le nœud qui la cache, pas celle que l’on voit ailleurs', () => {
   const node = (id, mindMapParentId) => ({ id, type: 'rect', x: 0, y: 0, w: 160, h: 60, mindMapParentId });
   const map = [node('rac', null), node('a', 'rac'), node('a1', 'a'), node('a2', 'a1'), node('b', 'rac')];
-  const visible = new Set(['rac', 'a', 'b']);
-  const folded = chosen => foldedBranches(map, visible, map.filter(({ id }) => chosen.includes(id))).map(({ id }) => id);
+  const hidden = new Set(['a1', 'a2']);
+  const folded = chosen => foldedBranches(map, hidden, map.filter(({ id }) => chosen.includes(id))).map(({ id }) => id);
   assert.deepEqual(folded(['a']), ['a1', 'a2']);
   assert.deepEqual(folded(['rac']), []);
   assert.deepEqual(folded(['rac', 'a', 'b']), ['a1', 'a2']);
@@ -143,4 +143,29 @@ test('une zone pleine pose la note suivante tout à fait dehors', () => {
   const area = { id: 'z', type: 'frame', x: 0, y: 0, w: 400, h: 200 };
   const first = { id: '1', type: 'sticky', x: 20, y: 20, w: 160, h: 160 }, second = { ...first, id: '2', x: 204 };
   assert.ok(nextStickyPlace(second, [area, first, second], area).x >= 400);
+});
+
+test('bords collés, centres confondus et troisième liaison en cours de tracé se dessinent', () => {
+  const a = note('a', 0, 0);
+  for (const b of [note('b', 160, 0), note('b', 0, 160), note('b', 0, 0), note('b', 80, 0)]) for (const sides of [[], ['e', 'w']]) {
+    for (const point of drawn(link('l', 'a', 'b', ...sides), a, b)) assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y));
+  }
+  const b = note('b', 400, 0), first = link('l1', 'a', 'b', 'e', 'w'), second = link('l2', 'a', 'b', 'e', 'w');
+  const [start] = connectionGeometry(link('l3', 'a', 'b', 'e', 'w'), scene(a, b, first, second)).path.points;
+  assert.ok(Math.abs(start.y - 80) <= 24.01);
+});
+
+test('un fond sous l’objet de départ n’éloigne pas la suite', () => {
+  const source = note('a', 0, 0);
+  assert.equal(linkedCopy(source, 'e', { others: [note('fond', -500, -500, { w: 2000, h: 2000 })] }).y, 0);
+});
+
+test('aligner mesure ce qu’on voit : une branche repliée suit sans compter, un groupe reste entier', () => {
+  const node = (id, x, y, mindMapParentId, more) => ({ id, type: 'rect', x, y, w: 160, h: 60, mindMapParentId, ...more });
+  const map = [node('a', 0, 0, null), node('a1', 300, 0, 'a'), node('b', 50, 200, null)];
+  const moved = Object.fromEntries(arrange(map, [map[0], map[2]], 'right', map, new Set(['a1'])).map(({ objectId, patch }) => [objectId, patch.x]));
+  assert.deepEqual(moved, { a: 50, a1: 350 });
+  const grouped = [node('p', 0, 0, null), node('c', 200, 0, 'p', { groupId: 'g' }), { ...note('r', 500, 0), groupId: 'g' }, note('s', 900, 300)];
+  assert.deepEqual(new Set(arrange(grouped, grouped, 'right').map(({ patch }) => patch.x === undefined ? 0 : 1)).size, 1);
+  assert.equal(arrange(grouped, grouped, 'right').length, 3);
 });

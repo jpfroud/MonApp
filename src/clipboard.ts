@@ -19,6 +19,7 @@ import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
 import { connectionGeometry } from './connection-line.ts';
+import { handRouteTurnLimit } from '../server/drawing-looks.mjs';
 import { routePlaces, routeTurns } from './hand-route.ts';
 import type { BoardObject, Point } from './model';
 import { t } from './i18n/text.ts';
@@ -59,15 +60,17 @@ function detachUncopiedTargets(object: BoardObject, selected: ReadonlyMap<string
 }
 
 /** Bouts et tracé d’une liaison tels qu’on les voit, pour une copie qui part sans les objets qu’elle relie. */
-function shownLink(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined) {
-  const { start, end, base } = connectionGeometry(object, new Map([object, from, to].flatMap(item => item ? [[item.id, item]] : [])));
-  if (base.kind !== 'polyline' || base.points.length < 3) return { start, end };
+function shownLink(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined, scene?: ReadonlyMap<string, BoardObject>) {
+  const { start, end, base } = connectionGeometry(object, scene ?? new Map([object, from, to].flatMap(item => item ? [[item.id, item]] : [])));
+  if (base.kind !== 'polyline' || base.points.length < 3 || base.points.length - 2 > handRouteTurnLimit) return { start, end };
   const places = routePlaces(base.points);
   return { start, end, route: places && { axis: places.axis, turns: routeTurns(places.axis, places.places, start, end) } };
 }
 
-export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined) {
+/** `scene` : tout le tableau, pour garder aussi l’écart entre liaisons jumelles et le détour devant un obstacle. */
+export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined, scene?: () => readonly BoardObject[]) {
   const selected = new Map(selection.map(object => [object.id, object]));
+  let whole: Map<string, BoardObject> | undefined;
   return selection.map(original => {
     const object = detachUncopiedTargets(original, selected);
     if (isCardMirror(object) && !selected.has(object.cardMirrorOf)) {
@@ -81,7 +84,8 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
     const from = fromId && byId(fromId);
     const to = toId && byId(toId);
     const [first, second] = object.points ?? [];
-    const shown = (!fromId || from) && (!toId || to) ? shownLink(object, from || undefined, to || undefined) : undefined;
+    const shown = (!fromId || from) && (!toId || to) ? shownLink(object, from || undefined, to || undefined,
+      scene && (whole ??= new Map(scene().map(item => [item.id, item])))) : undefined;
     const start = shown?.start ?? (from ? objectCenter(from) : { x: object.x + (first?.x ?? 0), y: object.y + (first?.y ?? 0) });
     const end = shown?.end ?? (to ? objectCenter(to) : { x: object.x + (second?.x ?? object.w), y: object.y + (second?.y ?? object.h) });
     // Sans objet à contourner, un coude se recalculerait autrement ; une boucle n’aurait plus aucun détour.

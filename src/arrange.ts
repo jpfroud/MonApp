@@ -42,11 +42,11 @@ export function arrangementUnitCount(selection: BoardObject[]) {
 }
 
 /** Nœuds repliés sous ces nœuds choisis : ils suivent celui qui les montre, sans être visibles eux-mêmes. */
-export function foldedBranches(objects: readonly BoardObject[], visible: ReadonlySet<string>, selection: readonly BoardObject[]) {
+export function foldedBranches(objects: readonly BoardObject[], hidden: ReadonlySet<string>, selection: readonly BoardObject[]) {
   const taken = new Set(selection.map(object => object.id));
   const children = new Map<string, BoardObject[]>();
   for (const object of objects) {
-    if (!object.mindMapParentId || visible.has(object.id) || taken.has(object.id)) continue;
+    if (!object.mindMapParentId || !hidden.has(object.id) || taken.has(object.id)) continue;
     const siblings = children.get(object.mindMapParentId);
     if (siblings) siblings.push(object);
     else children.set(object.mindMapParentId, [object]);
@@ -94,12 +94,25 @@ function mergeBounds(a: Bounds, b: Bounds): Bounds {
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
-function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
-  const groups = new Map<string, BoardObject[]>();
+/** Cadre de ce qu’on voit d’un ensemble : un nœud replié suit, sans compter dans la mesure. */
+function shownBounds(members: BoardObject[], indexed: Map<string, BoardObject>, folded: ReadonlySet<string>) {
+  const shown = members.filter(object => !folded.has(object.id));
+  return (shown.length ? shown : members).map(object => positionBounds(object, indexed)).reduce(mergeBounds);
+}
+
+function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>, folded: ReadonlySet<string>) {
   const chosen = new Map(selection.map(object => [object.id, object]));
+  // Un groupe et une branche se réunissent dès qu’ils partagent un objet.
+  const parents = new Map<string, string>();
+  const root = (id: string): string => { let at = id; while (parents.has(at) && parents.get(at) !== at) at = parents.get(at)!; return at; };
+  const join = (a: string, b: string) => { const [first, second] = [root(a), root(b)]; if (first !== second) parents.set(first, second); };
   for (const object of selection) {
-    const leader = branchLeader(object, chosen);
-    const id = leader.groupId ? `group:${leader.groupId}` : `object:${leader.id}`;
+    if (object.groupId) join(object.id, `group:${object.groupId}`);
+    if (object.mindMapParentId && chosen.has(object.mindMapParentId)) join(object.id, object.mindMapParentId);
+  }
+  const groups = new Map<string, BoardObject[]>();
+  for (const object of selection) {
+    const id = root(object.id);
     const members = groups.get(id);
     if (members) members.push(object);
     else groups.set(id, [object]);
@@ -109,11 +122,11 @@ function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
     if (members.some(object => ['line', 'arrow', 'connector'].includes(object.type) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
       throw new Error(t('Groupez le connecteur et ses objets reliés avant de les aligner ou de les espacer.'));
     }
-    return { members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds) };
+    return { members, bounds: shownBounds(members, indexed, folded) };
   });
 }
 
-function packingUnits(objects: BoardObject[], selection: BoardObject[]): PackingUnit[] {
+function packingUnits(objects: BoardObject[], selection: BoardObject[], folded: ReadonlySet<string>): PackingUnit[] {
   const layout = frameMoveSelection(objects, selection.map(object => object.id));
   if (!layout.ok) throw new Error(layout.error.message);
 
@@ -158,7 +171,7 @@ function packingUnits(objects: BoardObject[], selection: BoardObject[]): Packing
       throw new Error(t('Placez le connecteur et ses points d’ancrage dans le même groupe ou la même zone avant de les ranger.'));
     }
     const types = new Set(members.filter(object => !object.frameParentId || !ids.has(object.frameParentId)).map(object => object.type));
-    units.push({ members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds),
+    units.push({ members, bounds: shownBounds(members, indexed, folded),
       type: types.size === 1 ? types.values().next().value! : 'mixed' });
   }
   return units;
@@ -210,8 +223,8 @@ function packByType(units: PackingUnit[], origin: Point): Placement[] {
   });
 }
 
-function pack(objects: BoardObject[], selection: BoardObject[], action: PackingArrangement): ObjectPatch[] {
-  const units = packingUnits(objects, selection);
+function pack(objects: BoardObject[], selection: BoardObject[], action: PackingArrangement, folded: ReadonlySet<string>): ObjectPatch[] {
+  const units = packingUnits(objects, selection, folded);
   if (units.length < 2) return [];
   const axis = action === 'pack-row' ? 'x' : 'y';
   const cross = axis === 'x' ? 'y' : 'x';
@@ -259,7 +272,7 @@ function translate(members: BoardObject[], axis: Axis, distance: number): Object
 }
 
 /** `branches` : la même sélection avec la descendance de ses idées. Au sein d’une seule carte, chaque nœud choisi se range pour lui-même. */
-export function arrange(objects: BoardObject[], selection: BoardObject[], action: Arrangement, branches = selection): ObjectPatch[] {
+export function arrange(objects: BoardObject[], selection: BoardObject[], action: Arrangement, branches = selection, folded: ReadonlySet<string> = new Set()): ObjectPatch[] {
   if (!selection.length) return [];
   if (action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back') {
     const chosen = new Map(branches.map(object => [object.id, object]));
@@ -278,9 +291,9 @@ export function arrange(objects: BoardObject[], selection: BoardObject[], action
   }
   if (action === 'ungroup') return selection.filter(object => !!object.groupId).map(object => ({ objectId: object.id, patch: { groupId: null } }));
   if (action === 'front' || action === 'back') return layers(objects, selection, action);
-  if (isPackingArrangement(action)) return pack(objects, selection, action);
+  if (isPackingArrangement(action)) return pack(objects, selection, action, folded);
 
-  const units = unitsFor(selection, new Map(objects.map(object => [object.id, object])));
+  const units = unitsFor(selection, new Map(objects.map(object => [object.id, object])), folded);
   if (units.length < 2) return [];
   if (action === 'spread-x' || action === 'spread-y') {
     if (units.length < 3) return [];

@@ -4708,6 +4708,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapView = useMemo(() => coveredSteps.hidden.size ? { ...unfoldedView,
     objects: withoutCovered(unfoldedView.objects, coveredSteps.hidden),
     hidden: new Set([...unfoldedView.hidden, ...coveredSteps.hidden]) } : unfoldedView, [unfoldedView, coveredSteps]);
+  const foldedNodes = useMemo(() => new Set([...unfoldedView.hidden].filter(id => !coveredSteps.hidden.has(id))), [unfoldedView, coveredSteps]);
   const [presentationFrames, setPresentationFrames] = useState(() => initialSnapshot.objects.filter(object => object.type === 'frame'));
   const [presentationSequence, setPresentationSequence] = useState<PresentationSequence>();
   const [presentationOutline, setPresentationOutline] = useState<PresentationOutlineState>();
@@ -13499,7 +13500,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     try {
-      const operations = arrange(boardObjects, selection, action, branches).map(change => {
+      const operations = arrange(boardObjects, selection, action, branches, unfoldedView.hidden).map(change => {
         // Un objet tourné entre dans un groupe avec l’écriture que les groupes acceptent.
         const object = action === 'group' ? selection.find(({ id }) => id === change.objectId) : undefined;
         return newOperation({ kind: 'update', ...change,
@@ -13529,7 +13530,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!operations.length) { setNotice(t('Aucun objet à déplacer pour ce rangement.')); return; }
       enqueueOperations(operations, true, { waitForCommit: true, accept: () => setNotice(t('Sélection rangée.')) });
     } catch (failure) { setNotice(errorText(failure)); }
-  }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync, withMindMapBranches]);
+  }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync, unfoldedView, withMindMapBranches]);
   const arrangeSelection = useQueued(commands, arrangeNow, () => ({ ...selectionRule(), ready: () => !pendingLayerStep(sync) && selectionRule().ready(0) }));
   const executeArrangement = useCallback((action: Arrangement, menu?: MenuSources) => {
     if (menu && !menuSourcesCurrent(sync, selectionContext.current.selectedIds, menu)) {
@@ -14582,7 +14583,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const chosen = withTables(selection.some(object => object.type === 'frame')
       ? areaContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection);
     // Ce qu’un nœud replie part avec lui : la copie ne montrerait pas qu’il en manque.
-    const whole = chosen.some(isMindMapNode) ? [...chosen, ...foldedBranches(projectObjects(sync), new Set(unfoldedView.objects.map(({ id }) => id)), chosen)] : chosen;
+    const whole = chosen.some(isMindMapNode) ? [...chosen, ...foldedBranches(projectObjects(sync), unfoldedView.hidden, chosen)] : chosen;
     const content = withoutCovered(whole, coveredSteps.hidden);
     return { content, partial: content.length < whole.length };
   }, [coveredSteps, sync, unfoldedView, withTables]);
@@ -14639,7 +14640,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content.some(isGridArea) && gridAreaWriting.current) {
         throw new Error(t('Attendez la synchronisation de la zone en grille avant de la dupliquer.'));
       }
-      const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
+      const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id), () => projectObjects(sync)), sync);
       const center = drop && clipboardSelectionCenter(portable.objects);
       const place = drop && center ? { x: center.x + drop.by.x, y: center.y + drop.by.y } : undefined;
       const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync),
@@ -14723,7 +14724,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const current = () => available() && (settled ? sources.every(source => sync.objects.get(source.id) === source) : !sync.others.since(ids, observedRevision));
     if (!sources.length || sources.length !== ids.length || !current()) return;
     try {
-      return { objects: detachExternalLinks(content, id => getProjectedObject(sync, id)), current,
+      return { objects: detachExternalLinks(content, id => getProjectedObject(sync, id), () => projectObjects(sync)), current,
         place: (by: Point, at: Point) => {
           // Relus au départ : une écriture partie avant la copie a pu changer les originaux.
           const latest = ids.flatMap(id => sync.objects.get(id) ?? []);
@@ -15060,7 +15061,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     // Une liaison qui reste garde la place où on la voit : ses points enregistrés datent d’avant les déplacements de l’objet.
-    const released = releasedLines(removed, projectObjects(sync)).map(({ id, patch }) => newOperation({ kind: 'update', objectId: id, patch }));
+    const released = !sync.lineEndRelease ? [] : releasedLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id)).map(({ id, patch }) => newOperation({ kind: 'update', objectId: id, patch }));
     if (enqueueOperations([...released, ...removed.map(object => newOperation({ kind: 'delete', objectId: object.id }))])) {
       replaceSelection([]);
       tellKept();
@@ -15127,7 +15128,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error(t('Attendez la synchronisation de la zone en grille avant de la copier.'));
     }
     const written = cut ? { objects: content, state: sync } : withWritingText(content, sync);
-    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(written.objects, id => getProjectedObject(sync, id)), written.state, !cut),
+    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(written.objects, id => getProjectedObject(sync, id), () => projectObjects(sync)), written.state, !cut),
       { shapeLabels: supportsShapeLabels(sync) });
     dressClipboard(data, encoded, written.objects, carriedTagColors([...projectedBoardTags(sync)], content), sync.textBackgrounds);
     if (cut || !sync.workshopShapePaste || replication.current.role !== 'editor' || cursorChatPrivate.current
@@ -22388,7 +22389,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setCanvasTouchInput(event.pointerType !== 'mouse');
           setToolPanel(null);
         }}>
-        <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
+        <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects} foldedNodes={foldedNodes}
           searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
           writingReturns={editingOpens} tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}

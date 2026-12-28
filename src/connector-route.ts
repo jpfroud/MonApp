@@ -241,7 +241,9 @@ const nearlyLevel = 15;
 export function levelled(from: BoardObject | undefined, to: BoardObject | undefined, start: End, end: End): readonly [End, End] {
   const same = [start, end] as const;
   if (!from || !to || from.id === to.id || !start.normal || !end.normal || from.rotation || to.rotation) return same;
-  const sides = [sideOf(start.normal)!, sideOf(end.normal)!] as const;
+  // Bords collés ou centres confondus : aucune direction ne mène de l’un à l’autre.
+  const sides = [sideOf(start.normal), sideOf(end.normal)] as const;
+  if (!sides[0] || !sides[1]) return same;
   const way = normals[sides[0]], facing = normals[sides[1]];
   if (way.x + facing.x || way.y + facing.y || (end.point.x - start.point.x) * way.x + (end.point.y - start.point.y) * way.y <= 0) return same;
   const across = way.x ? 'y' : 'x', size = way.x ? 'h' : 'w';

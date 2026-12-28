@@ -60,7 +60,13 @@ export function linkedCopy(source: BoardObject, side: ConnectionSide, { grid, bo
     const center = rotateShapePoint(source, { x: middle.x + step.x * (crossed + gap) + (step.x ? 0 : aside), y: middle.y + step.y * (crossed + gap) + (step.x ? aside : 0) });
     return { ...copy, x: center.x - source.w / 2, y: center.y - source.h / 2 };
   };
-  const occupied = others.filter(object => object.id !== source.id && !passable.has(object.type));
+  const [own] = shownPlaces([source]);
+  // Un fond, sous l’objet de départ, porte aussi la suite.
+  const occupied = others.filter(object => {
+    if (object.id === source.id || passable.has(object.type)) return false;
+    const [box] = shownPlaces([object]);
+    return !(box.x <= own.x && box.y <= own.y && box.x + box.w >= own.x + own.w && box.y + box.h >= own.y + own.h);
+  });
   const covers = (object: BoardObject) => {
     const [box] = shownPlaces([object]);
     return occupied.some(other => {

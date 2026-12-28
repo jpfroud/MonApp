@@ -8423,7 +8423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Dans un groupe, une branche repliée de carte mentale suit ce qui se voit.
     let selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
     // Seule, une branche repliée suit aussi le nœud qui la cache.
-    if (layoutObjects) selected = [...selected, ...foldedBranches(layoutObjects, new Set(previousObjects.current.map(({ id }) => id)), selected)];
+    if (layoutObjects) selected = [...selected, ...foldedBranches(layoutObjects, current.current.foldedNodes ?? new Set(), selected)];
     const holdsArea = visible.some(object => object.type === 'frame');
     if (holdsArea) {
       if (!current.current.scaleBatches || !areaGesturesActive() || single) return;
