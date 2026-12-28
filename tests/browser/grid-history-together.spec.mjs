@@ -110,6 +110,43 @@ test('annuler des copies retire celles qui restent, même si quelqu’un en a d�
   await guest.close();
 });
 
+test('annuler puis rétablir : une copie que quelqu’un vient de récrire ou de verrouiller reste, et la page le dit', async ({ page, request, baseURL }) => {
+  const network = await slowReceipts(page);
+  const { before, notes, ...content } = scene();
+  const board = await areaBoard(page, content, view);
+  const guest = await board.guest(request, baseURL);
+  await board.select({ x: -300, y: -110 }, { x: -116, y: -110 });
+  await page.keyboard.press('Control+d');
+  await board.expectContents([...gridWith('Un', 'Deux', 'Un', 'Deux', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
+  const { objects } = await board.archive();
+  const copy = text => objects.find(object => object.text === text && object.id !== notes[text].id);
+
+  // La page ignore encore ce que l’autre vient d’écrire.
+  network.hold();
+  await guest.change({ ...updated(copy('Deux'), { text: 'Récrit' }), expectedText: 'Deux' });
+  await board.undo();
+  await expect.poll(network.waiting).toBeGreaterThan(1);
+  network.resume();
+  await expect(page.getByText('Cet objet a changé depuis votre geste : il reste tel quel.')).toBeVisible();
+  await board.expectContents([...gridWith('Un', 'Deux', 'Récrit', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
+
+  // Même règle pour rétablir une suppression.
+  await board.select({ x: -300, y: -110 }, { x: -116, y: -110 });
+  await page.keyboard.press('Delete');
+  await board.expectContents([...gridWith('Récrit', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
+  await board.undo();
+  await board.expectContents([...gridWith('Un', 'Deux', 'Récrit', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
+  network.hold();
+  await guest.change(updated(notes.Deux, { locked: true }));
+  await board.redo();
+  await expect.poll(network.waiting).toBeGreaterThan(1);
+  network.resume();
+  // Deux annonces rapprochées se réunissent.
+  await expect(page.getByText(/a verrouillé cet objet depuis votre geste|2 objets ont changé depuis votre geste/u)).toBeVisible();
+  await board.expectContents([...gridWith('Deux', 'Récrit', 'Trois', 'Quatre', 'Cinq'), ['Avant', 300, -250, null]]);
+  await guest.close();
+});
+
 /** Zone de `count` petits post-it libres, en colonnes de dix. */
 function crowd(name, x, count) {
   const zone = item('frame', name, x, -300, 20 + 30 * Math.ceil(count / 10), 330);

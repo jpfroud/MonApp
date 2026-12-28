@@ -486,6 +486,25 @@ test('a concurrent cell or canvas move can precede a write, but a change and rev
   assert.deepEqual(parseTableText(before.objects[0].text).slice(1).map(row => row[1]), ['Avant', 'Autre cellule']);
 });
 
+test('une écriture enregistrée par un pod de la 1.0.3, puis renvoyée ici, est reconnue', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  await f.initialize(owner);
+  const seen = await f.readFields();
+  const { fields: columns, rowLayout: rows } = seen;
+  const text = serializeTableText(initialRows.map((row, at) => at === 1 ? ['Alpha seul', ...row.slice(1)] : row));
+  const op = { id: randomUUID(), kind: 'update', objectId: f.table.id, expectedText: f.table.text, expectedTableFields: seen,
+    patch: { text, tableFields: columns, tableRowLayout: rows } };
+  // La 1.0.3 ne lit pas `cellFormats` : son reçu n’en garde rien.
+  send(owner, op, 'op');
+  const first = await answer(owner, op);
+  assert.equal(first.type, 'op', first.code);
+  const again = { ...op, cellFormats: { expected: null, next: null } };
+  send(owner, again, 'op');
+  const { code, revision } = await owner.live.next(message => (message.opId === op.id || message.op?.id === op.id) && message !== first);
+  assert.deepEqual([code, revision], [undefined, first.revision]);
+});
+
 const cellFormatsHeader = { 'X-Canevif-Native-Archive-Cell-Formats': '1' };
 
 async function writeArchiveFixture(f) {

@@ -222,7 +222,10 @@ test('reconnect during a presentation replays the same guarded receipt without a
     await expect.poll(() => acknowledged).toBe(before.revision + 1);
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
     expect(submitted.map(item => item.connection)).toEqual([1, 2]);
-    expect(submitted[1].data).toEqual(submitted[0].data);
+    // Le renvoi ajoute seulement ce que son auteur voyait.
+    const { seen, ...replayed } = submitted[1].data;
+    expect(seen.writes.map(([id]) => id)).toEqual([submitted[0].data.op.id]);
+    expect(replayed).toEqual(submitted[0].data);
     expect(submitted[0].data.type).toBe('op-diagram-move');
     const after = await boardState(page, endpoint);
     expect(after.revision).toBe(before.revision + 1);
