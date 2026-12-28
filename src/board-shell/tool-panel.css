@@ -135,7 +135,7 @@
 /* Un outil armé : l’objet attend sous le pointeur. */
 .work-area:has(.board-lens[data-armed]) .canevif-canvas canvas { cursor: crosshair !important; }
 /* Téléphone couché : le panneau entier défile, au lieu d’une liste de quelques pixels. */
-@media (max-height: 480px) and (max-width: 839px) { .tool-panel-host { max-height: calc(100dvh - 76px); } }
+@media (max-height: 480px) and (max-width: 839px) { .tool-panel-host { max-height: calc(100dvh - 76px - var(--shell-top)); } }
 @media (max-height: 480px) {
   .tool-panel { overflow-y: auto; }
   .tool-panel > * { flex: none; }

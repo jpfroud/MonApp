@@ -7,6 +7,9 @@ const reachable = 'a[href], button, input, select, textarea, summary, [tabindex]
 /** Ce qui garde un sens une fois son bouton parti. Ailleurs sur le tableau, le clavier revient au canevas. */
 const places = 'dialog, [role="dialog"], [role="region"], [role="menu"], aside, form, main, header, nav, section, [role="toolbar"]';
 
+const typing = 'input, textarea, [contenteditable="true"]';
+const modifiers = ['Control', 'Meta', 'Shift', 'Alt', 'AltGraph'];
+
 const visible = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
 const usable = (element: Element | null | undefined): element is HTMLElement =>
   element instanceof HTMLElement && element.matches(reachable) && !element.matches(':disabled, [tabindex="-1"], [aria-hidden="true"] *, [inert] *') && visible(element);
@@ -44,7 +47,7 @@ export function keepFocus() {
       element.dataset.holdsFocus = '';
     }
     element.focus({ preventScroll: true });
-    unasked = !element.matches('input, textarea, [contenteditable="true"]');
+    unasked = !element.matches(typing);
   }
   /** Voisin de ce qui est parti : ce qui a pris sa place, puis ce qui le précédait, puis le reste du même endroit. */
   function around({ path }: Kept) {
@@ -77,7 +80,7 @@ export function keepFocus() {
     const disabled = element.isConnected && element.matches(':disabled');
     // Rendu exprès à la page : ce qui part plus tard n’y est pour rien.
     if (element.isConnected && !disabled) {
-      if (!nobody()) return;
+      if (!nobody()) { kept.dimmed = false; return; }
       if (kept.dimmed) { kept.dimmed = false; element.focus({ preventScroll: true }); } else kept = undefined;
       return;
     }
@@ -98,16 +101,20 @@ export function keepFocus() {
   }
   const plan = () => { if (!frame && (waiting || kept)) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check); }); };
 
-  window.addEventListener('focusin', event => remember(event.target), true);
+  window.addEventListener('focusin', event => {
+    // Dans un champ, effacer ne touche que son texte.
+    if (event.target instanceof Element && event.target.matches(typing)) unasked = false;
+    remember(event.target);
+  }, true);
   window.addEventListener('keydown', event => {
     keyboard = true;
     if (unasked) {
       if (event.key === 'Delete' || event.key === 'Backspace' || (event.ctrlKey || event.metaKey) && ['x', 'd'].includes(event.key.toLowerCase())) {
         event.preventDefault();
         event.stopImmediatePropagation();
-      } else if (!['Control', 'Meta', 'Shift', 'Alt', 'AltGraph'].includes(event.key)) unasked = false;
+      } else if (!modifiers.includes(event.key)) unasked = false;
     }
-    forget();
+    if (!modifiers.includes(event.key)) forget();
     if (document.activeElement !== kept?.element && !nobody()) remember(document.activeElement);
   }, true);
   window.addEventListener('focusout', plan, true);

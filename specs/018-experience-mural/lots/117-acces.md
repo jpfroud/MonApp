@@ -19,17 +19,27 @@
 | H9, H59, H60, H1 | `low-and-touch` |
 | H16, H17 | `low-and-touch` |
 
-## Couverts ou corrigés, sans essai propre
+## Preuves demandées par la session de pilotage
 
-- Par la règle du focus : H25, H35, H48, H49, H52, H80, H101 à H105, H118, H125, H126. Non rejoués un par un.
-- Code ou style changé, effet non rejoué : H15 (pincer sur une saisie), H2 (contraste élevé), H40, H41, H42, H50, H61 (vrai iPhone à essayer), H63, H78, H95, H96, H100, H108, H109, H112, H116.
+Deux tables d’essais, chacune rouge sans le lot et verte avec, sauf mention.
+
+| Points | Essai |
+|---|---|
+| H25, H35, H48 à H50, H52, H80, H101, H103 à H105, H118, H125, H126 | `focus-table` : geste, puis où est le clavier |
+| H2, H15, H40 à H42, H61, H63, H78, H95, H100, H108, H109, H116 | `shown-right` : tailles, contrastes, places |
+| H112 | `visitor-note-comments` |
+
+- La table a montré que H35 et H52 n’étaient pas corrigés : une réponse immédiate échappait à la règle. Corrigé.
+- **Non reproduits** sous Chromium sur `6251081a` : H96 (correction retirée), H102 et le menu « Type » de H126. Pour ces deux derniers, l’essai reste, vert avant comme après, et il n’y avait pas de correction propre.
+- H126, `Ctrl+D` depuis une plage : non joué.
+- H2 n’est pas joué sous WebKit, ni H61 sous Firefox : ces moteurs n’émulent pas le réglage.
 
 ## Restent à faire
 
 - Clavier et raccourcis : H46, H71 (à relire après le lot 102), H72.
-- Téléphone et rotation : H19, H20, H21, H62, H120, K33 ; le texte des points K n’est pas dans les envois de l’enquête H.
+- Téléphone et rotation : H19, H20, H21, H62, H120, K33 (à 839 px et moins, une tablette droite reçoit l’écran du téléphone ; Mural y montre celui d’un ordinateur ; `useCompactBoard`).
 - Tactile : H11, H18, H58, H79.
-- Lecteur d’écran : H29, H83, H106, H107, K40.
+- Lecteur d’écran : H29, H83, H106, H107, K40 (le dernier éditeur d’un objet n’est pas annoncé).
 - Affichage : H31, H75, H32, H76, H77.
 - Cosmétiques : H22, H33, H39, H47, H54, H64, H65, H84, H86, H117 ; X tenu sous Firefox et `unasked-close:125`.
 - Soupçonnés : H4 à H8, H30, H43, H51, H85, H87.
@@ -48,7 +58,7 @@
 - Suite Chromium entière (603 fichiers) sur la construction d’avant la relecture : 3 203 passés, 6 échecs. Trois effets de bord du lot, corrigés : Commentaires ouvert par un menu, palette sur un écran très bas, et une frappe perdue hors ligne au passage par Tab d’un post-it au suivant. La suite entière n’a pas été rejouée après ; onze fichiers touchés l’ont été, 86 essais verts sous chaque moteur.
 - Après fusion de `5a4adbef` : suite produit, 4 041 passés et les 5 écarts attendus du pont ; essais du lot et `unsaved-writing`, 51 verts sous chaque moteur.
 - 5 000 objets, zoom et glisser, deux passes avant et après : mêmes durées par image (zoom 17,4 à 19,6 ms, glisser 16,7 à 16,9 ms).
-- Relecture par `enterprise-reviewer` : aucun bloquant, trois importants et deux mineurs corrigés. Ces corrections n’ont pas été relues.
+- Relecture par `enterprise-reviewer` : aucun bloquant, trois importants et deux mineurs corrigés. Seconde relecture, limitée à ces corrections : aucun bloquant, deux importants et trois mineurs corrigés, un laissé (`Suppr` répété après un retour automatique du clavier reste sans effet jusqu’à une autre touche).
 - Regardés : réglages et icônes à 740 × 300, 390, 768 et 1440 px ; bandeau d’outil à 1024 et 1440 px. Les autres changements de style n’ont pas été regardés.
 
 ## À essayer sur un vrai appareil

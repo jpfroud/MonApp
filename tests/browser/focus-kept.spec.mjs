@@ -142,3 +142,24 @@ test('Suppr n’efface pas l’objet choisi quand le clavier revient seul au tab
   await page.keyboard.press('Delete');
   await expect.poll(count).toBe(0);
 });
+
+test('un champ éteint le temps d’un envoi se corrige aussitôt', async ({ page }) => {
+  await board(page);
+  await page.locator('.board-banners').evaluate(banners => {
+    const form = document.createElement('form'), field = document.createElement('input');
+    field.setAttribute('aria-label', 'Champ envoyé');
+    form.append(field);
+    form.onsubmit = event => { event.preventDefault(); field.disabled = true; setTimeout(() => { field.disabled = false; }, 300); };
+    banners.append(form);
+  });
+  const field = page.getByRole('textbox', { name: 'Champ envoyé' });
+  await reach(page, field);
+  await page.keyboard.type('Bonjourr');
+  await page.keyboard.press('Enter');
+  await expect(field).toBeDisabled();
+  await expect(field).toBeEnabled();
+  await page.waitForTimeout(150);
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await expect(field).toHaveValue('Bonjour');
+});
