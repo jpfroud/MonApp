@@ -2,7 +2,7 @@
 
 **But.** Une étape impossible se dit, puis laisse passer les autres. Annuler ne touche pas au travail d’un autre, et chaque objet revient à son plan. Suite des lots [100](100-version-1-0-3.md) et [104](104-files-envoi.md) ; la garde `overtaken-step.ts` reste la seule qui compare le travail d’un autre.
 
-**État.** Première tranche faite, en local, en attente du « DÉGEL ». Il reste environ la moitié des numéros, voir « Reprise ».
+**État.** Première tranche envoyée après le « DÉGEL » du 28 décembre 2026. Il reste environ la moitié des numéros, voir « Reprise ».
 
 ## Résultat
 
@@ -73,9 +73,17 @@ Laissé : une étape « avancer d’un niveau » peut se retirer après l’annu
 - Pendant ce rejeu, un rouge sous Firefox, `history-after-return:251` : un texte tapé puis Échap, resté vide, avant toute annulation. Rejoué huit fois vert, ici comme sans ce lot : intermittent, cause non établie.
 - **Banc** : 11241 à 11243, 11245 et 11246 sans défaut. **11244, rouge** : même suite que 11213, confiée au lot 123.
 
+### Après fusion avec la 1.0.4 publiée (`f89b4010`)
+
+- **Trois moteurs**, 10 fichiers dont `undo-keeps-others` et `slow-results` : 460 verts, 2 rouges sous WebKit. `grid-history-together:113` échoue aussi sans ce lot, une fois sur sept ; `late-private-writing:135`, rejoué sept fois vert ici et sans ce lot, cause non établie. Essais de la file, des refus et de la garde : 62 sur 62.
+- **Banc à plusieurs** : 11213 et 11244 trois fois chacune, 11251 à 11255, sans défaut.
+- **Gestes au hasard**, 4410 à 4415, 0 et 30 objets : 10 parties sur 12. **4413 et 4414, 30 objets** échouent aussi sur la 1.0.4 sans ce lot. 4414 : un texte importé avec une hauteur impossible, comme 4504. **4413 : « Rétablir » s’arrête sur un déplacement groupé, refusé à tort ; rouge à chaque rejeu, cause non établie, à corriger.**
+- La suite produit et les 139 fichiers voisins n’ont pas été rejoués depuis cette fusion : la CI les joue.
+
 ## Reprise
 
 - **Étapes manquantes ou trop fines** : A50, C13, C52, C33, C45, C79, C47, B35. C6 demande un accord : PZ3 l’écrit comme voulu.
+- **Graine 4413** du banc au hasard, ci-dessus.
 - **Copies** : G24, G53, G29 (déclencheur, donc schéma : accord du pilotage), G76, G77, G56, G47, G52, G39, G43 (TM-029, relecture de sécurité), B24, B42, B51, C8, C53.
 - **A68** : « Changer de type » et « Tout remplacer » pas regardés.
 - **Hors ligne** : rendre à copier les traits et images refusés.
