@@ -34,8 +34,22 @@ Un agent neuf, page et scripts réunis. **Aucun bloquant** : un important et un 
 |---|---|---|
 | Accent ou texte composé commencé avant la réponse du serveur, puis clic sur le tableau : le texte composé disparaissait sans message | Non | `composed-typing` |
 | Étiquette renommée ou supprimée, premier post-it retiré par quelqu’un, « Annuler » : l’étiquette revenait sans sa couleur | Pas sous cette forme | `undo-left-alone` |
+| Fichiers : la page renonçait à 120 ou 150 s selon la fenêtre, parfois avant le serveur. Une seule source, `server/transfer-pace.mjs` : 150 s pour un envoi, 278 s pour un téléchargement, deux pouvant se partager la liaison | Non | `fichier-lent`, à la main : 8 Mio à 1 Mbit/s, 68 s dans chaque sens |
+| Firefox : dans un titre de zone, un texte composé qui contient un saut de ligne envoyait le curseur à la fin | Non | `area-title:78` |
 
 Les deux corrections du lot 126 sans essai en ont un : style collé et verrou d’animation (`undo-left-alone`), rouges sans elles, sous les trois moteurs.
+
+### Troisième passage : lot 120, et sa rencontre avec les lots 110 et 111
+
+Un agent neuf. **Aucun bloquant** : un important et trois mineurs.
+
+| Corrigé | Déjà en 1.0.4 | Essai rouge sans le correctif |
+|---|---|---|
+| Export en image : ce que le plan masque pouvait encore se lire par un double | Oui | `hidden-content-exports` |
+| CSV sans titres, à virgules, avec un point-virgule par ligne : colonnes mal coupées | Non | `table-csv` |
+| Grande copie pendant que la vue ou les limites changent : objets d’avant, cadre d’après | Pas pour la vue ni les limites, que la 1.0.4 ne copiait pas | `long-gestures` |
+
+Laissé : une photo JPEG entière, mais sans sa marque de fin, est refusée comme incomplète. La 1.0.4 l’acceptait. La fenêtre dit pourquoi.
 
 ## Rouges de CI, causes établies
 
@@ -52,6 +66,8 @@ Les deux corrections du lot 126 sans essai en ont un : style collé et verrou d�
 | `draft-history` | Un retrait trop grand vaut un niveau de liste (lot 116). Quatre vrais niveaux restent refusés |
 | `canvas-rich-text:837`, Firefox, une fois sur deux | L’essai, et pas depuis la 1.0.5 : 6 rouges sur 12 aussi avec la vraie 1.0.4. La saisie simulée passe par une composition, qui cache le panneau de format un instant ; l’essai le croyait fermé et envoyait un Échap de moins. Le texte n’est jamais perdu. Corrigé : 12 verts sur 12 |
 | `docker-windows`, interrompu | La suite a grandi : 11 min 40 par PowerShell, l’une après l’autre dans 20 minutes. Elles passent côte à côte |
+| `canvas-sticky-sequence-input:220` | Un progrès du lot 116 : le texte retenu quand le droit d’écrire disparaît est rendu dans une fenêtre. L’essai le vérifie |
+| `drawio-import:25` | Un mot passe à la ligne à son trait d’union (lot 116) |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves

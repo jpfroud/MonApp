@@ -2156,6 +2156,18 @@ function fieldText(object: BoardObject, text = object.text ?? '') {
   return object.type === 'frame' ? frameTitleText(text) : text;
 }
 
+/** Le texte de ce champ, tel qu’il se montre. Les lignes collées dans un titre se suivent ; le curseur reste derrière elles. */
+function shownText(field: HTMLTextAreaElement, object: BoardObject) {
+  const { value } = field;
+  const text = fieldText(object, value);
+  if (text !== value) {
+    const caret = text.length - fieldText(object, value.slice(field.selectionEnd)).length;
+    field.value = text;
+    field.setSelectionRange(caret, caret);
+  }
+  return text;
+}
+
 function richDraftChanged(edit: Edit, rich: RichEdit) {
   return (edit.object.text ?? '') !== edit.value || (rich.format !== rich.session.expectedFormat
     && JSON.stringify(rich.format) !== JSON.stringify(rich.session.expectedFormat));
@@ -11973,8 +11985,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (plainComposition.current) {
               plainComposition.current = false;
               // Firefox finit la composition avant de signaler le texte écrit : la valeur se lit dans le champ, sinon l’ancienne y reviendrait.
-              const { value } = event.currentTarget;
-              if (editing.current) updateEdit({ ...editing.current, value: fieldText(editing.current.object, value) });
+              if (editing.current) updateEdit({ ...editing.current, value: shownText(event.currentTarget, editing.current.object) });
               return;
             }
             const composition = richComposition.current;
@@ -12028,14 +12039,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 format: typed ? typedFormat(value, rebased.format, typed, typing) : rebased.format } });
               requestDraw();
             } else {
-              const text = fieldText(active.object, value);
-              if (text !== value) {
-                // Les lignes collées dans un titre se suivent ; le curseur reste derrière elles.
-                const caret = text.length - fieldText(active.object, value.slice(event.currentTarget.selectionEnd)).length;
-                event.currentTarget.value = text;
-                event.currentTarget.setSelectionRange(caret, caret);
-              }
-              updateEdit({ ...active, value: text });
+              updateEdit({ ...active, value: shownText(event.currentTarget, active.object) });
             }
           }}
           onKeyDown={(event) => {

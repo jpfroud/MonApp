@@ -4,6 +4,7 @@ import { attachmentRequest, AttachmentError } from '../board-attachment-request'
 import type { BoardObject, Point } from '../model';
 import { attachmentRefusal, byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
 import { serverText, t } from '../i18n/text.ts';
+import { uploadWaitMs } from '../../server/transfer-pace.mjs';
 
 type Aimed = boolean | 'mouse';
 
@@ -30,7 +31,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     const abort = () => request.abort();
     request.open('PUT', path);
     for (const [key, value] of Object.entries({ ...headers, 'Content-Type': 'application/octet-stream', 'X-Canevif-File-Name': encodeURIComponent(name) })) request.setRequestHeader(key, value);
-    request.timeout = 150_000; // Le serveur laisse 143 s au plus à 8 Mio (server/steady-transfers.mjs) : c’est lui qui juge.
+    request.timeout = uploadWaitMs;
     request.responseType = 'json';
     request.upload.onprogress = event => { if (event.lengthComputable) progress(event.loaded / event.total); };
     const lost = () => reject(new AttachmentError(0, undefined, t('La connexion a été coupée pendant l’envoi.')));

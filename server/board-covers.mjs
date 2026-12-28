@@ -73,9 +73,9 @@ export function createBoardCovers(db) {
   const remove = db.prepare('DELETE FROM board_covers WHERE board_id = ? AND tag = ?');
 
   return {
-    copy(sourceId, targetId) {
+    copying(sourceId) {
       const row = full.get(sourceId);
-      if (row) insert.run(targetId, row.tag, row.bytes);
+      return targetId => row && insert.run(targetId, row.tag, row.bytes);
     },
     metadata(boardId) { return summary(meta.get(identifier(boardId))); },
     get(boardId) {

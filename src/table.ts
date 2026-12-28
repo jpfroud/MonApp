@@ -237,8 +237,10 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
   return groups;
 }
 
-/** Le point-virgule et la tabulation d’abord : à égalité, la virgule est celle d’un nombre ou d’une phrase. */
+/** Le point-virgule et la tabulation d’abord : à égalité, la virgule peut être celle d’un nombre ou d’une phrase. */
 const csvDelimiters = [';', '\t', ','];
+/** Une virgule de nombre, « 2,5 », ou de phrase, suivie d’une espace. Une seule autre, et c’est elle qui sépare. */
+const writtenCommas = (text: string) => !/,(?![ \u00a0\u202f])(?!(?<=\d,)\d)/u.test(text.replace(/"(?:[^"]|"")*"/gu, ''));
 
 export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];
@@ -323,7 +325,7 @@ function readTableCsv(input: string) {
     const rows = readDelimitedRows(written, delimiter);
     if (!rows) continue;
     const { structured, consistent } = delimiterEvidence(rows);
-    if (!best || structured > best.structured || (structured === best.structured && consistent > best.consistent)) {
+    if (!best || structured > best.structured || (structured === best.structured && (consistent > best.consistent || delimiter === ',' && consistent === best.consistent && !writtenCommas(written)))) {
       best = { rows, structured, consistent };
     }
   }
