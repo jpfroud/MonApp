@@ -2,7 +2,7 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.4 · à venir
+## 1.0.4 · 28 décembre 2026
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
 
