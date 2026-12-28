@@ -8,7 +8,7 @@ const here = dirname(process.argv[1]);
 const file = join(here, 'docker.json');
 const all = JSON.parse(readFileSync(file, 'utf8'));
 // « #canevif » : la mise en service de Canevif, que rien d’autre ne distingue de celle de PostgreSQL seul.
-const line = args.join(' ') + (args.includes('up') && args.at(-1) === '240' ? ' #canevif' : '');
+let line = args.join(' ') + (args.includes('up') && args.at(-1) === '240' ? ' #canevif' : '');
 appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify(args)}\n`);
 const finish = (text = '', code = 0) => {
   if (code === 0 && all.couper && line.includes(all.couper)) {
@@ -19,6 +19,7 @@ const finish = (text = '', code = 0) => {
   (code ? process.stderr : process.stdout).write(text);
   process.exitCode = code;
 };
+const cut = () => { all.couper = '#'; line = '#'; finish(); };
 // Sous Windows, cmd.exe relaie ces appels : il couperait un argument sans espace, donc sans guillemets, à ces caractères.
 if (args.some(arg => /[|&<>]/u.test(arg) && !/\s/u.test(arg))) { process.stderr.write('argument coupé par cmd.exe\n'); process.exit(1); }
 const versionOf = image => image.split(':').at(-1);
@@ -42,9 +43,19 @@ function compose(rest) {
   }
   if (verb === 'cp') {
     const [, from, to] = command;
-    if (from.startsWith(`${service}:`)) return finish('introuvable', 1);
+    if (to.startsWith('postgres:')) { all.copies[basename(to)] = JSON.parse(readFileSync(from, 'utf8')); return finish(); }
+    // Un disque plein laisse un fichier tronqué.
+    if (all.disquePlein) { writeFileSync(to, ''); return finish('no space left on device', 1); }
     writeFileSync(to, JSON.stringify(all.copies[basename(from)]));
     return finish();
+  }
+  if (verb === 'restart') return finish();
+  if (['up', 'run'].includes(verb) && (all.effacees ?? []).includes(settings['x-canevif'].image)) return finish(`No such image: ${settings['x-canevif'].image}`, 1);
+  if (line.includes(' chown 26:0 ')) return finish();
+  if (verb === 'up' && all.vierge === 'abîmée') return finish('container canevif-app-postgres-1 is unhealthy', 1);
+  if (verb === 'up' && all.couperBase) {
+    all.couperBase = false; all.vierge = 'abîmée'; all.base = { etapes: [], ecrits: [] };
+    return cut();
   }
   if (verb === 'up') {
     // first-keys.mjs : la base a ses clés, pas ce service.
@@ -88,13 +99,27 @@ const old = all.ancien && [{ Image: 'sha256:ancienne', Mounts: [{ Destination: `
 const [verb] = args;
 if (verb === 'compose') compose(args.slice(1));
 else if (verb === 'version') finish('linux');
-else if (verb === 'load') finish('Loaded image');
+else if (verb === 'load') { const name = `canevif:${readFileSync(args.at(-1), 'utf8')}`; all.images = [...new Set([...(all.images ?? []), name])]; all.effacees = (all.effacees ?? []).filter(one => one !== name); finish('Loaded image'); }
+else if (verb === 'image' && args[1] === 'ls') finish((all.images ?? []).join('\n'));
+else if (verb === 'image' && args[1] === 'rm') { all.images = all.images.filter(name => name !== args.at(-1)); finish(); }
+else if (verb === 'image' && (all.effacees ?? []).includes(args.at(-1))) finish('No such image', 1);
+else if (verb === 'create') finish('abc123');
+else if (verb === 'cp') {
+  // Le conteneur jetable de la clé des liens visiteurs, sur le seul volume de données.
+  const [from, to] = args.slice(1);
+  if (to.includes(':/cle/')) { all.volumes['canevif-data'] = [readFileSync(from, 'utf8')]; finish(); }
+  else if (all.cleIllisible) finish('permission denied', 1);
+  else if (all.volumes['canevif-data']?.length) { writeFileSync(to, all.volumes['canevif-data'][0]); finish(); }
+  else finish('Error response from daemon: Could not find the file /cle/visitor-link-key in container', 1);
+}
 else if (verb === 'image') finish(line.includes('Labels') ? JSON.stringify({ 'org.opencontainers.image.revision': all.commits[args.at(-1)] }) : line.includes('Env') ? '["PATH=/bin"]' : 'sha256:connue');
 else if (verb === 'volume') {
   const name = /canevif-app_([\w-]+)/u.exec(line)[1];
+  if (args[1] === 'rm' && args[2] === 'canevif-app_postgres-data') { all.base = null; all.postgres = null; all.vierge = ''; finish(); } else
   if (args[1] === 'rm') { for (const one of args.slice(2)) delete all.volumes[one.replace('canevif-app_', '')]; finish(); } else
   if (args[1] === 'create') { all.volumes[name] = []; finish(); } else finish((name === 'postgres-data' ? all.base : all.volumes[name]) && !(line.includes('label=') && all.sansEtiquette === name) ? name : '');
-} else if (verb === 'run' && args.at(-2) === 'true') finish(all.processeur ?? '', all.processeur ? 127 : 0);
+} else if (verb === 'run' && line.includes('chown 1000:0')) { all.cleRendue = true; finish(); }
+else if (verb === 'run' && args.at(-2) === 'true') finish(all.processeur ?? '', all.processeur ? 127 : 0);
 else if (verb === 'run') {
   // La comparaison de deux volumes : ce que l’un a et que l’autre n’a pas.
   if (line.includes('/comparer.sh')) {
@@ -108,11 +133,14 @@ else if (verb === 'run') {
   else { to.push(...from.filter(piece => !to.includes(piece))); finish(); }
   }
 }
+else if (verb === 'rm' && (args.at(-1) === 'abc123' || args.at(-1).startsWith('canevif-cle-'))) finish();
 else if (verb === 'rm') { if (args.at(-1) === `canevif-app-${all.arrete}-1`) { all.arrete = ''; finish(); } else finish('conteneur inconnu ou en marche', 1); }
 else if (verb === 'ps') {
   // cmd.exe retire « ^ » d’un argument sans guillemets.
   const volume = /volume=canevif-app_(\S+)/u.exec(line)?.[1];
-  if (volume) finish(all.tient === volume || (all.arrete && volume.startsWith(all.arrete)) ? 'abc123' : '');
+  if (line.includes('publish=')) finish(all.tientPort ?? '');
+  else if (volume === 'postgres-data') finish(all.postgres ? 'abc123' : '');
+  else if (volume) finish(all.tient === volume || (all.arrete && volume.startsWith(all.arrete)) ? 'abc123' : '');
   else {
   const names = [...line.matchAll(/name=\^?\/\?(\S+?)\$/gu)].map(found => found[1]), every = args[1] === '-aq';
   const served = all.canevif && (every || all.canevif.sert);

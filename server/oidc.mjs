@@ -76,7 +76,7 @@ function mountedClientSecret(path) {
       return value;
     } finally { closeSync(fd); }
   } catch {
-    throw new Error('OIDC client secret file is invalid or unreadable');
+    throw new Error('CANEVIF_OIDC_CLIENT_SECRET_FILE : ce fichier est absent, illisible ou mal formé. Il doit être lisible par le compte 1000 ou le groupe 0, et tenir le secret seul, sur une ligne, sans espace. Avec Compose, son chemin sur l’hôte est CANEVIF_OIDC_SECRET_PATH.');
   }
 }
 

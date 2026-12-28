@@ -21,6 +21,7 @@ export function httpsConfig(env, dbPath) {
   if (env.CANEVIF_SECURE_COOKIES !== '1') throw wrong('CANEVIF_SECURE_COOKIES=1 est nécessaire.');
   const { CANEVIF_HTTPS_CERT_FILE: certFile, CANEVIF_HTTPS_KEY_FILE: keyFile } = env;
   if (Boolean(certFile) !== Boolean(keyFile)) throw wrong('CANEVIF_HTTPS_CERT_FILE et CANEVIF_HTTPS_KEY_FILE vont ensemble.');
+  if (!URL.canParse(env.CANEVIF_PUBLIC_ORIGIN)) throw wrong('CANEVIF_PUBLIC_ORIGIN n’est pas une adresse. Exemple : https://tableau.exemple.fr.');
   const name = new URL(env.CANEVIF_PUBLIC_ORIGIN).hostname.replace(/^\[|\]$/gu, '');
   return certFile ? { name, certFile, keyFile } : { name, ownFile: besideDatabase(dbPath, 'https.pem') };
 }
@@ -106,6 +107,8 @@ async function givenPair({ name, certFile, keyFile }, now) {
   // Le message d’origine peut citer le contenu du fichier : seul son code est repris.
   catch (error) { throw wrong(`le certificat fourni ne peut pas servir (${error.code ?? 'il ne va pas avec sa clé'}).`); }
   if (!names(given.certificate, name)) throw wrong(`le certificat fourni n’est pas fait pour ${name}.`);
+  const [from, to] = [given.certificate.validFromDate, given.certificate.validToDate];
+  if (now < from || now >= to) throw wrong(`le certificat fourni ${now < from ? 'ne vaut pas encore' : 'est expiré'} : il va du ${from.toISOString().slice(0, 10)} au ${to.toISOString().slice(0, 10)}.`);
   return given;
 }
 

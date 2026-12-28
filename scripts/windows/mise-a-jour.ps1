@@ -21,7 +21,8 @@ function Telecharger([string]$adresse, [string]$fichier) {
       $demande.UserAgent = 'Canevif'
       $demande.Timeout = 30000
       $demande.ReadWriteTimeout = 60000
-      if ($demande.Proxy) { $demande.Proxy.Credentials = [Net.CredentialCache]::DefaultCredentials }
+      # Un proxy donné avec son propre compte le garde.
+      if ($demande.Proxy -and -not $demande.Proxy.Credentials) { $demande.Proxy.Credentials = [Net.CredentialCache]::DefaultCredentials }
       $reponse = $demande.GetResponse()
       if ([int]$reponse.StatusCode -ge 300) {
         $adresse = (New-Object System.Uri (New-Object System.Uri $adresse), "$($reponse.Headers['Location'])").AbsoluteUri
@@ -91,11 +92,22 @@ function Dossier-Conforme([string]$zip, [string]$dossier) {
   } finally { $calcul.Dispose(); $archive.Dispose() }
 }
 
+# Une fenêtre fermée pendant une mise à jour laisse un ZIP ou un dossier provisoire. Celui dont un processus se sert encore reste.
+function Retirer-Restes([string]$lieu) {
+  foreach ($reste in @(Get-ChildItem -LiteralPath $lieu | Where-Object { $_.Name -cmatch '^canevif-\d+\.\d+\.\d+(\.zip\.[0-9a-f]{32}\.partiel|(-\d+)?\.neuf-(?<qui>\d+))$' })) {
+    $null = $reste.Name -cmatch '\.neuf-(?<qui>\d+)$'
+    if ($reste.PSIsContainer) { if (Get-Process -Id ([int]$Matches['qui']) -ErrorAction SilentlyContinue) { continue } }
+    else { try { [IO.File]::Open($reste.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { continue } }
+    Remove-Item -LiteralPath $reste.FullName -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # Télécharge une version à côté du dossier d'aujourd'hui, vérifie sa somme, la décompresse. Rend son dossier.
 function Recuperer-Version([string]$nouvelle) {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $lieu = Split-Path -Parent $PSScriptRoot
   if (-not $lieu) { $lieu = $PSScriptRoot }
+  Retirer-Restes $lieu
   $nom = "canevif-$nouvelle.zip"
   $zip = Join-Path $lieu $nom
   $source = "$hoteSite/$depot/releases/download/v$nouvelle"
@@ -137,7 +149,13 @@ function Recuperer-Version([string]$nouvelle) {
 function Preparer-MiseAJour([string]$installee, [bool]$sert) {
   Dire 'Recherche de la dernière version publiée…'
   $enPlace = Rang-De $installee
-  $derniere = @(Derniere-Version)[0]
+  try { $derniere = @(Derniere-Version)[0] }
+  catch {
+    # La ligne à coller vient de télécharger et de vérifier ce dossier : une liste des versions refusée par un proxy ne l'arrête pas.
+    if ((Rang-De $version) -le $enPlace) { throw }
+    Dire "La liste des versions ne se lit pas ; Canevif $version, déjà téléchargée et vérifiée, s'installe. $($_.Exception.Message)"
+    return $PSScriptRoot
+  }
   if (-not $derniere) { throw 'Aucune version contrôlée n''est publiée. Rien n''a été installé.' }
   if ($installee -eq $derniere.version) {
     if ($sert) { Dire "Canevif est déjà à jour : $installee, publiée le $($derniere.date.ToString('dd/MM/yyyy'))."; return }
