@@ -11,7 +11,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
 - **Photos** : ajoutées pendant que vous écrivez, présentez ou perdez la liaison, elles se posent ensuite. Si votre droit de modifier est retiré, la page le dit.
 - **Recadrage** : il reste ouvert si quelqu’un déplace l’image, et dit pourquoi il se ferme.
-- **Export JSON** : trois fois plus léger. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
+- **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
 - **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
 - **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
 
