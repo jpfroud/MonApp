@@ -2496,7 +2496,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { op, revision, userId };
         }));
       coverGuard?.check();
-      const settled = settlePlanners(boardId, userId, lastRevision, time, board.revision);
+      const settled = settlePlanners(boardId, userId, lastRevision, time, board.revision, new Map(plan.notes.flatMap(({ id, tags }) => tags ? [[id, tags]] : [])));
+      const settledTags = new Map(settled.flatMap(({ op: { objectId, patch } }) => patch.tags ? [[objectId, patch.tags]] : []));
       commits.push(...settled);
       // Le reçu décrit la grille telle que son planificateur l’a rangée : l’annulation s’y compare.
       for (const { op: { objectId, patch } } of settled) {
@@ -2533,7 +2534,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const { x, y, w, h, parentId } = expected;
             const position = placed.get(id);
             const frame = originalOutsideFrames.get(id);
+            const tags = settledTags.get(id);
             return { id, expected: { x: position.x, y: position.y, w, h, parentId: position.frameParentId },
+              ...(tags && { tags: { expected: tags, next: notesById.get(id).tags ?? [] } }),
               ...(!originalParents.has(id) && { outside: { x, y, parentId, ...(frame && { frame }) } }) };
           }),
         },
@@ -5036,7 +5039,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Revenue après une suppression, l’image a une nouvelle création : ses recadrages d’avant valent encore, sur le même original.
     const returned = imageCropReturned(board.id, state);
     const sameOriginal = ({ receipt, journal }) => receipt.generation === generation ? journal.sourceRevision === crop.sourceRevision
-      : returned && receipt.generation < generation;
+      : returned && receipt.generation < generation && (journal.after ? journal.after.sourceWidth === crop.sourceWidth && journal.after.sourceHeight === crop.sourceHeight : true);
     // La suite des étapes s’interrompt au retour : la même image, sans geste d’une autre personne, en tient lieu.
     if ((carried || returned) && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
     // L’état réel décide : une image déplacée puis remise à sa place, même cadrage et mêmes pixels, est celle que ce recadrage a laissée.
@@ -5574,7 +5577,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId), announceRestored: onRestoredCovers, now: deletedObjects.now,
   });
   const wholeReturns = createWholeReturns(db, { deletedObjects, imageCrops, outline: presentationOutline, notes: presenterNotes, syncedCopies: boardSyncedCopies,
-    convertedSince: (...place) => Boolean(statement.objectTypeConvertedSince.get(...place)) });
+    convertedSince: (...place) => Boolean(statement.objectTypeConvertedSince.get(...place)),
+    // Une suppression de visiteur n’a pas de compte : seul son historique, ou une personne du tableau, la défait.
+    remover: (boardId, revision) => statement.operationAtRevision.get(boardId, revision)?.user_id ?? null,
+    mayPlan: (boardId, userId) => userId !== null && !privateWorkshop.isActive(boardId) && facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
+    mayShareView: (boardId, userId) => userId !== null && access(boardId, userId)?.role === 'owner',
+    mayLink(sourceId, userId) {
+      const source = userId === null ? undefined : access(sourceId, userId);
+      if (!source || !canEdit(source.role) || replicationRestricted(source)) return false;
+      try { organizations.refuseBoardGuest(sourceId, userId); return true; }
+      catch (error) { if (error instanceof RequestError) return false; throw error; }
+    } });
   settleCovers = presentationOutline.settleCovers;
   const boardAi = createBoardAi(db, {
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
@@ -5826,7 +5839,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   // Étiquettes, rang et taille des colonnes d’un planificateur, à la suite des révisions du geste.
-  function settlePlanners(boardId, userId, lastRevision, time, previousBoardRevision) {
+  function settlePlanners(boardId, userId, lastRevision, time, previousBoardRevision, formerTags) {
     let revision = lastRevision;
     let coverGuard;
     const settled = plannerWrites.settle(boardId, ({ objectId, patch }) => {
@@ -5835,7 +5848,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       revision += 1;
       writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision, coverGuard });
       return { op, revision, userId };
-    }, { tags: !privateWorkshop.isActive(boardId) });
+    }, { tags: !privateWorkshop.isActive(boardId), formerTags });
     coverGuard?.check();
     return settled;
   }
@@ -6130,6 +6143,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
+  const liveObject = (boardId, id) => {
+    const row = statement.objectById.get(boardId, id);
+    return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+  };
+
   function gridCopyObjectDigest(object, format) {
     return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
   }
@@ -6221,7 +6239,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = formats.get(objectId) ?? null;
       const seen = expected.objects[index];
       // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
-      const placed = wholeArea ? { ...seen, w: object.w, h: object.h }
+      // Le planificateur range ses colonnes et leur contenu juste après leur arrivée : l’auteur n’a vu que la place qu’il demandait.
+      const arranged = isPlannerColumn(raw) ? ['x', 'y', 'w', 'h', 'points'] : gridIds && raw.frameParentId && isPlannerColumn(liveObject(board.id, raw.frameParentId)) ? ['x', 'y'] : [];
+      const placed = arranged.length ? { ...seen, ...Object.fromEntries(arranged.map(field => [field, object[field]])) } : wholeArea ? { ...seen, w: object.w, h: object.h }
         : !gridIds && inGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
       if (signature(object) !== signature(placed) || !seesFormat(currentFormat, format)) throw richTextChanged();
       if (workshopBatch) {
@@ -6237,7 +6257,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (gridIds && !gridCut) {
         const origin = gridCopyJournalEntry(board.id, userId, current.created_revision, 'create', objectId, operations.length);
         creationBatch ??= origin.id;
-        if (origin.id !== creationBatch || origin.digest !== gridCopyObjectDigest(object, format)) throw objectReplaced();
+        if (origin.id !== creationBatch || origin.digest !== gridCopyObjectDigest(arranged.length ? seen : object, format)) throw objectReplaced();
       }
       return { objectId, generation: current.created_revision };
     });

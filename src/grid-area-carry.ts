@@ -55,7 +55,7 @@ export function carriedGridPlan(plan: GridAreaPlan, objects: ReadonlyMap<string,
     const expected = expectNote(note);
     // Un post-it pris hors des grilles du geste doit être resté où il était.
     if (!ranged.has(id) && JSON.stringify(expected) !== JSON.stringify(before?.expected)) return undefined;
-    notes.push({ id, expected, ...(!kept.has(id) && { outside: before?.outside ?? { x: note.x, y: note.y, parentId: null } }) });
+    notes.push({ id, expected, ...(before?.tags && { tags: before.tags }), ...(!kept.has(id) && { outside: before?.outside ?? { x: note.x, y: note.y, parentId: null } }) });
   }
   return { observedRevision, areas, notes };
 }

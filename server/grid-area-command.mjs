@@ -1,4 +1,5 @@
 import { gridAreaLimit } from './grid-area-store.mjs';
+import { stickyTagLabel, stickyTagLimit } from './sticky-tags.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
 export const gridAreaRequestLimit = 256 * 1024;
@@ -45,6 +46,15 @@ function size(value) {
   return result;
 }
 
+function tagList(value) {
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid('Étiquettes du post-it invalides.');
+  return value.map(tag => {
+    const label = stickyTagLabel(tag, true);
+    if (!label) throw invalid('Étiquettes du post-it invalides.');
+    return label;
+  });
+}
+
 const parentId = value => value === null ? null : identifier(value);
 
 function areaState(raw, expected) {
@@ -88,8 +98,8 @@ export function gridAreaPlanInput(input) {
   if (notes.length !== expectedIds.size) throw invalid('Le plan doit inclure tous les post-it concernés.');
   let noteChangeId;
   const normalizedNotes = notes.map(raw => {
-    const { id: value, expected, outside, create, remove, deletedRevision, expectedCreatedRevision } = record(raw, ['id', 'expected'],
-      ['outside', 'create', 'remove', 'deletedRevision', 'expectedCreatedRevision']);
+    const { id: value, expected, outside, create, remove, deletedRevision, expectedCreatedRevision, tags } = record(raw, ['id', 'expected'],
+      ['outside', 'create', 'remove', 'deletedRevision', 'expectedCreatedRevision', 'tags']);
     const noteId = identifier(value);
     const inNext = nextNotes.has(noteId);
     if (!expectedIds.delete(noteId) || areaIds.has(noteId)
@@ -105,7 +115,7 @@ export function gridAreaPlanInput(input) {
       noteChangeId = noteId;
     }
     if (expected === null) {
-      if (priorNotes.has(noteId) || !inNext || remove !== undefined) throw invalid('Création de post-it invalide.');
+      if (tags !== undefined || priorNotes.has(noteId) || !inNext || remove !== undefined) throw invalid('Création de post-it invalide.');
       const fields = record(create, ['w', 'h', 'text'], gridNoteAppearanceFields);
       if (Object.hasOwn(fields, 'shape') && fields.shape !== 'ellipse' && fields.shape !== 'rounded-rectangle') {
         throw invalid('Contour du post-it invalide.');
@@ -116,7 +126,7 @@ export function gridAreaPlanInput(input) {
       return { id: noteId, expected: null, create: { w, h, text, ...gridNoteAppearance(normalized) },
         ...(deletedRevision !== undefined && { deletedRevision: revision(deletedRevision) }) };
     }
-    if (create !== undefined || deletedRevision !== undefined || remove !== undefined && !priorNotes.has(noteId)) {
+    if (tags !== undefined && remove !== undefined || create !== undefined || deletedRevision !== undefined || remove !== undefined && !priorNotes.has(noteId)) {
       throw invalid('Modification de post-it invalide.');
     }
     const before = record(expected, ['x', 'y', 'w', 'h', 'parentId']);
@@ -136,10 +146,13 @@ export function gridAreaPlanInput(input) {
         ...(frame && { frame: { x: coordinate(frame.x), y: coordinate(frame.y), w: size(frame.w), h: size(frame.h),
           parentId: parentId(frame.parentId) } }) };
     }
+    // Une annulation rend les étiquettes qu’une colonne de planificateur avait remplacées.
+    const labels = tags === undefined ? undefined : record(tags, ['expected', 'next']);
     const removal = remove === undefined ? undefined : record(remove, ['createdRevision', 'requestId']);
     return { id: noteId, expected: { x: coordinate(before.x), y: coordinate(before.y), w: size(before.w), h: size(before.h), parentId: from },
       ...(expectedCreatedRevision !== undefined && { expectedCreatedRevision: revision(expectedCreatedRevision) }),
       ...(removal && { remove: { createdRevision: revision(removal.createdRevision), requestId: requestId(removal.requestId) } }),
+      ...(labels && { tags: { expected: tagList(labels.expected), next: tagList(labels.next) } }),
       ...(destination && { outside: destination }) };
   });
   if (noteChangeId !== undefined) {

@@ -3237,10 +3237,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
       if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
       const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
-      if (!formatted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
+      const painted = commits.filter(({ returnedBackground }) => returnedBackground);
+      if (!formatted.length && !painted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
       const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
       broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
-        false, false, new Set(shapes));
+        false, false, new Set(shapes), [], painted.length ? new Map(painted.map(({ op, returnedBackground }) => [op.object.id, returnedBackground])) : undefined);
     },
     publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;

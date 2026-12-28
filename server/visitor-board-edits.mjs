@@ -343,7 +343,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const objectId = operation.objectId ?? operation.object.id;
     if (plannerManaged(boardId, operation)) throw gridAreaManaged();
     const { carried, ...writeOptions } = options;
-    const store = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
+    let changes;
+    const store = () => changes = writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
       captureForRecovery: false, coverGuard: session.curtain, ...writeOptions });
     const write = () => carried ? withGridPermits(boardId, [objectId], store) : store();
     try {
@@ -360,7 +361,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     updateRevision.run(revision, time, boardId);
     const { expectedCreatedRevision, expectedFrameLayout, expectedText, expectedImageAlt, ...broadcast } = operation;
-    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format };
+    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format,
+      ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }) };
   }
 
   /** Les anciennes commandes, gardées pour les pages déjà ouvertes, ne sortent pas plus un objet du canevas que la commande générale. */

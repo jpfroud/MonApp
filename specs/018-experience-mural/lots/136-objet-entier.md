@@ -2,7 +2,7 @@
 
 **But.** Un objet supprimé puis remis par Ctrl+Z ou par le journal retrouve ce qui lui était lié. Ensuite, les constats laissés par les lots [112](112-annuler.md) et [126](126-annuler-fin.md). Une seule garde, une seule mécanique.
 
-**État.** Partie 1 enregistrée en local, relecture de sécurité en cours. Rien de poussé avant « DÉGEL ».
+**État.** Partie 1 enregistrée en local et relue. Partie 2 en cours. Rien de poussé avant « DÉGEL ».
 
 ## Partie 1 : la racine commune
 
@@ -24,3 +24,20 @@
 - **Pas repris** : « Remplacer l’image » puis Ctrl+Z ne rend pas l’original (G29, second cas) : l’effacement est voulu quand l’image est remplacée. Réactions d’un post-it et suggestions d’un document : effacement voulu, voir G76.
 
 Essais qui fixaient la perte, réécrits : étapes et consignes du plan, notes du présentateur, vue partagée, fonds de textes, recadrage, étapes masquées, présentation commune.
+
+### Relecture de sécurité
+
+Un agent neuf : aucun bloquant, un important, sept mineurs, tous corrigés.
+
+- **Important** : un éditeur qui n’anime pas remettait au plan une étape que l’animatrice avait retirée en supprimant l’objet ; de même pour un lien ou une vue. Ils ne reviennent que par la personne qui a supprimé, ou par quelqu’un qui pourrait les refaire. L’objet, lui, revient toujours.
+- **Mineurs** : écritures qui attendaient tous les tableaux, plan de 10 000 étapes lent, ménage fait une seule fois par processus, recadrage d’une vie antérieure, fond remis par un visiteur non annoncé, TM-029 à jour.
+- **Gel** : il ne prolonge pas les trente minutes, comme pour la copie de secours.
+
+## Partie 2
+
+| Numéros | Ce qui change | Essai |
+|---|---|---|
+| C13, C52 | Une colonne de planificateur dupliquée ou collée s’annule : la place rangée par le serveur n’est pas un changement | `planner-undo` |
+| C45 | Une note reprise retrouve l’étiquette que la colonne avait retirée | `planner-undo` |
+| C8 | Deux planificateurs côte à côte gardent leurs colonnes | `planner-undo` |
+| C33 | **Non reproduit** : la largeur revient. Essai gardé, sans correction | `planner-undo` |

@@ -48,7 +48,8 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     return { ...rest, w: others.length ? Math.max(w, widthOfOthers(column, others)) : w, carried };
   }
 
-  function settle(boardId, write, { tags: tagged = true } = {}) {
+  /** `formerTags` : étiquettes à rendre par une annulation, par post-it, si les siennes sont encore celles que le geste avait laissées. */
+  function settle(boardId, write, { tags: tagged = true, formerTags } = {}) {
     const tracked = state();
     if (!tracked.changes.size) return [];
     const seen = tracked.changes;
@@ -201,7 +202,8 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     if (tagged) for (const [id, { note, remove, add }] of labels) {
       // Une note verrouillée garde ses étiquettes : elle ne doit pas empêcher de renommer sa colonne.
       if (isLocked(boardId, note)) continue;
-      const tags = movedTags(note.tags, remove, add, stickyTagLimit);
+      const former = formerTags?.get(id);
+      const tags = former && near(note.tags ?? [], former.expected) ? former.next : movedTags(note.tags, remove, add, stickyTagLimit);
       if (tags) steps.push([id, { tags }]);
     }
     // Une seule écriture par objet : sa place et ses étiquettes ensemble.

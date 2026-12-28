@@ -66,20 +66,22 @@ export function nextColumn(zone, columns, id, text) {
 }
 
 const middle = ({ x, w }) => x + w / 2;
+/** Écart, de 0 à 1, entre une colonne et le rang le plus proche de cette zone : un planificateur range les siennes exactement. */
+const offRank = (zone, { x, w }) => { const rank = (x - zone.x - margin) / (w + gap); return Math.abs(rank - Math.round(rank)) < 1e-6 && rank > -0.5 ? 0 : 1; };
 
 /**
  * Colonnes de chaque planificateur, de gauche à droite. Une colonne tombée à moins d’une largeur du bord en fait encore partie ;
- * entre un planificateur et sa copie superposée, elle va à celui dont elle tient la ligne.
+ * entre un planificateur et sa copie superposée, elle va à celui dont elle tient la ligne, puis le rang.
  */
 export function plannersOf(frames) {
   const zones = frames.filter(isPlanner);
   const held = new Map(zones.map(zone => [zone.id, []]));
   for (const column of frames.filter(isPlannerColumn)) {
     const x = middle(column);
-    const near = reach => zones.filter(zone => x >= zone.x - reach && x <= zone.x + zone.w + reach && column.y >= zone.y && column.y <= zone.y + zone.h);
-    const inside = near(0);
-    const [home] = (inside.length ? inside : near(column.w)).map(zone => ({ zone, away: Math.abs(column.y - zone.y - rooms(zone, [column]).top) }))
-      .sort((a, b) => a.away - b.away || (a.zone.id < b.zone.id ? -1 : 1));
+    const within = (zone, reach) => x >= zone.x - reach && x <= zone.x + zone.w + reach && column.y >= zone.y && column.y <= zone.y + zone.h;
+    const near = zones.filter(zone => within(zone, column.w));
+    const [home] = near.map(zone => ({ zone, away: Math.round(Math.abs(column.y - zone.y - rooms(zone, [column]).top)), off: offRank(zone, column), outside: Number(!within(zone, 0)) }))
+      .sort((a, b) => (a.outside && b.outside || !a.off || !b.off ? 0 : a.outside - b.outside) || a.away - b.away || a.off - b.off || a.outside - b.outside || (a.zone.id < b.zone.id ? -1 : 1));
     if (home) held.get(home.zone.id).push(column);
   }
   return zones.map(zone => ({ zone, columns: held.get(zone.id).sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : 1)) }));

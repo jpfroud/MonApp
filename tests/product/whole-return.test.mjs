@@ -250,8 +250,7 @@ test('un droit retiré sur l’original pendant la suppression ne se rouvre pas 
   const [copy] = await scene(f, target);
   await removed(to, copyId);
   await f.call(f.owner, `${pathOf(source)}/share?email=${encodeURIComponent(f.guest.email)}`, 'DELETE');
-  // L’invité remet lui-même la copie : elle ne lui apprend rien de l’original.
-  await (await f.open(target, f.guest)).write({ kind: 'create', object: copy });
+  await to.write({ kind: 'create', object: copy });
   assert.deepEqual((await f.call(f.guest, `${pathOf(target)}/synced-copies`)).copies, [{ id: copyId }]);
   assert.equal((await f.call(f.owner, `${pathOf(target)}/synced-copies`)).copies[0].content.text, 'Contenu réservé');
 });
@@ -276,4 +275,66 @@ test('des originaux et des copies remis au même moment dans deux tableaux liés
     assert.equal(copy.id, copies[index]);
     assert.equal(copy.content.text, notes[1 - index].text);
   }
+});
+
+test('l’étape, la vue et le lien défaits par une personne ne reviennent pas par une autre qui ne pourrait pas les refaire', async t => {
+  for (const way of ['Ctrl+Z', 'journal']) {
+    // L’animatrice retire la zone de son déroulé en la supprimant ; un éditeur qui n’anime pas la remet.
+    const f = await staged(t);
+    const deletion = await removed(f.client, f.frame.id);
+    const guest = await f.open(f.id, f.guest);
+    if (way === 'journal') await f.call(f.guest, `${pathOf(f.id)}/history/${deletion}`, 'POST', { operationId: randomUUID(), draftScope: guest.snapshot.draftScope });
+    else await guest.write({ kind: 'create', object: f.frame });
+    assert.deepEqual((await f.read()).steps, [], way);
+    assert.notEqual((await f.call(f.owner, f.notePath)).note.text, null, 'les notes restent à leur auteur');
+  }
+  // Il défait en revanche sa propre suppression, étape comprise.
+  const own = await staged(t);
+  const guest = await own.open(own.id, own.guest);
+  await removed(guest, own.frame.id);
+  await guest.write({ kind: 'create', object: own.frame });
+  assert.equal((await own.read()).steps.length, 1);
+  // L’animatrice remet ce qu’un autre a supprimé.
+  await removed(guest, own.frame.id);
+  await own.client.write({ kind: 'create', object: own.frame });
+  assert.equal((await own.read()).steps.length, 1);
+
+  const f = await fixture(t);
+  const note = item('sticky', 'Original à couper');
+  const [source, target] = [await f.board([note]), await f.board([])];
+  await f.call(f.owner, `${pathOf(target)}/share`, 'POST', { email: f.guest.email, role: 'editor' });
+  const to = await f.open(target);
+  await f.call(f.owner, `${pathOf(target)}/synced-copies`, 'POST',
+    { id: randomUUID(), sourceBoardId: source, sourceObjectId: note.id, draftScope: to.snapshot.draftScope, x: 0, y: 0 }, 201);
+  const [copy] = await scene(f, target);
+  await removed(to, copy.id);
+  await (await f.open(target, f.guest)).write({ kind: 'create', object: copy });
+  assert.deepEqual((await f.call(f.owner, `${pathOf(target)}/synced-copies`)).copies, []);
+});
+
+test('un grand plan garde une étape absente sans ralentir ses écritures', async t => {
+  const f = await fixture(t);
+  const notes = [item('sticky', 'Une'), item('sticky', 'Deux')];
+  const id = await f.board(notes);
+  const client = await f.open(id);
+  const plan = `${pathOf(id)}/presentation-outline`;
+  const read = async () => (await f.call(f.owner, plan, 'GET', undefined, 200, outline)).outline;
+  const base = { draftScope: client.snapshot.draftScope, observedRevision: client.snapshot.revision };
+  for (const { id: objectId } of notes) await f.call(f.owner, plan, 'PATCH', { ...base, action: 'add', objectId, kind: 'sticky', expectedVersion: (await read()).version }, 200, outline);
+  f.inspect(sql => {
+    sql.exec('BEGIN IMMEDIATE');
+    const insert = sql.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)');
+    const { steps } = sql.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?').get(id);
+    const more = Array.from({ length: 6_000 }, (_, index) => ({ id: `grand-${index}`, generation: -1 - index }));
+    for (const step of more) insert.run(id, step.id, JSON.stringify({ ...notes[0], id: step.id }), step.generation);
+    sql.prepare('UPDATE board_presentation_outlines SET steps = ? WHERE board_id = ?').run(JSON.stringify([...JSON.parse(steps), ...more]), id);
+    sql.exec('COMMIT');
+  });
+  await removed(client, notes[0].id);
+  const { version } = await read();
+  const start = performance.now();
+  await f.call(f.owner, plan, 'PATCH', { ...base, action: 'remove', objectId: notes[1].id, expectedVersion: version }, 200, outline);
+  assert.ok(performance.now() - start < 3_000, `${Math.round(performance.now() - start)} ms`);
+  await client.write({ kind: 'create', object: notes[0] });
+  assert.equal((await read()).steps[0].id, notes[0].id);
 });

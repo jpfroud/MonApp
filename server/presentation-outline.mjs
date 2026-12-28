@@ -167,7 +167,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   `);
   const sketches = createOutlineSketches(db);
   // Supprimés, ces objets peuvent encore revenir : leur copie de secours est gardée.
-  const returningSteps = db.prepare(`SELECT /* board ?0 */ item.id, item.created_revision AS generation
+  const returningSteps = db.prepare(`SELECT /* board ?1 */ item.id, item.created_revision AS generation
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
@@ -227,11 +227,14 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     const order = [...steps];
     if (absent.size) {
       // Chacune reste derrière l’étape qu’elle suivait, où que celle-ci soit allée.
+      const present = new Set(steps.map(({ id }) => id));
+      const after = new Map();
       let before = null;
       for (const step of JSON.parse(storedSteps.get(boardId)?.steps ?? '[]')) {
-        if (absent.get(step.id) === step.generation) order.splice(order.findIndex(({ id }) => id === before) + 1, 0, step);
-        if (order.some(({ id }) => id === step.id)) before = step.id;
+        if (present.has(step.id)) before = step.id;
+        else if (absent.get(step.id) === step.generation) after.set(before, [...after.get(before) ?? [], step]);
       }
+      order.splice(0, order.length, ...after.get(null) ?? [], ...steps.flatMap(step => [step, ...after.get(step.id) ?? []]));
     }
     writeSteps(boardId, order.slice(0, stepLimit).map(storedStep));
   }

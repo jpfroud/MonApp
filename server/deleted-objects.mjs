@@ -92,7 +92,7 @@ function eviction({ item_count, bytes }, incoming, maxCount, maxBytes, rows) {
 
 export function createDeletedObjectRecovery(db, transaction, { now = Date.now, limits = retention } = {}) {
   const remains = createParkedRemains(db);
-  let swept = false;
+  let sweptAt = -Infinity;
   const boardUsage = db.prepare(`SELECT COUNT(*) AS item_count, COALESCE(SUM(byte_count), 0) AS bytes
     FROM board_object_preimages INDEXED BY board_object_preimages_by_board WHERE board_id = ?`);
   const totals = db.prepare('SELECT item_count, bytes FROM board_object_recovery_totals WHERE id = 1');
@@ -185,11 +185,12 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     },
     /** `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
     prune(forget = () => {}) {
-      if (!swept) {
-        transaction(() => remains.sweep());
-        swept = true;
-      }
       const cutoff = now();
+      // Un pod d’une version précédente retire des copies sans ce qui les attendait.
+      if (cutoff - sweptAt >= deletedObjectRecoveryWindowMs) {
+        transaction(() => remains.sweep());
+        sweptAt = cutoff;
+      }
       if (!firstExpired.get(cutoff)) return;
       transaction(() => {
         let bytes = 0;
