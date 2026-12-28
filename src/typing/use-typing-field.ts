@@ -92,6 +92,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     let mouse = false;
     let pressed = false;
     let holding = false;
+    /** Le clic en cours finit une frappe gardée : le tableau ne le voit pas. */
+    let finishing = false;
     /** Première lettre écrite, tant qu’elle reste enfoncée et peut devenir un geste. */
     let first: KeyboardEvent | undefined;
     let holdTimer = 0;
@@ -280,8 +282,6 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       ahead = undefined;
       if (edited) leaveNext();
       if (to && !text) return;
-      // Le clic qui a fini cette frappe a pris le curseur au champ : elle s’y écrit d’abord.
-      if (edited && text.endsWith(leftBoard)) latest.current.field.current?.focus({ preventScroll: true });
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
       // Un croquis dit lui-même pourquoi il ne prend pas la frappe.
       else if ((text || openNext && !to && !kept.wanted) && !(to && latest.current.target() === to && latest.current.closed())) latest.current.refuse(text && plainAhead(text));
@@ -368,13 +368,25 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       await: () => { if (latest.current.edited()?.saving) queueMicrotask(awaitFromField); },
       release: () => { if (expected || ahead || latest.current.nextField.current) queueMicrotask(release); } };
 
+    // Le curseur reste au champ d’attente.
+    window.addEventListener('mousedown', event => {
+      if (!finishing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, listener);
     window.addEventListener('pointerdown', event => {
       mouse = event.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches;
       pressed = true;
-      // Un clic ailleurs finit le texte qui attend l’objet suivant : il s’y écrira, puis rien ne restera choisi.
-      if (ahead?.text && !ahead.open && latest.current.edited()?.saving && event.target === latest.current.canvas.current) {
-        ahead.text = ahead.text.replace(/[\t\x1b]+$/u, '') + leftBoard;
-      } else if (!ahead?.open) lose();
+      // Un clic sur le tableau finit le texte qui attend l’objet suivant, et ne fait que cela : il s’y écrira, puis rien ne restera choisi.
+      finishing = Boolean(ahead?.text && !ahead.open && latest.current.edited()?.saving && event.target === latest.current.canvas.current);
+      if (finishing && ahead) {
+        ahead.text = ahead.text!.replace(/[\t\x1b]+$/u, '') + leftBoard;
+        pressed = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (!ahead?.open) lose();
       giveUp();
       if (event.target === latest.current.canvas.current) becomeGesture();
       forget();

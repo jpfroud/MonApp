@@ -130,6 +130,9 @@ test('une image collée pendant la frappe se pose sur le tableau (A41)', async (
       Object.defineProperty(event, 'clipboardData', { value: data });
       area.dispatchEvent(event);
     });
+    // Comme toute image ajoutée pendant une saisie, elle se pose à la fin.
+    await expect(page.getByText('Les images ajoutées se poseront à la fin de votre saisie.')).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Enter');
     await expect.poll(async () => (await board.scene()).map(({ type }) => type).sort()).toEqual(['image', 'sticky']);
   } finally { await board.close(); }
 });
