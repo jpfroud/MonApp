@@ -4741,6 +4741,8 @@ function withoutLostParents(operations: BoardOperation[], present: (id: string) 
   });
 }
 
+const sketched = (object: BoardObject) => object.type === 'pen' || ['rect', 'ellipse', 'line', 'arrow'].includes(object.type) && !object.fromId && !object.toId && object.mindMapParentId === undefined;
+
 /** Le texte d’un nœud, ou la taille de ses lettres, change : le nœud s’y ajuste. */
 function rewritesNode({ patch }: Extract<OperationBody, { kind: 'update' }>) {
   return patch.w === undefined && patch.h === undefined && (['text', 'fontSize', 'fontWeight', 'fontStyle'] as const).some(field => patch[field] !== undefined);
@@ -6402,6 +6404,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setNotice(message);
           refresh();
           continue;
+        }
+        // Déposé dans une zone qui vient de naître ici : le serveur la compare à la révision vue, donc le dépôt attend sa confirmation.
+        const drops = (atomic?.operations ?? [op]).filter(isFrameDrop);
+        const frames = drops.flatMap(({ expectedFrameLayout: { drop } }) => drop.frames.map(({ id }) => id));
+        if (frames.some(id => [...state.pendingByObject.get(id)?.values() ?? []].some(pending => pending.kind === 'create'))) {
+          if (!sendTimer.current) sendTimer.current = window.setTimeout(() => { sendTimer.current = 0; dispatchPending(); }, 100);
+          break;
+        }
+        for (const { expectedFrameLayout: { drop } } of state.frameDropsSent.has(op.id) ? [] : drops) {
+          if (drop.frames.some(({ id }) => (state.createdRevisions.get(id) ?? 0) > drop.observedRevision)) drop.observedRevision = state.revision;
         }
       }
       const wholeArea = atomic?.area && atomic.operations.every(op => op.kind === atomic.operations[0].kind && op.kind !== 'update')
@@ -8954,8 +8966,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const withTables = useCallback((selection: BoardObject[]) => sync.tableContents && sync.tableLayouts && selection.some(object => object.type === 'table')
     ? withTableContents(currentAreaScene(), selection) : selection, [currentAreaScene, sync]);
   /** Un objet nouveau appartient à la zone où il est posé. Une zone dont le déplacement attend prendra elle-même, en partant, ce qu’elle couvre. */
-  const placeInAreas = useCallback((created: BoardObject[]) => areaGestures.current
-    ? joinAreas(currentAreaScene([...projectObjects(sync), ...created]), created, canvasPlacement.current?.moving()) : created, [currentAreaScene, sync]);
+  const placeInAreas = useCallback((created: BoardObject[]) => {
+    if (!areaGestures.current) return created;
+    const objects = projectObjects(sync);
+    const placed = joinAreas(currentAreaScene([...objects, ...created]), created, canvasPlacement.current?.moving());
+    if (!coverPanels.current.length) return placed;
+    // Une zone masquée qui tient les autres nœuds d’une carte ne prend pas celui qu’on ajoute à découvert : il disparaîtrait.
+    const { hidden } = coveredView([...objects, ...placed], coverPanels.current);
+    const drawn = new Map(created.map(object => [object.id, object]));
+    return placed.map(object => isMindMapNode(object) && object.frameParentId && hidden.has(object.id) && !underCover(coverPanels.current, object) ? drawn.get(object.id) ?? object : object);
+  }, [currentAreaScene, sync]);
 
   /** Une demande HTTP, un texte mis en forme ou un changement de verrou de cette personne attend sa réponse. */
   const requestInFlight = () => Boolean(commands.open || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
@@ -9733,7 +9753,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const from = getProjectedObject(sync, moved);
       return from ? [[moved, { from: { x: from.x, y: from.y }, to }]] : [];
     })) });
-    if (!enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...moves])), false)) return;
+    const operations = moveMindMapNodes(new Map([[id, next.box], ...moves]));
+    // Une étape masquée peut retenir une des branches à écarter : le nœud grandit alors seul, sans déplacer la moitié visible.
+    if (!enqueueOperations(operations, false, moves.size && moves.size < 200 && coverPanels.current.length ? { reject: () => {
+      pushes.pop();
+      return enqueueOperations(moveMindMapNodes(new Map([[id, next.box]])), false);
+    } } : undefined)) return;
     mindMapFits.current.set(id, { ...size, least });
     mindMapPushes.current.set(id, pushes);
   }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync, writtenAs]);
@@ -9950,21 +9975,40 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
     const [object] = placeInAreas([node]);
+    const objects = new Set(projectObjects(sync).map(({ id }) => id));
     if (!enqueueOperations([newOperation({ kind: 'create', object }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
+    // Deux personnes ajoutent au même instant : la seconde enregistrée range son nœud à côté du premier.
+    void objectSettled(sync, node.id).then(ready => {
+      const own = ready ? getProjectedObject(sync, node.id) : undefined;
+      if (!isMindMapNode(own) || own.mindMapParentId === null || own.x !== object.x || own.y !== object.y) return;
+      const others = projectObjects(sync).filter(({ id }) => id !== own.id);
+      if (!others.some(other => isMindMapNode(other) && !objects.has(other.id) && other.x < own.x + own.w && own.x < other.x + other.w && other.y < own.y + own.h && own.y < other.y + other.h)) return;
+      const parent = others.find(({ id }) => id === own.mindMapParentId);
+      const side = parent && (own.x >= parent.x + parent.w ? 'right' : own.x + own.w <= parent.x ? 'left' : own.y >= parent.y + parent.h ? 'bottom' : 'top');
+      const next = placeMindMapBranch(own.id, others, own.mindMapParentId, 'child', { side, fixed: mindMapNodeFixed });
+      if (next) enqueueOperations(moveMindMapNodes(new Map([[own.id, { x: next.node.x, y: next.node.y }], ...next.moves])), false);
+    });
     return true;
-  }, [enqueueOperations, moveMindMapNodes, onSelection, placeInAreas, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, mindMapNodeFixed, moveMindMapNodes, onSelection, placeInAreas, publishScene, revealMindMapObject]);
 
   const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
     if (!canEdit || !isMindMapNode(selected) || selected.locked) return false;
     // Le texte qui vient d’être écrit donne d’abord sa taille au nœud : la place du suivant en dépend.
     fitMindMapNode(nodeId);
-    const placed = placeMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation, { side, fixed: mindMapNodeFixed });
+    const objects = projectObjects(sync), id = crypto.randomUUID(), panels = coverPanels.current;
+    const covered = panels.length ? coveredView(objects, panels).hidden : undefined;
+    const held = (node: MindMapNode) => mindMapNodeFixed(node) || Boolean(covered?.has(node.id));
+    const place = (at?: MindMapSide) => placeMindMapBranch(id, objects, nodeId, relation, { side: at, fixed: held });
+    // Un nœud neuf ne naît pas sous une étape masquée : il disparaîtrait, et la frappe irait au nœud d’avant.
+    const seen = (branch: ReturnType<typeof place>) => branch && (!covered || !underCover(panels, branch.node) && !slipsUnderCover(objects, panels, branch.moves));
+    const first = place(side);
+    const placed = seen(first) ? first : covered ? (['right', 'bottom', 'top', 'left'] as const).map(place).find(seen) ?? null : first;
     if (placed) return addMindMapNode(placed.node, placed.moves);
     setNotice(t('Ce nœud ne peut pas être ajouté à cet emplacement.'));
     return false;
@@ -14368,6 +14412,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (drawn.length && tool === 'select' && !selectedIds.length) replaceSelection(selectionWithGroups(projectObjects(sync), drawn).map(({ id }) => id));
   });
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
+    if (operation.kind === 'update' && (operation.patch.w !== undefined || operation.patch.h !== undefined)) {
+      const node = getProjectedObject(sync, operation.objectId);
+      const box = node && { ...node, ...operation.patch } as BoardObject;
+      const covers = (other: BoardObject) => isMindMapNode(other) && other.id !== node!.id && other.x < box!.x + box!.w && box!.x < other.x + other.w && other.y < box!.y + box!.h && box!.y < other.y + other.h;
+      // Un nœud étiré sur ses voisins les écarte, comme lorsqu’il grandit avec son texte.
+      if (isMindMapNode(node) && box && (box.w > node.w || box.h > node.h) && !shapeRotationDegrees(node)) {
+        const objects = projectObjects(sync);
+        const moves = objects.some(covers) ? resizeMindMapNode(objects, node.id, box, mindMapNodeFixed)?.moves : undefined;
+        if (moves?.size && moves.size < 200) return enqueueOperations([operation, ...moveMindMapNodes(moves)], true, {});
+      }
+    }
     if (typeof localIntent === 'object') {
       const source = localIntent.keyboardShapeResize;
       if (operation.kind !== 'update' || operation.objectId !== source.id || sync.pendingByObject.has(source.id)
@@ -14398,7 +14453,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       followTypedText(sync, operation.id);
       return true;
     }
-    if (operation.kind === 'create' && operation.object.type === 'pen' && sketch.current && !cursorChatPrivate.current) {
+    // Un tracé régulier converti en forme fait partie du croquis, comme les traits.
+    if (operation.kind === 'create' && sketched(operation.object) && sketch.current && !cursorChatPrivate.current) {
       const { stroke, joined, groupId } = joinSketch(sketch.current, operation.object, id => getProjectedObject(sync, id), id => awaitsBatch(sync, id));
       const [placed] = placeInAreas([stroke]);
       return enqueueOperations([...joined.map(objectId => newOperation({ kind: 'update', objectId, patch: { groupId } })), { ...operation, object: placed }]);
@@ -17497,7 +17553,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Déverrouillez et dégroupez les nœuds de la carte avant de changer sa disposition.'));
       return;
     }
-    enqueueSeparately(moveMindMapNodes(moves));
+    // Avec une étape masquée, tout se range ou rien ne bouge.
+    if (coverPanels.current.length && moves.size > 1 && moves.size <= 200) enqueueAtomic(moveMindMapNodes(moves));
+    else enqueueSeparately(moveMindMapNodes(moves));
   }, () => selectionRule());
   const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
   const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch, covered: coveredSteps.hidden,
@@ -21447,7 +21505,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { level, seen, change } = selectionLevel;
     if (seen && lockSelection.every((object, index) => object === seen[index])) return;
     if (lockSelection.some(object => object.locked)) {
-      const unlock = () => selectionLockAction(lockSelection, false)?.run(change);
+      const unlock = () => {
+        // Sans verrou d’animation à lever, les objets libres rejoignent les autres en une écriture.
+        if (level === 'member' && !seen) { setSelectionLevel(undefined); selectionLockAction(lockSelection, true)?.run(change); }
+        else selectionLockAction(lockSelection, false)?.run(change);
+      };
       setSelectionLevel({ ...selectionLevel, seen: lockSelection });
       if (seen) unlock();
       else void changeSelectionProtection('open', unlock, change);

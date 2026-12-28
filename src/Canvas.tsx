@@ -7075,7 +7075,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
     // Le point visé est celui du geste ; la grille et la note, celles d’à présent.
     const source = latestOwn(drag.source, since);
-    const preview = gridDropPreview({ ...drag, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
+    // Une zone passée en grille pendant le geste reçoit aussi la note.
+    const candidates = previousObjects.current.filter(isGridArea).map(area => area.id);
+    const preview = gridDropPreview({ ...drag, candidates, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
     if (!gridAreaControls || gridAreaControls.busy) {
@@ -7097,6 +7099,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
+    }
+    return true;
+  }
+
+  /** Plusieurs post-it libres lâchés dans une grille s’y rangent de suite, dans leur ordre de lecture, à partir de la case visée par celui que l’on tient. */
+  function enterGridTogether(ids: readonly string[], start: Vector, dx: number, dy: number, since?: number) {
+    const { gridAreaControls, linkedCopyIds, onInteractionError } = current.current;
+    const notes = ids.map(id => objectsById.current.get(id));
+    if (!gridAreaControls || ids.length < 2 || !notes.every(note => note !== undefined && canOrganizeGridNote(note) && !gridAreaParent(note) && !linkedCopyIds?.has(note.id))) return false;
+    const held = (notes as BoardObject[]).filter(note => contains(bounds(note), start)).at(-1) ?? notes[0]!;
+    const drag = observeGridDrag(held, [held.id]);
+    const preview = drag && gridDropPreview(drag, dx, dy, false);
+    const area = preview && objectsById.current.get(preview.areaId);
+    if (!preview || !isGridArea(area)) return false;
+    if (gridAreaControls.busy) onInteractionError?.(t('Attendez que la zone soit prête pour reprendre ce déplacement.'));
+    else if ((notes as BoardObject[]).some(note => since !== undefined && current.current.ownWrites?.changedByOthers(note.id, since))) {
+      onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
+    } else {
+      const noteIds = [...area.gridArea.noteIds];
+      const entering = ([...notes] as BoardObject[]).sort((a, b) => Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y);
+      noteIds.splice(preview.index, 0, ...entering.map(({ id }) => id));
+      gridAreaControls.edit({ kind: 'geometry', source: area, geometry: { x: area.x, y: area.y, w: area.w }, noteIds });
     }
     return true;
   }
@@ -10732,6 +10756,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const autoParent = !event.ctrlKey && !event.metaKey;
       if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent, released.since)) {
+        current.current.onMoveFinished?.();
+        return;
+      }
+      if (autoParent && enterGridTogether(action.ids, action.start, dx, dy, released.since)) {
         current.current.onMoveFinished?.();
         return;
       }
