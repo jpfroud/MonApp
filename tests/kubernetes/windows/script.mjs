@@ -128,6 +128,49 @@ test('première installation coupée : la même commande la reprend, sans sauveg
   assert.equal(state().servi, 'oui');
 });
 
+test('installation finie par Kubernetes seul, la fenêtre fermée : la suite sauvegarde, et un échec ramène la version d’avant', async () => {
+  change({ couper: `aaaaaaa-${port}` });
+  assert.notEqual((await install('aaaaaaa')).code, 0);
+  assert.equal(state().servi, '');
+  const { espaces } = cluster();
+  espaces.canevif.ecrits = { 'canevif-postgres': 7 };
+  change({ espaces, refuse: `bbbbbbb-${port}` });
+  await listen();
+  const refused = await install('bbbbbbb');
+  assert.equal(refused.code, 1);
+  assert.ok(did('--from=cronjob/canevif-postgres-sauvegarde'), refused.output);
+  assert.equal(cluster().pose.version, `aaaaaaa-${port}`);
+});
+
+test('image d’avant effacée, port changé, sauvegarde à la demande, données disparues', async () => {
+  await listen();
+  const [a, b] = Object.keys(versions).map(version => `${version}-${port}`);
+  assert.match((await play('aaaaaaa', '-Administrateur', 'moi@example.test')).output, /n'est pas installé dans ce cluster/u);
+  assert.match((await play('aaaaaaa', '-Desinstaller')).output, /rien à retirer/u);
+  await close();
+  const opening = (async () => { while (!cluster().pose) await new Promise(resolve => setTimeout(resolve, 50)); await listen(); })();
+  const fresh = await install('aaaaaaa');
+  assert.equal(fresh.code, 0, fresh.output);
+  await opening;
+  assert.equal((await play('aaaaaaa', '-Sauvegarder')).code, 0);
+  assert.equal((await play('bbbbbbb')).code, 0);
+  change({ effacees: ['canevif:recette-aaaaaaa'] });
+  const missing = await play('bbbbbbb', '-Retour');
+  assert.equal(missing.code, 1);
+  assert.match(missing.output, /n'est plus ni dans Docker, ni dans le cluster/u);
+  assert.ok(!did('apply'), 'rien ne s’arrête');
+  assert.equal(cluster().pose.version, b);
+  change({ effacees: [] });
+  assert.equal((await play('bbbbbbb', '-Port', String(port + 1))).code, 0);
+  assert.deepEqual([state().actuelle, state().avant], [`bbbbbbb-${port + 1}`, a], 'changer de port garde la version d’avant');
+  // L’espace effacé, l’état de ce PC resté : jamais « prêt » sur une base vide sans accord.
+  change({ pose: null, espaces: {} });
+  const emptied = await play('bbbbbbb');
+  assert.equal(emptied.code, 1);
+  assert.match(emptied.output, /base VIDE[^]*Rien n'a été changé/u);
+  assert.ok(!did('apply'));
+});
+
 test('mise à jour, retour coupé puis repris, version refusée, retrait', async () => {
   const [a, b, c] = Object.keys(versions).map(version => `${version}-${port}`);
   // Le port ne s’ouvre qu’une fois Canevif posé, comme le fait Docker Desktop.

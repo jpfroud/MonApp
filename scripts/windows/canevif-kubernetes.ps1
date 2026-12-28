@@ -508,12 +508,22 @@ function Resservir([string]$ratee, [string]$bonne) {
   Noter-Donnees (Famille-De $bonne)
   Servir $bonne
 }
+# Le certificat commun des pods dure treize mois, et le Job garde un Secret présent : le retirer près de sa fin, ou s'il date d'une horloge en avance.
+function Renouveler-Https {
+  $lu = Kube @('-n', $espace, 'get', 'secret', 'canevif-https', '--ignore-not-found', '-o', 'jsonpath={.data.tls\.crt}') -Tolerer
+  if ($LASTEXITCODE -ne 0 -or -not $lu) { return }
+  try { $certificat = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String($lu)) } catch { return }
+  if ($certificat.NotBefore -le (Get-Date) -and $certificat.NotAfter -gt (Get-Date).AddDays(60)) { return }
+  Dire 'Le certificat de Canevif arrive à sa fin : il est refait. Le navigateur avertira de nouveau.'
+  Kube @('-n', $espace, 'delete', 'secret', 'canevif-https') | Out-Null
+}
 # Pose une version et attend qu'elle serve.
 $podsTouches = $false # Un schéma en échec laisse les pods comme ils étaient : il n'y a alors rien à remettre.
 function Servir([string]$nom, [switch]$SansCopie) {
   $famille = Famille-De $nom
   $script:podsTouches = -not $PlusieursPods -or (Donnees-Chez) -ne $famille
   if (-not $SansCopie) { Amener-Donnees $nom $famille }
+  if ($PlusieursPods) { Renouveler-Https }
   # Un Job ne se modifie pas. Ceux-ci sont finis ; leurs Secrets restent.
   Kube @('-n', $espace, 'delete', 'job', 'canevif-cles', "$famille-schema", '--ignore-not-found') | Out-Null
   if ($PlusieursPods) {
@@ -696,6 +706,8 @@ function Installer {
   $nom = "$version-$choisi"
   Preparer-Dossier $nom $fichiers $choisi
   if ($enPlace) { Ecrire-Installation $nom $choisi $(if ($etat.actuelle -eq $nom) { $etat.avant } else { $etat.actuelle }) }
+  # Une fenêtre fermée pendant l'installation n'a pas pu le noter, mais Kubernetes a fini seul : la base le dit.
+  if ($enPlace -and -not $etat.servi -and "0$(Compter-Ecritures (Famille-En-Place))" -match '[1-9]') { $etat.servi = 'oui' }
   # Une première installation coupée n'a encore ni base ni données : la reprendre, sans attendre une sauvegarde impossible.
   if ($enPlace -and (Donnees-Chez) -eq (Famille-En-Place) -and ($etat.servi -or -not $etat.actuelle)) { Sauvegarder }
   elseif (-not $etat.actuelle) { Dire 'Ce Canevif a ses propres données et part d''une base vide. Les autres installations de ce PC gardent les leurs.' }

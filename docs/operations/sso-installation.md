@@ -29,9 +29,22 @@ Le raccordement concerne un client web confidentiel OIDC. Si votre organisation 
 | Réauthentification | Prendre en charge `max_age=0` et `auth_time` pour l’association depuis la bibliothèque, une collision sans adresse vérifiée et la vérification renforcée. La connexion automatique laisse le fournisseur décider des étapes à présenter. |
 | Émetteur | Valeur HTTPS exacte du champ `issuer` du document de découverte, chemin d’organisation ou de realm compris |
 
-Les points d’autorisation, d’échange du code et de clés doivent être sur la même origine HTTPS que l’émetteur. Vérifier la découverte et les autorités de certification depuis le conteneur. Si le fournisseur utilise une autorité interne, installer sa chaîne publique approuvée dans la confiance du client Node avant le démarrage. Ne pas désactiver la validation TLS. Réserver la même URL canonique au navigateur, à la Route ou au proxy et au serveur. Préserver le `Host`, accepter WSS et exclure les paramètres de retour OIDC des journaux, y compris au niveau du proxy. Une seule réplique dessert le flux temporaire de cinq minutes.
+Les points d’autorisation, d’échange du code et de clés doivent être sur la même origine HTTPS que l’émetteur. Vérifier la découverte et les autorités de certification depuis le conteneur. Si le fournisseur utilise une autorité interne, la donner à Canevif comme [plus bas](#autorité-interne). Ne pas désactiver la validation TLS. Réserver la même URL canonique au navigateur, à la Route ou au proxy et au serveur. Préserver le `Host`, accepter WSS et exclure les paramètres de retour OIDC des journaux, y compris au niveau du proxy. Une seule réplique dessert le flux temporaire de cinq minutes.
 
 Le secret du client reste dans le coffre de l’organisation. Le faire livrer par le dispositif de secrets du site. Le fichier monté contient une seule valeur UTF-8 de 1 à 4 096 octets, sans BOM, espace de bord ou caractères de contrôle, avec un éventuel LF ou CRLF final. Ne jamais le joindre à un ticket, le mettre dans Git, le donner à l’agent ou le passer en argument. L’ancien réglage `CANEVIF_OIDC_CLIENT_SECRET` et le nouveau `CANEVIF_OIDC_CLIENT_SECRET_FILE` sont exclusifs.
+
+### Autorité interne
+
+Sans elle, la connexion échoue avec `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Avec Compose, écrire `compose.autorite.yaml` et l’ajouter à chaque commande, `-f` compris :
+
+```yaml
+services:
+  canevif:
+    environment: { NODE_EXTRA_CA_CERTS: /run/config/autorite.crt }
+    volumes: ["/chemin/absolu/autorite.crt:/run/config/autorite.crt:ro"]
+```
+
+Sur un cluster : une ConfigMap avec ce certificat, montée dans le conteneur `canevif`, et la même variable.
 
 ## 2. Déployer sur OpenShift ou Kubernetes
 
@@ -116,8 +129,9 @@ Les comptes existants gardent leur mot de passe et leurs tableaux. Une invitatio
 Pour créer un compte de secours alors que l’inscription est déjà fermée, ou remplacer un mot de passe perdu, lancer sur le serveur :
 
 ```bash
-node server/manage-accounts.mjs password --email secours@example.test --create "Compte de secours"
-node server/manage-accounts.mjs password --email personne@example.test
+# Sur un cluster : oc exec -it deployment/canevif -- node …
+docker compose exec canevif node server/manage-accounts.mjs password --email secours@example.test --create "Compte de secours"
+docker compose exec canevif node server/manage-accounts.mjs password --email personne@example.test
 ```
 
 La seconde commande ferme toutes les sessions du compte ; un tableau déjà ouvert se ferme en 25 secondes au plus. Les jetons de lecture créés par la personne restent valables jusqu’à leur échéance. Le mot de passe s’affiche une seule fois : le remettre par un canal sûr, sans l’écrire dans un ticket ni un journal de commandes. Un compte SSO ou géré par l’annuaire est refusé.
@@ -128,7 +142,7 @@ La seconde commande ferme toutes les sessions du compte ; un tableau déjà ouve
 - **Association impossible.** La tentative entière expire après cinq minutes ou lors d’un redémarrage. Vérifier l’identité sélectionnée, fermer toute autre session Canevif de ce navigateur et recommencer depuis le bouton SSO. En cas de compte géré, suspendu ou déjà associé à un autre sujet, faire vérifier la situation par l’administrateur. Ne jamais modifier les associations directement en base.
 - **Erreur de connexion ou rotation du secret.** Vérifier le profil OIDC, le retour HTTPS exact, l’heure et la confiance TLS. Après un remplacement du secret, recréer le conteneur avec `up -d --wait --force-recreate --no-build --pull never` en conservant les deux options `-f`, ou redémarrer le Deployment OpenShift. Refaire le parcours utilisateur avant de retirer l’ancienne version du coffre. Exclure des diagnostics les URL de retour complètes, cookies, mots de passe, codes et jetons.
 
-**Pour arrêter la connexion automatique**, garder le même profil OIDC, la base et la politique d’organisation éventuelle. Sur Compose, définir `export CANEVIF_OIDC_AUTO_LOGIN=0` puis reprendre la procédure `config` et `up` ci-dessus. Sur OpenShift, refaire le rendu à partir du manifeste de base sans `--auto-login`, vérifier puis appliquer le nouveau manifeste. Vérifier l’absence du champ `autoLogin` et tester le bouton SSO avec un compte déjà lié. Cette opération conserve les comptes et les associations sans migration. Retirer entièrement OIDC empêcherait les comptes exclusivement SSO de se reconnecter.
+**Pour arrêter la connexion automatique**, garder le même profil OIDC, la base et la politique d’organisation éventuelle. Sur Compose, définir `export CANEVIF_OIDC_AUTO_LOGIN=0` puis reprendre la procédure `config` et `up` ci-dessus. Sur OpenShift, mettre `CANEVIF_OIDC_AUTO_LOGIN=0` dans `configMapGenerator`, puis appliquer la surcouche. Vérifier l’absence du champ `autoLogin` et tester le bouton SSO avec un compte déjà lié. Cette opération conserve les comptes et les associations sans migration. Retirer entièrement OIDC empêcherait les comptes exclusivement SSO de se reconnecter.
 
 ## 6. Rendre le SSO obligatoire pour une organisation
 
@@ -143,7 +157,7 @@ docker compose run --rm --no-deps canevif node scripts/prepare-organization-sso.
   --organization "$ORGANIZATION_ID" --owner "$OWNER_ID" --max-auth-age-seconds 300 --expected-version 0
 ```
 
-La dernière commande lit `CANEVIF_DB` et le profil OIDC du service, joue tous les contrôles du démarrage, puis annule tout : elle répond `"prepared":false` avec `"startupPolicyChecksPassed":true`. La relancer avec `--apply` pour enregistrer, définir `CANEVIF_ORGANIZATION_SSO_RUNTIME=1`, puis démarrer. Un refus donne sa raison dans `reason` et n’écrit rien, sauf `policy_outcome_unknown` : la liaison est tombée pendant l’enregistrement, et la politique est peut-être écrite. Relancer alors la même commande à blanc : `policy_already_enforced` dit qu’elle l’est ; un service encore en marche se voit après 32 secondes (`postgres_in_use`). Sur OpenShift, jouer les mêmes commandes service arrêté, `migrate` avec le compte propriétaire et la préparation avec le compte du service, puis ajouter `--require-organization-sso` au rendu OIDC.
+La dernière commande lit `CANEVIF_DB` et le profil OIDC du service, joue tous les contrôles du démarrage, puis annule tout : elle répond `"prepared":false` avec `"startupPolicyChecksPassed":true`. La relancer avec `--apply` pour enregistrer, définir `CANEVIF_ORGANIZATION_SSO_RUNTIME=1`, puis démarrer. Un refus donne sa raison dans `reason` et n’écrit rien, sauf `policy_outcome_unknown` : la liaison est tombée pendant l’enregistrement, et la politique est peut-être écrite. Relancer alors la même commande à blanc : `policy_already_enforced` dit qu’elle l’est ; un service encore en marche se voit après 32 secondes (`postgres_in_use`). Sur OpenShift, jouer les mêmes commandes service arrêté, `migrate` avec le compte propriétaire et la préparation avec le compte du service, puis ajouter `CANEVIF_ORGANIZATION_SSO_RUNTIME=1` au rendu OIDC.
 
 Une connexion locale seule doit alors être refusée pour les ressources protégées de cette organisation. Tester le renouvellement et l’expiration de la preuve sur HTTP et WSS.
 

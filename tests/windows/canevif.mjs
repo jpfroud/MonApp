@@ -306,6 +306,8 @@ test('volumes disparus, réseau ou clé d’IA faux, inscription fermée d’emb
   change({ base: null, volumes: {} });
   assert.match(await fails('bbbbbbb', ['-Sauvegarder']), /n'est pas dans ce Docker/u);
   assert.equal(fake().base, null, 'aucune base vide créée pour la copier');
+  assert.match(await fails('bbbbbbb', ['-Retour']), /n'est pas dans ce Docker|Aucune version/u);
+  assert.equal(fake().base, null);
   const refused = await fails('bbbbbbb', [], 'non\n');
   assert.match(refused, /base VIDE/u);
   assert.equal(serves(), 'aaaaaaa');
@@ -374,6 +376,14 @@ test('première installation coupée pendant la création de la base : la relanc
   write('à garder');
   await succeeds('bbbbbbb');
   assert.deepEqual(fake().base.ecrits, ['à garder']);
+  // La fenêtre fermée pendant le premier démarrage : Canevif a servi sans que ce soit noté, puis ses conteneurs ont été retirés.
+  rmSync(home(), { recursive: true, force: true });
+  change({ base: null, volumes: {}, canevif: null, postgres: null, couper: '#canevif' });
+  assert.notEqual((await play('aaaaaaa')).code, 0);
+  write('des semaines');
+  change({ canevif: null, postgres: null });
+  await succeeds('aaaaaaa');
+  assert.deepEqual(fake().base.ecrits, ['des semaines'], 'une base qui a servi ne s’efface jamais');
   assert.ok(!calls().some(call => /\bvolume rm\b/u.test(call)));
 });
 

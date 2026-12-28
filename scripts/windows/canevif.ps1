@@ -508,6 +508,7 @@ function Installer {
   $place = Reglages-En-Place $source
   # La base existe, mais ne vient pas d'une installation connue d'ici : la copier avant d'y toucher.
   $dejaLa = Volume-Existe "${projet}_postgres-data"
+  $disparue = $false
   $premiere = -not $source -or $source -eq 'ancien'
   # Un réglage seul, donné après un retour depuis le dossier de la version quittée : ce script ne sait poser que la sienne.
   $reglage = $demande -or $script:portDonne -or $script:inscriptionDonnee -or $IaAdresse -or $SansIa
@@ -521,6 +522,7 @@ function Installer {
     Dire "Vos copies, s'il y en a, sont dans $copies. Continuer part d'une base VIDE ; ensuite, -Restaurer suivi d'un de ces dossiers y remet la copie."
     Demander-Accord 'Taper OUI pour installer sur une base vide'
     $premiere = $true
+    $disparue = $true
   }
   $origineAvant = if ($source) { Origine-De $source } else { '' }
   Poser-Ia $place
@@ -576,6 +578,8 @@ function Installer {
     $dejaLa = $false
   }
   if (-not $dejaLa) { $etat.vierge = 'oui' }
+  # Accord donné : si celle-ci échoue, l'ancienne ne doit pas servir une base vide, avec son ouverture au réseau.
+  if ($disparue) { Quitter $source; $etat.actuelle = ''; $etat.avant = ''; $etat.archive = '' }
   $etat.encours = $neuf
   Commencer $etat
   if ($etat.actuelle) { Dire 'Arrêt de la version en place…'; Quitter $etat.actuelle } else { Arreter-Ancien }
@@ -592,6 +596,8 @@ function Installer {
     Compose $deCote @('stop') | Out-Null
   }
   Dire 'Démarrage de la nouvelle version…'
+  # La base est entière : noté avant que quiconque puisse y écrire, plus rien ne l'effacera.
+  if ($etat.vierge) { Preparer-Base $neuf; $etat.vierge = ''; Commencer $etat }
   Servir $neuf
   # Elle sert, et quelqu'un a pu y écrire : plus rien ne se défait. Si l'état ne s'écrit pas, la même commande termine.
   $script:defaire = $null
@@ -599,7 +605,7 @@ function Installer {
   # Même version relancée : garder la vraie version d'avant pour le retour.
   if ($etat.actuelle -and ($etat.actuelle -eq 'ancien' -or -not $etat.actuelle.StartsWith("$version-"))) { $etat.avant = $etat.actuelle }
   $script:archives += $etat.archive
-  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''; $etat.vierge = ''
+  $etat.actuelle = $neuf; $etat.encours = ''; $etat.archive = ''
   Ecrire-Etat $etat
   Effacer-Archives $neuf $script:archives
   Ranger $etat
@@ -627,6 +633,7 @@ function Revenir {
   $cible = if ($AvantPostgreSQL -or $etat.encours -eq 'ancien') { 'ancien' } else { $etat.avant }
   if ($etat.actuelle -eq 'ancien' -and $cible -eq 'ancien') { throw 'La version d''avant PostgreSQL est déjà en service.' }
   if (-not $etat.actuelle -or -not $cible -or ($cible -eq 'ancien' -and -not (Conteneur-Existe $ancien))) { throw 'Aucune version d''avant n''est gardée sur ce PC.' }
+  if (-not (Volume-Existe "${projet}_postgres-data")) { throw "Le volume des données, « ${projet}_postgres-data », n'est pas dans ce Docker : effacé, ou « docker context ls » en montre un autre. Un retour partirait d'une base vide : rien n'a été fait." }
   if ($cible -eq 'ancien') { Verifier-Ancien-Https }
   else {
     if (-not (Image-La (Lire-Reglages $cible).'x-canevif'.image)) { throw 'L''image de la version d''avant n''est plus dans Docker. La réinstaller depuis son propre ZIP.' }
@@ -687,6 +694,8 @@ function Restaurer-Copie($etat) {
     Compose $cote @('exec', '-T', '--privileged', '--user', '0', 'postgres', 'chown', '26:0', "/sauvegardes/$archive") | Out-Null
     $reponse = Compose $cote @('exec', '-T', 'postgres', 'bash', '/outils/restaurer.sh', $archive)
     $change = $true
+    # Une session fermée depuis cette copie ne se rouvre pas.
+    Fermer-Sessions $cote
     Servir $cote
   } catch {
     $raison = $_.Exception.Message
@@ -715,6 +724,7 @@ function Remettre-Cle([string]$cote, [string]$cle) {
   Docker-Lancer @('run', '--rm', '--network', 'none', '--user', '0:0', '--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE', '--security-opt', 'no-new-privileges',
     '--volume', "${volume}:/cle", '--entrypoint', 'bash', (Outil-De $cote), '-c', 'chown 1000:0 /cle/visitor-link-key && chmod 600 /cle/visitor-link-key') | Out-Null
   Compose $cote @('restart', (Service-De $cote)) | Out-Null
+  Compose $cote $demarrer | Out-Null # Attend qu'il réponde.
 }
 
 # Remplace la base par la copie notée dans l'état ; l'autre reste dans PostgreSQL, sous un nom affiché.
@@ -737,6 +747,10 @@ function Remettre($etat) {
   # Celle dont la version doit pouvoir relire la base : en service, ou en réserve derrière l'ancienne version.
   $base = "$(@($etat.actuelle, $etat.avant | Where-Object { $_ -and $_ -ne 'ancien' })[0])"
   if ($etat.actuelle -eq 'ancien') { Servir 'ancien' }
+  elseif ($base -and -not (Volume-Existe "${projet}_postgres-data")) {
+    Dire "Canevif reste arrêté : le volume de ses données, « ${projet}_postgres-data », n'est pas dans ce Docker, et la version d'avant s'ouvrirait sur une base vide."
+    return
+  }
   if ($base -and ($base -eq $etat.actuelle -or $etat.archive)) {
     $agir = { if ($base -eq $etat.actuelle) { Servir $base } else { Preparer-Base $base } }
     try { & $agir }

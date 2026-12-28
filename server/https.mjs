@@ -107,8 +107,6 @@ async function givenPair({ name, certFile, keyFile }, now) {
   // Le message d’origine peut citer le contenu du fichier : seul son code est repris.
   catch (error) { throw wrong(`le certificat fourni ne peut pas servir (${error.code ?? 'il ne va pas avec sa clé'}).`); }
   if (!names(given.certificate, name)) throw wrong(`le certificat fourni n’est pas fait pour ${name}.`);
-  const [from, to] = [given.certificate.validFromDate, given.certificate.validToDate];
-  if (now < from || now >= to) throw wrong(`le certificat fourni ${now < from ? 'ne vaut pas encore' : 'est expiré'} : il va du ${from.toISOString().slice(0, 10)} au ${to.toISOString().slice(0, 10)}.`);
   return given;
 }
 
@@ -124,7 +122,7 @@ export async function prepareHttps(config, { now = Date.now, every = checkEvery 
   const version = () => config.ownFile ? null : versionOf([config.certFile, config.keyFile]).catch(() => null);
   function warnEnd() {
     const end = current.certificate.validToDate;
-    if (!config.ownFile && end - now() < renewalDays * day) console.error(`Canevif HTTPS : le certificat fourni se termine le ${end.toISOString().slice(0, 10)}.`);
+    if (!config.ownFile && end - now() < renewalDays * day) console.error(`Canevif HTTPS : le certificat fourni ${end <= now() ? 'est expiré depuis' : 'se termine'} le ${end.toISOString().slice(0, 10)}${end <= now() ? ' : le remplacer, les navigateurs le refusent' : ''}.`);
   }
   let seen = await version();
   let current = await load();

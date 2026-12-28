@@ -23,6 +23,7 @@ appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify([program, ...args]
 if (program === 'docker') {
   if (args[0] === 'context') say(cluster.docker);
   else if (args[0] === 'load') say('Loaded image');
+  else if (args[0] === 'image' && (cluster.effacees ?? []).includes(args.at(-1))) fail('No such image');
   else if (args[0] === 'image') say({ 'org.opencontainers.image.revision': cluster.commits[args.at(-1)] });
   else fail(`docker ${args.join(' ')} : non prévu`);
 } else if (args[0] === 'config') {

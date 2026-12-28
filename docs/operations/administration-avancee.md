@@ -82,8 +82,8 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
 
 ```sh
-node server/manage-accounts.mjs owner --db "$CANEVIF_DB" --organization <identifiant de l’espace>
-node server/manage-accounts.mjs owner --db "$CANEVIF_DB" --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
+docker compose exec canevif node server/manage-accounts.mjs owner --organization <identifiant de l’espace>
+docker compose exec canevif node server/manage-accounts.mjs owner --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
 ```
 
 La première ligne montre le propriétaire et les membres, avec ce qui empêche certains de recevoir l’espace. La seconde change le propriétaire. `--owner-gone` atteste que le départ a été vérifié auprès de l’organisation : ne pas l’ajouter sur la seule demande d’un membre.

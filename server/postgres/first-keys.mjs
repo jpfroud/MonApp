@@ -66,9 +66,9 @@ export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 
     if (ends[0] <= now && now < ends[1]) return;
     const { ca, cert, key } = await databaseCertificate('postgres', now);
     put(at('base', 'tls', 'tls.key'), key);
-    put(at('base', 'tls', 'tls.crt'), cert);
     put(at('schema', 'ca.crt'), ca);
     put(at('service', 'ca.crt'), ca);
+    put(at('base', 'tls', 'tls.crt'), cert); // En dernier : coupé avant, l’ancien, toujours refusé, fait tout recommencer.
     console.log(`Le certificat de la base valait du ${ends.map(end => end.toISOString().slice(0, 10)).join(' au ')} : il est refait. Si PostgreSQL tournait déjà, le redémarrer, puis Canevif.`); // hors traduction : journal, lu par l’exploitation
     return;
   }
