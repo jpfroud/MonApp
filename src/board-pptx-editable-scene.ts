@@ -10,7 +10,7 @@ import {
 import { automaticPassageInk, hasAutomaticInk, objectBodyFill, orderObjects, overlaidColor, paintedAreas, paperUnder, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, shapeLabelFontSize, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
-import { centersShapeLabel } from './shape-geometry.ts';
+import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
 import { areaContentSelection } from './frame-layout.ts';
@@ -146,9 +146,11 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
     || (style.textAlign !== 'left' && style.textAlign !== 'center' && style.textAlign !== 'right')) {
     return refuse(t('le style rend le texte invisible ou illisible.'));
   }
+  const centered = centersShapeLabel(object);
+  const placed = centered && { textAnchor: 'center' as const, textInset: shapeLabelInset(shapeLabelArea(object), object.type === 'text' ? 2 : 15) };
   const rawFormat = formats?.get(object.id);
   if (!supportsStyledProjection || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
-    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign };
+    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign, ...placed };
   }
 
   let format = null;
@@ -160,7 +162,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   return {
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
     ...(sticky && { textInset: stickyTextBox(object).padding, ...(object.fontSize === undefined && { automaticSize: true }) }),
-    ...((sticky || centersShapeLabel(object)) && { textAnchor: 'center' }),
+    ...(sticky && { textAnchor: 'center' }), ...placed,
     paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor, paper),
       automatic: hasAutomaticInk(object) }, refuse),
   };

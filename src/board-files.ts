@@ -2,6 +2,7 @@ import { encodeCanvas } from './encode-canvas.ts';
 import { animatedGif } from './images/gif.ts';
 import { isPhotoType, isVectorType, localImageType, sizedVector, vectorSourceLimit } from './image-formats.ts';
 import type { BoardObject, Point } from './model';
+import { decodeVector, isWholeImage } from './images/whole-image.ts';
 import { t } from './i18n/text.ts';
 
 /** Par image. */
@@ -47,7 +48,8 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     throw new Error(t('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.'));
   }
   if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error(t('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.'));
-  const vector = isVectorType(type) ? sizedVector(await file.text(), vectorDimensionLimit) : undefined;
+  const vector = isVectorType(type) ? sizedVector(decodeVector(new Uint8Array(await file.arrayBuffer())), vectorDimensionLimit) : undefined;
+  if (!vector && !isWholeImage(new Uint8Array(await file.arrayBuffer()))) throw new Error(t('Cette image est illisible. Le fichier est peut-être abîmé ou incomplet.'));
   const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
   const image = new Image();
   image.src = source;

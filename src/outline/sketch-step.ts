@@ -1,4 +1,4 @@
-import { shownBox } from '../export-coverage';
+import { shownBox } from '../export-coverage.ts';
 import type { BoardObject } from '../model';
 
 /** Traits du croquis auquel ce trait appartient ; rien pour un trait seul, ou si le groupe réunit autre chose que des traits. */

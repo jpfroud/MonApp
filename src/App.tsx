@@ -260,7 +260,7 @@ import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { useTimerInUse, workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
 import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice, wideImage } from './board-files';
-import { localImageAccept, localImageType, vectorFromText } from './image-formats';
+import { embeddedImages, localImageAccept, localImageType, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
@@ -359,7 +359,7 @@ import { useSketch } from './drawing/use-sketch';
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
 import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
-import { reach, unreachable } from './error-text';
+import { errorText, reach, unreachable } from './error-text';
 import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
@@ -432,6 +432,7 @@ import { coveredView, curtainObjects, readableElsewhereNotice, sentUnderCoverNot
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
 import { onCurrentPlan } from './outline/current-plan';
+import { inPlanOrder, planPages, type PlanStep } from './board-export/plan-pages';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags';
@@ -580,10 +581,6 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
   }
   inspectHeaders?.(response.headers);
   return response.status === 204 ? undefined as T : await response.json() as T;
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : t('Une erreur est survenue.');
 }
 
 function errorCode(error: unknown) {
@@ -2571,7 +2568,8 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
       const formatted = new Set(archive?.textFormats.map(({ objectId }) => objectId));
       const shapeLabels = archive?.objects.some(object => richTextShapeLabel(object) && formatted.has(object.id));
       const { board } = await request<{ board: BoardSummary }>('/boards/import', 'POST', { ...boardData, importId: importAttempt.current },
-        AbortSignal.timeout(15_000), { 'X-Canevif-Account': accountId,
+        // Le temps d’un envoi à un mégabit par seconde, plus celui de la création.
+        AbortSignal.timeout(20_000 + file.size / 125), { 'X-Canevif-Account': accountId,
           ...(shapeLabels && { 'X-Canevif-Native-Archive-Shape-Labels': '1' }),
           ...(archive?.tableTextFormats?.length && { 'X-Canevif-Native-Archive-Cell-Formats': '1' }) });
       openBoard(board.id);
@@ -15463,6 +15461,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, asImage = false) => {
     const text = data.getData('text/plain');
     const safeText = withoutSecretLinks(text, window.location.origin);
+    // Copiée depuis un document, une image n’arrive parfois que dans son HTML.
+    if (!text.trim() && !data.files.length) {
+      const embedded = embeddedImages(data.getData('text/html'));
+      if (embedded.files.length) { pasteImages(embedded.files, point); return true; }
+      if (embedded.linked) { setNotice(t('Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.')); return true; }
+    }
     const reportMasked = () => { if (safeText !== text) setNotice(maskedInvitationNotice); };
     setExternalPaste(undefined);
     if (asImage) {
@@ -16005,11 +16009,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (dialog === 'library-save' && (accessLost || loggingOut || presenting || privateRoundActive)) setDialog(null);
     // La source collée n’existe que dans cette fenêtre : une coupure ou un outil retiré n’empêche que l’insertion.
     if (boardDiagramDialog && (!canEdit || presenting || privateRoundActive)) setDialog(null);
-    if (dialog === 'word-document' && !canInsertWordDocument) {
+    if (dialog === 'word-document' && (status === 'live' ? !canInsertWordDocument : !canEdit || presenting || privateRoundActive)) {
       setDialog(null);
       setWordImportSaving(false);
     }
-  }, [accessLost, boardDiagramDialog, canEdit, canInsertWordDocument, dialog, editorRole, loggingOut, presenting, privateRoundActive, wireframeChoices]);
+  }, [accessLost, boardDiagramDialog, canEdit, canInsertWordDocument, dialog, editorRole, loggingOut, presenting, privateRoundActive, status, wireframeChoices]);
 
   useEffect(() => {
     if (board.role !== 'owner' || accessLost || loggingOut) {
@@ -16233,13 +16237,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       };
       requireArchiveSession();
       const signal = AbortSignal.timeout(5000);
+      // Un tableau plein d’images peut peser quinze mégaoctets : le temps laissé suit une liaison lente.
+      const archiveSignal = AbortSignal.timeout(180_000);
       const [current, calendar, archiveScene] = await Promise.all([
         hasFrames && online ? refreshSequence(signal) : presentationSequence,
         online ? readMilestones(signal) : knownMilestones.current,
         online && (version || sync.nativeTableFieldArchive)
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown;
             gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown; textBackgrounds?: unknown } & PortableTableFieldArchive>(
-            `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
+            `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, archiveSignal,
             { 'X-Canevif-Account': user.id, ...(version && { 'X-Canevif-Native-Archive-Version': String(version) }),
               ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-Canevif-Native-Archive-Links': '1' }),
               ...(version && sync.richTextHighlights && { 'X-Canevif-Text-Highlights': '1' }),
@@ -16469,7 +16475,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
-  async function downloadTextCsv(content: readonly BoardObject[], suffix?: 'selection' | 'post-it') {
+  async function downloadTextCsv(content: readonly BoardObject[], suffix?: 'selection' | 'post-it' | 'partie') {
     try {
       const epoch = requireExportAccess();
       const { boardTextCsv, stickyNotesCsv } = await import('./board-text-csv');
@@ -16557,6 +16563,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** Tout le tableau sur une page ; `byFrame` demande une page par zone de la présentation. */
+  /** Étapes du plan partagé, dans leur ordre ; aucune quand le plan ne se lit pas ici : l’export suit alors l’ordre des zones. */
+  async function readPlanSteps(signal: AbortSignal): Promise<PlanStep[]> {
+    if (!outlineAvailable) return [];
+    try { return (await readPresentationOutline(signal)).outline.steps; }
+    catch (error) { if (signal.aborted) throw error; return []; }
+  }
+
   async function exportPdf(byFrame = false, subject = wholeBoard(), fill: ImageFill = 'white') {
     if (exporting || pptxExport.current) return;
     setMenu(false);
@@ -16565,8 +16578,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
       const look = { ...exportLook(fill), iconsApart: new Map(), textsApart: true };
-      const [module, sequence] = await Promise.all([
+      const [module, sequence, steps] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
+        byFrame ? readPlanSteps(work.signal) : [],
       ]);
       const renderPage: Parameters<typeof module.renderBoardPdf>[2] = (page, area, referenceScene, side) =>
         renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side, look);
@@ -16578,11 +16592,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!subject.selection) reportExport();
         return;
       }
-      const order = sequence ? orderedPresentationFrames(presentationFrames, sequence) : undefined;
-      const pdf = await module.renderFramesPdf(objects, renderPage, order, work.progress);
+      const pages = planPages(objects, orderedPresentationFrames(objects, sequence), steps);
+      const pdf = await module.renderPlanPdf(objects, renderPage, pages, work.progress);
       work.signal.throwIfAborted();
       output.download(pdf, 'pdf');
-      reportExport(objectsOutsidePages(objects, module.framePages(objects, order)).length);
+      reportExport(objectsOutsidePages(objects, pages).length);
     } catch (error) { if (!work.signal.aborted) setNotice(errorText(error)); }
     finally {
       work.end();
@@ -16659,9 +16673,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         };
         assertEditableAccess();
         const signal = AbortSignal.any([AbortSignal.timeout(5000), controller.signal]);
-        const [module, selector, snapshot] = await Promise.all([
+        const [module, selector, steps, snapshot] = await Promise.all([
           import('./board-pptx'),
           import('./board-pptx-editable-scene'),
+          readPlanSteps(signal),
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
             textFormats?: EditablePowerPointTextFormat[]; plannerColumnIds?: string[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
@@ -16680,7 +16695,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         };
         requireConfirmedFormats();
-        const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, snapshot.sequence,
+        const slides = await selector.prepareEditablePowerPointScene(snapshot.objects, { ...snapshot.sequence, frames: inPlanOrder(
+          projectPresentationFrames(snapshot.objects.filter(object => object.frameParentId == null), snapshot.sequence).map(({ frame, omitted }) => ({ id: frame.id, omitted })), steps) },
           new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds),
           new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])));
         assertEditableAccess();
@@ -16693,12 +16709,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
       const look = exportLook(fill);
-      const [module, sequence] = await Promise.all([
+      const [module, sequence, steps] = await Promise.all([
         import('./board-pptx'),
         byFrame && status === 'live' ? refreshSequence(AbortSignal.any([AbortSignal.timeout(5000), controller.signal])) : presentationSequence,
+        byFrame ? readPlanSteps(controller.signal) : [],
       ]);
       const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
-      const frames = byFrame ? orderedPresentationFrames(exportObjects, sequence) : [];
+      const frames = byFrame ? planPages(exportObjects, orderedPresentationFrames(exportObjects, sequence), steps) : [];
       if (byFrame && !frames.length) throw new Error(t('Aucune zone n’est incluse dans cette présentation.'));
       if (frames.length > maxSlides) throw new Error(t('Réduisez la présentation à {maxSlides} zones pour l’export PowerPoint.', { maxSlides }));
       const areas = byFrame ? frames : [undefined];
@@ -16708,12 +16725,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         controller.signal.throwIfAborted();
         requireExportAccess(epoch);
         if (index) setExportProgress({ label, percent: Math.round(100 * index / areas.length) });
-        const area = frame ? frameBox(frame) : subject.area;
+        const area = frame ?? subject.area;
         const render = (side?: number) => renderBoardPage(exportObjects, area, objects, formats, output.textBackgroundsFor(exportObjects, area), side, look);
         const rendered = await (frame ? render() : largestImage(render));
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error(t('Les images dépassent la taille disponible pour cet export PowerPoint.'));
-        slides.push({ title: frame?.text?.trim() || (frame ? t('Zone {number}', { number: index + 1 }) : board.name), ...rendered });
+        slides.push({ title: frame?.title || (frame ? t('Zone {number}', { number: index + 1 }) : board.name), ...rendered });
       }
       const file = await module.renderBoardPresentationPptx(slides, controller.signal);
       controller.signal.throwIfAborted();
@@ -16757,6 +16774,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const point = landing.imported(getViewCenter());
       const privately = cursorChatPrivate.current;
       const object = await readImage(file, point);
+      // Le verrou a pu être posé pendant le choix du fichier.
+      if (replace && sync.objects.get(replace.id)?.locked) { setNotice(t('Cette image vient d’être verrouillée : elle n’a pas été remplacée.')); return; }
       placeReadImages({ images: [object], point, privately, replaces: replace?.id });
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -18138,6 +18157,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!attachmentPages) return;
     if (dialog !== 'attachments') setAttachmentPages(undefined);
     else if (!canPlacePdfPages || !attachmentPages.authorize()) {
+      setNotice(t('L’extraction des pages s’est arrêtée : la connexion ou vos droits ont changé. Recommencez quand le tableau est « En direct ».'));
       setAttachmentPages(undefined);
       setDialog(null);
     }
@@ -19410,8 +19430,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     noteLockRequest.current?.abort();
     noteLockRequest.current = null;
   }, [dialog, selected]);
+  // Une coupure ne ferme pas ce choix : la source collée n’existe que là.
+  useLayoutEffect(() => { setExternalPaste(undefined); }, [contextMenuEnabled, canEdit, navigationFrame?.id, sync.draftScope]);
   useLayoutEffect(() => {
-    setExternalPaste(undefined);
     contextWriteSession.current = contextMenuEnabled && canEdit ? Symbol() : undefined;
     return () => { contextWriteSession.current = undefined; };
   }, [contextMenuEnabled, canEdit, status, navigationFrame?.id, sync.draftScope]);
@@ -20154,9 +20175,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!currentCropTarget(target) || sync.pendingByObject.has(target.object.id) || !live) throw new Error(t('L’image a changé pendant le recadrage.'));
     if (source.wide) {
       // Le registre des originaux s’arrête à 1 400 pixels : l’image recadrée remplace l’autre, et l’annulation la rend.
-      const { x, y, w, h } = live;
-      enqueue(newOperation({ kind: 'update', objectId: target.object.id, patch: { url: outputUrl,
-        x: x + w * crop.left / source.pixelWidth, y: y + h * crop.top / source.pixelHeight, w: w * crop.width / source.pixelWidth, h: h * crop.height / source.pixelHeight },
+      // L’image est centrée dans son cadre, comme le recadreur la montre : sa marge ne fait pas partie du dessin.
+      const scale = Math.min(live.w / before.width, live.h / before.height);
+      const x = live.x + (live.w - before.width * scale) / 2 + (crop.left - before.left) * scale;
+      const y = live.y + (live.h - before.height * scale) / 2 + (crop.top - before.top) * scale;
+      enqueue(newOperation({ kind: 'update', objectId: target.object.id, patch: { url: outputUrl, x, y, w: crop.width * scale, h: crop.height * scale },
         expectedFrameLayout: frameLayoutGuard(live) }));
       return;
     }
@@ -21806,7 +21829,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function runExport({ format, content, size, fill }: ExportChoice) {
     setDialog(null);
     if (format === 'json') return void exportBoard();
-    if (format === 'csv') return exportTextCsv(content === 'selection');
+    if (format === 'csv' && content !== 'part') return exportTextCsv(content === 'selection');
     if (format === 'org-chart') return void exportOrgChartSelection();
     if (format === 'mermaid') return exportMermaidSelection();
     if (format === 'visio') return void exportVisioSelection();
@@ -21821,6 +21844,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         subject = { objects: shown, area: exportArea, suffix: '-partie', framed: true };
       }
     } catch (error) { return setNotice(errorText(error)); }
+    if (format === 'csv') {
+      const inside = canvasModule.visibleInArea(subject.area!, objects, canvasPlacement.current?.shownLanes());
+      return void downloadTextCsv(subject.objects.filter(inside).map(object => resolveCardMirror(object, shownCards)), 'partie');
+    }
     if (format === 'png') void exportImage(subject, size, fill);
     else if (format === 'svg') void exportSvg(subject);
     else if (format === 'pdf') void exportPdf(content === 'zones', subject, fill);
@@ -23046,7 +23073,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : excelImportLoadError ? <p className="form-error" role="alert">{t('L’import Excel n’a pas pu être chargé.')}</p>
           : <p className="field-hint" role="status">{t('Chargement de l’import Excel…')}</p>}
     </Dialog>}
-    {dialog === 'word-document' && canInsertWordDocument && <Dialog title={t('Importer un document Word')} icon="document" wide
+    {dialog === 'word-document' && <Dialog title={t('Importer un document Word')} icon="document" wide
       restoreFocus={wordImportOrigin.current} dismissible={!wordImportSaving} onClose={() => setDialog(null)}>
       {WordDocumentImport ? <WordDocumentImport close={() => setDialog(null)} insert={insertWordDocument} setSaving={setWordImportSaving}/>
         : <p className="field-hint" role={wordImportLoadError ? 'alert' : 'status'}>{wordImportLoadError
@@ -23258,7 +23285,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'version-history' && boardOwner && !accessLost && !loggingOut && (VersionHistory
       ? <VersionHistory Canvas={Canvas} boardId={board.id} accountId={user.id} request={request} restoreFocus={boardOptionsButton.current}
         refresh={versionListRevision} live={{ objects, background: board.background, textFormats: scene.richTextFormats, view: viewCenter.current, revision }} tagColors={tagColors}
-        canRecover={canReplicateSelection && !privateRoundActive} onRecover={recovered => { setDialog(null); setRecoveredScene(recovered); }} onClose={() => setDialog(null)}
+        canRecover={privateRoundActive ? t('Terminez le mode privé pour récupérer des objets.') : canReplicateSelection || t('Rouvrez le tableau en édition pour récupérer des objets.')} onRecover={recovered => { setDialog(null); setRecoveredScene(recovered); }} onClose={() => setDialog(null)}
         renderSave={(close, saved) => versionDialog(undefined, close, saved)} renderCopy={(version, close) => versionDialog(version, close)}
         renderDetails={(version, close, copy) => <Dialog title={datedVersionName(version)} icon="history" wide onClose={close}>
           {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={version.id} describe={objectLabel} request={request}
@@ -23302,7 +23329,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       onRemove={content => { setDialog(null); if (areaRemoval.run) areaRemoval.run(content); else removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
-      choose={mode => applyExternalPaste(externalPaste, mode)}
+      choose={mode => applyExternalPaste({ ...externalPaste, session: contextWriteSession.current ?? externalPaste.session }, mode)}
       pasteImage={externalPaste.images && (() => { setExternalPaste(undefined); pasteImages(externalPaste.images!, externalPaste.point); })} close={() => setExternalPaste(undefined)}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title={t('Déverrouiller tous les post-it')} icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>

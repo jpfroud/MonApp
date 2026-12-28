@@ -4,6 +4,18 @@ import { RequestError, invalid } from './validation.mjs';
 
 const transferLimit = 4;
 const transferTimeout = 20_000;
+/** Un fichier de 8 Mio sur une liaison lente prend plus de vingt secondes. Au-delà, il faut avancer d’au moins 64 Kio/s, et finir en deux minutes. */
+const longestTransfer = 120_000;
+const slowestPace = 64 * 1024 / 1000;
+
+function watchPace(progress, stop) {
+  const started = performance.now();
+  const timer = setInterval(() => {
+    const elapsed = performance.now() - started;
+    if (elapsed >= longestTransfer || elapsed >= transferTimeout && progress() < elapsed * slowestPace) stop();
+  }, 1_000).unref();
+  return () => clearInterval(timer);
+}
 
 function onlyHeader(request, name) {
   const values = request.headersDistinct[name];
@@ -78,10 +90,11 @@ export async function withAttachmentReadDeadline(request, read) {
   finally { clearTimeout(timeout); }
 }
 
-export function readAttachmentBytes(request, length) {
-  return withAttachmentReadDeadline(request, async () => {
-    const data = Buffer.allocUnsafe(length);
-    let received = 0;
+export async function readAttachmentBytes(request, length) {
+  const data = Buffer.allocUnsafe(length);
+  let received = 0;
+  const stop = watchPace(() => received, () => request.destroy());
+  try {
     for await (const part of request.iterator({ destroyOnReturn: false })) {
       if (part.length > length - received) throw oversized();
       data.set(part, received);
@@ -89,13 +102,17 @@ export function readAttachmentBytes(request, length) {
     }
     if (!request.complete || received !== length) throw invalid('Le transfert du fichier est incomplet.');
     return data;
-  });
+  } finally { stop(); }
 }
 
 export function finishAttachmentTransfer(response, release) {
-  const timeout = setTimeout(() => { response.destroy(); finish(); }, transferTimeout).unref();
+  const { socket } = response;
+  // Ce que le client a reçu : les octets écrits, moins ceux qui attendent encore ici.
+  const sent = () => (socket?.bytesWritten ?? 0) - (socket?.writableLength ?? 0);
+  const before = sent();
+  const stop = watchPace(() => sent() - before, () => { response.destroy(); finish(); });
   function finish() {
-    clearTimeout(timeout);
+    stop();
     response.off('close', finish);
     response.off('finish', finish);
     release();

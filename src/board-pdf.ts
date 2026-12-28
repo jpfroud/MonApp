@@ -45,6 +45,13 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
   })), progress);
 }
 
+/** Une page par étape du plan, puis par zone qui n’y est pas (`planPages`). */
+export async function renderPlanPdf(objects: BoardObject[], renderPage: PageRenderer, pages: readonly (PageArea & { title: string })[], progress?: PdfProgress): Promise<Blob> {
+  if (!pages.length) throw new Error(t('Aucune zone incluse dans la présentation à exporter.'));
+  if (pages.length > pageLimit) throw new Error(t('Réduisez le tableau à {pageLimit} zones pour l’export PDF.', { pageLimit }));
+  return encodeBoardPdf(pages.map(({ title, x, y, w, h }) => ({ area: { x, y, w, h }, title, render: (tile, side) => renderPage(objects, tile, objects, side) })), progress);
+}
+
 export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer,
   progress?: PdfProgress, referenceScene: readonly BoardObject[] = objects): Promise<Blob> {
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);

@@ -243,7 +243,8 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
   return groups;
 }
 
-const csvDelimiters = [',', ';', '\t'];
+/** Le point-virgule et la tabulation d’abord : à égalité, la virgule est celle d’un nombre ou d’une phrase. */
+const csvDelimiters = [';', '\t', ','];
 
 export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];

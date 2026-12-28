@@ -68,3 +68,9 @@ test('la ligne « sep=; » d’Excel annonce le séparateur sans devenir une don
   assert.throws(() => parseTableCsv('sep=;\r\n'), /vide/);
   assert.deepEqual(parseTableCsv('sep=long;b\nc;d'), [['sep=long', 'b'], ['c', 'd']]);
 });
+
+test('un point-virgule l’emporte sur la virgule d’un nombre ou d’un nom', () => {
+  assert.deepEqual(parseTableCsv('Paris;2,5\nLyon;3,1\nNice;4,7'), [['Paris', '2,5'], ['Lyon', '3,1'], ['Nice', '4,7']]);
+  assert.deepEqual(parseTableCsv('Nom, prénom;Montant\nDupont, Jean;12'), [['Nom, prénom', 'Montant'], ['Dupont, Jean', '12']]);
+  assert.deepEqual(parseTableCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+});
