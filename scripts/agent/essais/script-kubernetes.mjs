@@ -88,7 +88,9 @@ const enter = async path => {
 /** Entre la 1.0.3 et la 1.0.4, le témoin de session change de nom : la page demande de se reconnecter, et la personne le fait. Compté, jamais tu. */
 let reconnections = 0, entering;
 const signInAgain = () => entering ??= enter('/api/auth/login').then(status => { if (status === 200) reconnections += 1; }).finally(() => { entering = undefined; });
-const signedIn = async () => { if ((await call(base, 'GET', '/api/auth/me', { headers })).status === 401) await signInAgain(); };
+// Sans session, le serveur répond 200 et « personne ».
+const gone = ({ status, body }) => status === 401 || status === 200 && !body?.user;
+const signedIn = async () => { if (gone(await call(base, 'GET', '/api/auth/me', { headers }))) await signInAgain(); };
 const board = async (name, again = true) => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); if (status === 401 && again) { await signInAgain(); return board(name, false); } return status === 201 ? { id: body.board.id, name } : undefined; };
 // Un pod qui s’arrête sert encore sa dernière connexion : la reconnexion peut n’être demandée qu’ensuite.
 const intact = async list => { await signedIn(); for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
@@ -100,7 +102,7 @@ const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'ge
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
   const start = performance.now(), made = [], why = {}, no = error => { refused += 1; const reason = `à ${((performance.now() - start) / 1000).toFixed(1)} s, ${error.message}`.slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0; const entered = reconnections; let over = false, longest = 0, since = performance.now();
-  const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status === 401) { await signInAgain(); continue; } if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
+  const reading = (async () => { while (!over) { asked += 1; try { const answer = await call(base, 'GET', '/api/auth/me', { headers }), { status } = answer; if (gone(answer)) { await signInAgain(); continue; } if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
   const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else no(new Error('écriture refusée')); } catch (error) { no(new Error(`écriture ${error.code ?? ''} ${error.message}`)); } await delay(1000); } })();
   const result = await action();
   over = true;
@@ -171,8 +173,8 @@ try {
   await open('version suivante');
   const home = await play(current, []);
   check('retour à cette version', home.status === 0 && serves(files) && await intact(kept), home.text);
-  const gone = await play(current, ['-Desinstaller']);
-  check('désinstallation : les données restent', gone.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('canevif-postgres'), gone.text);
+  const removed = await play(current, ['-Desinstaller']);
+  check('désinstallation : les données restent', removed.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('canevif-postgres'), removed.text);
   await delay(3000);
   const returned = await play(current, []);
   check('réinstallé : mêmes données, même compte', returned.status === 0 && await enter('/api/auth/login') === 200 && await intact(kept), returned.text);
