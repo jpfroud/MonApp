@@ -483,7 +483,7 @@ import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { painted, returningInOrder, returnRanks } from './paint-order';
-import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, type Held } from './stuck-step';
+import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, fitsAreaBatch, singled, type Held } from './stuck-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -3927,6 +3927,10 @@ function historyWithout(ids: ReadonlySet<string>) {
     if ([...entry.undo, ...entry.redo].every(kept)) return [entry];
     const undo = entry.undo.filter(kept);
     const redo = entry.redo.filter(kept);
+    if (undo.length === 1 && redo.length === 1 && entry.undo.length > 1 && undo[0].kind === 'update' && redo[0].kind === 'update') {
+      const { area: _area, ...alone } = entry;
+      return [{ ...alone, atomic: false, undo: singled(undo), redo: singled(redo) }];
+    }
     return undo.length || redo.length ? [{ ...entry, undo, redo }] : [];
   });
 }
@@ -11146,8 +11150,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const inverse = direction === 'undo' ? 'redo' : 'undo';
     const beside = outsideLockedAreas(entry[direction], entry[inverse], readHeld);
     if (!beside) return entry;
-    const several = beside.bodies.length > 1 && beside.bodies.every(body => body.kind === 'update');
-    return { ...entry, [direction]: beside.bodies, [inverse]: beside.back, ...(several && { area: true as const, atomic: true }) };
+    // Un dépôt groupé perd sa garde de dépôt : il part en lot de zone, ou objet par objet si ce serveur n’en a pas.
+    const batch = entry.area || entry.atomic && fitsAreaBatch(beside.bodies) && fitsAreaBatch(beside.back);
+    return { ...entry, [direction]: beside.bodies, [inverse]: beside.back, ...(batch && (sync.areaBatches ? { area: true as const, atomic: true } : { area: undefined, atomic: false })) };
   }, [readHeld]);
   /** Ces étapes passent par une commande à part, dont le refus ne dit pas toujours pourquoi : le verrou se lit avant de l’envoyer. */
   const stoppedByLock = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
@@ -12887,13 +12892,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const objects = ids.flatMap(id => getProjectedObject(sync, id) ?? []);
     setPasted(objects.length === ids.length ? { ...form, objects } : undefined);
   }, [selectResult, sync]);
-  const changePasteHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
+  /** `kept` : l’étape telle que l’historique la garde ; `entry` : ce qui part, sans sa zone si elle est verrouillée. */
+  const changePasteHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo', kept: HistoryEntry) => {
     const step = entry.pasteChange;
     if (!step) return;
     const { origin } = commands;
     const undo = action === 'undo';
     const from = undo ? setUndoHistory : setRedoHistory;
-    const lose = () => from(history => withoutLostForms(history, action, entry));
+    const lose = () => from(history => withoutLostForms(history, action, kept));
     const laid = entry[undo ? 'redo' : 'undo'].flatMap(body => body.kind === 'create' ? [body.object] : []);
     if (!pasteIntact(laid)) {
       lose();
@@ -12906,7 +12912,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     enqueueOperations(operations, false, {
       pasteChange: step,
       accept: () => {
-        from(history => history.filter(candidate => candidate !== entry));
+        if (entry !== kept) setNotice(t('La zone est verrouillée : l’objet reprend sa place sans y entrer.'));
+        from(history => history.filter(candidate => candidate !== kept));
         if (!undo) setUndoHistory(history => [...history, { ...entry, order }].sort(historyRank).slice(-50));
         else if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
         if (shown) {
@@ -12914,9 +12921,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             operations.flatMap(operation => operation.kind === 'create' ? [operation.object.id] : []), origin);
         }
       },
-      reject: (_message, code) => { if (pasteChangeLost(code)) lose(); },
+      reject: (_message, code) => { if (code === 'object_locked') settleRefused(kept, action, code); else if (pasteChangeLost(code)) lose(); },
     });
-  }, [commands, enqueueOperations, members, pasteIntact, pasted, showPasted, sync]);
+  }, [settleRefused, commands, enqueueOperations, members, pasteIntact, pasted, showPasted, sync]);
 
   /** Un changement de niveau de verrou enchaîne plusieurs écritures : ne rien annuler avant la dernière. */
   const lockLevelChanging = useRef(false);
@@ -13016,7 +13023,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richText) { void changeRichTextHistory(entry, 'undo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'undo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'undo'); return; }
-    if (entry.pasteChange) { changePasteHistory(entry, 'undo'); return; }
+    if (entry.pasteChange) { changePasteHistory(entry, 'undo', present); return; }
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
     const accept = (revision?: number) => {
@@ -13179,7 +13186,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
-    if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
+    if (entry.pasteChange) { changePasteHistory(entry, 'redo', present); return; }
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'redo'); return; }
     if (cursorChatPrivate.current && entry.redo.some(writesText)) { setNotice(t('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.')); return; }
     if (restyledSince(entry.undo, id => getProjectedObject(sync, id))) {
@@ -13344,7 +13351,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (cursorChatPrivate.current && undoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const aimed = (step: number) => historySteps.current.undoHistory.find(({ order }) => order === step);
-    commands.request({ kind: 'undo', run: step => { if (step === from) return; const follows = aimed(step)?.follows; historySteps.current.undoStep(step); if (follows) again.current.undo(step); }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
+    commands.request({ kind: 'undo', run: step => { if (step === from || from !== undefined && aimed(from)) return; const follows = aimed(step)?.follows; historySteps.current.undoStep(step); if (follows) again.current.undo(step); }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
       ready: step => historySteps.current.historyReady(aimed(step), aimed(step)?.undo ?? []) });
   }, [commands, stepOvertaken, undoPrivateNote]);
   const performUndo = useCallback(() => requestUndo(), [requestUndo]);
@@ -13353,7 +13360,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const revision = historySteps.current.shownRevision();
     const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
-    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && entry === from) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
+    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && historySteps.current.redoHistory.some(({ order }) => order === from.order)) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);

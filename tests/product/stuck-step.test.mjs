@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
 import { painted, returnRanks } from '../../src/paint-order.ts';
-import { freeSteps, outsideLockedAreas, stepLost } from '../../src/stuck-step.ts';
+import { fitsAreaBatch, freeSteps, locksOf, outsideLockedAreas, singled, stepLost } from '../../src/stuck-step.ts';
 
 const box = (id, x = 0, fields = {}) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, ...fields });
 
@@ -31,6 +31,24 @@ test('la zone créée avant attend l’objet verrouillé qu’elle contient ; sa
   assert.deepEqual(orders({ locks: ['a'], revision: 5 }, 9), [2]);
   assert.deepEqual(orders({ locks: [], revision: 5 }, 5), [2]);
   assert.deepEqual(orders({ locks: [], revision: 5 }, 6), [1, 2, 3]);
+});
+
+test('le verrou de l’objet passe avant celui de sa zone, et un objet sorti de l’étape ne l’arrête plus', () => {
+  const objects = { z: { id: 'z', type: 'frame', locked: true }, a: box('a', 0, { frameParentId: 'z', locked: true }), parti: box('parti', 0, { locked: true }) };
+  const step = { order: 1, undo: [{ kind: 'update', objectId: 'a', patch: { x: 1 } }], redo: [] };
+  const read = id => objects[id];
+  assert.deepEqual(locksOf(step, read), ['a']);
+  const other = { order: 2, undo: [{ kind: 'update', objectId: 'b', patch: { x: 1 } }], redo: [] };
+  assert.deepEqual(freeSteps([other, step], new Map([[1, { locks: ['parti'], revision: 0 }]]), 0, read).map(({ order }) => order), [2, 1]);
+});
+
+test('un lot de zone ne prend que des places gardées ; réduit à un objet, il part seul', () => {
+  const guard = { x: 0, y: 0, parentId: null };
+  const move = (objectId, patch = { x: 1 }, expectedFrameLayout = guard) => ({ kind: 'update', objectId, patch, ...(expectedFrameLayout && { expectedFrameLayout }) });
+  assert.equal(fitsAreaBatch([move('a'), move('b')]), true);
+  for (const other of [move('b', { rotation: 4 }), move('b', { x: 1 }, null), move('b', { x: 1 }, { ...guard, drop: {} }), { kind: 'delete', objectId: 'b' }]) assert.equal(fitsAreaBatch([move('a'), other]), false);
+  assert.equal(fitsAreaBatch([move('a')]), false);
+  assert.deepEqual(singled([move('a', { x: 1 }, { ...guard, drop: {} })]), [move('a')]);
 });
 
 test('une suite automatique attend avec son geste', () => {

@@ -205,3 +205,87 @@ test('un texte que quelqu’un verrouille laisse annuler le geste d’avant', as
     expect(await text()).toBe('Après');
   } finally { await f.close(); }
 });
+
+test('deux objets déplacés ensemble, dont un que quelqu’un supprime : l’autre reprend sa place, puis le geste d’avant s’annule', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -560, -250, 460, 460, { text: 'Zone' });
+  const witness = item('sticky', 400, 200, 100, 100, { text: 'Témoin' });
+  const [a, b] = [item('sticky', -540, -150, 120, 120, { text: 'a', frameParentId: zone.id }), item('sticky', -360, -150, 120, 120, { text: 'b', frameParentId: zone.id })];
+  const f = await pair({ page, browser, baseURL }, [zone, witness, a, b]);
+  try {
+    await drag(page, f.at(450, 250), f.at(450, 100));
+    await expect.poll(placeOf(f, witness.id)).not.toEqual([400, 200]);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...f.at(-480, -90));
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.at(-300, -90)); await page.keyboard.up('Shift');
+    await drag(page, f.at(-300, -90), f.at(200, -90));
+    await expect.poll(async () => (await placeOf(f, a.id)())[0]).toBeGreaterThan(-200);
+    await f.write({ kind: 'delete', objectId: b.id });
+    await f.undo();
+    await expect.poll(placeOf(f, a.id)).toEqual([-540, -150]);
+    await expect.poll(async () => (await f.read()).find(({ id }) => id === a.id).frameParentId).toBe(zone.id);
+    await f.undo();
+    await expect.poll(placeOf(f, witness.id)).toEqual([400, 200]);
+  } finally { await f.close(); }
+});
+
+test('une suite automatique arrêtée par un verrou n’entraîne pas un geste sans rapport', async ({ page, browser, baseURL }) => {
+  const witness = item('sticky', -560, 150, 100, 100, { text: 'Témoin' });
+  const note = item('sticky', -560, -200, 80, 80, { text: 'Note' });
+  const table = item('table', -200, -200, 440, 300, { text: `canevif/table\n${JSON.stringify(Array(3).fill(['', '', '']))}`, layer: 5 });
+  const f = await pair({ page, browser, baseURL }, [witness, note, table]);
+  const read = async () => (await f.read()).find(({ id }) => id === note.id);
+  try {
+    await drag(page, f.at(-510, 200), f.at(-400, 280));
+    await expect.poll(placeOf(f, witness.id)).not.toEqual([-560, 150]);
+    const moved = await placeOf(f, witness.id)();
+    await page.keyboard.press('Escape');
+    await drag(page, f.at(-520, -160), f.at(20, -50));
+    await expect.poll(async () => (await read()).layer ?? 0).toBeGreaterThan(5);
+    await f.write({ kind: 'update', objectId: note.id, patch: { locked: true } });
+    await f.undo();
+    await page.waitForTimeout(800);
+    expect(await placeOf(f, witness.id)()).toEqual(moved);
+    await f.undo();
+    await expect.poll(placeOf(f, witness.id)).toEqual([-560, 150]);
+  } finally { await f.close(); }
+});
+
+test('un objet verrouillé puis libéré dans une zone verrouillée reprend sa place d’avant', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -500, -250, 700, 450, { text: 'Zone', locked: true });
+  const inside = item('sticky', -400, -100, 120, 120, { text: 'Dedans', frameParentId: zone.id });
+  const witness = item('sticky', 400, 200, 100, 100, { text: 'Témoin' });
+  const f = await pair({ page, browser, baseURL }, [zone, inside, witness]);
+  try {
+    await drag(page, f.at(450, 250), f.at(450, 100));
+    await expect.poll(placeOf(f, witness.id)).not.toEqual([400, 200]);
+    const moved = await placeOf(f, witness.id)();
+    await page.keyboard.press('Escape');
+    await drag(page, f.at(-340, -40), f.at(-100, 60));
+    await expect.poll(placeOf(f, inside.id)).not.toEqual([-400, -100]);
+    await f.write({ kind: 'update', objectId: inside.id, patch: { locked: true } });
+    await f.undo();
+    await expect(page.getByText(/verrouillé/u).first()).toBeVisible();
+    await f.write({ kind: 'update', objectId: inside.id, patch: { locked: false } });
+    await f.undo();
+    await expect.poll(placeOf(f, inside.id)).toEqual([-400, -100]);
+    expect(await placeOf(f, witness.id)()).toEqual(moved);
+  } finally { await f.close(); }
+});
+
+test('agrandis ensemble, un seul objet sort d’une zone verrouillée depuis : tout reprend sa forme', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -500, -250, 400, 420, { text: 'Zone' });
+  const [a, b] = [item('rect', -480, -180, 120, 120, { frameParentId: zone.id }), item('sticky', -260, -180, 120, 120, { text: 'b', frameParentId: zone.id })];
+  const f = await pair({ page, browser, baseURL }, [zone, a, b]);
+  const shapes = async () => (await f.read()).filter(({ type }) => type !== 'frame').map(({ x, y, w, h, rotation = 0 }) => [x, y, w, h, rotation].map(Math.round)).sort();
+  try {
+    const before = await shapes();
+    await page.mouse.click(...f.at(-420, -120));
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.at(-200, -120)); await page.keyboard.up('Shift');
+    await drag(page, f.at(-140, -60), f.at(240, 100));
+    await expect.poll(shapes).not.toEqual(before);
+    expect((await f.read()).filter(({ frameParentId }) => frameParentId)).toHaveLength(1);
+    await f.write({ kind: 'update', objectId: zone.id, patch: { locked: true } });
+    for (let step = 0; step < 3 && JSON.stringify(await shapes()) !== JSON.stringify(before); step++) { await f.undo().catch(() => {}); await page.waitForTimeout(500); }
+    expect(await shapes()).toEqual(before);
+  } finally { await f.close(); }
+});

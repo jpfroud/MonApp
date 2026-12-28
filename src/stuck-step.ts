@@ -30,9 +30,11 @@ function leansOn(step: Step, read: Read) {
 /** Pourquoi une étape attend : ces verrous, ou, si la page n’en voit aucun, un tableau qui n’a pas bougé depuis cette révision. */
 export type Held = { locks: readonly string[]; revision: number };
 
-/** Les verrous qui arrêtent cette étape : ceux de ses objets, et de ce dont ils dépendent. */
+/** Les verrous qui arrêtent cette étape : ceux de ses objets, ou à défaut de ce dont ils dépendent. */
 export function locksOf(step: Step, read: Read): string[] {
-  return [...new Set([...touches(step, read), ...leansOn(step, read)])].filter(id => read(id)?.locked);
+  const locked = (ids: Iterable<string>) => [...new Set(ids)].filter(id => read(id)?.locked);
+  const own = locked(touches(step, read));
+  return own.length ? own : locked(leansOn(step, read));
 }
 
 /**
@@ -47,11 +49,12 @@ export function freeSteps<T extends Step>(history: readonly T[], held: ReadonlyM
   for (let before = -1; ;) {
     const waiting = new Set<string>();
     free = [...history].reverse().filter(step => {
-      const own = touches(step, read), reason = held.get(step.order);
-      if (reason && (reason.locks.length ? reason.locks.some(id => read(id)?.locked) : reason.revision === revision)
+      const own = touches(step, read), leans = leansOn(step, read), reason = held.get(step.order);
+      // Un objet sorti de l’étape depuis ne l’arrête plus.
+      if (reason && (reason.locks.length ? reason.locks.some(id => read(id)?.locked && (own.has(id) || leans.includes(id))) : reason.revision === revision)
         || step.follows !== undefined && stopped.has(step.follows) || [...own].some(id => waiting.has(id))) stopped.add(step.order);
       if (!stopped.has(step.order)) return true;
-      for (const id of [...own, ...leansOn(step, read)]) waiting.add(id);
+      for (const id of [...own, ...leans]) waiting.add(id);
       return false;
     });
     if (stopped.size === before) break;
@@ -61,6 +64,18 @@ export function freeSteps<T extends Step>(history: readonly T[], held: ReadonlyM
 }
 
 const barePlace = new Set(['x', 'y', 'parentId', 'drop']);
+const areaFields = new Set(['x', 'y', 'w', 'h', 'frameParentId']);
+/** Un lot de zone n’accepte que des places et des tailles, chacune avec sa garde. Une rotation, ou une écriture sans garde, part comme avant. */
+export const fitsAreaBatch = (bodies: readonly Body[]) => bodies.length > 1 && bodies.every(body => body.kind === 'update' && body.expectedFrameLayout
+  && Object.keys(body.expectedFrameLayout).every(key => barePlace.has(key) && key !== 'drop') && Object.keys(body.patch).every(key => areaFields.has(key)));
+
+/** Un lot réduit à un objet part comme une écriture simple : le serveur refuse un lot d’un seul, et un dépôt groupé aussi. */
+export function singled<T extends Body>(bodies: readonly T[]): T[] {
+  return bodies.map(body => {
+    if (body.kind !== 'update' || !body.expectedFrameLayout || !Object.keys(body.expectedFrameLayout).every(key => barePlace.has(key))) return body;
+    return { ...body, expectedFrameLayout: plainGuard(body.expectedFrameLayout) };
+  });
+}
 /** La même garde de place, sans dépôt : `parentId` dit la zone où l’objet se trouve avant l’écriture. */
 const plainGuard = (guard: object | undefined, parentId?: string | null) => {
   const { x, y, parentId: known } = guard as { x: number; y: number; parentId: string | null };
