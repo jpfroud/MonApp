@@ -8609,6 +8609,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
     onPodNews(listener) { if ('onNews' in db) db.onNews = listener; },
     /** `listener(token)` : un retrait de droit vient de s’enregistrer ; les autres pods vivants doivent le confirmer (pod-rights.mjs). */
+    /** Un poste vient d’enregistrer ce retrait : le fil principal l’applique et l’attend comme l’un des siens. */
+    withdrawnByDesk(token) { db.onRights?.(token); },
     onRights(listener) { if ('onRights' in db) db.onRights = listener; },
     otherPods: () => db.otherPods(),
     /**

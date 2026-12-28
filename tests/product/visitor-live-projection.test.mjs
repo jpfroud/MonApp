@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createVisitorLive, visitorProjectionChannel } from '../../server/visitor-live.mjs';
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
@@ -26,6 +27,7 @@ async function fixture(t) {
   let expiresAt = Date.now() + 60_000;
   let budget = 100;
   let wide = false;
+  let settings;
   let failing = false;
   let counted = 0;
   let revokeAtProjection;
@@ -41,7 +43,7 @@ async function fixture(t) {
       if (failing) throw new Error('La base ne répond pas');
       return clients.map(({ sessionHash, linkId: pin }) => {
         const actor = authorized(sessionHash, pin);
-        return actor ? { ...makeBasis(actor), contribution: true, expiresAt } : null;
+        return actor ? { ...makeBasis(actor), contribution: true, expiresAt, settings } : null;
       });
     },
     projectionSnapshot(sessionHash, pin, caps) {
@@ -132,6 +134,10 @@ async function fixture(t) {
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     widen() { wide = true; },
+    /** `settings` : ce que montre le tableau en dehors de ses gestes ; sans lui, chaque passage relit tout. */
+    settle(next = 'réglages') { settings = next; live.invalidate(); },
+    extend() { expiresAt += 60_000; metadataVersion = token(); live.invalidate(); },
+    stir(actor) { metadataVersion = token(); live.stir(actor.sessionHash); },
     counted: () => counted,
     fail(now) { failing = now; live.invalidate(); },
     hold: () => live.hold(boardId),
@@ -456,4 +462,25 @@ test('une lecture en échec ou une page lente ferme la liaison, sans jamais dire
   // Liaison ouverte dont la demande n’arrive pas : réseau lent, ou serveur qui vient de se figer.
   assert.equal((await waits)[0], 1013);
   for (const { frames } of [reader, slow]) assert.equal(frames.some(isType('ended')), false);
+});
+
+test('nothing moves: only access is read again, and every change still reaches the page at once', async t => {
+  const f = await fixture(t);
+  f.settle();
+  const peer = await f.connect();
+  const refreshes = () => peer.frames.filter(isType('projection-refresh')).length;
+  const follow = async () => { peer.send(baseAck((await f.attest(peer)).projectionBasis)); await delay(400); };
+  await follow();
+  const reads = f.deltaReads.length;
+  await delay(1_000);
+  assert.equal(f.deltaReads.length, reads, 'calm');
+  const changes = { settings: () => { f.metadataChanged(); f.settle('autres réglages'); }, 'end of the link': f.extend, 'own history': () => f.stir(peer.actor) };
+  for (const [index, [what, change]] of Object.entries(changes).entries()) {
+    change();
+    await delay(200);
+    assert.equal(refreshes(), index + 1, what);
+    await follow();
+  }
+  f.revoke(peer.actor);
+  await peer.next(isType('ended'), 500);
 });

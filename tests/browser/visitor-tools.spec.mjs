@@ -409,6 +409,39 @@ test('images come from a file and stay within the limits; tools closed by the me
   });
 });
 
+test('une image déposée par un visiteur attend la fin de sa saisie et se pose, au lieu de disparaître', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, stage }) => {
+    await guest.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      const gate = new Promise(resolve => { window.__release = resolve; });
+      HTMLImageElement.prototype.decode = async function () { if (this.src.startsWith('blob:')) { window.__held = true; await gate; } return decode.call(this); };
+    });
+    const drop = () => guest.getByTestId('board-canvas').evaluate(surface => {
+      const data = new DataTransfer();
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60"/></svg>'], 'plan.svg', { type: 'image/svg+xml' }));
+      const box = surface.getBoundingClientRect();
+      surface.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.x + box.width * 0.7, clientY: box.y + box.height * 0.3 }));
+    });
+    await drop();
+    await expect.poll(() => guest.evaluate(() => window.__held)).toBe(true);
+    await drop();
+    await expect(guest.getByText('Attendez la fin de l’ajout en cours, puis recommencez.', { exact: true })).toBeVisible();
+    await visitorTool(guest, 'sticky').click();
+    await guest.keyboard.press('Escape');
+    await guest.keyboard.press('Escape');
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    await guest.mouse.dblclick(box.x + box.width * 0.4, box.y + box.height * 0.6);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.type('Bonjour');
+    await guest.evaluate(() => window.__release());
+    await expect(guest.getByText('Les images ajoutées se poseront à la fin de votre saisie.', { exact: true })).toBeVisible();
+    await guest.keyboard.type(' à tous');
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('image')).length).toBe(1);
+    await expect.poll(async () => (await objects()).some(({ text }) => text === 'Bonjour à tous')).toBe(true);
+  });
+});
+
 test('content copied from another application asks how to arrive, and a copied object keeps its place and style', async ({ browser }) => {
   const note = { id: newId(), type: 'sticky', text: 'Original', x: -460, y: -300, w: 160, h: 160, color: '#bde9e1' };
   await visit(browser, { objects: [note] }, async ({ guest, objects, stage, writes }) => {

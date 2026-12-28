@@ -135,14 +135,15 @@ import { previewTable, scaledTable, settleTable, squeezedTable } from './table-s
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
-import { awaitingField, restingField } from './typing/typed-keys';
+import { cameFromBoard } from './keyboard/board-keys';
+import { awaitingField, restingField, writesInField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
@@ -2771,6 +2772,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     selectionCorner.current = element;
   }, []);
   const spacingLayer = useRef<HTMLDivElement>(null);
+  /** Vide les cellules choisies ; absent quand aucune n’est montrée. */
+  const cellEraser = useRef<(() => void) | null>(null);
   const chosenSegment = useRef<{ id: string; index: number } | undefined>(undefined);
   const hoverLine = useRef<string | undefined>(undefined);
   /** Objet que la souris désigne pendant un vote. */
@@ -4444,7 +4447,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const hideToolbar = () => {
       selectionToolbarBounds.current = undefined;
       if (toolbar.hasAttribute('data-positioned')) {
-        if (toolbar.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+        // Un champ garde le clavier, invisible le temps que la barre revienne : la suite de la frappe ne doit pas tomber sur le tableau.
+        const active = document.activeElement;
+        if (toolbar.contains(active) && !writesInField(active)) surface.current?.focus({ preventScroll: true });
         toolbar.removeAttribute('data-positioned');
       }
     };
@@ -7378,7 +7383,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Une case se coche d’un clic ou par Espace ; faux si cette cellule n’en est pas une. */
   function toggleCheck(object: BoardObject, cell: TableCell) {
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
-    if (picked?.kind !== 'check') return false;
+    // Un texte écrit dans une colonne de cases se modifie comme un texte : le cocher l’effacerait.
+    if (picked?.kind !== 'check' || !isCheckValue(picked.text)) return false;
     openTableCell(object, cell, 'choose');
     // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
     const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
@@ -7397,6 +7403,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const table = selection ? objectsById.current.get(selection.id) : undefined, dynamic = dynamicStyleOf(table);
     const cell = selection && table && dynamic && pickedCell(table, dynamic, selection);
     if (!cell || event.ctrlKey || event.metaKey) return false;
+    if (cell.kind === 'check' && !isCheckValue(event.target instanceof HTMLTextAreaElement ? event.target.value : cell.text)) return false;
     if (cell.kind === 'check' ? event.key !== ' ' && event.key !== 'Enter' : !(event.altKey && event.key === 'ArrowDown')) return false;
     event.preventDefault();
     if (event.repeat) return true;
@@ -10098,7 +10105,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const draft = stickySketchDraft.current;
       const gesture = draft?.gesture;
       if (!draft || gesture?.pointerId !== pointerId) return;
-      if (!save || !sketch.isCurrent() || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
+      // Le post-it a pu changer à l’instant : le trait se finit quand même, et le croquis qui se referme le rend à son auteur.
+      if (!save || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
       updateStickySketchGesture(draft, gesture, localPoint(event, canvas));
       draft.gesture = undefined;
       if ('pencil' in gesture && gesture.pencil.length) draft.strokes = [...draft.strokes, gesture.pencil];
@@ -11083,6 +11091,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (!canEdit || !selectedIds.length) return;
       event.preventDefault();
+      if (cellEraser.current) {
+        if (!event.repeat) cellEraser.current();
+        return;
+      }
       if (onDeleteSelection) {
         onDeleteSelection();
         return;
@@ -11240,7 +11252,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
   }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
-    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null, takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);
@@ -11295,6 +11307,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const cellTable = props.tableCells?.selection && (props.canEdit || props.writingReturns)
     ? props.objects.find(object => object.id === props.tableCells!.selection!.id && object.type === 'table' && !object.locked) : undefined;
   const cellSelection = props.tableCells?.selection;
+  // Une commande du menu referme la cellule qui venait de reprendre le clavier : il revient au tableau.
+  const heldCells = useRef(false);
+  useLayoutEffect(() => {
+    if (heldCells.current && !cellSelection && props.canEdit && document.activeElement === document.body && cameFromBoard()) surface.current?.focus({ preventScroll: true });
+    heldCells.current = Boolean(cellSelection);
+  }, [cellSelection, props.canEdit]);
   const dynamicObjects = useMemo(() => props.dynamicTables ? props.objects.filter(object => dynamicStyleOf(object) && object.opacity !== 0 && !props.syncedCopies?.has(object.id)) : [], [props.dynamicTables && props.objects, props.syncedCopies]);
   useLayoutEffect(() => { requestDraw(); }, [cellSelection, Boolean(cellTable)]);
   const barEditsText = Boolean(edit && objectBar && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id);
@@ -11641,7 +11659,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             props.onSelection(table ? selectTarget(table, current.current.selectedIds, true) : [id]);
             surface.current?.focus({ preventScroll: true });
           }} menu={tableMenu} context={tableContext}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
