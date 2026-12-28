@@ -1,3 +1,5 @@
+import { restingField } from '../typing/typed-keys';
+
 /**
  * Au clavier, un bouton se désactive pendant l’envoi, ou s’en va avec ce qu’il vient de fermer : le navigateur laisse alors le clavier à la page,
  * et Tab repart du début. Le clavier revient au bouton dès qu’il répond, sinon à ce qui l’entoure, sinon au tableau.
@@ -26,7 +28,7 @@ export function keepFocus() {
   /** Bouton désactivé qui reprendra le clavier, et ce qui le tient en attendant. */
   let waiting: { element: HTMLElement; holder: HTMLElement | null; timer: number } | undefined;
   let frame = 0;
-  /** Le clavier vient d’arriver ici sans que la personne l’ait demandé : effacer, couper et dupliquer attendent son prochain geste. */
+  /** Le clavier vient d’arriver ici sans que la personne l’ait demandé : effacer, couper, dupliquer et une touche restée enfoncée attendent son prochain geste. */
   let unasked = false;
 
   const forget = () => { window.clearTimeout(waiting?.timer); waiting = undefined; };
@@ -90,10 +92,11 @@ export function keepFocus() {
       if (next) hold(next);
       return;
     }
-    const lost: Kept = kept, place = element.parentElement?.closest<HTMLElement>('dialog, [role="dialog"], aside, form') ?? null;
+    // Éteint, il laisse le clavier à ce qui l’entoure, jamais à son voisin : une touche de plus ferait tout autre chose, comme reprendre un vote.
+    const lost: Kept = kept, nearest = element.parentElement?.closest<HTMLElement>(places);
+    const place = nearest && !nearest.querySelector('.canvas-area') ? nearest : null;
     waiting = { element, holder: place, timer: window.setTimeout(() => {
-      // Toujours éteint : plus rien à annuler, plus de vote à donner. Le voisin prend le clavier, et le rend si le bouton se rallume.
-      if (!waiting || waiting.element !== element || !(nobody() || document.activeElement === waiting.holder || document.activeElement === element)) return;
+      if (place || !waiting || waiting.element !== element || !(nobody() || document.activeElement === waiting.holder || document.activeElement === element)) return;
       const next = around(lost);
       if (next) { waiting.holder = next; hold(next); }
     }, 600) };
@@ -102,14 +105,16 @@ export function keepFocus() {
   const plan = () => { if (!frame && (waiting || kept)) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check); }); };
 
   window.addEventListener('focusin', event => {
-    // Dans un champ, effacer ne touche que son texte.
-    if (event.target instanceof Element && event.target.matches(typing)) unasked = false;
+    // Dans un champ, effacer ne touche que son texte. Le champ d’attente du tableau, lui, rend ses touches au tableau.
+    if (event.target instanceof Element && event.target.matches(typing) && !event.target.hasAttribute(restingField)) unasked = false;
     remember(event.target);
   }, true);
   window.addEventListener('keydown', event => {
+    // Un bouton pris à la souris, puis parti : la touche qui suit reste au tableau. S’il a encore le clavier, elle le vise (plus bas).
+    if (!keyboard) kept = undefined;
     keyboard = true;
     if (unasked) {
-      if (event.key === 'Delete' || event.key === 'Backspace' || (event.ctrlKey || event.metaKey) && ['x', 'd'].includes(event.key.toLowerCase())) {
+      if (event.repeat && !modifiers.includes(event.key) || event.key === 'Delete' || event.key === 'Backspace' || (event.ctrlKey || event.metaKey) && ['x', 'd'].includes(event.key.toLowerCase())) {
         event.preventDefault();
         event.stopImmediatePropagation();
       } else if (!modifiers.includes(event.key)) unasked = false;
