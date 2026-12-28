@@ -63,3 +63,10 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 
 ## Contrôles
 
+- `pnpm check` et `pnpm build` : passés. `pnpm check:texts` : deux défauts, `src/Canvas.tsx` « Égj », sur des lignes que ce lot ne touche pas.
+- Suite produit complète jouée une fois (4 065 essais) pendant que le code évoluait encore : 5 écarts attendus de PostgreSQL, 3 échecs. Le premier est corrigé ; les deux autres, « pods », passent une fois rejoués seuls. Les essais des fichiers modifiés ensuite ont été rejoués. À rejouer en entier avant la publication.
+- Navigateur, trois moteurs : treize fichiers, 83 parcours par moteur, tous passés ; `comment-situations` et `canvas-comment-threads` aussi, avant les corrections de la revue de sécurité.
+- Revue `enterprise-security-reviewer` : ni critique ni élevé. Points 1 à 6 corrigés ; le laser reste à confirmer.
+- Essais neufs : `invite-kept`, `fold-text`, `share-follow-search`, plus des cas ajoutés à `comment-reads`, `search-filters`, `notifications` et `canvas-view-controls`.
+- **Corrigé d’après la lecture du code, ni reproduit ni couvert par un essai propre** : D9, D10, D11, D15, D19, D25, D28, D29, K22, K37, K38, C23, C58, H23, H99. D12 et D18 n’ont pas d’essai à deux pages. À rejouer à la main.
+- Menaces TM-010 et TM-063 : à relire et à mettre à jour.
