@@ -5,11 +5,6 @@ export const importedObjectChunkBytes = 256 * 1024;
 const stageLifetimeMs = 30 * 60 * 1000;
 /** Une préparation que personne ne fait avancer depuis ce temps se garde pour sa reprise, sans prendre la place des autres. */
 const stageQuietMs = 60 * 1000;
-/** Créer un tableau rempli ne se reprend pas : ce qu’un arrêt a laissé se retire vite. « / » : aucune demande ne peut porter ce nom. */
-const creationLifetimeMs = 2 * 60 * 1000;
-const creationPrefix = 'creation/';
-/** Ajouté à l’échéance d’une création : la version d’avant ne la voit jamais échue. Elle ne saurait pas retirer un index ni une mise en forme. */
-const creationEra = 1e15;
 export const maximumImportStages = 4;
 export const importStagingBusy = () => new RequestError(503, 'board_import_staging_busy',
   'Plusieurs imports sont déjà préparés. Réessayez dans un instant.');
@@ -35,13 +30,11 @@ export const boardBatchImportStagingSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
-export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex = () => {} } = {}) {
+export function createBoardBatchImportStaging(db, { now = Date.now, onRemoved = () => {} } = {}) {
   const lookup = db.prepare('SELECT * FROM board_batch_import_stages WHERE user_id = ? AND request_id = ?');
   const accountStages = db.prepare(`SELECT count(*) AS total, coalesce(max(1 - retiring), 0) AS active
-    FROM board_batch_import_stages WHERE user_id = ? AND request_id NOT LIKE '${creationPrefix}%'`);
-  const byId = db.prepare('SELECT * FROM board_batch_import_stages WHERE id = ?');
-  const count = db.prepare(`SELECT count(*) AS total FROM board_batch_import_stages
-    WHERE retiring = 0 AND expires_at > ? AND request_id NOT LIKE '${creationPrefix}%'`);
+    FROM board_batch_import_stages WHERE user_id = ?`);
+  const count = db.prepare('SELECT count(*) AS total FROM board_batch_import_stages WHERE retiring = 0 AND expires_at > ?');
   const create = db.prepare(`INSERT INTO board_batch_import_stages
     (id, user_id, request_id, request_digest, space_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)`);
   const stageBoard = db.prepare(`INSERT INTO board_batch_import_stage_boards
@@ -50,21 +43,19 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
     EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = board.id)
       OR EXISTS (SELECT 1 FROM organization_boards p WHERE p.board_id = board.id)
       OR EXISTS (SELECT 1 FROM board_archive_dates a WHERE a.board_id = board.id)
-      OR EXISTS (SELECT 1 FROM library_search_documents d WHERE d.board_id = board.id AND d.kind <> 'object') AS hasPublication
+      OR EXISTS (SELECT 1 FROM library_search_documents d WHERE d.board_id = board.id) AS hasPublication
     FROM board_batch_import_stage_boards staged JOIN boards board ON board.id = staged.board_id
     WHERE staged.stage_id = ? ORDER BY staged.ordinal`);
   const advance = db.prepare(`UPDATE board_batch_import_stage_boards SET written = ?
     WHERE stage_id = ? AND ordinal = ? AND written = ?`);
   const touch = db.prepare('UPDATE board_batch_import_stages SET expires_at = ? WHERE id = ? AND retiring = 0');
-  const oldest = db.prepare(`SELECT * FROM board_batch_import_stages WHERE (retiring = 1 OR expires_at <= ?1 OR (request_id LIKE '${creationPrefix}%' AND expires_at <= ?1 + ${creationEra}))
-    ORDER BY retiring DESC, expires_at, id LIMIT 1 OFFSET ?2`);
-  const forsake = db.prepare(`UPDATE board_batch_import_stages SET expires_at = ${creationEra} WHERE id = ?`);
+  const oldest = db.prepare(`SELECT * FROM board_batch_import_stages WHERE retiring = 1 OR expires_at <= ?
+    ORDER BY retiring DESC, expires_at, id LIMIT 1`);
   const retire = db.prepare('UPDATE board_batch_import_stages SET retiring = 1 WHERE id = ? AND retiring = 0');
-  const objectSizes = db.prepare(`SELECT id, octet_length(payload) AS bytes FROM board_objects
+  const objectSizes = db.prepare(`SELECT octet_length(payload) AS bytes FROM board_objects
     WHERE board_id = ? ORDER BY id LIMIT ?`);
-  // Une mise en forme protège son objet : elle part d’abord.
-  const [removeTexts, removeCells, removeObjects] = [['board_rich_text', 'object_id'], ['board_rich_table_cells', 'object_id'], ['board_objects', 'id']]
-    .map(([table, id]) => db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND ${id} IN (SELECT value FROM json_each(?))`));
+  const removeObjects = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND id IN (
+    SELECT id FROM board_objects WHERE board_id = ? ORDER BY id LIMIT ?)`);
   const countObjects = db.prepare('SELECT count(*) AS total FROM board_objects WHERE board_id = ? AND deleted = 0');
   const unlinkBoard = db.prepare('DELETE FROM board_batch_import_stage_boards WHERE stage_id = ? AND ordinal = ?');
   const removeBoard = db.prepare('DELETE FROM boards WHERE id = ? AND archived = 2 AND owner_id = ?');
@@ -86,23 +77,6 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
       create.run(id, userId, requestId, digest, spaceId ?? null, now() + stageLifetimeMs);
       return lookup.get(userId, requestId);
     },
-    /** `boardId` se remplit par parts avant de paraître ; une seule création à la fois et par pod (board-creations.mjs). */
-    openCreation(id, userId, boardId, objectCount) {
-      create.run(id, userId, `${creationPrefix}${id}`, '', null, creationEra + now() + creationLifetimeMs);
-      stageBoard.run(id, 0, boardId, objectCount);
-    },
-    /** Vrai si la création est toujours là, avec tout son contenu ; elle cesse alors d’être en préparation. */
-    finishCreation(id) {
-      const stage = byId.get(id);
-      if (!stage || stage.expires_at <= creationEra + now() || !rows(stage).every(board => this.complete(board))) return false;
-      finish.run(id);
-      return true;
-    },
-    advanceCreation(id, from, next) {
-      if (advance.run(next, id, 0, from).changes !== 1) throw importStagingBusy();
-      touch.run(creationEra + now() + creationLifetimeMs, id);
-    },
-    forsake: id => forsake.run(id),
     abandon(userId, requestId) {
       const stage = lookup.get(userId, requestId);
       return Boolean(stage && retire.run(stage.id).changes);
@@ -123,27 +97,22 @@ export function createBoardBatchImportStaging(db, { now = Date.now, removeIndex 
     },
     complete(board) { return board.written === board.object_count && countObjects.get(board.board_id).total === board.object_count; },
     finish(stageId) { finish.run(stageId); },
-    hasExpired(skip = 0) { return Boolean(oldest.get(now(), skip)); },
-    /** `skip` : préparations déjà tentées sans succès, qui ne retiennent pas les suivantes. */
-    prune(skip = 0) {
-      const stage = oldest.get(now(), skip);
+    hasExpired() { return Boolean(oldest.get(now())); },
+    prune() {
+      const stage = oldest.get(now());
       if (!stage) return false;
-      if (!stage.request_id.startsWith(creationPrefix)) retire.run(stage.id);
+      retire.run(stage.id);
       const [board] = rows(stage);
       if (board) {
         const objects = objectSizes.all(board.board_id, importedObjectChunkSize);
         const count = importChunkEnd(objects, 0);
-        const ids = objects.slice(0, count).map(({ id }) => id);
-        if (count) {
-          removeIndex(board.board_id, ids);
-          for (const remove of [removeTexts, removeCells]) remove.run(board.board_id, JSON.stringify(ids));
-        }
-        if (count && removeObjects.run(board.board_id, JSON.stringify(ids)).changes !== count) {
+        if (count && removeObjects.run(board.board_id, board.board_id, count).changes !== count) {
           throw new Error('Unable to remove reserved import objects');
         }
         if (count < objects.length || count === importedObjectChunkSize) return true;
         unlinkBoard.run(stage.id, board.ordinal);
         if (removeBoard.run(board.board_id, stage.user_id).changes !== 1) throw new Error('Unable to remove reserved import board');
+        onRemoved(board.board_id);
       }
       if (!board || !rows(stage).length) finish.run(stage.id);
       return true;

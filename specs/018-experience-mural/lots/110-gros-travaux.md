@@ -13,7 +13,9 @@
 | Import par lot | La recherche se range avec chaque part, plus à la publication. Une préparation par compte. Une préparation sans progrès depuis une minute se garde trente minutes pour sa reprise, sans prendre une place commune |
 | Mots clés, transcription | Deux analyses, une transcription par compte ; les autres comptes attendent leur tour |
 
-Une copie part derrière les gestes déjà reçus par son tableau. L’ordre « tout ce qui est reçu est écrit avant un changement de droit » ne change pas : `settle` et `board-desks.mjs` sont intacts. Aucun changement de schéma.
+Une copie part derrière les gestes déjà reçus par son tableau. L’ordre « tout ce qui est reçu est écrit avant un changement de droit » ne change pas : `settle` et `board-desks.mjs` sont intacts. Aucun changement de schéma, aucune table ni colonne nouvelle.
+
+Dupliquer et rouvrir une version portent maintenant un identifiant de demande : renvoyée après une coupure, la même demande rend la copie déjà faite. Une page ou un serveur d’avant l’ignorent, comme avant.
 
 ## Mesures
 
@@ -33,23 +35,22 @@ Tout premier import d’une base neuve, avant ses statistiques : 3,2 s avant, 16
 - Suites du produit et du service touchées, sur PostgreSQL : un seul échec non attendu après la relecture, dans l’essai nouveau, corrigé puis rejoué. Types : bons.
 - Nouveaux essais : `tests/product/account-turns.test.mjs` et deux dans `long-gestures` (le service répond pendant une grande création ; une copie arrêtée ou dont la session se ferme ne paraît pas, et s’efface).
 - `board-batch-import-staging` : l’essai comptait toute ligne de recherche avant publication ; il compte maintenant celle du tableau. L’absence de résultat pour les autres y reste vérifiée par une vraie recherche.
-- L’essai des copies liées de `long-gestures` a échoué une fois, puis réussi à tous les passages suivants. Cause non établie.
+- L’essai des copies liées de `long-gestures`, tombé une fois : la cause est dans l’essai. Il retirait l’accès en même temps que la table se libérait ; si le retrait arrivait après l’envoi, la lecture était légitime. Avec 200 ms de retard sur ce retrait, l’ancien essai échoue trois fois sur trois, à l’identique, sur le code d’avant le lot. Le retrait se termine maintenant avant que la table se libère.
 - Après fusion de la 1.0.4 : 222 essais des domaines touchés, 219 réussis, 2 ignorés, 1 écart attendu du pont. Types, textes, compilation et secrets : bons.
 - Parcours navigateur et suite entière : non joués.
 
 ## Relecture de sécurité
 
-Aucun bloquant. Corrigés : travail retiré de la file quand la page part ; ménage qu’une préparation abîmée ne bloque plus ; échéance prolongée à chaque part ; volume commun des corps borné ; copie refusée si l’origine change d’espace entre-temps ; réponse rendue à l’arrêt d’un poste. Seconde relecture : aucun bloquant ; un important (retour de version avec une création abandonnée) et trois mineurs, corrigés aussi, sauf les corps envoyés au ralenti, qui relèvent des transferts lents.
+Aucun bloquant. Corrigés : travail retiré de la file quand la page part ; ménage qu’une préparation abîmée ne bloque plus ; échéance prolongée à chaque part ; volume commun des corps borné ; copie refusée si l’origine change d’espace entre-temps ; réponse rendue à l’arrêt d’un poste. Seconde relecture : aucun bloquant ; un important (retour de version) et trois mineurs, corrigés aussi, sauf les corps envoyés au ralenti, qui relèvent des transferts lents.
 
 ## Décisions prises en autonomie
 
 - **Tableau caché puis publié d’un coup**, plutôt qu’une seule longue écriture dans un poste : celle-ci faisait encore attendre toute écriture du fil principal.
 - **Une création à la fois par pod** : elles prennent le même verrou. Retour en arrière : `server/board-creations.mjs`.
-- **Retour à une version plus ancienne** : un import par lot inachevé demande quelques lignes de SQL, écrites dans l’exploitation et jouées par un essai, mais pas suivies d’un démarrage de l’ancienne version.
+- **Retour à une version plus ancienne, sans rien taper.** Une copie coupée laisse un tableau caché que l’ancienne version ne voit, ne compte ni n’efface ; la version d’ici le retire à son retour, après deux minutes. Un import par lot coupé garde la forme d’avant : sa recherche attend sous un second tableau caché (`server/hidden-boards.mjs`), et l’ancienne version le reprend ou l’efface. Prouvé par `tests/postgres/service/version-return.test.mjs` : trois gros travaux tués net, puis démarrage du code tiré de l’image publiée 1.0.3 (empreinte vérifiée), et retour. En CI, le même essai prend le commit publié, dont `server/` est identique à celui de l’image. La commande `-Retour` et le conteneur n’ont pas été lancés : pas de Docker ici.
 
 ## Reste
 
 1. Une copie avec vidéo, un tableau de plus de 10 000 objets et la création depuis un modèle forment encore une seule écriture.
-2. Dupliquer et rouvrir une version n’ont pas d’identifiant de demande : une demande déjà commencée, renvoyée après une coupure, crée deux copies.
-3. Grande réouverture d’archive et grande pose (lot 107).
-4. Points 3 à 7 de la consigne : transferts lents, borne des fichiers, autres lectures, index du ménage des visiteurs, messages en direct. Non commencés.
+2. Grande réouverture d’archive et grande pose (lot 107).
+3. Points 3 à 7 de la consigne : transferts lents, borne des fichiers, autres lectures, index du ménage des visiteurs, messages en direct. Non commencés.

@@ -106,6 +106,7 @@ import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } f
 import { createAttachmentPreviews, createAttachmentPreviewStore } from './attachment-previews.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
 import { boardBatchImportDigest } from './board-batch-import-plan.mjs';
+import { createHiddenBoards } from './hidden-boards.mjs';
 import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedObjectChunkBytes, importedObjectChunkSize, importChunkEnd, importStagingBusy,
   maximumImportStages } from './board-batch-import-staging.mjs';
 import { boardTableFieldsSchema, createBoardTableFields } from './board-table-fields.mjs';
@@ -693,7 +694,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
   let librarySearch;
-  let importStaging;
+  let importStaging, hiddenBoards;
   let tableFields;
   let boardRichText;
   let boardRichCells;
@@ -762,7 +763,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction(() => installAccountColorPaletteTable(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
-    importStaging = createBoardBatchImportStaging(db, { ...batchImportStageOptions, removeIndex: (boardId, ids) => librarySearch.removeObjects(boardId, ids) });
+    importStaging = createBoardBatchImportStaging(db, { ...batchImportStageOptions, onRemoved: boardId => hiddenBoards.forsake(searchAside(boardId)) });
+    hiddenBoards = createHiddenBoards(db, { transaction, removeIndex: (boardId, ids) => librarySearch.removeObjects(boardId, ids) });
     tableFields = createBoardTableFields(db);
     boardRichText = createBoardRichTextStore(db);
     boardRichCells = createBoardRichTableCells(db);
@@ -3481,32 +3483,30 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (payloads.length <= importedObjectChunkSize && payloads.every(payload => payload.length <= importedObjectChunkBytes) && payloads.reduce((sum, { length }) => sum + length, 0) <= importedObjectChunkBytes
       || payloads.length > 10_000 || options.copyAttachmentsFrom && payloads.some(payload => JSON.parse(payload).attachmentId)) return whole();
     const prepared = boardContent(payloads, options);
-    const stageId = randomUUID();
     const boardId = options.id ?? randomUUID();
     const { rows } = prepared;
     transaction(() => {
       const time = now();
       statement.insertStagedBoard.run(boardId, userId, time, time, options.thumbnailColor ?? colors[Math.floor(Math.random() * colors.length)]);
-      importStaging.openCreation(stageId, userId, boardId, rows.length);
     });
     try {
       for (let start = 0; start < rows.length;) {
         const end = importChunkEnd(rows, start);
         transaction(() => {
-          importStaging.advanceCreation(stageId, start, end);
+          if (!hiddenBoards.touch(boardId)) throw importStagingBusy();
           writeBoardContent(boardId, prepared, start, end);
         });
         start = end;
       }
       return transaction(() => {
         const earlier = check();
-        if (earlier) { importStaging.forsake(stageId); return earlier; }
-        if (!importStaging.finishCreation(stageId)) throw importStagingBusy();
+        if (earlier) { hiddenBoards.forsake(boardId); return earlier; }
+        if (!hiddenBoards.complete(boardId, rows.length)) throw importStagingBusy();
         return after(boardWithObjects(userId, name, payloads, { ...options, id: boardId, prepared }));
       });
     } catch (error) {
       // Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge.
-      try { transaction(() => importStaging.forsake(stageId)); } catch { /* L’échéance suffit. */ }
+      try { transaction(() => hiddenBoards.forsake(boardId)); } catch { /* L’échéance suffit. */ }
       throw error;
     }
   }
@@ -3622,6 +3622,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  const searchAside = boardId => `${boardId}/recherche`;
   function advanceBoardBatchImport(userId, sessionHash, plan, prepared, stageId, principal) {
     return transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
@@ -3645,7 +3646,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           statement.insertObject.run(pending.board_id, row.id, row.payload, index - rows.length);
         }
         const searched = rows.slice(pending.written, end).flatMap(({ search }) => search ?? []);
-        if (searched.length) librarySearch.addNewObjects(pending.board_id, searched);
+        if (searched.length) {
+          // À l’écart jusqu’à la publication : la version d’avant reprend ou efface alors cette préparation sans rien y trouver d’inconnu.
+          const aside = searchAside(pending.board_id);
+          if (!hiddenBoards.touch(aside)) {
+            const time = now();
+            statement.insertStagedBoard.run(aside, userId, time, time, colors[0]);
+          }
+          librarySearch.addNewObjects(aside, searched);
+        }
         importStaging.advance(stageId, pending, end);
         return { progress: { boardId: pending.board_id, written: end, total: pending.object_count } };
       }
@@ -3658,7 +3667,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new Error('Reserved import board could not be activated');
         }
         const board = initializeBoardRows(staged.board_id, userId, name, { placement });
-        // Une préparation commencée par la version d’avant n’a encore rien rangé.
+        // Ce qui manque : une préparation commencée par la version d’avant, ou restée longtemps sans progrès.
+        librarySearch.adoptObjects(searchAside(board.id), board.id);
+        hiddenBoards.discard(searchAside(board.id));
         const indexed = librarySearch.indexedObjects(board.id);
         const late = searchObjects.filter(({ id }) => !indexed.has(id));
         if (late.length) librarySearch.addNewObjects(board.id, late);
@@ -7389,7 +7400,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
-      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin,
+      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin, earlierBoard, recordBoard: (...receipt) => statement.recordBoardImport.run(...receipt),
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
       readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
       readPresentation(boardId, snapshot) {
@@ -7691,10 +7702,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     pruneExpiredBoardBatchImports() {
-      for (let skip = 0, failure; ; skip++) {
-        if (!importStaging.hasExpired(skip)) { if (failure) throw failure; return false; }
-        try { return transaction(() => importStaging.prune(skip)); } catch (error) { failure = error; console.error('Canevif import cleanup:', error.code ?? error.name); }
-      }
+      const stage = importStaging.hasExpired() && transaction(() => importStaging.prune());
+      return hiddenBoards.prune() || stage;
     },
     access,
     canFacilitate: facilitates,
@@ -8583,7 +8592,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     /** `spaceId` : salon choisi, `null` pour aucun ; absent, la copie reste hors de tout salon. `origin` : adresse des liens internes. */
-    duplicateBoard(boardId, userId, name, principal, { spaceId, origin } = {}, parts) {
+    duplicateBoard(boardId, userId, name, principal, { spaceId, origin, requestId } = {}, parts) {
+      const digest = requestId && createHash('sha256').update(signature({ duplicate: boardId, name: name ?? null, spaceId: spaceId ?? null })).digest('hex');
       const authorized = () => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
@@ -8594,7 +8604,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { source, copyName, placement };
       };
       let startedIn;
-      return createFilledBoard({ check() { authorized(); }, content() {
+      return createFilledBoard({ check() {
+        // Une réponse perdue : la même demande rend la copie déjà faite.
+        const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
+        if (earlier) return earlier;
+        authorized();
+        return undefined;
+      }, content() {
         const { source, copyName, placement } = authorized();
         startedIn = source.organization_id;
         const copyId = randomUUID();
@@ -8619,6 +8635,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
         requireSameOrigin(startedIn, authorized().source);
+        if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
         return copy;
       } }, parts);
     },

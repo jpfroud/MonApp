@@ -2965,12 +2965,12 @@ export function createCanevifServer({
           return json(response, 200, { revision });
         }
         if (method === 'POST') {
-          const { name } = await readJson(request, Boolean(itemId));
+          const { name, requestId } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
             const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, {
-              board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal], boardId)),
+              board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal, requestId === undefined ? undefined : identifier(requestId)], boardId)),
             });
           }
           const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
@@ -3045,10 +3045,10 @@ export function createCanevifServer({
       }
       case 'duplicate':
         if (method === 'POST' && !itemId) {
-          const { name, spaceId } = await readJson(request, true);
+          const { name, spaceId, requestId } = await readJson(request, true);
           auth.requireSession(request);
           const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
-          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
+          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin, requestId: requestId === undefined ? undefined : identifier(requestId) };
           const principal = organizationMemberPrincipal(request, user, hash);
           return json(response, 201, {
             board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('duplicateBoard', [boardId, copyName, principal, placement], boardId)),

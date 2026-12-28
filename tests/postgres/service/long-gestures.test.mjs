@@ -4,7 +4,6 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { defaultPrivateNoteStyle, packPrivateNote } from '../../../server/private-note-style.mjs';
@@ -52,8 +51,8 @@ async function studio(t) {
       const { draftScope } = await live.next(({ type }) => type === 'snapshot');
       return { live, frames, draftScope };
     },
-    /** Pendant que `table` est verrouillée, le geste attend ; le service, lui, répond. */
-    async stalled(table, gesture) {
+    /** Pendant que `table` est verrouillée, le geste attend ; le service, lui, répond. `meanwhile` se termine avant que la table se libère. */
+    async stalled(table, gesture, meanwhile = () => {}) {
       const client = new pg.Client({ host: folder, user: 'canevif', database: base });
       await client.connect();
       try {
@@ -64,6 +63,7 @@ async function studio(t) {
         await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
         for (let n = 0; n < 3; n++) assert.equal((await fetch(`${app.url}/api/health`, { signal: AbortSignal.timeout(3000) })).status, 200);
         assert.equal(over, false, 'le geste attend encore');
+        await meanwhile();
         await client.query('COMMIT');
         return await running;
       } finally { await client.end(); }
@@ -162,12 +162,8 @@ test('linked copies are read off the main thread; a source withdrawn meanwhile i
   assert.equal(whole.materials[0].content.framePreview.objects.length, 300);
   const [{ id: copy }] = whole.copies;
 
-  const withdrawn = await f.stalled('board_rich_text', async () => {
-    const reading = f.ask(f.editor, path, 'GET', undefined, linkFormats);
-    await until(async () => (await query(f.base, 'SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL AND database = (SELECT oid FROM pg_database WHERE datname = current_database())')).length);
-    await query(f.base, 'DELETE FROM board_members WHERE board_id = $1 AND user_id = $2', [source, f.editor.id]);
-    return reading;
-  });
+  const withdrawn = await f.stalled('board_rich_text', () => f.ask(f.editor, path, 'GET', undefined, linkFormats),
+    () => query(f.base, 'DELETE FROM board_members WHERE board_id = $1 AND user_id = $2', [source, f.editor.id]));
   assert.equal(withdrawn.data.materials?.[0], undefined, `${withdrawn.status}`);
   assert.ok(!JSON.stringify(withdrawn.data).includes('n299'));
 
@@ -193,6 +189,16 @@ test('a large board is imported, copied and reopened from a version while the se
   assert.equal((await send()).board.id, board.id, 'la même demande ne crée rien de plus');
   const copy = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${board.id}/duplicate`, 'POST', {}));
   const { version } = await f.call(f.owner, `/api/boards/${board.id}/versions`, 'POST', { name: 'Étape' });
+  // Une réponse perdue : la même demande rend la copie déjà faite, une autre en fait une nouvelle.
+  const again = async (path, body) => {
+    const [one, two] = await Promise.all([1, 2].map(() => f.call(f.owner, path, 'POST', body)));
+    assert.equal(one.board.id, two.board.id);
+    assert.equal((await f.call(f.owner, path, 'POST', body)).board.id, one.board.id);
+    assert.notEqual((await f.call(f.owner, path, 'POST', { ...body, requestId: randomUUID() })).board.id, one.board.id);
+    assert.equal((await f.ask(f.owner, path, 'POST', { ...body, name: 'Autre' })).status, 409);
+  };
+  await again(`/api/boards/${board.id}/duplicate`, { name: 'Double', requestId: randomUUID() });
+  await again(`/api/boards/${board.id}/versions/${version.id}`, { name: 'Étape reprise', requestId: randomUUID() });
   const reopened = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${board.id}/versions/${version.id}`, 'POST', {}));
   for (const { id } of [board, copy.board, reopened.board]) {
     const { objects: found } = await f.call(f.owner, `/api/boards/${id}`);
@@ -215,21 +221,13 @@ test('a copy stopped midway, or whose right is withdrawn midway, never appears a
   await query(f.base, 'DROP TRIGGER panne ON board_objects');
   assert.equal(await boards(), before);
   // La session se ferme pendant la préparation : la part suivante est refusée, et rien ne paraît.
-  await query(f.base, `CREATE FUNCTION sortie() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM sessions WHERE user_id = '${f.owner.id}'; RETURN NULL; END $$;
-    CREATE TRIGGER sortie AFTER UPDATE ON board_batch_import_stage_boards FOR EACH ROW WHEN (NEW.written > 300) EXECUTE FUNCTION sortie()`);
+  await query(f.base, `CREATE FUNCTION sortie() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.archived = 2 AND EXISTS (SELECT 1 FROM board_objects WHERE board_id = NEW.id) THEN DELETE FROM sessions WHERE user_id = '${f.owner.id}'; END IF; RETURN NULL; END $$;
+    CREATE TRIGGER sortie AFTER UPDATE ON boards FOR EACH ROW EXECUTE FUNCTION sortie()`);
   assert.equal((await f.ask(f.owner, `/api/boards/${id}/duplicate`, 'POST', {})).status, 401);
-  await query(f.base, 'DROP TRIGGER sortie ON board_batch_import_stage_boards');
+  await query(f.base, 'DROP TRIGGER sortie ON boards');
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 0'))[0].n, before);
   assert.ok((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2'))[0].n, 'mise en forme comprise');
-  // Avant un retour de version, le texte du guide d’exploitation enlève ce que l’ancien ménage ne sait pas retirer.
-  const [, back] = /De la 1\.0\.5[\s\S]*?```sql\r?\n([\s\S]*?)```/u.exec(await readFile(new URL('../../../docs/operations/runbook.md', import.meta.url), 'utf8'));
-  await query(f.base, back.replace('COMMIT;', `SELECT 1 / (CASE WHEN EXISTS (SELECT 1 FROM library_search_documents d JOIN boards b ON b.id = d.board_id WHERE b.archived = 2)
-    OR EXISTS (SELECT 1 FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2) OR EXISTS (SELECT 1 FROM board_batch_import_stages WHERE retiring = 0) THEN 0 ELSE 1 END); ROLLBACK;`));
-  // Une préparation abîmée, la plus ancienne, ne retient pas le ménage des autres ; la version d’avant n’en voit aucune d’échue.
-  assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_batch_import_stages WHERE retiring = 1 OR expires_at < 1e14'))[0].n, 0);
-  const broken = randomUUID();
-  await query(f.base, `INSERT INTO board_batch_import_stages (id, user_id, request_id, request_digest, expires_at) VALUES ($1, $2, 'creation/abimee', '', 0)`, [broken, f.owner.id]);
-  await query(f.base, 'INSERT INTO board_batch_import_stage_boards (stage_id, ordinal, board_id, object_count) VALUES ($1, 0, $2, 1)', [broken, id]);
-  await query(f.base, 'UPDATE board_batch_import_stages SET expires_at = 0'); // L’échéance de deux minutes, passée.
+  await query(f.base, "UPDATE boards SET updated_at = '1970-01-01T00:00:00.000Z' WHERE archived = 2"); // Les deux minutes, passées.
   await until(async () => !(await query(f.base, 'SELECT id FROM boards WHERE archived = 2')).length, 45_000);
 });

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { captureVersionObjects, captureVersionPresentation, captureVersionTableFields, createVersionTextFormatsReader,
   maximumVersionObjects, maximumVersionPresentationBytes, maximumVersionRichTextBytes,
   maximumVersionSnapshotBytes, maximumVersionTableFieldBytes, prepareAutomaticVersionBasis, prepareVersionOwnershipGeneration,
@@ -175,7 +175,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -440,13 +440,19 @@ export function createVersions(db, {
         return result;
       });
     },
-    restore(boardId, userId, versionId, name, principal, parts) {
+    restore(boardId, userId, versionId, name, principal, requestId, parts) {
+      const digest = requestId && createHash('sha256').update(JSON.stringify(['version', boardId, versionId, name ?? null])).digest('hex');
       const authorized = () => {
         const source = requireBoard(boardId, userId, isOwner, principal);
         return { source, version: versionForBoard(boardId, versionId) };
       };
       let startedIn;
-      return createFilledBoard({ check() { authorized(); }, content() {
+      return createFilledBoard({ check() {
+        const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
+        if (earlier) return earlier;
+        authorized();
+        return undefined;
+      }, content() {
         const { source, version } = authorized();
         startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
@@ -471,6 +477,7 @@ export function createVersions(db, {
           recordRestore.run(board.id, versionId);
         }
         requireOrganizationSso(source.organization_id, userId, principal);
+        if (requestId) recordBoard(userId, requestId, digest, board.id);
         return board;
       } }, parts);
     },

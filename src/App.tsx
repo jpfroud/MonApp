@@ -24618,16 +24618,19 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
   const [error, setError] = useState('');
   const [name, setName] = useState(() => version ? t('{name} (copie)', { name: datedVersionName(version).slice(0, 112).trimEnd() }) : '');
   const input = useRef<HTMLInputElement>(null);
+  // Le même envoi, refait après une coupure, rend la copie déjà créée.
+  const attempt = useRef({ name: '', requestId: '' });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !canSubmit() || !name.trim()) return;
+    if (attempt.current.name !== name.trim()) attempt.current = { name: name.trim(), requestId: crypto.randomUUID() };
     const path = `/boards/${encodeURIComponent(boardId)}/versions`;
     setBusy(true);
     setError('');
     try {
       if (version) {
-        const { board } = await request<{ board: BoardSummary }>(`${path}/${encodeURIComponent(version.id)}`, 'POST', { name: name.trim() });
+        const { board } = await request<{ board: BoardSummary }>(`${path}/${encodeURIComponent(version.id)}`, 'POST', { name: name.trim(), requestId: attempt.current.requestId });
         openBoard(board.id);
       } else {
         await request(path, 'POST', { name: name.trim() });
