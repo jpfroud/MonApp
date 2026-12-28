@@ -18,6 +18,7 @@ Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qu
 | API par jeton et participation : plafonds comptés par réseau, comme les autres entrées | Oui | `activity-audience-limits` |
 | Accusé perdu entre une 1.0.3 et une 1.0.4 : écriture de cellules enregistrée, annoncée refusée | Non | `table-rich-cell-runtime` |
 | Texte refusé pendant que la personne écrit ailleurs : la fenêtre prenait les lettres suivantes. Elle attend une pause. Trouvé par le banc, graine 3302 | Oui | `slow-results` |
+| Texte écrit pendant qu’un déplacement de plusieurs objets s’enregistre, puis changé par une autre personne : refusé comme un texte mis en forme, il restait en brouillon et se perdait. Sans mise en forme, les deux textes sont maintenant réunis. Signalé par le lot 112, graine 11213 | Oui : 1 partie sur 3 | `slow-results` ; graine rejouée 12 fois, 0 défaut (3 rouges sur 6 avant) |
 | Propriétés : mon propre envoi, pas encore affiché, passait pour le texte d’une autre personne | Non | `unsaved-writing`, vu une fois sous WebKit |
 | Message repris d’une file : le bail du tableau se vérifie comme à l’arrivée | Oui | – |
 | La restauration dit que mots de passe et identités associées reviennent aussi | Oui | – |
@@ -75,6 +76,9 @@ Joué sur la 1.0.3 en ligne, passe `52250633130` : **réussi**. GitHub répond 3
 | La session d’avant n’est reconnue que portée par un autre pod | La reconnaître partout pendant la mise à jour | La protection du lot 109 vaut pour toute arrivée directe |
 
 ## Reste
+
+- Brouillon **mis en forme** refusé : il reste sous les yeux, avec « Fermer le brouillon ». Échap ou ce bouton le ferment sans le rendre, comme en 1.0.3.
+- `canvas-rich-text:837` sous Firefox : rouge une fois sur deux dans ce conteneur, aussi sur la 1.0.3 ; le texte à l’écran est juste, et la CI est verte. `slow-results:95` sous WebKit : rouge seulement au milieu du fichier entier, sur une machine chargée. Causes non établies.
 
 - Retour en 1.0.3, puis nouvelle 1.0.4, sur un navigateur partagé : une session de la première 1.0.4, encore valable, peut revenir. Se déconnecter avant un retour.
 - **Limite acceptée par le pilotage, à écrire dans la page** : 110 visiteurs qui écrivent tous, avec 20 membres sur 1 000 objets, arrêtent le serveur jusqu’à 390 ms (1 396 ms en 1.0.3). Quand un seul membre écrit : 47 à 70 ms. Le partage de la différence ira en 1.0.5.

@@ -2,6 +2,21 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · à venir
+
+### Corrigé
+
+- **Pincer à deux doigts** sur une carte, une note privée, une cellule, un commentaire ou un recadrage agrandit le tableau, au lieu de déplacer ou de modifier l’objet. Pendant qu’on écrit, la page ne grossit plus.
+- **Clavier** : après un bouton qui s’éteint ou disparaît, on reste au même endroit au lieu de repartir du haut de la page. Dans ce cas, `Suppr` attend votre geste suivant.
+- **Volets** : Commentaires et Question à choix prennent le clavier quand on les ouvre avec lui. Échap ferme aussi le Journal d’activité, la Discussion et la Question à choix.
+- **Clavier suisse ou allemand** : `Ctrl+-` réduit de nouveau la page au lieu d’ouvrir « Actions ».
+- **Téléphone couché** : la barre d’outils, les panneaux d’outils et les réglages restent entiers et défilent.
+- **Stylet** : il déplace un objet même paume posée, et son bouton ouvre le menu.
+- **Au doigt** : les champs des fenêtres et des volets s’écrivent en plus grand.
+- **Contraste élevé et fonds foncés** : les couleurs, l’outil choisi et les numéros de ligne se voient.
+- **Tableau dynamique** : le « + » ne passe plus par-dessus une liste ouverte, et le tableau blanc ne glisse plus quand on parcourt les colonnes au clavier.
+- **Consigne de la carte mentale** : visible sur ordinateur.
+
 ## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
@@ -28,6 +43,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
 - **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
 - **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
+- **Écrire à deux dans le même post-it juste après l’avoir déplacé** : vos deux textes sont réunis, au lieu d’un brouillon refusé.
 - **« Texte non ajouté »** : cette fenêtre attend que vous ayez fini votre phrase avant de s’ouvrir.
 - **Annuler, rétablir, ou supprimer une ligne de tableau avec son contenu** : ce qu’une autre personne vient d’y changer reste aussi.
 - **Connexion renouvelée pendant que vous remplissez les Propriétés** : le brouillon d’une grille ou d’une description d’image reste sous vos yeux.
