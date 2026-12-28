@@ -527,10 +527,10 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
 @media (pointer: coarse) {
   dialog :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea),
   .side-panel :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea),
-  .stack-form :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { font-size: 16px; }
+  .stack-form :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { font-size: 16px !important; }
 }
 /* Contraste élevé : une pastille garde sa couleur, un état choisi garde son cadre. */
 @media (forced-colors: active) {
   .swatch, .color-swatch, .sticky-palette-colors button, .tool-panel__grid button, .icons-panel__grid button { forced-color-adjust: none; }
-  [aria-pressed='true'], [aria-checked='true'], [aria-selected='true'], [aria-current]:not([aria-current='false']), .is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  [aria-pressed='true'], [aria-checked='true'], [aria-selected='true'], [aria-current]:not([aria-current='false']), .is-active, .tool-button[data-open] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

@@ -209,7 +209,7 @@ function CellPicker({ table, dynamic, selection, control, people, leave }: { tab
     onPointerDown={event => { event.stopPropagation(); if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
     onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
     {kind === 'date' ? <input type="date" aria-label={label} defaultValue={/^\d{4}-\d{2}-\d{2}$/u.test(text) ? text : ''} max="9999-12-31"
-      onKeyDown={event => { abandoned.current = event.key === 'Escape' || event.key === 'Enter'; if (event.key === 'Enter') { event.preventDefault(); enterDay(event.currentTarget); } }}
+      onKeyDown={event => { abandoned.current = event.key === 'Escape'; if (event.key === 'Enter') { event.preventDefault(); enterDay(event.currentTarget); } }}
       onBlur={event => { if (abandoned.current) return; const { value, validity } = event.currentTarget, day = value && validity.valid ? wholeDay(value) : undefined; if (day && day !== text) save(day); }}/>
       : <>{values.map(value => <button type="button" key={value} aria-pressed={value === choiceOf(text)} onClick={() => write(value)}>{value}</button>)}
         <small>{values.length ? t('Ou écrivez une autre valeur.') : t('Écrivez une première valeur.')}</small></>}

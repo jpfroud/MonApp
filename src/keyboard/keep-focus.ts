@@ -14,7 +14,8 @@ const firstIn = (element: Element | null | undefined) => element ? usable(elemen
 const nobody = () => !document.activeElement || document.activeElement === document.body;
 const board = () => [...document.querySelectorAll<HTMLElement>('.canvas-area canvas[tabindex="0"]')].find(visible);
 
-interface Kept { element: HTMLElement; path: { parent: Element; index: number }[] }
+/** `dimmed` : éteint depuis qu’il a le clavier, même le temps d’une réponse immédiate. */
+interface Kept { element: HTMLElement; dimmed?: boolean; path: { parent: Element; index: number }[] }
 
 export function keepFocus() {
   let keyboard = false;
@@ -71,11 +72,15 @@ export function keepFocus() {
       if (free) element.focus({ preventScroll: true });
       return;
     }
-    if (!keyboard || !kept || !document.hasFocus()) return;
+    if (!keyboard || !kept) return;
     const { element }: Kept = kept;
     const disabled = element.isConnected && element.matches(':disabled');
     // Rendu exprès à la page : ce qui part plus tard n’y est pour rien.
-    if (element.isConnected && !disabled) { if (nobody()) kept = undefined; return; }
+    if (element.isConnected && !disabled) {
+      if (!nobody()) return;
+      if (kept.dimmed) { kept.dimmed = false; element.focus({ preventScroll: true }); } else kept = undefined;
+      return;
+    }
     if (!(nobody() || document.activeElement === element)) return;
     if (!disabled) {
       const next = around(kept);
@@ -107,5 +112,8 @@ export function keepFocus() {
   }, true);
   window.addEventListener('focusout', plan, true);
   window.addEventListener('pointerdown', () => { keyboard = unasked = false; kept = undefined; forget(); }, true);
-  new MutationObserver(plan).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+  new MutationObserver(() => {
+    if (kept?.element.matches(':disabled')) kept.dimmed = true;
+    plan();
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
 }
