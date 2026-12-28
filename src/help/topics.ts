@@ -608,7 +608,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
       parts: [{ title: t('Réagir'), lines: [
         t('« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.'),
         t('Les personnes qui animent lancent des confettis depuis leur avatar, en bas.'),
-        t('« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.'),
+        t('« Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.'),
         t('« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.'),
         t('À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.'),
       ] }],
@@ -735,7 +735,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Pendant ce temps, « … » permet de passer la main à une autre personne, de mettre la projection en pause, d’ouvrir le canevas à tous, de lancer un quiz ou d’ouvrir les commentaires.'),
         ] },
         { title: t('Préparer le plan'), lines: [
-          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux.'),
+          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.'),
           t('Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.'),
           t('Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.'),
           t('L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.'),

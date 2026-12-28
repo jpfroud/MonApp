@@ -14,6 +14,17 @@ const item = (page, name) => contextCommand(actions(page), name);
 const canvas = page => page.getByTestId('board-canvas');
 const confirm = form => button(form, 'Créer la zone et ajouter au plan');
 
+/** Un serveur sans gestes de zone garde la fenêtre d’avant : elle demande le titre, montre l’aperçu, puis confirme. */
+const withoutAreaGestures = page => page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+  const server = socket.connectToServer();
+  server.onMessage(raw => {
+    const message = JSON.parse(String(raw));
+    if (message.type !== 'snapshot') return socket.send(raw);
+    delete message.areaBatches;
+    socket.send(JSON.stringify(message));
+  });
+});
+
 async function load(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?board=' + id);
@@ -118,6 +129,7 @@ async function previewAll(page) {
 }
 
 test('cartes, grille, dessin et liaison groupés deviennent une étape, et la zone les emporte ensemble', async ({ page }) => {
+  await withoutAreaGestures(page);
   await registerByApi(page, 'Anne Atelier');
   const groupId = randomUUID();
   const card = { id: randomUUID(), type: 'card', text: 'Lancer le pilote', x: -320, y: -80, w: 200, h: 130, groupId };
@@ -158,6 +170,7 @@ test('cartes, grille, dessin et liaison groupés deviennent une étape, et la zo
 });
 
 test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et de retrouver les repères et la consigne', async ({ browser, baseURL, page }) => {
+  await withoutAreaGestures(page);
   const reader = await browser.newPage({ baseURL });
   try {
     const { outlinePath, scene, plan, before, order, summary, note, paragraph, frame } = await fixture(page, reader);
@@ -249,6 +262,7 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
 });
 
 test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’on peut annuler sans écrire', async ({ page }) => {
+  await withoutAreaGestures(page);
   const { scene, plan, before } = await fixture(page);
   const initial = await plan();
   const form = await previewAll(page);
@@ -304,6 +318,7 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
 });
 
 test('le plan réordonné par un animateur rend l’aperçu caduc sans rattachement partiel', async ({ page, browser, baseURL }) => {
+  await withoutAreaGestures(page);
   const peer = await browser.newPage({ baseURL });
   try {
     const { id, scene, plan, before, note, summary, frame } = await fixture(page, peer, 'editor');
@@ -326,6 +341,7 @@ test.describe('Confirmation interrompue', () => {
   test.use({ serviceWorkers: 'block' });
 
   test('après deux réponses perdues la même confirmation retrouve la zone et son unique repère', async ({ page }) => {
+    await withoutAreaGestures(page);
     const { path, plan, scene, before, summary, note } = await fixture(page);
     const form = await previewAll(page);
     const requests = [];
@@ -353,6 +369,28 @@ test.describe('Confirmation interrompue', () => {
     expect(await scene()).toEqual(committed);
     expect(await plan()).toEqual(pinned);
   });
+});
+
+test('K10 · au clic droit, la zone rejoint le plan aussitôt, sans fenêtre, et se nomme dans le plan', async ({ page }) => {
+  const { scene, plan, before, note, paragraph, summary, frame } = await fixture(page);
+  const point = object => canvas(page).evaluate((node, obj) => ({ x: node.clientWidth / 2 + obj.x + obj.w / 2, y: node.clientHeight / 2 + obj.y + obj.h / 2 }), object);
+  const [first, second] = [await point(note), await point(paragraph)];
+  await canvas(page).click({ position: first });
+  await canvas(page).click({ position: second, modifiers: ['Control'] });
+  await canvas(page).click({ position: second, button: 'right' });
+  await (await item(page, toOutline)).click();
+  const panel = presentationOutlinePanel(page);
+  const field = panel.getByRole('textbox');
+  await expect(field).toBeFocused();
+  await expect(page.getByRole('dialog', { name: add, exact: true })).toHaveCount(0);
+  await page.keyboard.type(title);
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Cadrer ' + title, exact: true })).toBeVisible();
+  const { objects } = await scene();
+  expect(objects).toHaveLength(before.objects.length + 1);
+  const area = objects.find(({ id }) => !before.objects.some(object => object.id === id));
+  expect(objects.filter(({ frameParentId }) => frameParentId === area.id).map(({ id }) => id).sort()).toEqual([note.id, paragraph.id].sort());
+  expect((await plan()).steps.map(({ id }) => id)).toEqual([summary.id, note.id, frame.id, area.id]);
 });
 
 test('un serveur compatible avec la zone simple conserve ce geste seul sur une sélection multiple', async ({ page }) => {

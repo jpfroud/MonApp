@@ -54,6 +54,9 @@ type Props = {
   /** Volet ouvert à côté du tableau ; sinon, une fenêtre par-dessus. */
   panel?: { closeButton: RefObject<HTMLButtonElement | null> };
   currentId?: string;
+  /** Étape qui vient d’être ajoutée et dont le titre reste à taper. */
+  rename?: string;
+  onRenaming?: () => void;
   stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
   /** Traits de chaque étape dessinée ; un croquis en a plusieurs. */
@@ -145,7 +148,7 @@ function EditorSlot({ host }: { host: HTMLElement }) {
 }
 
 export default function PresentationOutline({ panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
-  onRemove, onRetry, additions, covers, onPresent }: Props) {
+  onRemove, onRetry, additions, covers, onPresent, rename, onRenaming }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
@@ -287,6 +290,13 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
     if (instruction?.trigger.isConnected) instruction.trigger.focus({ preventScroll: true });
     else listButton.current?.focus({ preventScroll: true });
   }
+
+  const newStep = rename && !busy && titleAccess ? sources.find(row => row.id === rename) : undefined;
+  useLayoutEffect(() => {
+    if (!newStep || !listButton.current) return;
+    setTitleTarget({ id: newStep.id, generation: newStep.generation, trigger: listButton.current });
+    onRenaming?.();
+  }, [newStep, onRenaming]);
 
   function closeTitle(restoreFocus = true) {
     setTitleTarget(undefined);

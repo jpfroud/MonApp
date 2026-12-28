@@ -672,7 +672,7 @@ Say what you think with one gesture, without interrupting anyone.
 
 - “React”, at the bottom, sends up an emoji that everyone sees for a few seconds. Click several times to send more.
 - Facilitators launch confetti from their avatar, at the bottom.
-- “Turn off reactions”, in the same place for everyone, hides other people’s on your screen only. “Turn off participants’ reactions”, for facilitators, stops them for the whole board.
+- “Turn off reactions on my screen”, in the same place for everyone, hides other people’s. “Turn off participants’ reactions”, for facilitators, stops them for the whole board.
 - “Sticky note reactions”, in a sticky note’s toolbar, leaves one on it, with a counter. Click the counter to add or remove yours.
 - With the mouse, hover over a sticky note: the button at its corner opens the same reactions without selecting it.
 
@@ -817,7 +817,7 @@ Show the board step by step, in full screen.
 
 **Prepare the outline**
 
-- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them.
+- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them, which you name in the outline.
 - You can do the same with a right-click: “Add to”, then “Outline”. In the panel, drag a step to change the order, and click it to bring the view there.
 - A step’s … menu renames it, removes it or gives it instructions, shown during the presentation. The buttons above the field format them.
 - The eye hides a step and its comments from everyone, until a facilitator reveals it. It’s a curtain, not protection: don’t leave anything confidential there.

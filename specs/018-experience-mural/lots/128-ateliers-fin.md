@@ -13,8 +13,8 @@
 | E57, reste | Étape masquée pendant la frappe d’une cellule : le début s’enregistre, la phrase entière revient à son auteur. La fin disparaissait sans un mot. |
 | E56 | Un clavier qui rétrécit la page laisse la note neuve entre les barres ; la vue d’avant revient à la fin. |
 | E55 | Écran bas, téléphone couché compris : la barre d’outils ne couvre plus le texte de la bande du vote ou du mode privé. |
-| K30 | « Couper les réactions des participants », depuis l’avatar de qui anime. Le bouton « Réagir » des autres le dit ; visiteurs compris. |
-| K10 | Plusieurs objets choisis : une étape du plan pour chacun, dans l’ordre de lecture, au clic droit et dans le volet. La zone autour d’eux reste proposée. |
+| K30 | « Couper les réactions des participants », depuis l’avatar de qui anime. Le bouton « Réagir » des autres le dit ; visiteurs compris. La commande de chacun s’appelle « Couper les réactions sur mon écran ». |
+| K10 | Plusieurs objets choisis : une étape du plan pour chacun, dans l’ordre de lecture, au clic droit et dans le volet. Ou une zone autour d’eux : elle se crée aussitôt, sans la fenêtre en deux temps, et son titre se tape dans le plan. |
 
 ## Non reproduits, sans correction
 
@@ -36,6 +36,8 @@
 - Parcours sous les trois moteurs : `workshop-ends` (7), `visitor-workshop`, `visitor-links`, `people-follow`, `board-facilitators`, `outline-add` et `far-placement` (41). Avant la fusion et les corrections : 246 autres sous Chromium.
 - Écrans regardés à 1440 et 390 px : retour au tableau et menu de son avatar ; à 1440 px seulement, le menu du plan.
 
+- Complément K10 et K30, après les relectures et donc non relu : `selection-to-outline`, `workshop-ends`, `people-follow` et `outline-add` verts sous les trois moteurs (29), aide, plan et réglages sous Chromium (45). Suite produit entière non relancée.
+
 ## Relectures
 
 Deux agents neufs en lecture seule, produit et sécurité : aucun bloquant. Corrigés : part de mémoire d’une visite contournable en omettant son ancien témoin ; visiteur resté « réactions coupées » après le départ de qui anime, ou jamais prévenu après un redémarrage ; « Fermer la visite » qui proposait de revenir ; vue déplacée après avoir écrit dans un objet du bas de l’écran ; visite suspendue qui perdait son témoin ; témoins inventés sans borne ; vérification à part dans les limites et comprise d’un serveur antérieur ; phrase d’une cellule rendue deux fois ; compte des étapes ajoutées, arrêt en cours dit, cent objets au plus.
@@ -47,7 +49,7 @@ Seconde relecture, sur ces corrections : aucun bloquant. Corrigés : même texte
 - **Un témoin par lien (E16)** : `__Host-canevif_visitor_<lien>`, mêmes protections. Le témoin sans lien répète celui de la dernière visite : une page ouverte avant la mise à jour et un retour à la version précédente s’en servent. La page nomme son lien par l’en-tête existant, et par un sous-protocole pour la liaison en direct. Le serveur vérifie toujours que la visite appartient au lien nommé. Huit au plus, car l’en-tête d’une demande est limité ; la plus ancienne rend sa place. Conséquence : passer d’un lien à l’autre ne libère plus la place du premier avant sept jours, ou « Fermer la visite ». Revenir : n’écrire que le témoin sans lien.
 - **Lien gardé en mémoire (E40)** : la page garde l’adresse du lien dans sa mémoire seule, ni dans l’adresse, ni dans le navigateur. Après « Fermer la visite » ou un rechargement, il faut rouvrir le lien reçu. Écarté : le garder dans l’onglet, lisible par qui reprend le poste.
 - **Réactions coupées pour les participants (K30)** : même règle que « Masquer les curseurs des participants ». Qui anime garde les siennes, confettis compris ; le réglage survit à un redémarrage et se lève trente secondes après le départ de la dernière personne qui anime. La référence du dépôt ne décrit que la coupure pour soi, qui reste (A-54.6). Revenir : retirer `reaction-policy`.
-- **Étapes séparées (K10)** : la référence ne dit pas ce que fait Mural de plusieurs objets ; les deux façons sont offertes. Une liaison n’est pas une étape. Les ajouts se suivent, un envoi chacun.
+- **Plan depuis plusieurs objets (K10)** : détail donné par le pilotage après la première livraison, le clic suffit dans Mural et l’on renomme après. La fenêtre ne reste que pour un serveur sans gestes de zone ; ses essais s’y jouent désormais. Une étape par objet est offerte en plus. Une liaison n’est pas une étape. Les ajouts se suivent, un envoi chacun.
 - **Essais modifiés** : `people-follow` et `board-facilitators` suivent la commande nouvelle et le libellé du lot 115, déjà rouge avant ce lot ; six essais produit fixaient la visite ou le témoin unique (`visitor-links`, deux fois, `visitor-password-race`, `organization-visitor-policy`, `activity-audience-runtime`, `pod-visits`), et `visitor-workshop` son message.
 
 ## Reste
@@ -58,4 +60,3 @@ Seconde relecture, sur ces corrections : aucun bloquant. Corrigés : même texte
 - Refus tardif d’une cellule interrompue (texte rendu une fois) : corrigé sans essai.
 
 - E56 sur un vrai téléphone : le parcours rétrécit la page, comme Firefox pour Android. Safari et Chrome posent le clavier par-dessus ; la note s’y pose déjà dans la moitié haute.
-- Le détail de K10 et K30 dans les premiers envois de l’enquête K n’a pas été relu : la fiche 115 et la référence ont servi.

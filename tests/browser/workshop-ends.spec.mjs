@@ -162,7 +162,7 @@ test('K30 · qui anime coupe les réactions des participants, et garde les sienn
   try {
     await expect(button(member, 'Réagir')).toBeEnabled();
     await own(member).click();
-    await expect(member.getByRole('menuitemcheckbox', { name: 'Couper les réactions', exact: true })).toBeVisible();
+    await expect(member.getByRole('menuitemcheckbox', { name: 'Couper les réactions sur mon écran', exact: true })).toBeVisible();
     await expect(member.getByRole('menuitemcheckbox', { name: command, exact: true })).toHaveCount(0);
     await member.keyboard.press('Escape');
 
@@ -209,5 +209,14 @@ test('K10 · plusieurs objets rejoignent le plan en un geste, une étape chacun,
     await expect(menu.getByRole('menuitem')).toHaveText(['Une étape par objet (2)', 'Une zone autour de la sélection']);
     await menu.getByRole('menuitem', { name: 'Une étape par objet (2)', exact: true }).click();
     await expect(names(plan)).toHaveText(['Deuxième', 'Troisième', 'Première', 'Seule']);
+
+    // La zone autour de tous se crée aussitôt, et son titre se tape dans le plan.
+    await host.getByTestId('board-canvas').click({ position: { x: 300, y: 700 } });
+    await pick(notes.slice(2));
+    await button(plan, 'Ajouter la sélection').click();
+    await expect(plan.getByRole('textbox')).toBeFocused();
+    await host.keyboard.type('Tour de table');
+    await host.keyboard.press('Enter');
+    await expect(names(plan)).toHaveText(['Deuxième', 'Troisième', 'Première', 'Seule', 'Tour de table']);
   } finally { await close(); }
 });

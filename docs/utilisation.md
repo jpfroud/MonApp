@@ -672,7 +672,7 @@ Donnez votre avis d’un geste, sans interrompre personne.
 
 - « Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.
 - Les personnes qui animent lancent des confettis depuis leur avatar, en bas.
-- « Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.
+- « Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.
 - « Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.
 - À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.
 
@@ -817,7 +817,7 @@ Montrez le tableau étape par étape, en plein écran.
 
 **Préparer le plan**
 
-- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux.
+- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.
 - Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.
 - Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.
 - L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.

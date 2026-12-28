@@ -10768,7 +10768,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** Ajoute plusieurs étapes d’affilée : chaque écriture part de la version rendue par la précédente. */
-  function addOutlineSteps(ids: readonly string[]) {
+  function addOutlineSteps(ids: readonly string[], named?: string) {
     const draftScope = sync.draftScope;
     if (!canEditOutline || !draftScope) return;
     const most = 100;
@@ -10798,10 +10798,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } finally { if (added && current()) setOutlineRefresh(value => value + 1); }
       if (!current()) return;
       const reason = stopped ? t('la connexion ou vos droits ont changé.') : t('certains objets s’enregistrent encore. Recommencez dans un instant.');
+      if (named && added) setOutlineRename(named);
       if (stopped || waiting) say(added ? partly(reason) : t('Rien n’est ajouté au plan : {reason}', { reason }));
       else say(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces objets.'));
     }, error => say(added ? partly(errorText(error)) : errorText(error)));
   }
+
+  /** Zone qui vient d’être posée autour d’objets pour le plan, puis étape à nommer. */
+  const [areaAsStep, setAreaAsStep] = useState<string>();
+  const [outlineRename, setOutlineRename] = useState<string>();
+  useEffect(() => {
+    if (!areaAsStep) return;
+    // Refusée, annulée ou restée sans droit : rien à ajouter.
+    if (!getProjectedObject(sync, areaAsStep) || !canEditOutline) { setAreaAsStep(undefined); return; }
+    if (!sync.objects.has(areaAsStep) || sync.pendingByObject.has(areaAsStep) || outlineBusy) return;
+    if (!outlineOpen) { openPresentationOutline(); return; }
+    setAreaAsStep(undefined);
+    addOutlineSteps([areaAsStep], areaAsStep);
+  });
 
   function coverOutlineStep(id: string, generation: number, hide: boolean) {
     const draftScope = sync.draftScope;
@@ -10843,7 +10857,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return !presentationOutlineSource(id) || (sketch ?? chosen).some(item => outlineRows?.has(item.id)) ? undefined : () => addToOutline(id);
     }
     const scope = outlineAreaAvailable;
-    return areaRoots && scope ? () => openSettledCluster('area', undefined, scope) : undefined;
+    return !scope ? undefined : surroundingArea() ? surroundAsStep : areaRoots ? () => openSettledCluster('area', undefined, scope) : undefined;
   }
 
   function movePresentationOutlineStep(id: string, anchorId: string, side: 'before' | 'after') {
@@ -19130,7 +19144,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || presentationOpen || sharedPresentation || presentationOffer || breakoutSession) return;
     return areaAround(currentAreaScene(), selectedIds, 32, declaredCanvasBounds, newFrameTitleRoom);
   }
-  function surroundSelection() {
+  function surroundSelection(asStep = false) {
     const box = surroundingArea();
     if (!box) { setNotice(t('La sélection a changé. Rouvrez le menu pour réessayer.')); return; }
     if (hasRichTextWork()) { setNotice(t('Terminez la saisie en cours avant d’ajouter une zone.')); return; }
@@ -19139,9 +19153,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setTool('select');
     selectInPlace(object.id);
     publishScene();
-    setNodeToEdit(object.id);
+    // Une zone faite pour le plan se nomme là, une fois ajoutée.
+    if (asStep) setAreaAsStep(object.id); else setNodeToEdit(object.id);
   }
-  const surroundSettled = useQueued(commands, surroundSelection, () => selectionRule());
+  /** « Ajouter à › Plan de présentation » : comme « Zone », sans fenêtre ; elle rejoint le plan dès qu’elle est enregistrée. */
+  const surroundAsStep = useQueued(commands, () => surroundSelection(true), () => selectionRule());
+  const surroundSettled = useQueued(commands, () => surroundSelection(), () => selectionRule());
   const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
   const alignmentAvailable = canArrangeSelected
     && arrangementSelection.every(object => object.type !== 'frame' && !inGridArea(object) && !isConnectionLine(object));
@@ -21134,6 +21151,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const sketch = canEditOutline && sync.presentationOutlineSketches ? selectedSketch(selection, sync.objects) : undefined;
     if (sketch && presentationOutlineSource(sketch[0].id)) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => addToOutline(sketch[0].id), { captureOnPress: true }));
+    } else if (wholeSelection && selection.length > 1 && outlineAreaAvailable && surroundingArea()) {
+      destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', surroundAsStep, { captureOnPress: true }));
     } else if (areaRoots && wholeSelection && outlineAreaAvailable) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => openSettledCluster('area', undefined, outlineAreaAvailable), { captureOnPress: true }));
     } else if (canEditOutline && single && presentationOutlineSource(single.id)) {
@@ -22329,7 +22348,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     moveScope={sync.ready && status === 'live' && !renewingSession && !loggingOut && scopedOutline
       ? JSON.stringify([scopedOutline.version, outlineRefresh]) : undefined}
     stepAddress={!remoteOutline && canReplicateContent ? outlineStepAddress : undefined}
-    orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
+    rename={outlineRename} onRenaming={() => setOutlineRename(undefined)} orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
     instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction, giveBack: giveBackInstruction,
       save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
     titleAccess={canEditOutline && scopedOutline?.titlesSupported ? { outlineVersion: scopedOutline.version,
@@ -22669,7 +22688,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         [
           { label: t('Afficher la grille'), checked: gridVisible, run: toggleGrid },
           { label: t('Afficher les curseurs'), checked: showCursors, run: () => setShowCursors(value => !value) },
-          { label: t('Couper les réactions'), checked: reactionsMuted, title: t('Sur votre écran seulement'), run: () => setReactionsMuted(value => !value) },
+          { label: t('Couper les réactions sur mon écran'), checked: reactionsMuted, run: () => setReactionsMuted(value => !value) },
           { label: t('Partager mon curseur'), checked: !ownCursorHidden, title: t('Le masquer suspend aussi le chat du curseur'), run: toggleOwnCursor },
           boardComments.canHide && { label: t('Afficher les commentaires'), checked: !boardComments.hidden, run: boardComments.toggleHidden },
           canvasBounds?.bounds && !sharedCanvas && !navigationFrame && { label: t('Voir hors limites'), checked: showOutsideCanvas, run: () => {
@@ -22818,7 +22837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
     ...(canGather && peers.length ? [{ label: t('Rassembler les participants ici'), icon: <Megaphone size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
-    { label: t('Couper les réactions'), icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
+    { label: t('Couper les réactions sur mon écran'), icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
     ...(facilitating && canComment ? [{ label: t('Lancer des confettis'), icon: <PartyPopper size={16}/>, disabled: status !== 'live', run: () => sendReaction('confetti') }] : []),
     { label: cursorsMasked ? t('Curseur masqué par l’animation') : t('Partager mon curseur'), icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
       checkType: 'checkbox', disabled: cursorsMasked, run: toggleOwnCursor },
