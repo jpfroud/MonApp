@@ -28,6 +28,10 @@ La règle tient dans `src/keyboard/board-keys.ts`. Quand personne n’a le clavi
 
 ## Contrôles
 
+Le 28 décembre 2026, après fusion de la 1.0.3 publiée : construction, puis 125 essais sur 14 pages, verts sous chacun des trois moteurs, dont les 14 essais du lot. `grid-note-return` y passe, corrigé par la branche commune. La suite entière est laissée à la CI.
+
+Avant cela, le 27 décembre :
+
 Après fusion de `53624617`, en local, sans push :
 
 - `pnpm check` et `pnpm build` passent.
