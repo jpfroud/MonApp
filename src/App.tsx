@@ -139,7 +139,7 @@ import { votedPicture } from './facilitation/voted-picture';
 import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
-import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
+import { addedText, copiedTextTypes, onlyRemoves, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import HeldImages from './facilitation/HeldImages';
 import { afterRound, holdImages, mixedAfterRound, restAfterRound, waitsForRound } from './facilitation/held-images';
@@ -481,6 +481,7 @@ import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from '
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
+import { refusalsWhileLeaving } from './leaving-page';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
@@ -5766,14 +5767,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
   }, []);
+  const typingInField = () => document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement;
+  /** La suite d’une phrase interrompue s’ajoute au texte déjà rendu. */
+  const followReturned = useCallback((text: string) => catchTypedTail(text, whole => showRefusedText(current => {
+    const at = current?.texts.lastIndexOf(text) ?? -1;
+    return current && at >= 0 ? { ...current, texts: current.texts.map((other, index) => index === at ? whole : other) } : current;
+  })), []);
   // Une fenêtre ou un volet s’est fermé sans son auteur : objet supprimé, droit retiré, manche commencée.
   const returnClosedText = useCallback((text: string, reason: string) => {
     returnTypedText(text, reason);
     // Fermée au milieu d’une phrase : la suite rejoint le texte rendu.
-    if (typedWithin(1500) && !(document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)) {
-      catchTypedTail(text, whole => showRefusedText(current => current && { ...current, texts: current.texts.map(other => other === text ? whole : other) }));
+    if (typedWithin(1500) && !typingInField()) {
+      followReturned(text);
     }
-  }, [returnTypedText]);
+  }, [followReturned, returnTypedText]);
   useLayoutEffect(() => receiveWriting(text => returnClosedText(text, t('Votre saisie s’est fermée avant d’être enregistrée.'))), [returnClosedText]);
   /** Zone supprimée : ses notes commencées n’ont plus où s’enregistrer. */
   const returnFrameNotes = useCallback((frameId: string) => {
@@ -6096,9 +6103,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice(t('La sauvegarde locale est indisponible. Gardez cet onglet ouvert jusqu’à la synchronisation.'));
   }, []);
 
+  const [departure] = useState(refusalsWhileLeaving);
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
+      // « Recharger » pose la même question avant de décider : la page ne part pas encore.
+      if (event.isTrusted) departure.leaves();
       if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
         && !gridAreaWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
@@ -6106,7 +6116,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, registerLeaveGuard, sync]);
+  }, [canLeave, departure, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
@@ -7636,11 +7646,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         gridStickyCommit.current?.();
       }
 
-      connection.addEventListener('message', event => {
+      /** Ce refus rend à la page un texte que seule sa file gardait. */
+      const refusesText = (data: ServerMessage) => {
+        const pending = data.type === 'error' ? data.opId && state.pending.get(data.opId) : undefined;
+        const refused = data.type === 'batch-error' ? state.pendingBatches.get(data.id)?.operations ?? [] : pending ? [pending] : [];
+        return refused.some(op => op.kind === 'create' ? op.object.text?.trim() : op.kind === 'update' && op.patch.text?.trim());
+      };
+      const receive = (event: MessageEvent) => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
         try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
+        if (!data.type.startsWith('call-') && departure.holds(refusesText(data), () => receive(event))) return;
         switch (data.type) {
           case 'sticky-reaction-counts':
           case 'sticky-reaction-counts-changed':
@@ -8653,7 +8670,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         }
         refresh();
-      });
+      };
+      connection.addEventListener('message', receive);
       connection.addEventListener('close', leave, { once: true });
     }
 
@@ -8901,7 +8919,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
-    returnText: (text, reason) => returnTypedText(text, unsavedTextNotice(reason)),
+    returnText: (text, reason, closing) => {
+      returnTypedText(text, unsavedTextNotice(reason));
+      // Fermé entre deux lettres, avec un droit retiré par exemple : la fin du mot le rejoint. Dans un autre champ, les lettres restent à ce champ.
+      if (typedWithin(1500) && (closing || !typingInField())) followReturned(text);
+    },
   };
   /** Relève les objets que cet envoi pose dans une cellule ; une fois l’envoi parti, leur ligne et leur colonne s’ajustent à eux. */
   const raisedOnTables = useCallback((operations: BoardOperation[]) => {
@@ -9986,6 +10008,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!object || kept) { setNotice(reason); return; }
     const before = object.text ?? '';
+    // Une annulation refusée n’a rien écrit : une copie doublerait le texte commun, y compris les mots des autres.
+    if (typed === undefined && !copiedTextTypes.has(object.type) && onlyRemoves(operation.expectedText ?? before, wanted)) { setNotice(reason); return; }
     // Arrivé après la manche : plus de post-it privé où le ranger, son auteur le reprend et choisit.
     if (sync.privateRound && !copiedTextTypes.has(object.type)) moveWriting(object, before, wanted, typed !== undefined);
     else {
