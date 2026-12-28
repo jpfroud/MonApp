@@ -484,6 +484,7 @@ import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNat
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
 import { useSpokenConnection, useSpokenHistory } from './keyboard/say-history';
+import { leaveOnceSaved, type LeaveGuard } from './leave-once-saved';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
@@ -894,7 +895,7 @@ export default function App() {
   const initialUrl = useRef(window.location.href);
   const activeUrl = useRef(window.location.href);
   const verificationReturnConsumed = useRef(false);
-  const boardLeaveGuard = useRef<(() => boolean) | undefined>(undefined);
+  const boardLeaveGuard = useRef<LeaveGuard | undefined>(undefined);
   const currentBoardIdentity = useRef({ accountId: user?.id, boardId, loggingOut });
   currentBoardIdentity.current = { accountId: user?.id, boardId, loggingOut };
   const verificationBlocked = Boolean(boardVerification && boardVerification.accountId === user?.id && boardVerification.boardId === boardId);
@@ -909,7 +910,7 @@ export default function App() {
     setBoardVerification({ accountId, boardId });
   }, []);
 
-  const registerLeaveGuard = useCallback((guard: () => boolean) => {
+  const registerLeaveGuard = useCallback((guard: LeaveGuard) => {
     boardLeaveGuard.current = guard;
     return () => { if (boardLeaveGuard.current === guard) boardLeaveGuard.current = undefined; };
   }, []);
@@ -1333,7 +1334,7 @@ export default function App() {
   }, [inboxInterval, inboxRevision, inboxUserId, setInboxUnread]);
 
   function openBoard(id: string | null, commentId?: string, objectId?: string) {
-    if (id !== boardId && boardLeaveGuard.current?.() === false) return false;
+    if (id !== boardId && boardLeaveGuard.current?.(() => { openBoard(id, commentId, objectId); }) === false) return false;
     setBoardError(null);
     setInvitationError('');
     setIdentityOutcome(null);
@@ -4778,7 +4779,7 @@ function demoObjects(): BoardObject[] {
   ];
 }
 
-function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
+function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: LeaveGuard) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
   const joinSpaceColors = useJoinSpaceColors();
   const { default: Canvas } = canvasModule;
@@ -6233,8 +6234,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cellsToWrite = useRef<(() => void)[]>([]);
   const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
+  /** Titre d’une carte ou d’une zone, étiquette d’un trait : la saisie se fait sur le tableau, sans brouillon mis en forme. */
+  const textOpenOnBoard = () => Boolean(canvasPlacement.current?.unsaved());
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || writingOpen() || fileJobs.current > 0 || filesOnTheirWay.current || waitingImages.current > 0 ||
-    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork() || textOpenOnBoard()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   /** Croquis refermés par leur auteur, enregistrés ou déjà repris : leurs traits n’ont plus à être gardés. */
   const endedSketches = useRef(new WeakSet<object>());
@@ -6253,15 +6256,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : t('Attendez la confirmation du texte avant de quitter le tableau.');
     if (hasPrivateWork()) return privateLeaveNotice();
     if (heldImagesRef.current) return t('Des objets attendent d’être posés. Posez-les ou abandonnez-les avant de quitter le tableau.');
-    if (writingOpen()) return t('Enregistrez ou fermez votre saisie avant de quitter le tableau.');
+    if (writingOpen() || textOpenOnBoard()) return t('Enregistrez ou fermez votre saisie avant de quitter le tableau.');
     return hasPresenterDraft() ? t('Enregistrez ou abandonnez vos notes de présentation avant de quitter le tableau.')
       : t('Attendez la synchronisation des modifications avant de quitter le tableau.');
   }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, privateLeaveNotice, sync]);
-  const canLeave = useCallback(() => {
+  /** Reste-t-il seulement des réponses du serveur à attendre ? Rien d’ouvert, rien que la personne doive décider. */
+  const onlySaving = useCallback(() => replication.current.connected && !hasSketch() && !hasConnectorStepWork() && !hasPrivateWork() && !hasPresenterDraft() && !heldImagesRef.current
+    && !writingOpen() && !textOpenOnBoard() && !cellDraftDirty.current && !richTextDraftDirty.current && !richCellDraftDirty.current, [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasSketch]);
+  const awaitedLeave = useRef<() => void>(undefined);
+  useEffect(() => () => awaitedLeave.current?.(), []);
+  const canLeave = useCallback((leave?: () => void) => {
+    awaitedLeave.current?.();
     const obstacle = leaveObstacle();
-    if (obstacle) setNotice(obstacle);
-    return !obstacle;
-  }, [leaveObstacle]);
+    if (!obstacle) return true;
+    if (leave && onlySaving()) awaitedLeave.current = leaveOnceSaved({ saved: () => !leaveObstacle(), waits: onlySaving, leave, refuse: () => setNotice(leaveObstacle() ?? '') });
+    else setNotice(obstacle);
+    return false;
+  }, [leaveObstacle, onlySaving]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -6275,7 +6286,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function beforeUnload(event: BeforeUnloadEvent) {
       // « Recharger » pose la même question avant de décider : la page ne part pas encore.
       if (event.isTrusted) departure.leaves();
-      if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
+      if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !textOpenOnBoard() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
         && !gridAreaWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -23972,7 +23983,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       render={(content, busy) => <Dialog title={t('Verrou d’animation')} icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
     {dialog === 'templates' && !accessLost && !loggingOut && canEdit && !privateRoundActive && <TemplatesWindow accountId={user.id} restoreFocus={templatesTrigger.current}
-      hint={t('Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.')} choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
+      hint={touchScreen ? t('Touchez un modèle : il se pose au centre de la vue. Annuler le retire en une fois.') : t('Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois.')} choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
     {dialog === 'template-publish' && canPublishTemplate && <PublishTemplate accountId={user.id} settled={pendingCount === 0 && processingFiles === 0} restoreFocus={boardOptionsButton.current}
       board={{ id: board.id, name: board.name, description: board.description ?? undefined, organizationId: board.organizationId, canEdit: editorRole, owned: boardOwner }}
       published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice(t('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.')); }}/>}

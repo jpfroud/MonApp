@@ -1,3 +1,4 @@
+import { isTouchScreen } from '../use-compact-board';
 import { useUnsavedWriting } from '../unsaved-writing';
 import { EllipsisVertical, LayoutTemplate, PencilLine, Star, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -184,7 +185,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   }
 
   const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
-  return <Dialog title={t('Modèles')} wide initialFocus={search} restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={t('Modèles')} wide initialFocus={isTouchScreen() ? undefined : search} restoreFocus={restoreFocus} onClose={close}>
     <div className="templates">
       <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={value => { setQuery(value); if (value.trim()) setShelf('all'); }} onKeyDown={event => {
         if (event.key !== 'ArrowDown' || !cards().length) return;

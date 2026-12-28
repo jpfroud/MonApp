@@ -815,6 +815,8 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Un éditeur de texte est ouvert sur le canevas. */
   writing: () => boolean;
+  /** Le texte ouvert sur le tableau a changé et n’est pas enregistré. */
+  unsaved: () => boolean;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /**

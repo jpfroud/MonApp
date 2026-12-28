@@ -1977,7 +1977,7 @@ type GridDrag = {
 };
 type StickySketchGesture = { pointerId: number; before: StickySketch; camera: Viewport }
   & ({ outside: Vector; moved: boolean } | { pencil: SketchPoint[] } | { eraser: true });
-type StickySketchDraft = { note: BoardObject; strokes: StickySketch; gesture?: StickySketchGesture; finishing?: boolean };
+type StickySketchDraft = { note: BoardObject; strokes: StickySketch; gesture?: StickySketchGesture; finishing?: boolean; /** Un stylet a servi : le doigt ne trace plus. */ pen?: true };
 type KeyboardContainer = { kind: 'frame'; id: string }
   | { kind: 'group'; id: string; parentId: string | null; anchorId: string };
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
@@ -3002,9 +3002,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     },
     abandon: abandonTyping,
   }, edit ? undefined : typedObject?.id);
-  const approach = useCloseUp(edit?.object.id, {
+  const closeUp = useCloseUp(edit?.object.id, {
     target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
   });
+
+  /** Appareil tourné pendant une saisie : l’éditeur reste au-dessus des barres et du clavier. */
+  const turned = useRef({ shift: closeUp.shift, keepShown: () => {} });
+  turned.current = { shift: closeUp.shift, keepShown() {
+    const object = editing.current && (objectsById.current.get(editing.current.object.id) ?? editing.current.object);
+    if (!object || activePointer.current !== null || closeUp.again({ ...dimensions.current, top: freeArea().y })) return;
+    const { x, y, width, height } = objectBounds(object, objectsById.current, viewport.current.zoom);
+    revealBox({ x, y, w: width, h: height }, true);
+  } };
 
   function makeImage(url: string) {
     return EMBEDDED_IMAGE.test(url) ? images.get(url, () => requestDraw()) : undefined;
@@ -5096,6 +5105,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // cannot be interpreted as a drag on the eventual pointer-up.
       const activeMove = activePointer.current !== null && interaction.current?.kind === 'move';
       const keepHorizontalOrigin = height === previous.height && activeMove;
+      const afterTurn = (shift: Vector) => {
+        turned.current.shift(shift);
+        if (editing.current && (isCompactBoard() || isTouchScreen())) requestAnimationFrame(() => turned.current.keepShown());
+      };
       if (pendingSuggestion.current) closeSuggestion();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
@@ -5121,6 +5134,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           y: viewport.current.y + (height - previous.height) / 2,
         }, undefined, true);
         else fit();
+        if (previous.width && previous.height) afterTurn({ x: keepHorizontalOrigin ? 0 : (width - previous.width) / 2, y: (height - previous.height) / 2 });
         resetCameraGesture(canvas);
         return;
       }
@@ -5145,6 +5159,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         } else stopCameraMotion();
         viewport.current.x += x;
         viewport.current.y += y;
+        afterTurn({ x, y });
         // La personne suivie s’est peut-être arrêtée : sa dernière vue reste à rejoindre, à la nouvelle taille.
         if (motion?.track && motion.view) followView(motion.view, true);
       } else {
@@ -6685,7 +6700,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const note = (editing.current as Edit | null)?.object;
     // Plus de place dans la vue : après la saisie, on reste près de la note au lieu de revenir là où elle ne se voit pas.
     if (note && !inside(seen, note)) before = cameraTarget('command');
-    if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
+    if (note?.type === 'sticky') closeUp.approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
   function placeFromPanel({ w, h, contained, gathers, whole, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
@@ -9379,8 +9394,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     stickySketchClick.current = true;
     event.preventDefault();
     const draft = stickySketchDraft.current;
-    if (!event.isPrimary || event.button !== 0 || !draft || draft.gesture || draft.finishing || mode.saving || !mode.isCurrent()) return;
     const canvas = event.currentTarget;
+    const pen = event.pointerType === 'pen';
+    // La paume posée avant le stylet n’est pas un trait : le stylet reprend la main, et le doigt ne trace plus dans ce croquis.
+    if (pen && draft) {
+      if (draft.gesture && !draft.pen) resetStickySketchGesture(canvas);
+      draft.pen = true;
+    } else if (draft?.pen && event.pointerType === 'touch') return;
+    if (!event.isPrimary || event.button !== 0 || !draft || draft.gesture || draft.finishing || mode.saving || !mode.isCurrent()) return;
     const screen = localPoint(event, canvas);
     const world = toWorld(screen, viewport.current);
     const inside = pointInCanvas(world) && pointOnStickySketch(draft.note, world)
@@ -9848,6 +9869,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
     }
+    // Au doigt sur un petit écran, ce qui ne se déplace pas laisse glisser la vue, comme le vide.
+    const fingerPans = touching && !tapping && event.isPrimary && event.button === 0 && current.current.touchPans === true;
     const under = hitTest(start) ?? (touching ? lineNear(start) : undefined);
     const grip = !tapping && event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && (!under || selectionBackdrop(under)) ? selectionGripAt(start) : undefined;
@@ -9860,6 +9883,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const parent = branch.fromId && objectsById.current.get(branch.fromId);
         if (isMindMapNode(child) && parent && !child.locked && !parent.locked) {
           mindMapBranchPress.current = { childId: child.id, screen };
+          if (fingerPans) interaction.current = { kind: 'pan', screen, origin: viewport.current };
           event.preventDefault();
           return;
         }
@@ -9935,7 +9959,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // Un objet verrouillé, ou une page en lecture, ne glisse pas : le choix se fait dès l’appui.
       else if (!deferToggle) onSelection(tapping ? clickedIds : narrowed && !(canEdit && canMove(target)) ? narrowed : ids);
       if (canEdit && (target.locked || target.groupId && objectGroups.current.get(target.groupId)?.lockedMembers)
-        && !deferToggle && !tapping && event.isPrimary && event.button === 0) lockedPress.current = { id: target.id, screen };
+        && !deferToggle && !tapping && !fingerPans && event.isPrimary && event.button === 0) lockedPress.current = { id: target.id, screen };
       const segment = !tapping && !deferToggle && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
         && ids.length === 1 && lineObject(target) ? lineSegmentAt(target, start, touching) : undefined;
       if (segment) {
@@ -9947,7 +9971,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           ...(lockMoveAxis && { lockMoveAxis: true }), ...((deferToggle || narrowed) && { clickSelection: narrowed ?? clickedIds }),
           ...((tapping || deferToggle && ids !== selectedIds) && { dragSelection: ids }),
         });
-      }
+      } else if (fingerPans && tool === 'select') interaction.current = { kind: 'pan', screen, origin: viewport.current };
     } else {
       const add = tapping || event.shiftKey || extend;
       const area = (!add || tapping) && tool === 'select' && event.isPrimary && event.button === 0 && !event.altKey ? areaAt(start) : undefined;
@@ -10384,7 +10408,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       touch.selection = null;
       if (save) {
         if (editing.current) canvas.focus({ preventScroll: true });
-        if (tapped) current.current.onSelection(tapped);
+        // Un doigt parti d’un objet immobile a déplacé la vue : il n’a rien choisi.
+        const panned = action?.kind === 'pan' && !action.background && distance(action.screen, localPoint(event, canvas)) > linkPressTravel;
+        if (tapped && !panned) current.current.onSelection(tapped);
       }
     }
     if (!save || touching) placeEraserCursor();
@@ -11515,7 +11541,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
   }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
-    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null, takeText: id => {
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null,
+    unsaved: () => Boolean(editing.current && !editing.current.rich && editing.current.value !== (editing.current.object.text ?? '')), takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);
