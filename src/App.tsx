@@ -5312,7 +5312,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const keyboardHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const from = document.activeElement;
-    if ((panel === 'comments' || panel === 'workshop') && (from === document.body || from?.matches('button:focus-visible'))) keyboardHeading.current?.focus({ preventScroll: true });
+    // Ouvert par un menu, le volet laisse le clavier au bouton de ce menu ; la question, elle, attend une réponse.
+    if (panel === 'comments' && from?.matches('button:focus-visible:not([aria-haspopup])') || panel === 'workshop' && from?.matches('body, button:focus-visible')) keyboardHeading.current?.focus({ preventScroll: true });
   }, [panel]);
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);

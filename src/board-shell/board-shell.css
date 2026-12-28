@@ -328,3 +328,5 @@
 .reaction-popover .reaction-choice:is(:hover, :focus-visible) { background: #edf3fb; }
 .reaction-popover .reaction-choice > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .reaction-popover .form-error { max-width: 250px; margin: 6px 4px 2px; font-size: 12px; }
+/* Écran très bas : un panneau de l’objet ouvert passe avant la présence et le zoom, qui couvriraient ses boutons. */
+@media (max-height: 480px) { .board-app:has(.object-bar__panels > *) .board-bottom { visibility: hidden; } }
