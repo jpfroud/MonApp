@@ -216,7 +216,7 @@ function single(rest) {
       fail('refusé par le cluster');
     }
     save();
-    // Le script est tué ici, une fois la version posée et avant qu’elle serve.
-    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8'))); }
+    // Le script est tué ici, une fois la version posée et avant qu’elle serve. Net : sinon PowerShell lance encore un appel, qui réécrit l’état après l’essai.
+    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8')), 'SIGKILL'); }
   } else fail(`kubectl ${rest.join(' ')} : non prévu`);
 }
