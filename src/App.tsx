@@ -5912,10 +5912,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Un texte saisi que le tableau ne prend pas revient à son auteur. */
   /** Brouillons à effacer de l’appareil une fois leurs textes vus. */
   const forgetReturned = useRef<(() => Promise<void>)[]>([]);
+  /** Phrase d’une cellule interrompue, déjà rendue en entier : un refus tardif de son début ne le rend pas une seconde fois. */
+  const interruptedCell = useRef<{ text: string; whole: string }>(undefined);
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
+    const interrupted = interruptedCell.current?.text === text ? interruptedCell.current.whole : undefined;
+    if (interrupted !== undefined) {
+      interruptedCell.current = undefined;
+      // La phrase a pu être vue et rangée depuis : ce texte revient alors comme un autre.
+      setRefusedText(current => ({ reason, texts: current?.texts.includes(interrupted) ? current.texts : [...current?.texts ?? [], text] }));
+      return;
+    }
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
   }, []);
+  /** Une cellule fermée au milieu d’une phrase : la suite revient avec son début, déjà rendu si l’enregistrement l’a refusé. */
+  const followInterruptedCell = useCallback((text: string) => catchTypedTail(text, whole => setRefusedText(current => {
+    const at = current?.texts.lastIndexOf(text) ?? -1;
+    if (current && at >= 0) return { ...current, texts: current.texts.map((other, index) => index === at ? whole : other) };
+    interruptedCell.current = { text, whole };
+    return { reason: t('La cellule s’est fermée pendant votre frappe : la fin du texte n’y est pas.'), texts: [...current?.texts ?? [], whole] };
+  })), []);
   const typingInField = () => document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement;
   /** La suite d’une phrase interrompue s’ajoute au texte déjà rendu. */
   const followReturned = useCallback((text: string) => catchTypedTail(text, whole => showRefusedText(current => {
@@ -7482,7 +7498,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.sent.clear();
         clearPresence();
         setFocusOffer(null);
-        setFollowControls(current => ({ ...noFollowControls, available: current.available }));
+        setFollowControls(current => ({ ...noFollowControls, available: current.available, reactionPolicy: current.reactionPolicy }));
         setReactions([]);
         resetCursorChat();
         typing.applyPolicy(null);
@@ -7962,7 +7978,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
-            setFollowControls(current => ({ ...current, available: data.followControls === true }));
+            setFollowControls(current => ({ ...current, available: data.followControls === true, reactionPolicy: data.reactionPolicy === true }));
             setReactionBursts(data.reactionBursts === true);
             state.nativeGridAreaArchive = data.nativeGridAreaArchive === true;
             state.facilitatorLockShapes = data.facilitatorLockShapes === true;
@@ -8396,6 +8412,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'followers':
           case 'follow-hold':
           case 'cursor-policy':
+          case 'reaction-policy':
             // Une retenue qui croise mon départ ne me concerne plus.
             if (data.type === 'follow-hold' && followingRef.current?.userId !== data.userId) break;
             setFollowControls(current => updateFollowControls(current, data));
@@ -10421,8 +10438,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const reactionSender = useReactionSender(message => {
     if (sync.ready && socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify({ type: 'reaction', ...message }));
   }, reactionBursts);
+  /** L’animation réserve les réactions à qui anime. */
+  const reactionsClosed = followControls.reactionsMuted && !facilitating;
   function sendReaction(kind: LiveReactionKind) {
     const connection = socket.current;
+    if (reactionsClosed) {
+      setReactionError(t('L’animation a coupé les réactions.'));
+      return false;
+    }
     if (!canComment || !sync.ready || connection?.readyState !== WebSocket.OPEN) {
       setReactionError(t('La connexion au tableau est nécessaire pour réagir.'));
       return false;
@@ -10744,28 +10767,40 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }
 
-  /** Ajoute plusieurs zones d’affilée : chaque écriture part de la version rendue par la précédente. */
+  /** Ajoute plusieurs étapes d’affilée : chaque écriture part de la version rendue par la précédente. */
   function addOutlineSteps(ids: readonly string[]) {
     const draftScope = sync.draftScope;
     if (!canEditOutline || !draftScope) return;
-    setOutlineOrderStatus('');
-    void runPresentationOutlineAction(true, async (signal, current) => {
+    const most = 100;
+    // Volet fermé, le résultat se dit sur le tableau.
+    const say = outlineOpen ? setOutlineOrderStatus : setNotice;
+    if (ids.length > most) return say(t('Ajoutez {most} objets au plus à la fois.', { most }));
+    say('');
+    let added = 0;
+    let waiting = 0;
+    let stopped = false;
+    const partly = (reason: string) => plural(added, 'Une étape ajoutée, pas toutes : {reason}', '{added} étapes ajoutées, pas toutes : {reason}', { added, reason });
+    void runPresentationOutlineAction(outlineOpen, async (signal, current) => {
       let { outline } = await readPresentationOutline(signal);
-      let added = 0;
       try {
         for (const id of ids) {
           const note = presentationOutlineSource(id);
-          if (!current() || !replication.current.allowed || sync.draftScope !== draftScope || !sync.ready || !sync.writeAllowed) return;
-          if (!note || sync.pendingByObject.has(id) || outline.steps.some(step => step.id === id)) continue;
+          if (!current() || !replication.current.allowed || sync.draftScope !== draftScope || !sync.ready || !sync.writeAllowed) { stopped = true; break; }
+          if (sync.pendingByObject.has(id)) { waiting++; continue; }
+          if (!note || outline.steps.some(step => step.id === id)) continue;
           const changed = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
             { action: 'add', objectId: id, observedRevision: sync.revision, expectedVersion: outline.version, draftScope, kind: note.type },
             AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+          // Un autre trait du même croquis est peut-être déjà au plan : rien ne change alors.
+          if (changed.outline.version !== outline.version) added++;
           outline = changed.outline;
-          added++;
         }
       } finally { if (added && current()) setOutlineRefresh(value => value + 1); }
-      if (current()) setOutlineOrderStatus(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces zones.'));
-    });
+      if (!current()) return;
+      const reason = stopped ? t('la connexion ou vos droits ont changé.') : t('certains objets s’enregistrent encore. Recommencez dans un instant.');
+      if (stopped || waiting) say(added ? partly(reason) : t('Rien n’est ajouté au plan : {reason}', { reason }));
+      else say(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces objets.'));
+    }, error => say(added ? partly(errorText(error)) : errorText(error)));
   }
 
   function coverOutlineStep(id: string, generation: number, hide: boolean) {
@@ -10779,6 +10814,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-Canevif-Account': user.id });
       if (readableElsewhere) setOutlineOrderStatus(readableElsewhereNotice);
     }, error => setOutlineOrderStatus(errorText(error)));
+  }
+
+  /**
+   * Plusieurs objets choisis, une étape pour chacun, dans l’ordre où on les lit : de haut en bas, puis de gauche à droite. Un croquis reste
+   * une seule étape ; une liaison n’en est pas une.
+   */
+  function selectionSteps(chosen: readonly BoardObject[]) {
+    if (!canEditOutline || !outlineFrames || chosen.length < 2) return [];
+    const sketched = new Set<string>();
+    return readingOrder(chosen.filter(object => {
+      if (!presentationOutlineSource(object.id)) return false;
+      const stroke = object.type === 'pen' && object.groupId;
+      if (!stroke) return true;
+      if (sketched.has(stroke)) return false;
+      sketched.add(stroke);
+      return true;
+    })).map(({ id }) => id);
   }
 
   /** Ajout de la sélection au plan, comme au clic droit : un objet, un croquis, ou une zone autour de plusieurs objets. */
@@ -20871,7 +20923,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
-    write: writeTableCells, edit: changeTable, giveBack: text => returnTypedText(text, t('La ligne ou la colonne n’a pas pu être ajoutée.')), canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+    write: writeTableCells, edit: changeTable, interrupted: followInterruptedCell, giveBack: text => returnTypedText(text, t('La ligne ou la colonne n’a pas pu être ajoutée.')), canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
   const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {
@@ -21087,6 +21139,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else if (canEditOutline && single && presentationOutlineSource(single.id)) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => addToOutline(single.id), { captureOnPress: true }));
     }
+    const separateSteps = sketch ? [] : selectionSteps(selection);
+    if (separateSteps.length > 1) destinations.push(menuItem(t('Destination'), t('Plan, une étape par objet ({count})', { count: separateSteps.length }), 'layers',
+      () => addOutlineSteps(separateSteps), { captureOnPress: true }));
     const librarySources = canSaveToLibrary ? libraryContent(selection.map(({ id }) => id)).saved : [];
     if (librarySources.length) destinations.push({ group: t('Destination'), label: t('Bibliothèque de contenu'), icon: <LibraryBig size={16}/>, run: () => {
       setLibrarySave({ ids: selection.map(({ id }) => id), suggestion: suggestedName(librarySources) });
@@ -22257,6 +22312,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const shownSketchStep = shownSketch?.find(stroke => outlineRows?.has(stroke.id))?.id;
   const outlineAdditions = canEditOutline && scopedOutline && outlineRows && outlineFrames ? {
     selection: selectionAsStep(),
+    each: selectionSteps(selectedIds.flatMap(id => sync.objects.get(id) ?? [])).filter(id => !(sketchStrokes(sync.objects.get(id), sync.objects) ?? [{ id }]).some(stroke => outlineRows.has(stroke.id))),
     zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && presentationOutlineSource(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
     add: addOutlineSteps,
   } : undefined;
@@ -22770,7 +22826,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(facilitating && followControls.available ? [{ label: t('Masquer les curseurs des participants'), icon: <EyeOff size={16}/>, disabled: status !== 'live',
       checked: followControls.cursorsRestricted, checkType: 'checkbox' as const,
       run: () => sendFollowControl({ type: 'cursor-policy', animatorsOnly: !followControls.cursorsRestricted }) }] : []),
-    ...(canComment ? [{ label: t('Réagir'), icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
+    ...(facilitating && followControls.reactionPolicy ? [{ label: t('Couper les réactions des participants'), icon: <BellOff size={16}/>, disabled: status !== 'live',
+      checked: followControls.reactionsMuted, checkType: 'checkbox' as const,
+      run: () => sendFollowControl({ type: 'reaction-policy', animatorsOnly: !followControls.reactionsMuted }) }] : []),
+    ...(canComment ? [{ label: reactionsClosed ? t('Réactions coupées par l’animation') : t('Réagir'), icon: <SmilePlus size={16}/>, disabled: status !== 'live' || reactionsClosed, submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
       label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
     ...(canChat ? [{ label: t('Chat du curseur'), icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
   ] };
@@ -23383,7 +23442,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             select: canDriveShared ? presentSharedStep : undefined } : undefined}
           follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation && !sharedPresentation.canControl ? t('{name} présente déjà', { name: sharedPresentation.host.name }) : undefined,
             toggle: canDriveShared ? keepPresentationForSelf : shareOwnPresentation } : undefined}
-          onReact={canComment && status === 'live' ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
+          onReact={canComment && status === 'live' && !reactionsClosed ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
           onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}
           onVeil={canDriveShared && activeShared?.veilSupported === true ? setSharedProjectionVeil : undefined}
           comments={presentationComments}
@@ -23423,7 +23482,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         done={() => { setTool('select'); focusBoardSurface(); }}/>}
       {!presenting && <div className="board-bottom" ref={bottomBars}>
         <PresenceBar people={presence} total={peers.length + 1} limit={compactBoard ? 2 : 6} showAll={() => togglePanel('people')} allShown={panel === 'people'} invite={() => setDialog('share')}
-          reactions={canComment ? { disabled: status !== 'live', error: reactionError || undefined, send: sendReaction } : undefined}
+          reactions={canComment ? { disabled: status !== 'live' || reactionsClosed, closed: reactionsClosed, error: reactionError || undefined, send: sendReaction } : undefined}
           call={boardCallStatus ? { active: boardCallStatus.active, open: boardCallOpen, ref: boardCallTrigger,
             toggle: () => boardCallOpen ? dismissBoardCall() : setBoardCallOpen(true) } : undefined}/>
         <NavigationBar percent={zoomPercent} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
@@ -24364,7 +24423,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { icon: 'select', label: ownCursorHidden ? t('Afficher mon curseur') : t('Masquer mon curseur'), action: toggleOwnCursor },
       ...(canChat ? [{ icon: 'comment' as const, label: t('Chat du curseur'), action: openCursorChat }] : []),
       { icon: 'bell', label: t('Activité'), action: () => setDialog('inbox') },
-      ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: t('Réagir'), action: openReactions }] : []),
+      ...(canComment && status === 'live' && !reactionsClosed ? [{ icon: 'spark' as const, label: t('Réagir'), action: openReactions }] : []),
       ]),
       ...(facilitating ? timerActions(!workshopTimer ? 'idle' : 'pausedRemainingMs' in workshopTimer ? 'paused' : workshopTimer.deadline > performance.now() ? 'running' : 'idle',
         timerMaximumSeconds, command => void runTimerCommand(command)) : []),

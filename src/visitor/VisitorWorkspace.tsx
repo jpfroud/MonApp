@@ -632,7 +632,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const voteActions = () => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown), openResults: () => votes.openPage(),
     show: () => votes.show(), hide: votes.hide });
   const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
-  const react = presence.connected && !paused && contributes ? stage.react : undefined;
+  const react = presence.connected && !paused && contributes && !stage.reactionsMuted ? stage.react : undefined;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
     say(focusModeEnd);
@@ -794,7 +794,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
           showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
-          reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
+          reactions={contributes && presence.available ? { disabled: !react, closed: stage.reactionsMuted, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}

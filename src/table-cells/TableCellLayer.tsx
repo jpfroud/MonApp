@@ -14,6 +14,7 @@ import { addTextStep, type CellTextStep } from './cell-word-formats';
 import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
+import { typedWithin } from '../typing/unasked-close.ts';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 import { t } from '../i18n/text.ts';
@@ -94,6 +95,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   latestEdit.current = control.edit;
   const latestDraft = useRef(control.onDraft);
   latestDraft.current = control.onDraft;
+  const latestInterrupted = useRef(control.interrupted);
+  latestInterrupted.current = control.interrupted;
   const latestTyping = useRef(typing);
   latestTyping.current = typing;
 
@@ -187,7 +190,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const current = draft.current;
     if (current && (current.id !== object.id || `${current.row}:${current.column}` !== address)) void save();
   }, [object.id, address]);
-  useLayoutEffect(() => () => { void save(); }, []);
+  useLayoutEffect(() => () => {
+    const { current } = draft;
+    void save();
+    // Fermée au milieu d’une phrase : étape masquée, tableau retiré par quelqu’un. Le début s’enregistre ici, la suite revient à son auteur.
+    if (current && current.text !== current.before && typedWithin(1500)) latestInterrupted.current?.(current.text);
+  }, []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
     const press = (event: PointerEvent) => { if (event.target !== field.current && !textBar.current?.contains(event.target as Node)) void save(); };

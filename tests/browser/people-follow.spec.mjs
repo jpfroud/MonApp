@@ -497,7 +497,7 @@ for (const [size, viewport] of [['grand écran', { width: 1440, height: 900 }], 
       await expect(menu).toContainText('Propriétaire · vous animez');
       expect(await menu.locator('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')))).toEqual([
         'Demander à être suivi', 'Rassembler les participants ici', 'Couper les réactions', 'Lancer des confettis', 'Partager mon curseur',
-        'Afficher les curseurs', 'Masquer les curseurs des participants', 'Réagir', 'Chat du curseur']);
+        'Afficher les curseurs', 'Masquer les curseurs des participants', 'Couper les réactions des participants', 'Réagir', 'Chat du curseur']);
       const box = await menu.boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);

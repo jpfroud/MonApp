@@ -301,7 +301,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
-      ...(client.followControls && { followControls: true }),
+      ...(client.followControls && { followControls: true, reactionPolicy: true }),
       ...(client.typingPreviews && { typingPreviews: true }),
       ...(client.objectMotions && { objectMotions: true }),
       ...(client.reactionBursts && { reactionBursts: true }),
@@ -699,7 +699,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
       const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
-        || room.follow.hideCursors && !client.animator;
+        || (room.follow.hideCursors || room.follow.muteReactions) && !client.animator;
       if (returns || awaited) abandonWorkshops(room);
       else {
         // La dernière personne s’en va d’elle-même : l’atelier est fini.
@@ -714,6 +714,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       cursorPaths.forget(client.boardId);
       livePace.forget(client.boardId);
       visitorPresence?.members(client.boardId, []);
+      // Plus de salle, plus de réglage : les visiteurs restés réagissent de nouveau.
+      if (room.follow.muteReactions || room.follow.reactionsMuted) visitorPresence?.muteReactions(client.boardId, false);
       visitorPresence?.typed(client.boardId, []);
       visitorPresence?.motions(client.boardId, []);
     }
@@ -988,6 +990,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveReaction(client, input, time) {
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
     const reaction = liveReactionInput(input);
+    if (followControl.reactionsClosed(client)) throw new RequestError(409, 'reactions_closed', 'L’animation a coupé les réactions.');
     const { room, session: { user } } = client;
     const pace = paceReaction(room.reactionTimes.get(user.id), reaction.kind, time);
     if (!pace) {
@@ -1340,6 +1343,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
     holding: boardId => forGuests(boardId, followControl.guide),
     cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.hideCursors || rooms.get(boardId)?.follow.cursorsHidden),
+    reactionsMuted: boardId => Boolean(rooms.get(boardId)?.follow.muteReactions),
     refresh: boardId => forGuests(boardId, presencePayload),
     changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
     pointed: (boardId, id, cursor, before, at) => {
@@ -2366,6 +2370,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
         if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
         if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
+        if (input.type === 'reaction-policy') return followControl.setReactionPolicy(client, input.animatorsOnly, time);
       }
       if (input.type === 'reaction') return receiveReaction(client, input, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
@@ -2969,6 +2974,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
         console.error('Canevif live workshop:', errorName(error));
         abandonWorkshops(room);
+        if (room.follow.muteReactions) visitorPresence?.muteReactions(boardId, false);
         rooms.delete(boardId);
         workshops.forget(boardId);
         room.lease?.();

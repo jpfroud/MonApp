@@ -184,10 +184,15 @@ test('organization visitor policy gates scoped notes and retires links after pol
     const { data: { link, token } } = await expectStatus(issue(role, owner, noteComments), 201);
     const response = await expectStatus(redeem(token), 200);
     assert.equal(response.data.linkId, link.id);
-    assert.equal(response.cookies.length, 1);
-    const [cookie, ...attributes] = response.cookies[0].split(/;\s*/u);
+    // Le témoin de la dernière visite, puis celui de ce lien : le même jeton, avec les mêmes protections.
+    const [[cookie, ...attributes], [ofLink, ...linkAttributes], ...others] = response.cookies.map(value => value.split(/;\s*/u));
+    assert.deepEqual(others, []);
     assert.ok(cookie.startsWith(`__Host-canevif_visitor=${cookiePrefix}.`));
-    for (const attribute of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(attributes.includes(attribute));
+    assert.equal(ofLink, cookie.replace('=', `_${link.id}=`));
+    for (const attribute of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure']) {
+      assert.ok(attributes.includes(attribute));
+      assert.ok(linkAttributes.includes(attribute));
+    }
     const session = { Cookie: cookie, 'X-Canevif-Visit': link.id };
     const live = role === 'contribute' ? await openVisitorLive(app.url, sockets, session, link.id) : null;
     if (live) session['X-Canevif-Visit-Scope'] = live.scope;

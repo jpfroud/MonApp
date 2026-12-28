@@ -15,14 +15,19 @@ function Card({ children }: { children: ReactNode }) {
 const closures: Record<VisitClosure, string> = {
   left: t('Vous avez fermé cette visite. Rouvrez le lien reçu pour revenir au tableau.'),
   expired: t('Votre visite est arrivée à son terme. Rouvrez le lien reçu : s’il est encore ouvert, vous reviendrez au tableau.'),
-  replaced: t('Un autre lien visiteur a été ouvert dans ce navigateur, qui n’en garde qu’un à la fois. Rouvrez celui-ci pour y revenir.'),
   refused: t('Votre accès a été fermé : le lien a pu être retiré, ou sa phrase secrète changée. Rouvrez le lien reçu pour réessayer.'),
   invalid: t('Ce lien a expiré ou a été retiré.'),
 };
+/** La page connaît encore le lien : elle propose d’y revenir sans le rouvrir. */
+const returns = (closure: VisitClosure, link: VisitorVisit['returning']) => closure === 'expired'
+  ? link === 'protected' ? t('Votre visite est arrivée à son terme. Saisissez la phrase secrète du lien pour revenir au tableau.')
+    : t('Votre visite est arrivée à son terme. Vous pouvez essayer de revenir au tableau.')
+  : link === 'protected' ? t('Votre accès a été fermé. Ce lien demande sa phrase secrète : si elle a changé, saisissez la nouvelle.')
+    : t('Votre accès a été fermé. Vous pouvez essayer de revenir au tableau.');
 
 /** Entrée sans compte : un nom si l’on veut, la phrase secrète si le lien en demande une. */
 export default function VisitorEntry({ visit, signIn, account, identity, rename, keepLink, children }: {
-  visit: Pick<VisitorVisit, 'token' | 'state' | 'closure' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
+  visit: Pick<VisitorVisit, 'token' | 'returning' | 'state' | 'closure' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
   /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
   signIn: string;
   /** Compte ouvert dans ce navigateur, sans accès au tableau. */
@@ -34,7 +39,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
   /** Textes que la visite n’a pas pu enregistrer. */
   children?: ReactNode;
 }) {
-  const { token, state, closure, busy, failure, needsPassphrase } = visit;
+  const { token, returning, state, closure, busy, failure, needsPassphrase } = visit;
   const [name, setName] = useState(identity.name);
   const passphraseField = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -58,8 +63,8 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
 
   const alert = failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>;
   if (token) return <Card>
-    <h1>{t('Ouvrir un tableau partagé')}</h1>
-    <p>{t('Entrez sans créer de compte. Si ce lien permet de modifier, les personnes présentes voient votre nom.')}</p>
+    <h1>{returning ? t('Revenir au tableau') : t('Ouvrir un tableau partagé')}</h1>
+    {returning ? <p role="alert">{returns(closure, returning)}</p> : <p>{t('Entrez sans créer de compte. Si ce lien permet de modifier, les personnes présentes voient votre nom.')}</p>}
     <form className="visitor-redeem" autoComplete="off" onSubmit={enter}>
       <div className="visitor-identity">
         <VisitorAvatar animal={identity.animal} size="large"/>

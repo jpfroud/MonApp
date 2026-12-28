@@ -642,7 +642,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;
-    followControls?: true; reactionBursts?: true;
+    followControls?: true; reactionPolicy?: true; reactionBursts?: true;
     stickyClearBatches?: true;
     stickyClearLook?: true;
     stickyContentSwap?: true;

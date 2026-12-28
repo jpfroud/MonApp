@@ -519,6 +519,7 @@ export const liveMessages = {
   'op-batch-held-edit': { least: 'facilitator', body: ({ scope, ids }) => ({ draftScope: scope, id: fresh(), operations: [{ id: fresh(), kind: 'delete', objectId: ids.missing }] }) },
   'follow-hold': { least: 'facilitator', body: { active: true } },
   'cursor-policy': { least: 'facilitator', body: { animatorsOnly: true } },
+  'reaction-policy': { least: 'facilitator', body: { animatorsOnly: true } },
   laser: { least: 'facilitator', body: { points: [{ x: 1, y: 1 }] } },
   'breakout-start': { least: 'facilitator', body: step('rooms', 'assignments') },
   'breakout-join': { least: 'editor', body: step('id', 'frameId') },

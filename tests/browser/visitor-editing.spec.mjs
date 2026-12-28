@@ -28,7 +28,8 @@ test('a guest writes, moves, colours and undoes without an account while a membe
     await expect(guest).toHaveURL(`${board.origin}/visiteur`);
     const cookies = await guest.context().cookies(board.origin);
     expect(cookies.map(({ name, secure, httpOnly, sameSite, path }) => ({ name, secure, httpOnly, sameSite, path })))
-      .toEqual([{ name: '__Host-canevif_visitor', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' }]);
+      .toEqual(['__Host-canevif_visitor', expect.stringMatching(/^__Host-canevif_visitor_[0-9a-f-]{36}$/u)]
+        .map(name => ({ name, secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })));
     expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
     expect((await guest.request.get(board.boardPath)).status()).toBe(401);
     await owner.goto(`/?board=${board.boardId}`);

@@ -2884,6 +2884,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
   const heldFit = useRef<Viewport | null>(null);
+  /** Hauteur du canevas avant que le clavier d’un téléphone ne rétrécisse la page. */
+  const aboveKeyboard = useRef<number>(undefined);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
   const dimensions = useRef<CanvasDimensions>({ width: 0, height: 0, ratio: 1 });
   const previousObjects = useRef<BoardObject[]>([]);
@@ -3004,7 +3006,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     },
     abandon: abandonTyping,
   }, edit ? undefined : typedObject?.id);
-  const approach = useCloseUp(edit?.object.id, {
+  const { approach, moved: closeUpMoved } = useCloseUp(edit?.object.id, {
     target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
   });
 
@@ -5098,6 +5100,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // cannot be interpreted as a drag on the eventual pointer-up.
       const activeMove = activePointer.current !== null && interaction.current?.kind === 'move';
       const keepHorizontalOrigin = height === previous.height && activeMove;
+      // Le clavier d’un téléphone peut rétrécir la page : ce que l’on écrit reste où il est, au lieu de monter sous la barre du haut.
+      const keyboardMoves = width === previous.width && isTouchScreen() && (height < previous.height ? Boolean(editing.current) : aboveKeyboard.current !== undefined);
+      if (!keyboardMoves || height >= (aboveKeyboard.current ?? Infinity)) aboveKeyboard.current = undefined;
+      else aboveKeyboard.current ??= previous.height;
+      const middle = keyboardMoves ? 0 : (height - previous.height) / 2;
       if (pendingSuggestion.current) closeSuggestion();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
@@ -5120,7 +5127,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (!width || !height) return;
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
-          y: viewport.current.y + (height - previous.height) / 2,
+          y: viewport.current.y + middle,
         }, undefined, true);
         else fit();
         resetCameraGesture(canvas);
@@ -5138,13 +5145,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (previous.width && previous.height) {
         const x = keepHorizontalOrigin ? 0 : (width - previous.width) / 2;
-        const y = (height - previous.height) / 2;
+        const y = middle;
         const motion = cameraMotion.current;
         if (motion?.kind === 'follow' && !motion.track && width && height) {
           const shift = (camera: Viewport) => ({ ...camera, x: camera.x + x, y: camera.y + y });
           motion.from = shift(motion.from);
           motion.to = shift(motion.to);
-        } else stopCameraMotion();
+        } else if (x || y || !keyboardMoves) stopCameraMotion();
         viewport.current.x += x;
         viewport.current.y += y;
         // La personne suivie s’est peut-être arrêtée : sa dernière vue reste à rejoindre, à la nouvelle taille.
@@ -5184,6 +5191,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const observer = new ResizeObserver(() => {
       const before = dimensions.current;
       resize();
+      if (editing.current && aboveKeyboard.current !== undefined && dimensions.current.height < before.height) {
+        measureControls.current?.();
+        const { id, x, y, w, h } = editing.current.object;
+        const seen = cameraTarget('command');
+        if (revealBox({ x, y, w, h }, true)) closeUpMoved(id, seen);
+      }
       // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
       if (dimensions.current === before || !pendingFrame.current) return;
       // Avec ses mesures d’avant, la barre de l’objet semblerait trop large : elle serait masquée et perdrait le focus.

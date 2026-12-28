@@ -482,7 +482,6 @@
   "Le navigateur n’a pas pu créer la couverture PNG.": "The browser couldn’t create the PNG cover.",
   "Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.": "The browser didn’t pass on the selection. Try “Paste here” in the board menu.",
   "Le plan a changé. Choisissez de nouveau une étape.": "The outline has changed. Choose a step again.",
-  "Le plan contient déjà ces zones.": "These areas are already in the outline.",
   "Le plan de présentation a changé. Rouvrez la sélection.": "The outline has changed. Reopen the selection.",
   "Le plan de présentation est indisponible.": "The outline is unavailable.",
   "Le plan masque une partie de la zone. Faites-la révéler avant de la couper.": "The outline hides part of this area. Have it revealed before cutting it.",
@@ -1059,6 +1058,13 @@
   "Écriture locale interrompue.": "Local saving was interrupted.",
   "Équipe": "Team",
   "Étape ajoutée au plan de présentation.": "Step added to the outline.",
+  "Une étape ajoutée, pas toutes : {reason} | {added} étapes ajoutées, pas toutes : {reason}": {
+    "one": "One step added, not all: {reason}",
+    "other": "{added} steps added, not all: {reason}"
+  },
+  "Rien n’est ajouté au plan : {reason}": "Nothing was added to the outline: {reason}",
+  "la connexion ou vos droits ont changé.": "the connection or your access changed.",
+  "certains objets s’enregistrent encore. Recommencez dans un instant.": "some objects are still being saved. Try again in a moment.",
   "Étape ajoutée au plan. | {added} étapes ajoutées au plan.": {
     "one": "Step added to the outline.",
     "other": "{added} steps added to the outline."
