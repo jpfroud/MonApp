@@ -622,7 +622,10 @@ function formatDate(value: string) {
 type IdentityOutcome = 'linked' | 'error' | null;
 type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
-const identityError = t('La connexion avec votre organisation n’a pas pu être confirmée.');
+/** Le serveur a refusé une association que l’espace réserve : le dire, plutôt qu’un échec sans raison. */
+const linkReserved = new URLSearchParams(window.location.search).get('oidc') === 'reserved';
+const identityError = linkReserved ? t('Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.')
+  : t('La connexion avec votre organisation n’a pas pu être confirmée.');
 const identityHelp = signInReference ? t('Si cela continue, contactez la personne qui gère Canevif et donnez-lui ce code : {code}.', { code: signInReference })
   : t('Si cela continue, contactez la personne qui gère Canevif.');
 
@@ -915,7 +918,7 @@ export default function App() {
     const landing = new URL(initialUrl.current);
     const plainEntry = landing.pathname === '/' && !landing.hash && !landing.search;
     const completeReturn = landing.pathname === '/' && !landing.hash && landing.search === '?oidc=complete';
-    const failedSignIn = landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'error';
+    const failedSignIn = landing.searchParams.size === 1 && ['error', 'reserved'].includes(landing.searchParams.get('oidc') ?? '');
     const verificationReturn = landing.pathname === '/' && !landing.hash &&
       landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'verify';
     const mayResume = landing.pathname === '/' && !landing.hash && (!landing.search || failedSignIn);
@@ -3127,6 +3130,9 @@ interface SyncState {
   textBackgroundEdits: boolean;
   /** Une manche privée est en cours, et les écritures qui en datent : arrivées après elle, leur texte revient à son auteur. */
   privateRound: boolean;
+  /** Manches sans auteurs connues de cette page, et celles que connaissait chaque écriture en attente. */
+  anonymousRounds?: number;
+  writtenRounds: Map<string, number>;
   privateWrites: Set<string>;
   privateWritesKnown: boolean;
   /** Fonds de textes et d’autres objets en une seule commande. */
@@ -3626,6 +3632,9 @@ function writtenIn(state: SyncState, privateRound: boolean, write: () => boolean
   try { return write(); } finally { state.privateRound = current; }
 }
 
+/** Une manche sans auteurs a commencé depuis cette écriture sans que la page le sache : partie maintenant, elle porterait le nom de son auteur. */
+const missedRound = (state: SyncState, id: string) => state.anonymousRounds !== undefined && (state.writtenRounds.get(id) ?? state.anonymousRounds) < state.anonymousRounds;
+
 function addPending(state: SyncState, operation: BoardOperation, existing?: BoardObject, waitForCommit = false) {
   const id = operationObjectId(operation);
   let pending = state.pendingByObject.get(id);
@@ -3638,6 +3647,7 @@ function addPending(state: SyncState, operation: BoardOperation, existing?: Boar
   // Supprimé de nouveau : c’est cette dernière demande qui compte, même confirmée avant que la page ait vérifié ce qui manque.
   if (operation.kind === 'delete') state.withdrawn.delete(id);
   if (state.privateRound) state.privateWrites.add(operation.id);
+  if (state.anonymousRounds !== undefined) state.writtenRounds.set(operation.id, state.anonymousRounds);
   if (waitForCommit || isPrototypeBranchOperation(operation) || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
   else markProjectionChanged(state, existing, applyObjectOperation(existing, operation), positionOnly(operation));
 }
@@ -3829,6 +3839,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   if (!pending?.size) state.pendingByObject.delete(id);
   state.pending.delete(opId);
   state.privateWrites.delete(opId);
+  state.writtenRounds.delete(opId);
   noticeSettled(state);
   state.awaitingCommit.delete(opId);
   state.draftStatus.delete(opId);
@@ -4031,6 +4042,8 @@ function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
       if (revision !== undefined) state.held.set(operation.id, { revision: !doubtful && was && was === replacedState(previous, operation, lookOf(state, operationObjectId(operation))) ? state.revision : revision, ...(after && { after }) });
       addPending(state, operation, previous);
       if (entry.privateRound) state.privateWrites.add(operation.id);
+      if (entry.rounds !== undefined) state.writtenRounds.set(operation.id, entry.rounds);
+      if (missedRound(state, operation.id)) state.privateWrites.add(operation.id);
       state.draftStatus.set(operation.id, 'saved');
       state.recovered.add(operation.id);
       if (entry.requiresRowFormulas) state.formulaDrafts.add(operation.id);
@@ -4049,7 +4062,7 @@ function interruptedDrafts(state: SyncState, recovered: DraftEntry[]) {
     const id = batchId ?? operation.id;
     if (available.has(id)) continue;
     const batch = batchId ? state.pendingBatches.get(batchId) : undefined;
-    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation], privateRound: state.privateWrites.has(operation.id), ...heldSeen(state, batch?.operations ?? [operation]) });
+    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation], privateRound: state.privateWrites.has(operation.id), rounds: state.writtenRounds.get(operation.id), ...heldSeen(state, batch?.operations ?? [operation]) });
     available.add(id);
   }
   return drafts;
@@ -5537,7 +5550,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
-    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
+    textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, anonymousRounds: initialSnapshot.anonymousRounds, writtenRounds: new Map(), privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
@@ -7503,7 +7516,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           for (const operation of rest) state.batchByOperation.set(operation.id, next);
         }
         const old = state.outbox;
-        if (old) void old.append([{ id: next, atomic: !alone, operations: rest, privateRound: state.privateWrites.has(rest[0].id), ...heldSeen(state, rest) }]).then(() => old.remove(id)).catch(() => {});
+        if (old) void old.append([{ id: next, atomic: !alone, operations: rest, privateRound: state.privateWrites.has(rest[0].id), rounds: state.writtenRounds.get(rest[0].id), ...heldSeen(state, rest) }]).then(() => old.remove(id)).catch(() => {});
         dispatchPending();
         return true;
       }
@@ -7920,6 +7933,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.shapeRotation = data.shapeRotation === true;
             state.textBackgroundEdits = data.textBackgroundEdits === true && Array.isArray(data.textBackgrounds);
             state.privateWritesKnown = data.privateWrites === true;
+            state.anonymousRounds = data.anonymousRounds;
+            for (const id of state.pending.keys()) if (missedRound(state, id)) state.privateWrites.add(id);
             state.colorBatches = state.textBackgroundEdits && data.colorBatches === true;
             if (!state.colorBatches) {
               setUndoHistory(entries => entries.filter(entry => entry.undo.length < 2 || !entry.undo.some(isTextBackgroundEdit)));
@@ -8306,6 +8321,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (data.active) discardPresentationCommentContext();
             if (cursorChatPrivate.current !== data.active) privateRoundEpoch.current++;
             cursorChatPrivate.current = state.privateRound = data.active;
+            if (data.anonymousRounds !== undefined) state.anonymousRounds = data.anonymousRounds;
             clearCursorChatMessages();
             typing.setPrivate(data.active);
             typing.clear();
@@ -9415,8 +9431,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (outbox) {
       const entries = batchId
-        ? [{ id: batchId, atomic: true, operations, privateRound: sync.privateRound, ...heldSeen(sync, operations) }]
-        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound, ...heldSeen(sync, [operation]) }));
+        ? [{ id: batchId, atomic: true, operations, privateRound: sync.privateRound, rounds: sync.anonymousRounds, ...heldSeen(sync, operations) }]
+        : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound, rounds: sync.anonymousRounds, ...heldSeen(sync, [operation]) }));
       const finishWriting = (saved: boolean) => {
         window.clearTimeout(late);
         if (sync.outbox !== outbox || !sync.writeAllowed || sync.terminal) return;

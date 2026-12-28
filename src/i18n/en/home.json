@@ -762,5 +762,6 @@
   "Un de vos espaces exige la connexion de l’organisation. Pour retirer cette identité, vérifiez-la d’abord depuis cet espace, puis revenez ici dans les cinq minutes. Si ce n’est pas la vôtre, prévenez la personne qui exploite Canevif.": "One of your workspaces requires the organization sign-in. To remove this identity, first verify it from that workspace, then come back here within five minutes. If it isn’t yours, tell the person who runs Canevif.",
   "Vous possédez un espace qui exige cette identité : seule la personne qui exploite Canevif peut la retirer.": "You own a workspace that requires this identity: only the person who runs Canevif can remove it.",
   "Votre espace de travail réserve la création de salons aux personnes qui l’administrent. Demandez-leur ce salon.": "Your workspace lets only its administrators create rooms. Ask them for this one.",
-  "Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous pourrez y écrire.": "A room is private: only people added to it see its boards. You’ll be able to edit in it."
+  "Un salon est privé : seules les personnes ajoutées voient ses tableaux. Vous pourrez y écrire.": "A room is private: only people added to it see its boards. You’ll be able to edit in it.",
+  "Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.": "Your workspace requires signing in with your organization: a workspace administrator must allow this link first."
 }

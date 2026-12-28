@@ -4817,3 +4817,55 @@ test('a presenter whose right or session really ends does not keep the presentat
   assert.equal((await again.closed)[1].toString(), 'Session ended');
   await stoppedFor(id);
 });
+
+test('a password alone never links an identity to a member of a workspace that requires one', { timeout: 30_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, invited, outsider, organization, organizationPath } = h;
+  // Membres d’avant l’exigence, sans identité associée.
+  for (const { id } of [invited, outsider]) f.executeFixtureSql("INSERT INTO organization_members VALUES (?, ?, 'member')", organization.id, id);
+  const link = async (actor, subject, claims) => {
+    const start = await f.callPost(linkPath, { password }, actor.cookie);
+    assert.equal(start.status, 200);
+    return { scope: new URL(start.data.authorizationUrl).searchParams.get('scope'),
+      ...await f.complete(f.provider.authorize(start.data.authorizationUrl, subject, claims && { claims }), flowCookie(start.cookies)) };
+  };
+  const allow = (actor, target, options) => h.call(actor, `${organizationPath}/identity-links/${target.id}`, { method: 'POST', ...options });
+  const awaiting = async () => (await h.call(owner, `${organizationPath}/members?details=1`)).data.members.filter(({ awaitsLink }) => awaitsLink).map(({ userId }) => userId).sort();
+  assert.deepEqual(await awaiting(), [invited.id, outsider.id].sort());
+
+  for (const claims of [undefined, { email: 'intrus@example.test', email_verified: true }, { email: invited.email, email_verified: false }, { email: invited.email }]) {
+    const refused = await link(invited, 'Identite-Intruse', claims);
+    assert.equal(refused.location, '/?oidc=reserved', JSON.stringify(claims));
+    assert.equal(refused.scope, 'openid email');
+  }
+  assert.deepEqual(await awaiting(), [invited.id, outsider.id].sort());
+  // L’autorisation revient à l’administration de cet espace, identité prouvée.
+  assert.equal((await allow(invited, invited)).status, 403);
+  assert.equal((await allow(h.passwordOwner, invited)).data.code, 'organization_sso_required');
+  assert.equal((await allow(owner, owner)).data.code, 'identity_link_unneeded');
+  assert.equal((await allow(owner, { id: randomUUID() })).data.code, 'identity_link_unneeded');
+  assert.equal((await allow(owner, invited, { accountId: invited.id })).status, 403);
+
+  assert.equal((await allow(owner, invited)).status, 200);
+  assert.equal((await link(outsider, 'Identite-Intruse')).location, '/?oidc=reserved', 'an approval names one person');
+  assert.equal((await link(invited, 'Identite-Invitee')).location, '/?oidc=linked');
+  assert.deepEqual(await awaiting(), [outsider.id]);
+  // L’adresse même du compte, certifiée par le fournisseur, suffit.
+  assert.equal((await link(outsider, 'Identite-Exterieure', { email: outsider.email, email_verified: true })).location, '/?oidc=linked');
+  const { events } = (await h.call(owner, `${organizationPath}/audit?type=organization.identity_link.allowed`)).data;
+  assert.deepEqual(events.map(({ actorId, subjectId }) => [actorId, subjectId]), [[owner.id, invited.id]]);
+});
+
+test('an approval to link lasts one day and serves once', { timeout: 30_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, invited, organization, organizationPath } = h;
+  f.executeFixtureSql("INSERT INTO organization_members VALUES (?, ?, 'member')", organization.id, invited.id);
+  const link = async subject => {
+    const start = await f.callPost(linkPath, { password }, invited.cookie);
+    return (await f.complete(f.provider.authorize(start.data.authorizationUrl, subject), flowCookie(start.cookies))).location;
+  };
+  assert.equal((await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).status, 200);
+  assert.equal(await link('Identite-Invitee'), '/?oidc=linked');
+  f.executeFixtureSql('DELETE FROM oidc_identities WHERE user_id = ?', invited.id);
+  assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'used once');
+});

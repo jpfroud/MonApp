@@ -32,7 +32,8 @@ export function createOidcTestProvider({
     assert.equal(params.get('response_mode'), 'query');
     assert.equal(params.get('code_challenge_method'), 'S256');
     const fresh = params.get('max_age') === '0';
-    assert.equal(params.get('scope'), fresh ? 'openid' : loginScope);
+    // Une association que l’espace réserve demande en plus l’adresse, pour que le fournisseur la certifie.
+    assert.ok(fresh ? ['openid', 'openid email'].includes(params.get('scope')) : params.get('scope') === loginScope, params.get('scope'));
     if (fresh) assert.equal(params.get('prompt'), 'login');
     const code = `fixture-code-${++sequence}`;
     codes.set(code, {

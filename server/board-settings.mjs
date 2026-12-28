@@ -2,21 +2,22 @@ import { identifier, invalid, requireRecord, RequestError } from './validation.m
 import { visitorThemes } from './visitor-identity.mjs';
 
 /**
- * Réglages communs d’un tableau : `{ version, avatars, linkContent, editorsInvite }`.
- * `avatars` : thème des avatars de visiteurs ; `linkContent` : une adresse collée devient une carte ; `editorsInvite` : un éditeur peut inviter.
+ * Réglages communs d’un tableau : `{ version, avatars, linkContent, editorsInvite, animatorsShown }`.
+ * `avatars` : thème des avatars de visiteurs ; `linkContent` : une adresse collée devient une carte ; `editorsInvite` : un éditeur peut inviter ;
+ * `animatorsShown` : un visiteur en lecture voit le nom des animateurs présents, eux seuls, et peut les suivre.
  *
  * Le schéma SQLite est figé : ils occupent une ligne masquée de `board_objects`, comme les étiquettes (`board-tags.mjs`).
  * Une version plus ancienne garde la ligne sans la voir, et montre les réglages d’origine.
  */
 export const boardSettingsRow = ':settings';
-const defaults = { avatars: 'animals', linkContent: true, editorsInvite: true };
-const switches = ['linkContent', 'editorsInvite'];
+const defaults = { avatars: 'animals', linkContent: true, editorsInvite: true, animatorsShown: false };
+const switches = ['linkContent', 'editorsInvite', 'animatorsShown'];
 const isTheme = value => typeof value === 'string' && Object.hasOwn(visitorThemes, value);
 
 export function isBoardSettings(value) {
   return Boolean(value && typeof value === 'object' && Number.isSafeInteger(value.version) && value.version >= 0
     && isTheme(value.avatars) && typeof value.linkContent === 'boolean'
-    && (value.editorsInvite === undefined || typeof value.editorsInvite === 'boolean')); // Absent d’un serveur plus ancien.
+    && ['editorsInvite', 'animatorsShown'].every(field => value[field] === undefined || typeof value[field] === 'boolean')); // Absents d’un serveur plus ancien.
 }
 
 export function boardSettingsInput(value) {
@@ -40,7 +41,8 @@ export function createBoardSettings(db, { transaction, requireWriteBoard, invite
 
   function visible(stored) {
     // Un thème ajouté par une version plus récente se lit ici comme le thème d’origine.
-    return { version: stored?.version ?? 0, avatars: isTheme(stored?.avatars) ? stored.avatars : defaults.avatars, linkContent: stored?.linkContent ?? defaults.linkContent, editorsInvite: stored?.editorsInvite ?? defaults.editorsInvite };
+    return { version: stored?.version ?? 0, avatars: isTheme(stored?.avatars) ? stored.avatars : defaults.avatars, linkContent: stored?.linkContent ?? defaults.linkContent, editorsInvite: stored?.editorsInvite ?? defaults.editorsInvite,
+      animatorsShown: stored?.animatorsShown ?? defaults.animatorsShown };
   }
 
   const read = boardId => visible(stored(boardId));

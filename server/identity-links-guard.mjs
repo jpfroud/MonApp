@@ -1,0 +1,68 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { RequestError } from './validation.mjs';
+
+const lifetime = 24 * 60 * 60 * 1000;
+export const identityLinkReserved = () => new RequestError(403, 'identity_link_reserved',
+  'Votre espace exige la connexion de l’organisation : une personne qui l’administre doit d’abord autoriser cette association.');
+
+/**
+ * Associer une identité à un compte déjà membre d’un espace à SSO obligatoire ouvrirait cet espace : le mot de passe du compte n’y suffit pas.
+ * Il faut que le fournisseur certifie l’adresse même du compte, ou qu’une personne qui administre chacun de ces espaces l’ait autorisé.
+ * Qui n’en est pas encore membre s’associe librement : l’espace ne s’ouvrira que sur son invitation.
+ */
+export function createIdentityLinkGuard(db, { transaction, requireAdministrator, requireCurrentSession, managed, accountActive, recordEvent }) {
+  const registry = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_sso_policies'");
+  const statements = new Map();
+  const run = sql => {
+    if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
+    return statements.get(sql);
+  };
+  const unlinked = `JOIN main.organization_sso_policies p ON p.organization_id = m.organization_id AND p.enforced IS NOT 0
+    WHERE NOT EXISTS (SELECT 1 FROM oidc_identities i WHERE i.user_id = m.user_id AND i.issuer = p.issuer)`;
+  /** Espaces à SSO obligatoire dont ce compte est membre sans identité associée. */
+  const reservedBy = userId => registry.get()
+    ? run(`SELECT m.organization_id AS id FROM organization_members m ${unlinked} AND m.user_id = ? ORDER BY 1`).all(userId).map(({ id }) => id) : [];
+  const waiting = organizationId => registry.get()
+    ? run(`SELECT m.user_id AS id FROM organization_members m ${unlinked} AND m.organization_id = ?`).all(organizationId).map(({ id }) => id).filter(id => !managed(id)) : [];
+
+  return {
+    reservedBy,
+    /** Membres de l’espace qui attendent cette autorisation, hors annuaire. */
+    waiting: organizationId => new Set(waiting(organizationId)),
+    /** Dans la transaction qui associe : `cleared` a été établi avant, et l’appartenance a pu changer depuis. */
+    allows: (userId, cleared) => cleared === true || reservedBy(userId).every(id => cleared?.has(id)),
+    /** Le geste de l’administration, inscrit au journal. L’autorisation elle-même se garde hors du stockage (`createIdentityLinkGrants`). */
+    authorize(organizationId, userId, principal) {
+      return transaction(() => {
+        requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
+        requireAdministrator(organizationId, principal.accountId, principal);
+        if (userId === principal.accountId || !accountActive(userId) || !waiting(organizationId).includes(userId)) {
+          throw new RequestError(409, 'identity_link_unneeded', 'Cette personne n’attend aucune autorisation dans cet espace.');
+        }
+        recordEvent(organizationId, { type: 'organization.identity_link.allowed', actorId: principal.accountId, subjectId: userId });
+      });
+    },
+  };
+}
+
+/**
+ * Autorisations en attente, communes à tous les pods, un jour au plus : une ligne vide dans la table des connexions commencées. Un arrêt brutal
+ * de la base les efface ; l’administration recommence alors.
+ */
+export function createIdentityLinkGrants(state, { now = Date.now } = {}) {
+  const key = (organizationId, userId) => createHash('sha256').update(`canevif:identity-link:v1:${JSON.stringify([organizationId, userId])}`).digest('hex');
+  return {
+    async allow(organizationId, userId) {
+      const expiresAt = now() + lifetime;
+      // Une nouvelle autorisation repart pour un jour entier.
+      await state.removeFlow(key(organizationId, userId));
+      await state.claimStart({ key: key(organizationId, userId), turn: randomBytes(16).toString('hex'), expiresAt });
+      return expiresAt;
+    },
+    async standing(organizationIds, userId) {
+      const found = await Promise.all(organizationIds.map(async id => await state.readFlow(key(id, userId), now()) ? id : null));
+      return new Set(found.filter(Boolean));
+    },
+    spend: (organizationIds, userId) => Promise.all([...organizationIds].map(id => state.removeFlow(key(id, userId)))),
+  };
+}

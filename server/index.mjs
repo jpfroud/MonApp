@@ -147,6 +147,7 @@ import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVers
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds, expiredLinkBatch } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
+import { createVisitorAnimators } from './visitor-animators.mjs';
 import { createVisitorPresence } from './visitor-presence.mjs';
 import { createVisitorAudience } from './visitor-audience.mjs';
 import { createVisitorCommentLive } from './visitor-comment-live.mjs';
@@ -572,8 +573,12 @@ export function createCanevifServer({
     report: error => console.error('Canevif visitor presence:', errorName(error)) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('Canevif visitor audience:', errorName(error)) }) : undefined;
+  const visitorAnimators = visitorContributionEnabled ? createVisitorAnimators({ allowed: boardId => store.boardSettings.read(boardId).animatorsShown,
+    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId),
+    report: error => console.error('Canevif visitor animators:', errorName(error)) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance, tends }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
+  visitorAnimators?.connect(live.animatorsRoom);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
   const creationBodies = createTransferPlaces({ account: 4, total: Infinity,
@@ -623,7 +628,7 @@ export function createCanevifServer({
     projectionDelta: store.visitorLinks.projectionDelta,
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
-    presence: visitorPresence,
+    presence: visitorPresence, animators: visitorAnimators,
     audience: visitorAudience,
     alive: pods?.alive,
   }) : null;
@@ -1461,7 +1466,7 @@ export function createCanevifServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|member-rules|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|member-rules|identity-links|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1600,6 +1605,14 @@ export function createCanevifServer({
         for (const boardId of boardIds) live.broadcast(boardId, { type: 'attachments-changed' });
         if (boardIds.length) podEcho.space(organizationId, 'files');
         return json(response, 200, { policy });
+      }
+      if (section === 'identity-links') {
+        if (!target || url.search || method !== 'POST') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        const memberId = segment(target);
+        store.identityLinks.authorize(organizationId, memberId, principal);
+        if (!oidc.enabled) return failNotFound();
+        return json(response, 200, { expiresAt: new Date(await oidc.allowLink(organizationId, memberId)).toISOString() });
       }
       if (section === 'member-rules') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -3172,6 +3185,7 @@ export function createCanevifServer({
           requirePrincipalSession(request, principal);
           const { settings, changed, avatarsChanged } = store.boardSettings.update(boardId, user.id, input, principal);
           if (changed) live.publishBoardSettings(boardId, settings);
+          if (changed) visitorAnimators?.refresh(boardId);
           if (avatarsChanged) {
             visitorPresence?.themeChanged(boardId);
             visitorLive?.invalidate();
@@ -3769,6 +3783,7 @@ export function createCanevifServer({
             ? await withinBudget(user.id, request, heldBodyLimit, () => readJson(request, false, heldBodyLimit)) : await readJson(request, false, 32 * 1024));
           const publish = ({ state, commits, notify }) => {
             live.publishPrivateWorkshop(boardId, commits, Boolean(state.round), notify === 'author' ? user.id : undefined);
+            visitorAnimators?.refresh(boardId);
             return state;
           };
           const change = () => {
@@ -4083,6 +4098,7 @@ export function createCanevifServer({
       visitorComments.close();
       visitorLive?.close();
       visitorPresence?.close();
+      visitorAnimators?.close();
       visitorAudience?.close();
       live.close();
       podRights?.close();

@@ -12,6 +12,8 @@ export interface DraftEntry {
   requiresRowRelations?: boolean;
   /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
   privateRound?: boolean;
+  /** Manches sans auteurs déjà connues de la page qui a écrit : s’il en est passé une depuis, ce texte revient à son auteur. */
+  rounds?: number;
   /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écritures précédentes sur le même objet. Une page plus ancienne l’ignore. */
   seen?: (readonly [id: string, revision: number, was: string | null, after: readonly string[] | null])[];
 }
@@ -147,8 +149,8 @@ const isSeen = (value: unknown): value is NonNullable<DraftEntry['seen']>[number
   && (value[2] === null || typeof value[2] === 'string') && (value[3] === null || Array.isArray(value[3]) && value[3].length > 0 && value[3].length <= 20 && value[3].every(id => typeof id === 'string'));
 
 function decodeEntry(raw: string, id: string): DraftEntry {
-  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; seen?: unknown } = JSON.parse(raw);
-  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
+  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; rounds?: unknown; seen?: unknown } = JSON.parse(raw);
+  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Number.isSafeInteger(value?.rounds) && { rounds: value.rounds as number }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
     throw new Error(t('Brouillon local invalide.'));
   }
@@ -293,9 +295,9 @@ export class BoardOutbox {
   private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
     this.access?.assertCurrent();
     const scope = this.scopeFor(version);
-    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, seen }) => {
+    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, rounds, seen }) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(seen && { seen }) }));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(rounds !== undefined && { rounds }), ...(seen && { seen }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
       return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext, ...(this.tab && { tab: this.tab }) };

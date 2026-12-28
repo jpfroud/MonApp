@@ -24,6 +24,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   from './visitor-note-operations.mjs';
 import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
+import { createIdentityLinkGuard } from './identity-links-guard.mjs';
 import { createOrganizationMemberRules, organizationMemberRulesSchema } from './organization-member-rules.mjs';
 import { createBoardInviters, inviteAuthor, signedInvite } from './board-inviters.mjs';
 import { createBoardAi } from './ai/board-ai.mjs';
@@ -6852,6 +6853,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(activityAudienceEnabled && board.role === 'owner' ? { activityAudience: true } : {}),
       ...(audienceRanking && { audienceQuizRanking: true }),
       privateRoundActive: privateWorkshop.isActive(boardId),
+      anonymousRounds: privateWorkshop.anonymousRounds(boardId),
       // Animateurs désignés, une case par outil, son commun et départ volontaire : la page ne les propose qu’à ce signal.
       facilitation: true,
       ...(includeWorkshopTimer && { workshopTimer: workshop.liveTimer(boardId) }),
@@ -6865,7 +6867,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const ssoPreflight = createOrganizationSsoPreflight(db, {
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
   });
-  const organizationOverview = createOrganizationOverview(db, { guestInvites: organizations.guestInvites,
+  const identityLinks = createIdentityLinkGuard(db, {
+    transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession, managed: scimDirectory.managed, accountActive, recordEvent: organizationAudit.record,
+  });
+  const organizationOverview = createOrganizationOverview(db, { awaitsLink: identityLinks.waiting, guestInvites: organizations.guestInvites,
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
@@ -7523,6 +7528,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!local) return { associationRequired: true, accountId: existing.id };
             // Recheck the account and credential under the write lock after scrypt.
             if (existing.id !== local.accountId || existing.password_hash !== local.passwordHash) return null;
+            if (!identityLinks.allows(existing.id, local.cleared)) return { associationReserved: true };
             user = existing;
           } else {
             if (local) return null;
@@ -7594,10 +7600,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     oidcLinked: (issuer, userId) => Boolean(statement.oidcPrincipal.get(issuer, userId)),
     oidcSubject: (issuer, userId) => statement.oidcPrincipal.get(issuer, userId)?.subject ?? null,
-    linkOidcIdentity(issuer, subject, sessionHash, userId) {
+    accountEmail: userId => statement.userById.get(userId)?.email,
+    identityLinks,
+    /** `cleared` : `true` ou les espaces à SSO obligatoire qui ont autorisé cette association (identity-links-guard.mjs). */
+    linkOidcIdentity(issuer, subject, sessionHash, userId, cleared) {
       return transaction(() => {
         const session = statement.sessionUser.get(sessionHash, Date.now());
-        if (session?.id !== userId || scimDirectory.managed(userId)) return false;
+        if (session?.id !== userId || scimDirectory.managed(userId) || !identityLinks.allows(userId, cleared)) return false;
         statement.oidcLink.run(issuer, subject, userId, now());
         return statement.oidcUser.get(issuer, subject)?.id === userId;
       });

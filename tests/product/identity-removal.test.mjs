@@ -142,3 +142,22 @@ test('un compte sans mot de passe garde son identité, sa seule entrée', async 
   assert.equal(store.accountProfile.recentIdentity(user.id, 0), undefined);
   await assert.rejects(auth.removeIdentity(client.request, { password: randomUUID() }), { status: 409, code: 'password_unavailable' });
 });
+
+test('confirmer une collision d’adresse avec le mot de passe n’ouvre pas un espace à connexion obligatoire', async t => {
+  const { store, auth, own, user, email, password, database } = await stored(t);
+  await auth.removeIdentity(own.request, { password });
+  const db = new DatabaseSync(database.path);
+  t.after(() => db.close());
+  db.exec(organizationSsoPolicySchema);
+  const organization = store.organizations.create(store.createUser('Propriétaire', `${randomUUID()}@example.test`, '!x:y').id, 'Espace').id;
+  const claims = verified => ({ issuer, subject: randomUUID(), verifiedAt: Date.now(), email, emailVerified: verified, name: 'Compte' });
+  const confirm = (identity, cleared) => { const { request, response } = browser(); return auth.completeOidcLogin(request, response, identity, { accountId: user.id, email, password, current: async () => true, cleared }); };
+  db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')").run(organization, user.id);
+  db.prepare('INSERT INTO organization_sso_policies (organization_id, enforced, issuer, profile_fingerprint, minimum_auth_time, max_auth_age_seconds) VALUES (?, 1, ?, ?, 1, 3600)')
+    .run(organization, issuer, 'a'.repeat(64));
+  assert.deepEqual(store.identityLinks.reservedBy(user.id), [organization]);
+  for (const cleared of [undefined, new Set(), new Set([randomUUID()])]) assert.equal((await confirm(claims(false), cleared)).associationReserved, true);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM oidc_identities WHERE user_id = ?').get(user.id).count, 0);
+  assert.equal((await confirm(claims(false), new Set([organization]))).user.id, user.id);
+  assert.deepEqual(store.identityLinks.reservedBy(user.id), []);
+});

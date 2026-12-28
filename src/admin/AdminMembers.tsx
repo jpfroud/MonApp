@@ -8,7 +8,8 @@ import { OwnershipOffer, RoleDialog } from './Administrators';
 import AdminInvitations from './AdminInvitations';
 import InviteDialog from './InviteDialog';
 import { RemoveMemberDialog, RoomAccessDialog } from './MemberDialogs';
-import { Feedback } from './shared';
+import { organizationsPath } from '../home/workspace-api';
+import { accountRequest, Feedback, useAction } from './shared';
 import Suspensions, { suspendable, SuspendDialog, suspensionBatch } from './Suspensions';
 import { locale, plural, t } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
@@ -18,6 +19,8 @@ export type AdminMember = {
   /** Ces champs manquent dans la réponse d’un serveur plus ancien. `direct` est le rôle donné à la personne, `role` son accès réel, groupes compris. */
   directory?: boolean; suspended?: boolean; boards?: { active: number; archived: number };
   rooms?: { id: string; role: RoomRole; direct: RoomRole | null }[];
+  /** Sans identité associée, dans un espace qui l’exige : son association attend une autorisation. */
+  awaitsLink?: true;
 };
 
 const roomRoles: RoomRole[] = ['editor', 'commenter', 'viewer'];
@@ -110,6 +113,10 @@ export default function AdminMembers({ visible, organization, accountId, members
   const leaving = visible && suspending ? members?.filter(({ userId }) => suspending.userIds.includes(userId)) ?? [] : [];
   const tick = (userId: string) => setTicked(current => { const next = new Set(current); if (!next.delete(userId)) next.add(userId); return next; });
 
+  const linking = useAction();
+  /** Vaut un jour et sert une fois : la personne associe alors son identité depuis son propre compte. */
+  const allowLink = (member: AdminMember) => linking.run(signal => accountRequest(accountId)<{ expiresAt: string }>(`${organizationsPath}/${encodeURIComponent(organization.id)}/identity-links/${encodeURIComponent(member.userId)}`, signal, 'POST'),
+    () => { setNotice(t('{name} peut associer son identité pendant un jour, depuis « Mon compte ».', { name: member.name })); summary.current?.focus({ preventScroll: true }); });
   const [offers, setOffers] = useState(0);
   // Un administrateur ne change pas ses propres accès et ne se retire pas d’ici : le serveur le refuse aussi.
   const locked = (member: AdminMember) => member.userId === accountId && organization.role !== 'owner';
@@ -151,7 +158,7 @@ export default function AdminMembers({ visible, organization, accountId, members
           onClick={() => sortBy(sort.key)}>{sort.descending ? <ArrowDown size={17} aria-hidden="true"/> : <ArrowUp size={17} aria-hidden="true"/>}</button></div>}
       <button type="button" className="button button-primary" onClick={event => setInviting(event.currentTarget)}><UserPlus size={17} aria-hidden="true"/>{' '}{t('Inviter')}</button>
     </div>
-    <Feedback error={error} refresh={refresh}/>
+    <Feedback error={linking.error || error} refresh={refresh}/>
     {organization.administrators && organization.role === 'owner' && <OwnershipOffer organization={organization} accountId={accountId} revision={offers} changed={refresh}/>}
     <p id={summaryId} ref={summary} className="admin-summary" role="status" tabIndex={-1}>{notice && <>{notice} </>}{!members ? !error && t('Chargement des membres…')
       : shown.length === members.length ? people(members.length) : t('{people} sur {count}', { people: people(shown.length), count: members.length })}</p>
@@ -201,6 +208,7 @@ export default function AdminMembers({ visible, organization, accountId, members
       close={restoreFocus => { dismiss(); if (restoreFocus) opened.trigger.focus({ preventScroll: true }); }} actions={[
         ...(detailed && !locked(target) ? [{ label: t('Modifier les accès'), icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
         ...(organization.administrators && target.role === 'member' && !target.suspended ? [{ group: t('Administration'), label: t('Nommer administrateur'), icon: <ShieldCheck size={16}/>, run: () => open('administrator', target, opened.trigger) }] : []),
+        ...(target.awaitsLink && target.userId !== accountId && !target.suspended ? [{ group: t('Administration'), label: t('Autoriser son association'), icon: <KeyRound size={16}/>, run: () => { dismiss(); void allowLink(target); } }] : []),
         ...(target.role === 'administrator' ? [{ group: t('Administration'), label: t('Retirer l’administration'), icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
         ...(target.role === 'guest' ? [{ group: t('Administration'), label: t('Convertir en membre'), icon: <UserCheck size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
         ...(organization.administrators && ['member', 'administrator'].includes(target.role) && target.userId !== accountId && !target.directory

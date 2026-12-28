@@ -38,6 +38,7 @@ export const privateWorkshopSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
+const roundsRow = ':rounds';
 const roundChanged = () => new RequestError(409, 'private_round_changed', 'Ce tour privé a changé ou est terminé.');
 
 export const anonymousWorkshopIdentity = { userId: 'private-workshop', authorName: 'Participant anonyme' };
@@ -125,6 +126,10 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     start: 'INSERT INTO private_workshop_rounds VALUES (?, ?, ?, ?, ?, ?, ?)',
     configure: 'UPDATE private_workshop_rounds SET allow_self_reveal = ? WHERE id = ?',
     close: 'DELETE FROM private_workshop_rounds WHERE board_id = ?',
+    // Une ligne masquée du tableau, comme ses réglages : elle survit à la manche, dont la ligne disparaît.
+    passed: `SELECT json_extract(payload, '$.anonymous') AS count FROM board_objects WHERE board_id = ? AND id = '${roundsRow}'`,
+    countRound: `INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, '${roundsRow}', ?, 0, 1)
+      ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`,
     notesByAuthor: `SELECT id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id = ? AND status = 'pending' ORDER BY ordinal`,
     pendingByAuthor: `SELECT ordinal, user_id, id, text, x, y FROM private_workshop_notes
@@ -156,6 +161,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
 
   const rateLimit = createMutationRate({ db, limit: mutationLimit, window: mutationWindow, maxUsers: maxTrackedUsers,
     message: 'Trop d’actions dans l’atelier privé. Réessayez dans un instant.' });
+
+  /** Manches sans auteurs commencées sur ce tableau : une page coupée pendant l’une d’elles l’apprend à son retour. */
+  const anonymousRounds = boardId => statement.passed.get(boardId)?.count ?? 0;
 
   function permissions(board, round, userId) {
     const editor = canEdit(board.role);
@@ -325,6 +333,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       held.sweep(board.id);
       statement.start.run(randomUUID(), board.id, userId, Number(input.anonymous), Number(input.allowOthersToClose),
         Number(input.allowSelfReveal), time);
+      if (input.anonymous) statement.countRound.run(board.id, JSON.stringify({ anonymous: anonymousRounds(board.id) + 1 }));
       return { notify: 'all', commits: [] };
     }
     if (round?.id !== input.roundId) throw roundChanged();
@@ -376,6 +385,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
 
   return {
     isActive: (boardId) => Boolean(statement.hasRound.get(boardId)),
+    anonymousRounds,
     read(boardId, userId, principal) {
       return transaction(() => state(requireOwnPage(boardId, userId, undefined, principal), userId), 'DEFERRED');
     },

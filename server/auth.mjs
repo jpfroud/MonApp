@@ -160,7 +160,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     const time = Date.now();
     const hash = tokenDigest(token);
     const user = persist(previous, hash, time, time + sessionDuration);
-    if (!user || user.associationRequired) return user;
+    if (!user || user.associationRequired || user.associationReserved) return user;
     asks({ user, hash });
     setSession(request, response, token, sessionDuration / 1000);
     return { user, previous };
@@ -219,7 +219,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
           if (!identity.email || email !== identity.email) throw unavailable();
           const { user, passwordHash } = await verifyPassword(request, email, confirmation.password);
           if (user.id !== confirmation.accountId || !await confirmation.current()) throw unavailable();
-          local = { accountId: user.id, passwordHash };
+          local = { accountId: user.id, passwordHash, cleared: confirmation.cleared };
         }
         const result = issueSession(request, response, (previous, hash, createdAt, expiresAt) =>
           store.completeOidcLogin(previous, hash, createdAt, expiresAt, identity, local));

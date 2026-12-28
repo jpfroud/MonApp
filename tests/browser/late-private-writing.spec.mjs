@@ -5,7 +5,7 @@ import { serializeTableText } from '../../server/table-text.mjs';
 import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
-const late = 'Le mode privé est terminé : ce texte, écrit pendant qu’il durait';
+const late = 'Le mode privé est terminé : ce texte, écrit avant sa fin';
 
 const item = { type: 'table', text: serializeTableText([['Un', 'Deux'], ['Trois', 'Quatre']]), x: -200, y: -100, w: 400, h: 200 };
 

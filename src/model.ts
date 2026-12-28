@@ -514,6 +514,8 @@ export interface Snapshot {
   ai?: { features: string[]; labels?: Record<string, string> };
   draftScope?: string;
   privateRoundActive?: boolean;
+  /** Manches sans auteurs commencées depuis toujours sur ce tableau ; absent d’un serveur plus ancien. */
+  anonymousRounds?: number;
   workshopTimer?: WorkshopTimerState;
   tableFieldEdits?: boolean;
   /** Les colonnes typées et l’aspect du tableau partent dans la même écriture. */
@@ -690,7 +692,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'focus-request'; userId: string; name: string; mode?: 'ask' | 'gather' }
   | FollowControlMessage
   | { type: 'reactions'; reactions: BoardReaction[] }
-  | { type: 'private-workshop-changed'; active: boolean }
+  | { type: 'private-workshop-changed'; active: boolean; anonymousRounds?: number }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
   | { type: 'voting-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }

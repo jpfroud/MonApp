@@ -1179,5 +1179,8 @@
   "{count} tableau que vous n’ouvrez pas n’est pas compté : son analyse reste entre les personnes qui l’ouvrent. | {count} tableaux que vous n’ouvrez pas ne sont pas comptés : leur analyse reste entre les personnes qui les ouvrent.": {
     "one": "{count} board you can’t open isn’t counted: its analysis stays with the people who can open it.",
     "other": "{count} boards you can’t open aren’t counted: their analysis stays with the people who can open them."
-  }
+  },
+  "Association d’identité autorisée": "Identity link allowed",
+  "Autoriser son association": "Allow identity link",
+  "{name} peut associer son identité pendant un jour, depuis « Mon compte ».": "{name} can link their identity for one day, from “My account”."
 }

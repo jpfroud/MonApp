@@ -2963,6 +2963,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), writtenAlone: new Set(), operations: [], operationBytes: 0,
         writes: [], group: undefined, writing: 0, alone: 0, writeTimer: undefined, asking: {}, uncovered: false,
         privateRoundActive: snapshot.privateRoundActive,
+        anonymousRounds: snapshot.anonymousRounds,
         reactions: new Map(), reactionTimes: new Map(),
         followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(), awaiting: new Set(),
       };
@@ -3149,6 +3150,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       broadcast(room, message);
       if (room && message.type === 'board-classification-changed') refreshSharedOutline(room);
+    },
+    /** Pour un lien en lecture (visitor-animators.mjs) : les animateurs présents, et ce qu’ils regardent. */
+    animatorsRoom: {
+      present: boardId => forGuests(boardId, room => [...room.clientsByUser].flatMap(([userId, tabs]) => {
+        const tab = [...tabs].find(client => client.animator && !client.closed);
+        return tab ? [{ userId, name: tab.session.user.name, color: tab.presence.color }] : [];
+      })) ?? [],
+      view: (boardId, userId) => forGuests(boardId, room => room.privateRoundActive ? undefined : latestView(room, userId)),
     },
     publishBoardSettings(boardId, settings) {
       const message = JSON.stringify({ type: 'board-settings', settings });
@@ -3397,7 +3406,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         for (const client of room.clients) sendCursorChatPolicy(client, sendGroupEvent);
       }
       broadcastRevealed(room, operations);
-      const change = JSON.stringify({ type: 'private-workshop-changed', active });
+      const change = JSON.stringify({ type: 'private-workshop-changed', active, ...(active && { anonymousRounds: store.privateWorkshop.anonymousRounds(boardId) }) });
       if (authorId) {
         for (const client of room.clientsByUser.get(authorId) ?? []) sendGroupEvent(client, change);
       } else {

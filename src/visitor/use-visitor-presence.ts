@@ -58,13 +58,16 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   showView: ShowFollowedView;
   say: (text: string) => void;
 }) {
-  const channel = connection?.presence;
+  const channel = connection?.presence ?? connection?.animators;
+  /** Un lien en lecture voit et suit les animateurs, si le tableau le permet. Cette page n’envoie alors ni nom, ni curseur, ni vue. */
+  const mute = !connection?.presence;
   const observe = connection?.observe;
   /** Vrai dès la première liaison : une coupure vide la liste des personnes sans fermer leur volet. */
   const [available, setAvailable] = useState(false);
-  if (channel && !available) setAvailable(true);
+  if (channel && !mute && !available) setAvailable(true);
   /** La liaison où cette page s’est présentée : le serveur refuse tout message avant. */
   const live = useRef<VisitorPresenceChannel>(undefined);
+  const silentLink = useRef(false);
   const [cursorPace] = useState(() => createPace(42));
   const [viewPace] = useState(() => createPace(125));
   const [cursorLayer] = useState(createCursorLayer);
@@ -255,23 +258,27 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;
     const { width, height, ...place } = next;
-    if (live.current && !quiet.current.view) {
+    if (live.current && !silentLink.current && !quiet.current.view) {
       viewPace.send(live.current, { type: 'visitor-view', ...place, ...(sendsSize.current && width && height && { width, height }), ...stamp() }, immediate, viewInterval(followed.current));
     }
   }, [stamp, viewPace]);
   useEffect(() => { resend.current = () => { if (view.current) shareView(view.current, true); }; }, [shareView]);
   const sharePointer = useCallback((point: Point | null) => {
-    if (!live.current || point && quiet.current.cursor) return;
+    if (!live.current || silentLink.current || point && quiet.current.cursor) return;
     cursorPace.send(live.current, point ? { type: 'visitor-cursor', x: point.x, y: point.y, ...stamp() } : { type: 'visitor-cursor' }, !point);
   }, [cursorPace, stamp]);
 
   // Se présenter vient avant tout autre message, et se refait à chaque liaison et à chaque changement de nom.
   useEffect(() => {
     if (!channel) return;
-    channel.send({ type: 'visitor-identity', name: identity.name, animal: identity.animal });
+    silentLink.current = mute;
     live.current = channel;
+    if (mute) return;
+    channel.send({ type: 'visitor-identity', name: identity.name, animal: identity.animal });
     if (view.current) shareView(view.current, true);
-  }, [channel, identity, shareView]);
+  }, [channel, identity, mute, shareView]);
+  // Une seule fois par liaison : changer de nom ne redemande rien.
+  useEffect(() => { if (mute) channel?.send({ type: 'visitor-animators-watch' }); }, [channel, mute]);
 
   // Une vue qui attend son tour ne doit pas partir pendant le vote.
   useLayoutEffect(() => {
@@ -302,7 +309,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
 
   /** La liste dit le nom, la couleur et l’animal du moment. */
   const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
-  return { available, connected: Boolean(channel), ...room, overlay: cursorLayer.overlay, followedOverlay: followedOverlay.current, typing: typing.control, motions: motions.control, following: following && { ...following, ...present(following), held },
+  return { available, watching: mute && room.people.length > 0, connected: Boolean(channel), ...room, overlay: cursorLayer.overlay, followedOverlay: followedOverlay.current, typing: typing.control, motions: motions.control, following: following && { ...following, ...present(following), held },
     offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, leaveHeld, shareView, sharePointer,
     release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
 }

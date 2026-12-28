@@ -83,3 +83,32 @@ test('ce qui a été écrit pendant une manche privée suit ses règles, même r
   assert.equal(await send(label, false), 'enregistré', 'la même étiquette, sans marque');
   assert.equal(await send(update(note, { text: 'Montré' }, 'Commun'), false), 'enregistré', 'sans marque, rien ne change');
 });
+
+test('une manche sans auteurs laisse une trace que la page relit à son retour, une manche signée non', { timeout: 20_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null });
+  const sockets = [];
+  t.after(async () => { await Promise.all(sockets.map(socket => socket.close())); await app.close(); await database.close(); });
+  const owner = await account(app.url, 'Lou');
+  const call = async (path, method, body) => (await request(app.url, path, { cookie: owner.cookie, method, body, headers: { 'X-Canevif-Account': owner.id } })).data;
+  const { board } = await call('/api/boards', 'POST', { name: 'Manches' });
+  const known = async () => {
+    const live = connectBoard(app.url, board.id, owner.cookie);
+    sockets.push(live);
+    await live.open;
+    return { live, rounds: (await live.next(({ type }) => type === 'snapshot')).anonymousRounds };
+  };
+  const { live, rounds } = await known();
+  assert.equal(rounds, 0);
+  const play = async anonymous => {
+    const { round } = await call(`/api/boards/${board.id}/private-workshop`, 'POST', { action: 'start', anonymous, allowOthersToClose: false });
+    await call(`/api/boards/${board.id}/private-workshop`, 'POST', { action: 'close', roundId: round.id });
+  };
+  await play(true);
+  assert.equal((await live.next(({ type, active }) => type === 'private-workshop-changed' && active)).anonymousRounds, 1);
+  assert.equal((await known()).rounds, 1);
+  await play(false);
+  assert.equal((await known()).rounds, 1);
+  await play(true);
+  assert.equal((await known()).rounds, 2);
+});

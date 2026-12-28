@@ -7,7 +7,7 @@ const archiveNotice = 7 * 24 * 60 * 60 * 1000;
  * Lectures de la page Administration, pour qui administre l’espace : des nombres, des états de réglages et les accès
  * des membres. Aucun titre de tableau n’en sort : le propriétaire de l’espace n’a pas d’accès d’office aux tableaux des autres.
  */
-export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, spaceRoster, roleOf, guestInvites, limits, visitorLinksEnabled, now = Date.now }) {
+export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, awaitsLink = () => new Set(), spaceRoster, roleOf, guestInvites, limits, visitorLinksEnabled, now = Date.now }) {
   const boards = `FROM organization_boards placement JOIN boards board ON board.id = placement.board_id
     LEFT JOIN board_archive_dates archive ON archive.board_id = board.id AND archive.owner_id = board.owner_id AND board.archived = 1`;
   const counts = db.prepare(`SELECT
@@ -95,8 +95,9 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
           access.get(userId).push({ id, role, direct: direct.get(`${id} ${userId}`) ?? null });
         }
       }
+      const unlinked = awaitsLink(organizationId);
       return roster.all({ organizationId, cutoff }).map(({ directory, suspended, activeBoards, archivedBoards, ...person }) => ({
-        ...person, role: roleOf(organizationId, person.userId), directory: Boolean(directory), suspended: Boolean(suspended),
+        ...person, ...(unlinked.has(person.userId) && { awaitsLink: true }), role: roleOf(organizationId, person.userId), directory: Boolean(directory), suspended: Boolean(suspended),
         boards: { active: activeBoards, archived: archivedBoards }, rooms: access.get(person.userId) ?? [],
       }));
     }),

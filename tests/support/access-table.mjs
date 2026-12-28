@@ -241,6 +241,7 @@ GET /api/organizations/{org}/file-policy administrator
 PUT /api/organizations/{org}/file-policy administrator
 GET /api/organizations/{org}/member-rules administrator
 PUT /api/organizations/{org}/member-rules administrator
+POST /api/organizations/{org}/identity-links/{member} administrator
 GET /api/organizations/{org}/color-palette administrator
 PUT /api/organizations/{org}/color-palette administrator
 GET /api/organizations/{org}/membership member

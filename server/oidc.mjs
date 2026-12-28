@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
+import { createIdentityLinkGrants, identityLinkReserved } from './identity-links-guard.mjs';
 import { createOidcFlows } from './oidc-flows.mjs';
 import { emailAddress, RequestError } from './validation.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
@@ -124,6 +125,11 @@ export function createOidc(config, auth, store, state, startKey) {
   if (!config) return { enabled: false, async cleanup() {}, async cancel() {}, async endSessions() {} };
   if (!startKey) throw new TypeError('OIDC requires the installation key');
   const flows = createOidcFlows(state, { now: config.now, most: maxPending, startKey });
+  const grants = createIdentityLinkGrants(state, { now: config.now });
+  /** Le fournisseur certifie l’adresse même du compte : `true`. Sinon, les espaces dont l’administration a autorisé l’association. */
+  const clearance = async (userId, identity) => identity.emailVerified && identity.email === store.accountEmail(userId) ? true
+    : grants.standing(store.identityLinks.reservedBy(userId), userId);
+  const spend = (cleared, userId) => cleared === true ? undefined : grants.spend(cleared, userId);
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
   });
@@ -143,6 +149,17 @@ export function createOidc(config, auth, store, state, startKey) {
     if (url.origin !== config.issuerUrl.origin || url.username || url.password || url.hash) {
       throw coded('Untrusted OIDC endpoint', 'oidc_endpoint_elsewhere');
     }
+  }
+
+  /** Les réclamations du jeton, complétées par UserInfo quand l’adresse y manque. */
+  async function addressed(configured, tokens, sub) {
+    const claims = tokens.claims();
+    // Use UserInfo only from the registered origin, with the subject checked by openid-client.
+    const endpoint = configured.serverMetadata().userinfo_endpoint;
+    if (claims.email || !endpoint || !tokens.access_token || new URL(endpoint).origin !== config.issuerUrl.origin) return claims;
+    trustedEndpoint(endpoint);
+    const info = await client.fetchUserInfo(configured, tokens.access_token, sub);
+    return { name: claims.name ?? info.name, email: info.email, email_verified: info.email_verified };
   }
 
   function discovery() {
@@ -262,7 +279,9 @@ export function createOidc(config, auth, store, state, startKey) {
       const state = random();
       const nonce = random();
       const authorization = client.buildAuthorizationUrl(configured, {
-        redirect_uri: redirectUri.href, response_type: 'code', response_mode: 'query', scope: config.autoLogin && mode === 'login' ? 'openid email profile' : 'openid',
+        redirect_uri: redirectUri.href, response_type: 'code', response_mode: 'query', scope: config.autoLogin && mode === 'login' ? 'openid email profile'
+          // L’adresse ne sert qu’à qui un espace demande plus que son mot de passe : les autres associations ne changent pas.
+          : mode === 'link' && store.identityLinks.reservedBy(session.user.id).length ? 'openid email' : 'openid',
         code_challenge: pkceChallenge, code_challenge_method: 'S256', state, nonce,
         ...(session || challenge ? { prompt: 'login', max_age: '0' } : {}),
       });
@@ -274,6 +293,7 @@ export function createOidc(config, auth, store, state, startKey) {
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));
       return { authorizationUrl: authorization.href };
     },
+    allowLink: (organizationId, userId) => grants.allow(organizationId, userId),
     async finishLogin(request, response, action, input) {
       if (!config.autoLogin || !expectedHost(request)) throw expiredLogin();
       const handle = incomingCookie(request);
@@ -293,11 +313,19 @@ export function createOidc(config, auth, store, state, startKey) {
         requireSignedOut(request);
         const confirmation = completing ? undefined : {
           accountId: entry.accountId, email: input.email, password: input.password, current,
+          cleared: await clearance(entry.accountId, entry.identity),
         };
         const result = completing && entry.accountId
           ? { associationRequired: true, accountId: entry.accountId }
           : await auth.completeOidcLogin(request, response, entry.identity, confirmation);
-        if (!result.associationRequired) return result;
+        if (result.associationReserved) {
+          await dispose();
+          throw identityLinkReserved();
+        }
+        if (!result.associationRequired) {
+          if (confirmation) await spend(confirmation.cleared, entry.accountId);
+          return result;
+        }
         if (!completing || !await current() || !result.accountId) throw expiredLogin();
         // A provider can report an address without vouching for it. In this case prove control
         // of the same provider account again before inviting the person to enter a local password.
@@ -406,20 +434,19 @@ export function createOidc(config, auth, store, state, startKey) {
         if (entry.mode === 'link') {
           const { hash, user } = entry.session;
           if (!await finish()) return fail();
-          if (!store.linkOidcIdentity(iss, sub, hash, user.id)) return refused('oidc_link_refused');
+          const cleared = store.identityLinks.reservedBy(user.id).length
+            ? await clearance(user.id, loginProfile(iss, sub, verifiedAt, await addressed(configured, tokens, sub))) : new Set();
+          if (!store.identityLinks.allows(user.id, cleared)) {
+            refused('oidc_link_reserved');
+            return { location: '/?oidc=reserved' };
+          }
+          if (!store.linkOidcIdentity(iss, sub, hash, user.id, cleared)) return refused('oidc_link_refused');
+          await spend(cleared, user.id);
           return { location: '/?oidc=linked' };
         }
         if (auth.readSession(request)) return fail();
         if (config.autoLogin) {
-          let claims = tokens.claims();
-          // Use UserInfo only from the registered origin, with the subject checked by openid-client.
-          const endpoint = configured.serverMetadata().userinfo_endpoint;
-          if (!claims.email && endpoint && tokens.access_token && !store.oidcUser(iss, sub)
-            && new URL(endpoint).origin === config.issuerUrl.origin) {
-            trustedEndpoint(endpoint);
-            const info = await client.fetchUserInfo(configured, tokens.access_token, sub);
-            claims = { name: claims.name ?? info.name, email: info.email, email_verified: info.email_verified };
-          }
+          const claims = store.oidcUser(iss, sub) ? tokens.claims() : await addressed(configured, tokens, sub);
           // Resolve the account on the same origin. The Strict session cookie may be absent on the callback.
           return await advance({ mode: 'complete', identity: loginProfile(iss, sub, verifiedAt, claims) })
             ? { location: '/?oidc=complete' } : fail();

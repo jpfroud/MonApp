@@ -24,6 +24,8 @@ export interface VisitorLiveConnection {
   participants: number;
   observe: ObserveVisitorRoom;
   presence?: VisitorPresenceChannel;
+  /** Lien en lecture : de quoi voir et suivre les animateurs, sans rien montrer de soi. */
+  animators?: VisitorPresenceChannel;
 }
 
 interface VisitorLiveNotice {
@@ -35,6 +37,7 @@ interface VisitorLiveNotice {
   projection?: number;
   projectionChannel?: string;
   presence?: number;
+  animators?: number;
 }
 
 export interface VisitorProjectionRead { channel: string; scope: string; epoch: symbol }
@@ -227,7 +230,8 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           if (message.projection === 1 && projectionToken(message.projectionChannel)) channel = message.projectionChannel;
         }
         const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants, observe,
-          presence: message.type === 'ready' ? message.presence === 1 ? presence : undefined : previous?.presence };
+          presence: message.type === 'ready' ? message.presence === 1 ? presence : undefined : previous?.presence,
+          animators: message.type === 'ready' ? message.animators === 1 ? presence : undefined : previous?.animators };
         const changed = first || previous?.revision !== next.revision || previous?.writable !== next.writable;
         previous = next;
         delay = 300;

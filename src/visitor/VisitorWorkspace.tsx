@@ -543,7 +543,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     const followed = following?.id === person.id;
     const blocked = Boolean(followBlocked) && !(followed && !following.held);
     const toggle = () => follow(followed ? null : person);
-    return { ...person, role: person.animal ? visitorAbility.title : t('Membre'), following: followed, toggleFollow: blocked ? undefined : toggle, actions: [
+    return { ...person, role: person.animal ? visitorAbility.title : presence.watching ? t('Anime la séance') : t('Membre'), following: followed, toggleFollow: blocked ? undefined : toggle, actions: [
       { label: followed ? t('Arrêter de suivre {name}', { name: person.name }) : t('Suivre {name}', { name: person.name }), icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: toggle }] };
   });
   const showPeople = (open: boolean) => {
@@ -780,7 +780,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
-          showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
+          showAll={presence.available || presence.watching ? togglePeople : undefined} allShown={peopleShown}
           reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
         </PresenceBar>

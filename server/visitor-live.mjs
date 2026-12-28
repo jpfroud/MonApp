@@ -7,6 +7,7 @@ import { createStandstill } from './standstill.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorSessionHash } from './visitor-links.mjs';
+import { isAnimatorsMessage } from './visitor-animators.mjs';
 import { isVisitorPresence } from './visitor-presence.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -61,7 +62,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, presence, audience, places = maximumConnections, alive }) {
+  visitorComments, canWatchComments, presence, animators, audience, places = maximumConnections, alive }) {
   const living = () => !alive || alive();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
@@ -96,6 +97,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     client.leaveBoard?.();
     visitorComments?.forget(client);
     presence?.detach(client);
+    animators?.detach(client);
     audience?.detach(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
@@ -274,6 +276,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
   function receiveJoined(client, message, bytes) {
     if (tooMany(client)) return drop(client);
+    // Un lien en lecture n’a que ces deux messages ; un contributeur suit par sa présence.
+    if (client.watcher && isAnimatorsMessage(message)) {
+      try { animators.receive(client, message); } catch { drop(client); }
+      return;
+    }
     if (presence && isVisitorPresence(message)) {
       try { presence.receive(client, message, bytes); } catch { drop(client); }
       return;
@@ -432,7 +439,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const sends = message => offer(client, message);
       if (ready && contribution) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
         writes: () => Boolean(client.lastNotice?.writable), offer: sends, tell: message => send(client, JSON.stringify(message)) });
-      else if (ready) audience?.attach(client, { boardId: state.boardId, offer: sends });
+      else if (ready) {
+        audience?.attach(client, { boardId: state.boardId, offer: sends });
+        animators?.attach(client, { boardId: state.boardId, offer: sends, tell: message => send(client, JSON.stringify(message)) });
+      }
       if (ready && offersProjection) {
         const channel = projectionToken();
         client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };
@@ -447,7 +457,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         client.lastNotice = { revision, writable, participants };
         const type = ready ? 'ready' : 'board-changed';
         send(client, JSON.stringify({ type, ...client.lastNotice, ...(ready && { scope }),
-          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }) }));
+          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }), ...(ready && client.watcher && { animators: 1 }) }));
       }
     }
     if (again) { again = false; schedule(true); } else if (admitted.length || pass) schedule(false, Math.max(1, delay));

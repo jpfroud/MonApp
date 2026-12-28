@@ -39,7 +39,7 @@ export const textPrivateWorkshop = () => new RequestError(409, 'text_private_wor
 const refusals = new Set(['text_private_workshop', 'sticky_private_workshop', 'rich_cell_private_workshop', 'sticky_sketch_private_workshop']);
 /** Écrit pendant une manche, arrivé après elle : son auteur le croyait caché. Même refus, dit au passé ; à lui de choisir s’il se montre. */
 export const latePrivateWriting = error => refusals.has(error.code) ? new RequestError(409, error.code,
-  'Le mode privé est terminé : ce texte, écrit pendant qu’il durait, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.') : error;
+  'Le mode privé est terminé : ce texte, écrit avant sa fin, n’a pas été montré aux autres. Enregistrez-le de nouveau pour le montrer.') : error;
 
 export const preparedPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : vos post-it préparés restent privés. Révélez-les quand il sera terminé.');
