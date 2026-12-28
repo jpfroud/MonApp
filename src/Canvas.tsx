@@ -10222,9 +10222,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       canvas.style.cursor = 'grabbing';
     }
     if (action?.kind === 'pan' && action.resting) {
-      if (distance(action.screen, screen) <= fingerSlop) return;
+      const { screen: from } = action, moved = distance(from, screen);
+      if (moved <= fingerSlop) return;
       action.resting = false;
-      action.screen = screen;
+      // La vue part de là où le doigt a dépassé le tremblement : elle ne saute pas.
+      action.screen = { x: from.x + (screen.x - from.x) * fingerSlop / moved, y: from.y + (screen.y - from.y) * fingerSlop / moved };
     }
     if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });

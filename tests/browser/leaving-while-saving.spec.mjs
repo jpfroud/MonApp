@@ -76,7 +76,7 @@ for (const [name, act] of [
     await page.keyboard.type(' et ma phrase');
     // Retiré avant le clic, l’accès aurait déjà fermé le tableau : il l’est pendant l’attente.
     const after = name === 'retire l’accès';
-    hold = after ? 700 : 300;
+    hold = after ? 700 : 900;
     if (!after) await act(owner, id, email);
     await page.locator('.home-mark').click();
     if (after) await act(owner, id, email);

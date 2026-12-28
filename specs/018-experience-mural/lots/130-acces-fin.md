@@ -33,3 +33,29 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 - **H75** : la liaison neuve d’une carte mentale garde sa couleur sur un fond foncé.
 - Les annonces de H29 ne couvrent pas les gestes d’un visiteur.
 
+## Décisions prises en autonomie
+
+| Choix | Autre option | Raison | Revenir en arrière |
+|---|---|---|---|
+| Écran d’ordinateur dès 744 px de large, si l’écran a au moins 600 px de haut | 744 px sans condition | Un téléphone couché garde sa barre du bas | `use-compact-board.ts` et les règles `743px` des feuilles de style |
+| Sur cette tablette, un doigt parti du vide trace un cadre, comme sur une tablette couchée | Y garder le glissement de la vue | Une seule règle par disposition | `touchPans` dans `src/App.tsx` |
+| L’accueil et l’administration gardent leur seuil de 839 px | Le même partout | Ces pages demandent plus de largeur | `useCompactHome` |
+| Le bouton de zoom garde « 100% » en français | « 100 % » | Il est étroit, et une centaine de lignes d’essais lisent ce texte | `NavigationBar.tsx` |
+| Une fois le stylet utilisé, le doigt ne trace plus dans ce croquis | Accepter les deux | La paume passait pour un trait. « Terminer » reste au doigt | `draft.pen` dans `src/Canvas.tsx` |
+| Seul « Mes tableaux » attend l’enregistrement, 1,5 s au plus, et pour de simples changements | Tout départ | Un refus doit toujours pouvoir se dire | `onlySaving` dans `src/App.tsx` |
+
+Écart avec la consigne : aucun numéro de la fiche 117 n’a été écarté ; H107 seul est laissé tel quel.
+
+## Relectures
+
+- Première, par `enterprise-reviewer` : un bloquant, cinq importants, huit mineurs. Le bloquant venait du lot : un texte refusé pendant le départ différé était perdu. Corrigé, avec deux essais rouges avant et verts après. Les importants sont corrigés. Mineur laissé : la dépendance de carte garde son encre sur un fond foncé.
+- Seconde, sur ces corrections : aucun bloquant, deux importants et quatre mineurs, traités. Sans essai propre : une écriture freinée par le serveur (`rate_limited`) pendant le départ.
+
+## À essayer sur un vrai appareil
+
+- **iPhone ou Android** : écrire dans un post-it du bas, tourner l’appareil, puis toucher le vide. L’éditeur reste visible, puis la vue d’avant revient.
+- **iPad tenu droit** : l’écran est celui d’un ordinateur, titre et boutons sans chevauchement.
+- **iPad et stylet** : dessiner dans un post-it, la main posée sur l’écran.
+- **Mac, Safari et Firefox** : `Ctrl+Option+N`, `M` et `X`, `Option+M`, `Option+=`. Les touches n’ont été qu’imitées.
+- **Safari en japonais ou en chinois** : valider un mot par Entrée dans la fenêtre Actions.
+- **VoiceOver ou NVDA** : ajouter, grouper, supprimer, annuler, puis `Alt+D` sur un post-it et sur un connecteur. Dire aussi si le canevas garde les flèches et les lettres (H107).
