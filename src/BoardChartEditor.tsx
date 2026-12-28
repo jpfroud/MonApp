@@ -6,6 +6,7 @@ import {
 import { downloadFile } from './board-files';
 import { parseTableText } from './table';
 import './board-chart-editor.css';
+import { useUnsavedWriting } from './unsaved-writing';
 import { locale, t, tc } from './i18n/text.ts';
 
 interface Completion { accept: () => void; reject: (message?: string) => void }
@@ -81,7 +82,7 @@ function ChartDataTable({ draft, issues, readOnly, update, move, remove }: DataT
               onChange={event => update(row.id, { label: event.currentTarget.value })}/>
             {rowErrors?.label && <span className="chart-cell-error" id={labelHint}>{rowErrors.label}</span>}
           </>}</td>
-          <td>{readOnly ? numberFormat.format(Number(row.value)) : <>
+          <td>{readOnly ? Number.isFinite(Number(row.value)) ? numberFormat.format(Number(row.value)) : row.value : <>
             <input aria-label={t('Valeur {n}', { n })} inputMode="decimal" maxLength={32} autoComplete="off" value={row.value}
               aria-invalid={Boolean(rowErrors?.value)} aria-describedby={rowErrors?.value ? valueHint : undefined}
               onChange={event => update(row.id, { value: event.currentTarget.value })}/>
@@ -100,6 +101,15 @@ function ChartDataTable({ draft, issues, readOnly, update, move, remove }: DataT
   </div>;
 }
 
+/** Ce que la personne a écrit : les intitulés et les lignes changés. */
+function writtenData(chart: ChartDraft, saved: BoardChart | null) {
+  const base = saved && draftFrom(saved);
+  const before = new Map(base?.rows.map(row => [row.id, row]));
+  return [...([chart.title, chart.series, chart.unit].filter((text, index) => text !== [base?.title, base?.series, base?.unit][index])),
+    ...chart.rows.filter(row => before.get(row.id)?.label !== row.label || before.get(row.id)?.value !== row.value).map(row => [row.label, row.value].filter(Boolean).join(' ; '))]
+    .filter(text => text.trim()).join('\n');
+}
+
 export default function BoardChartEditor({ text, readOnly, canReplicateContent = true, save, close, renderPreview }: Props) {
   const committed = useMemo(() => {
     const value = decodeBoardChart(text);
@@ -108,10 +118,13 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
   const [draft, setDraft] = useState<{ chart: ChartDraft; base: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState('');
-  const display = readOnly ? committed : draft?.chart ?? committed;
+  // Verrouillé ou passé en lecture pendant la frappe : le brouillon reste sous les yeux de son auteur.
+  const display = draft?.chart ?? committed;
   const prepared = useMemo(() => display ? prepareChart(display) : null, [display]);
   const encoded = prepared?.encoded ?? null;
   const stale = !readOnly && !!draft && draft.base !== text && encoded !== text;
+  const unsaved = draft !== null && encoded !== text;
+  const writing = useUnsavedWriting(useMemo(() => unsaved && draft ? writtenData(draft.chart, decodeBoardChart(draft.base)) : '', [draft, unsaved]));
   const form = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLTextAreaElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
@@ -168,14 +181,17 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
     if (readOnly || pending || stale || !draft || encoded === null || encoded === text) return;
     setFailure('');
     setPending(true);
+    writing.done();
     if (!save(encoded, draft.base, {
       accept: () => { if (mounted.current) close(); },
       reject: message => {
+        writing.again();
         if (!mounted.current) return;
         setPending(false);
         setFailure(message ?? t('Le graphique n’a pas pu être enregistré.'));
       },
     })) {
+      writing.again();
       setPending(false);
       setFailure(t('Attendez la synchronisation du tableau, puis réessayez.'));
     }
@@ -220,6 +236,7 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
       {display.rows.length === 0 && <p className="chart-editor-hint">{t('Aucune ligne de données.')}</p>}
       {!readOnly && display.rows.length >= boardChartLimits.rows && <p className="chart-editor-hint">{t('Le graphique contient le maximum de {count} lignes.', { count: boardChartLimits.rows })}</p>}
     </fieldset>
+    {readOnly && unsaved && <p className="chart-editor-conflict" role="status">{t('Ce graphique ne peut plus être modifié pour le moment. Vos données sont encore ici, sans être enregistrées.')}</p>}
     {stale && !pending && <div className="chart-editor-conflict" role="status">
       <p>{t('Le graphique a changé sur le tableau. Vos données sont encore dans l’éditeur.')}</p>
       <div className="chart-conflict-actions">

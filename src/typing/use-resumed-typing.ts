@@ -52,7 +52,7 @@ export function useResumedTyping({ keeper, ready, ...board }: {
         if (isPrivate()) return give('private');
         if (kept.cell || !last) return give('closed');
         if ((object.text ?? '') !== kept.base) return give('changed');
-        const opened = placement.current?.resumeText(kept.objectId, kept.text);
+        const opened = placement.current?.resumeText(kept.objectId, kept.text, kept);
         if (opened) {
           // La saisie rouverte est aussitôt gardée de nouveau : l’ancienne s’efface après, jamais si le champ n’a pas pu s’ouvrir.
           keeper.replaces(forget);

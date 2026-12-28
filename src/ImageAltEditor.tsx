@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useLayoutEffect, useState, type FormEvent } from 'react';
 import { t } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 type Mode = 'unset' | 'description' | 'decorative';
 type Draft = { before: string | null; mode: Mode; text: string };
@@ -27,6 +28,13 @@ export default function ImageAltEditor({ value, canEdit, save }: {
   const normalized = current.text.normalize('NFC');
   const valid = current.mode !== 'description' || (normalized.length <= limit && !invisible.test(normalized) && !forbidden.test(normalized));
   const next = current.mode === 'description' ? normalized : current.mode === 'decorative' ? '' : null;
+  const writing = useUnsavedWriting(draft && current.mode === 'description' && next !== value ? current.text : '');
+  // Verrouillé ou passé en lecture : la description commencée revient à son auteur.
+  useLayoutEffect(() => {
+    if (canEdit || !draft || pending) return;
+    writing.giveBack();
+    setDraft(null);
+  }, [canEdit, draft, pending, writing]);
   const stale = draft !== null && draft.before !== value && !pending;
 
   function change(fields: Partial<Pick<Draft, 'mode' | 'text'>>) {
@@ -39,6 +47,7 @@ export default function ImageAltEditor({ value, canEdit, save }: {
     if (!canEdit || !draft || pending || stale || !valid || next === value) return;
     setFeedback(null);
     setPending(true);
+    writing.done();
     const queued = save(next, draft.before, {
       accept: () => {
         setDraft(null);
@@ -46,11 +55,13 @@ export default function ImageAltEditor({ value, canEdit, save }: {
         setFeedback({ message: t('Texte alternatif enregistré.'), failed: false });
       },
       reject: message => {
+        writing.again();
         setPending(false);
         setFeedback({ message: message || t('Le texte alternatif n’a pas pu être enregistré.'), failed: true });
       },
     });
     if (!queued) {
+      writing.again();
       setPending(false);
       setFeedback({ message: t('La modification n’a pas pu être envoyée. Réessayez lorsque le tableau est disponible.'), failed: true });
     }

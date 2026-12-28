@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { EllipsisVertical, LayoutTemplate, PencilLine, Star, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import BoardContextMenu from '../BoardContextMenu';
@@ -33,6 +34,7 @@ function Drawing({ accountId, template }: { accountId: string; template: BoardTe
 }
 
 function EditTemplate({ accountId, template, saved, close }: { accountId: string; template: BoardTemplate; saved: (template?: BoardTemplate) => void; close: () => void }) {
+  const writing = useUnsavedWriting('');
   const field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,19 +44,23 @@ function EditTemplate({ accountId, template, saved, close }: { accountId: string
     if (busy || !details.name) return;
     setBusy(true);
     setError('');
-    try { saved(await updateTemplate(accountId, template.id, details, new AbortController().signal)); }
+    try {
+      const next = await updateTemplate(accountId, template.id, details, new AbortController().signal);
+      writing.done();
+      saved(next);
+    }
     catch (failure) {
       if (isGone(failure)) { saved(); return; }
       setError(templateMessage(failure));
       setBusy(false);
     }
   }
-  return <Dialog title={t('Modifier le modèle')} initialFocus={field} dismissible={!busy} onClose={close}>
-    <form className="stack-form" onSubmit={save}>
-      <TemplateFields field={field} values={template}/>
+  return <Dialog writing={writing} title={t('Modifier le modèle')} initialFocus={field} dismissible={!busy} onClose={close}>
+    <form className="stack-form" onInput={writing.watch} onSubmit={save}>
+      <TemplateFields field={field} values={template} busy={busy}/>
       <p className="field-hint">{t('Le contenu du modèle ne change pas. Pour le renouveler, publiez de nouveau le tableau.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
         <button className="button button-primary" disabled={busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>
     </form>
   </Dialog>;

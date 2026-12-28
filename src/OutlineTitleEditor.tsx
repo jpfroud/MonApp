@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { OutlineInstructionTarget } from './OutlineInstruction';
 import { t } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 export type OutlineTitleProof = { title: string | null; titleVersion: string | null; outlineVersion: string };
 export type OutlineTitleAccess = {
@@ -19,6 +20,8 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const editor = useRef<HTMLInputElement>(null);
+  // Le plan peut se fermer sans son auteur, en tournant l’appareil par exemple.
+  const writing = useUnsavedWriting(draft === seed ? '' : draft);
   const pending = useRef<AbortController>(null);
   useLayoutEffect(() => {
     editor.current?.focus();
@@ -43,7 +46,8 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
 
   function save(text: string | null, restoreFocus = true) {
     void act(async signal => {
-      await access.save(target, proof, text, signal);
+      writing.done();
+      try { await access.save(target, proof, text, signal); } catch (failure) { writing.again(); throw failure; }
       if (!signal.aborted) onSaved(text, restoreFocus);
     });
   }
@@ -71,7 +75,7 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
     if (changed && !error) save(value, false);
     else if (!changed) onClose(false);
   }} onKeyDown={event => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); writing.done(); onClose(); }
   }}>
     <input ref={editor} aria-label={t('Titre de l’étape')} value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
       onChange={event => setDraft(event.currentTarget.value)}/>

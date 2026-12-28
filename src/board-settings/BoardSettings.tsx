@@ -8,7 +8,7 @@ import type { BoardMenuAction, BoardMenuGroup } from '../board-shell/BoardMenu';
 import { canvasAroundContent, objectsOutsideCanvas } from '../canvas-bounds';
 import { playTimerSound, timerSounds, type TimerSound } from '../facilitation/timer-sound';
 import type { BoardObject } from '../model';
-import { Dialog } from '../ui';
+import { Dialog, DiscardQuestion } from '../ui';
 import './board-settings.css';
 import { locale, plural, t } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
@@ -45,6 +45,8 @@ export default function BoardSettings({ general, groups, section, showSection, r
   const [error, setError] = useState('');
   const [moreColors, setMoreColors] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  /** Commande qui fermerait la fenêtre avec des réglages pas encore enregistrés. */
+  const [leaving, setLeaving] = useState<() => void>();
   const editable = Boolean(name || background || bounds || sound || shared);
   const sections = [...(editable ? [generalSection] : []), ...groups.map(({ label }) => label)];
   const shown = sections.includes(section) ? section : sections[0];
@@ -114,11 +116,12 @@ export default function BoardSettings({ general, groups, section, showSection, r
   </label>;
   const command = ({ label, checked, opensDialog, danger, disabled, title, run }: BoardMenuAction) => <button key={label} type="button" disabled={disabled} title={title}
     aria-haspopup={opensDialog ? 'dialog' : undefined} aria-pressed={checked} className={danger ? 'is-danger' : undefined} onClick={() => {
-      if (checked === undefined) close();
-      run();
+      if (checked !== undefined) run();
+      else if (changes.length) setLeaving(() => run);
+      else { close(); run(); }
     }}><span>{label}</span>{checked === undefined ? <i className="board-settings__go" aria-hidden="true"/> : <i className="board-settings__switch" aria-hidden="true"/>}</button>;
 
-  return <Dialog title={t('Réglages du tableau')} icon="settings" wide guarded={changes.length > 0} restoreFocus={restoreFocus} onClose={() => close()}>
+  return <Dialog title={t('Réglages du tableau')} icon="settings" wide unsaved={changes.length > 0} restoreFocus={restoreFocus} onClose={() => close()}>
     <div className="board-settings">
       <nav aria-label={t('Rubriques des réglages')}>{sections.map(label => <button key={label} type="button" aria-current={label === shown ? 'page' : undefined}
         onClick={() => { showSection(label); panel.current?.scrollTo({ top: 0 }); }}>{label}</button>)}</nav>
@@ -160,5 +163,6 @@ export default function BoardSettings({ general, groups, section, showSection, r
       {!group && <div className="board-settings__footer">{error && <p className="form-error" role="alert">{error}</p>}
         <button type="submit" form="board-settings-form" className="button button-primary" disabled={!ready || busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>}
     </div>
+    {leaving && <DiscardQuestion keep={() => setLeaving(undefined)} discard={() => { close(); leaving(); }}/>}
   </Dialog>;
 }

@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LibraryBig } from 'lucide-react';
 import { Dialog } from '../ui';
@@ -54,6 +55,8 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, contents
   const [sent, setSent] = useState<{ contents: string; covered: boolean }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [typed, setTyped] = useState('');
+  const writing = useUnsavedWriting(typed, { brief: true });
   useEffect(() => {
     const controller = lifetime.current = new AbortController();
     return () => controller.abort();
@@ -82,7 +85,9 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, contents
         throw failure;
       });
       if (name !== content.name) item = await renameLibraryItem(accountId, content.id, name, signal);
-      if (!signal.aborted) saved(item);
+      if (signal.aborted) return;
+      writing.done();
+      saved(item);
     } catch (failure) {
       if (signal.aborted) return;
       setError(libraryMessage(failure));
@@ -99,10 +104,10 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, contents
   }
 
   // Un clic à côté, pendant l’envoi, jetterait le contenu sans que la personne l’ait voulu.
-  return <Dialog title={t('Ajouter à la bibliothèque')} initialFocus={field} onClose={cancel} guarded={busy}>
+  return <Dialog writing={writing} title={t('Ajouter à la bibliothèque')} initialFocus={field} onClose={cancel} guarded={busy}>
     <form className="stack-form" onSubmit={save}>
       <Preview key={(sent ?? { contents }).contents} capture={capture}/>
-      <label>{t('Nom du contenu')}<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder={t('Fiche persona')}
+      <label>{t('Nom du contenu')}<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} onChange={event => setTyped(event.currentTarget.value)} placeholder={t('Fiche persona')}
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
       <p className="field-hint">{t('Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes, réactions et personnes chargées d’une carte n’en font pas partie.')}</p>
       <p className="field-hint">{t('{objects} objets et {megabytes} Mo au plus par contenu, 100 contenus et 100 Mo en tout.', { objects: librarySceneLimits.objects, megabytes: librarySceneLimits.bytes / 1024 / 1024 })}</p>
