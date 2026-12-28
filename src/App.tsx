@@ -322,7 +322,7 @@ import InviteDialog from './admin/InviteDialog';
 import ApplicationSidebar from './application/ApplicationSidebar';
 import { applicationSections, useApplicationRole, type ApplicationSection } from './application/application-place';
 import BoardTile from './home/BoardTile';
-import { clearBoardPreviews } from './home/board-previews';
+import { clearBoardPreviews, forgetBoardPreview } from './home/board-previews';
 import { clearContentLibrary, libraryMessage, readLibraryScene, type LibraryItem } from './content-library/library-data';
 import LibraryPanel from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName, type LibraryScene } from './content-library/library-scene';
@@ -2667,7 +2667,7 @@ type ConnectorStepAttempt = {
   accept: (receipt: ConnectorStepReceipt, propertyFocusFrom: Element | null) => void;
   conflict?: (message: string) => void;
 };
-type LayerStepCommand = { guard: LayerStepGuard; draftScope: string; pair: [number, number] };
+type LayerStepCommand = { guard: LayerStepGuard; draftScope: string; pair: [number, number]; last?: string };
 
 interface HistoryEntry {
   /** Repères des grilles au moment du geste, quand il touche un objet posé sous leurs post-it. */
@@ -8541,6 +8541,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'presentation-outline-covers-changed':
             if (!Array.isArray(data.covers)) return;
             setOutlineCovers(data.covers);
+            forgetBoardPreview(board.id);
             // Une étape masquée revient avec l’objet que l’on rétablit.
             if ((data.covers as OutlineCover[]).some(step => !state.objects.has(step.id))) setOutlineRefresh(value => value + 1);
             return;
@@ -10045,7 +10046,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     propertyFocusFrom?: Element | null, animate = true) => {
     const object = getProjectedObject(sync, id);
     if (!object) return false;
-    let bounds = { x: object.x, y: object.y, w: object.w, h: object.h };
+    // Un objet tourné se cadre comme on le voit.
+    let bounds = rotatedShapeBounds(object);
     if (isConnectionLine(object)) {
       const linked = connectionLanePair(object)
         ? new Map(projectObjects(sync).map(item => [item.id, item])) : new Map<string, BoardObject>();
@@ -13120,7 +13122,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const order = undo ? sync.historyOrder : ++sync.historyOrder;
     const direction = undo ? (guard.direction === 1 ? -1 : 1) : guard.direction;
     enqueueOperations(entry[action].map(body => replayOperation(body, members)), false, {
-      layerStep: { ...command, guard: { ...guard, direction, observedRevision: sync.revision } },
+      layerStep: { ...command, guard: { ...guard, direction, ...(undo && command.last && { neighborId: command.last }), observedRevision: sync.revision } },
       accept: () => {
         retire();
         if (undo) {
@@ -17477,7 +17479,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   const mindMapBranchId = isMindMapNode(selected) ? selected.id : undefined;
-  const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId) : 0, [objects, mindMapBranchId]);
+  const mindMapBranchSize = useMemo(() => mindMapBranchId ? mindMapDescendantCount(objects, mindMapBranchId, coveredSteps.hidden) : 0, [coveredSteps.hidden, objects, mindMapBranchId]);
   const mindMapBranchCollapsed = mindMapBranchId !== undefined && collapsedMindMapBranches.has(mindMapBranchId);
   function toggleMindMapBranch(id: string) {
     if (sync.terminal || !isMindMapNode(getProjectedObject(sync, id))) return;
@@ -17498,8 +17500,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     enqueueSeparately(moveMindMapNodes(moves));
   }, () => selectionRule());
   const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
-  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch,
-    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, linkedCopyIds, mindMapWritable, objects]);
+  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch, covered: coveredSteps.hidden,
+    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, coveredSteps.hidden, linkedCopyIds, mindMapWritable, objects]);
   const mindMapFold = mindMapBranchId && mindMapBranchSize > 0 && !presenting && contentReady
     && !accessLost && !loggingOut && !renewingSession
     ? <button type="button" className="button button-secondary" aria-expanded={!mindMapBranchCollapsed}
@@ -17950,6 +17952,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineObjects = useMemo(() => !searchedScene || !reachableScene ? [] : isSearching(activeSearch)
     ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
     [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
+  const foundText = useCallback((text: string) => searchedText.pattern ? searchedText.pattern.test(text) : foldSearch(text).includes(searchedText.folded), [searchedText]);
   const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
     [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
   function changeBoardSearch(patch: Partial<BoardSearch>) {
@@ -17968,10 +17971,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setOutlinePage(Math.floor(results.findIndex(object => object.id === id) / outlinePageSize) + 1);
     }
   }
+  // Le résultat montré vient d’être supprimé : le parcours reprend à sa place, et non au premier.
+  const leftResult = useRef<{ id: string; index: number }>(undefined);
+  useLayoutEffect(() => {
+    if (outlineResultIndex >= 0) leftResult.current = { id: outlineObjects[outlineResultIndex].id, index: outlineResultIndex };
+    else if (!activeOutlineResults || selectedIds.length) leftResult.current = undefined;
+  });
   function stepOutlineResult(step: -1 | 1) {
     const total = outlineObjects.length;
     if (!activeOutlineResults || !total) return;
-    const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
+    const left = outlineResultIndex < 0 && leftResult.current && !getProjectedObject(sync, leftResult.current.id) ? leftResult.current.index : undefined;
+    const index = left !== undefined ? (step === 1 ? left : left - 1 + total) % total
+      : outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
     showOutlineResult(outlineObjects[index].id);
   }
   function enterOutlineResult(step: -1 | 1) {
@@ -18989,11 +19000,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const observedLayerSteps = useCallback((source: BoardObject) => layerSteps(objects, source, revision,
     object => mindMapView.hidden.has(object.id) || linkedCopyIds.has(object.id)), [objects, revision, mindMapView.hidden, linkedCopyIds]);
   const steps = useMemo(() => layerStepEnabled && selected ? observedLayerSteps(selected) : {}, [layerStepEnabled, observedLayerSteps, selected]);
-  function executeLayerStep({ guard, changes }: LayerStep) {
+  function executeLayerStep({ guard, changes, last }: LayerStep) {
     if (!layerStepAllowed || !sync.draftScope || selected?.id !== guard.objectId || sync.pending.size) return false;
     const pair = [guard.objectId, guard.neighborId].map(id => sync.objects.get(id)?.layer ?? 0);
     if (!enqueueOperations(changes.map(change => newOperation({ kind: 'update', ...change })), true, {
-      layerStep: { guard, draftScope: sync.draftScope, pair: [pair[0], pair[1]] },
+      layerStep: { guard, draftScope: sync.draftScope, pair: [pair[0], pair[1]], ...(last && { last }) },
     })) return false;
     const held = heldFrameOrder(projectObjects(sync), new Set([guard.objectId]), guard.direction, guard.neighborId);
     if (held) setNotice(held);
@@ -23405,7 +23416,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <ObjectRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
-               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
+               found={isSearching(activeSearch) && activeSearch.text.trim() ? foundText : undefined} editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
         {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} paused={editingPauses} updateText={updateObjectText} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}

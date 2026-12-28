@@ -85,3 +85,23 @@ test('equal ranks never force rewriting protected neighbors or going past the ba
   assert.equal(layerSteps(large, large[200], 1).forward, undefined);
   assert.equal(layerSteps(large, large[199], 1).forward.changes.length, 200);
 });
+
+test('a neighbor held by a group or a mind map is crossed as one block, without changing its rank', () => {
+  const held = { 1: { groupId: 'group' }, 2: { groupId: 'group' }, 3: { mindMapParentId: 'root' } };
+  for (const ranks of [[0, 0, 0, 0, 0], [0, 1, 2, 3, 4], [0, 1, 1, 2, 2]]) {
+    const board = Array.from('ABCDE', (id, i) => object(id, ranks[i], held[i]));
+    const { forward } = layerSteps(board, board[0], 1);
+    assert.equal(forward.last, 'D');
+    assert.deepEqual(order(board, forward.changes), [...'BCDAE']);
+    assert.ok(forward.changes.every(({ objectId }) => !'BCD'.includes(objectId)));
+    const batch = ({ guard, changes }) => ({ guard, operations: changes });
+    const kept = id => 'BCD'.includes(id);
+    const rows = () => board.map(({ id, layer }) => ({ id, layer }));
+    checkLayerStepOrder(rows(), batch(forward), kept);
+    assert.throws(() => checkLayerStepOrder(rows(), batch(forward)), { code: 'layer_step_changed' }, 'le serveur sait seul ce qu’un groupe tient');
+    const after = board.map(item => ({ ...item, layer: forward.changes.find(({ objectId }) => objectId === item.id)?.patch.layer ?? item.layer }));
+    const { backward } = layerSteps(after, after[0], 2);
+    assert.equal(backward.guard.neighborId, 'D');
+    assert.deepEqual(order(after, backward.changes), [...'ABCDE']);
+  }
+});

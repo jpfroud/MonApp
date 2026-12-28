@@ -1,6 +1,8 @@
 import { atomicUpdateOperations, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 export const layerStepBatchType = 'op-batch-layer-step';
+/** Voisins passés d’un bloc, au plus : la même borne que la page. */
+const layerStepLimit = 200;
 export const layerStepChanged = () => new RequestError(409, 'layer_step_changed',
   'Le tableau a changé. Vérifiez l’ordre des objets avant de réessayer.');
 
@@ -23,18 +25,23 @@ export function layerStepBatchInput(input) {
 }
 
 // Snapshot order breaks ties exactly as on the canvas. Never trust a client's proposed relabeling.
-export function checkLayerStepOrder(rows, { operations, guard }) {
+export function checkLayerStepOrder(rows, { operations, guard }, held = () => false) {
   const { objectId, neighborId, direction } = guard;
   const ranks = new Map(operations.map(operation => [operation.objectId, operation.patch.layer]));
   const before = [...rows].sort((a, b) => a.layer - b.layer);
   const index = before.findIndex(object => object.id === objectId);
   const neighbor = index + direction;
   if (index < 0 || before[neighbor]?.id !== neighborId) throw layerStepChanged();
-  const affected = new Set([objectId, neighborId, ...ranks.keys()]);
+  // Des voisins tenus par un groupe ou une carte mentale se passent d’un bloc.
+  let last = neighbor;
+  if (held(neighborId)) while (Math.abs(last - index) < layerStepLimit && before[last + direction] && held(before[last + direction].id)) last += direction;
+  const crossed = before.slice(Math.min(neighbor, last), Math.max(neighbor, last) + 1);
+  if (last !== neighbor && crossed.some(object => ranks.has(object.id))) throw layerStepChanged();
+  const affected = new Set([objectId, ...crossed.map(object => object.id), ...ranks.keys()]);
   const start = before.findIndex(object => affected.has(object.id));
   if (start + affected.size > before.length || before.slice(start, start + affected.size)
     .some(object => !affected.has(object.id) || ranks.get(object.id) === object.layer)) throw layerStepChanged();
-  [before[index], before[neighbor]] = [before[neighbor], before[index]];
+  before.splice(last, 0, before.splice(index, 1)[0]);
   const rank = object => ranks.get(object.id) ?? object.layer;
   const after = rows.sort((a, b) => rank(a) - rank(b));
   if (after.some((object, i) => object !== before[i])) throw layerStepChanged();

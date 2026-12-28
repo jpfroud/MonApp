@@ -515,12 +515,12 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
       heads.push(...tipped.bars);
     }
   }
-  // The convex hull of a cubic also bounds the drawn stroke.
   const margin = strokeWidth / 2;
-  let left = Math.min(...path.points.map(point => point.x));
-  let right = Math.max(...path.points.map(point => point.x));
-  let top = Math.min(...path.points.map(point => point.y));
-  let bottom = Math.max(...path.points.map(point => point.y));
+  const extent = path.kind === 'curve' ? cubicExtent(path.points) : path.points;
+  let left = Math.min(...extent.map(point => point.x));
+  let right = Math.max(...extent.map(point => point.x));
+  let top = Math.min(...extent.map(point => point.y));
+  let bottom = Math.max(...extent.map(point => point.y));
   for (const head of [...heads, ...tips.map(tip => tip.points)]) {
     for (const point of head) {
       left = Math.min(left, point.x);
@@ -664,6 +664,18 @@ export function layoutConnectionLabel(area: LabelArea, measure: (text: string) =
   const h = size * (1.5 + (lines.length - 1) * labelLeading);
   const rows = lines.map((text, index) => ({ text, y: area.center.y + (index - (lines.length - 1) / 2) * size * labelLeading }));
   return { ...area, x: area.center.x - w / 2, y: area.center.y - h / 2, w, h, size, padding, text: lines.join(' '), rows };
+}
+
+/** Bouts d’une courbe et points où elle change de sens : le cadre suit le trait, pas les points qui le tirent. */
+function cubicExtent(points: Extract<ConnectionPath, { kind: 'curve' }>['points']): Point[] {
+  const turns = (['x', 'y'] as const).flatMap(axis => {
+    const [p0, p1, p2, p3] = points.map(point => point[axis]);
+    const [a, b, c] = [p3 - 3 * p2 + 3 * p1 - p0, 2 * (p2 - 2 * p1 + p0), p1 - p0];
+    if (Math.abs(a) < 1e-9) return Math.abs(b) < 1e-9 ? [] : [-c / b];
+    const root = Math.sqrt(b * b - 4 * a * c);
+    return [(-b + root) / (2 * a), (-b - root) / (2 * a)];
+  });
+  return [points[0], points[3], ...turns.filter(at => at > 0 && at < 1).map(at => cubicPoint(points, at))];
 }
 
 export function connectionVisualBounds(object: BoardObject, { start, end, bounds, loopRight, labelCenter }: ConnectionGeometry, zoom = 1): Box {

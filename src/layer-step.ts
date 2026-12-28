@@ -5,7 +5,8 @@ export type LayerStepGuard = {
   observedRevision: number; originRevision: number;
 };
 type Rank = { objectId: string; patch: { layer: number } };
-export type LayerStep = { guard: LayerStepGuard; changes: Rank[] };
+/** `last` : dernier voisin passé avec le premier, d’où repart l’annulation. */
+export type LayerStep = { guard: LayerStepGuard; changes: Rank[]; last?: string };
 
 const limit = 1e8;
 const batchLimit = 200;
@@ -15,17 +16,17 @@ function independent(object: BoardObject) {
 }
 
 // Work in the direction of the move. Stable sorting makes creation order the tie breaker.
-function cross(ordered: BoardObject[], index: number, direction: 1 | -1, creation: Map<string, number>,
+function cross(ordered: BoardObject[], index: number, run: number, direction: 1 | -1, creation: Map<string, number>,
   editable: (object: BoardObject) => boolean): Rank[] | undefined {
   const moving = ordered[index];
-  const crossed = ordered[index + direction];
+  const crossed = ordered[index + direction * run];
   const rank = (object: BoardObject) => direction * (object.layer ?? 0);
   const precedes = (a: BoardObject, b: BoardObject) => direction * (creation.get(a.id)! - creation.get(b.id)!) < 0;
   const lower = rank(crossed);
   if (!editable(moving)) return;
   const block = [moving];
   for (let size = 1; size <= batchLimit; size++) {
-    const next = ordered[index + direction * (size + 1)];
+    const next = ordered[index + direction * (size + run)];
     const upper = next ? rank(next) : Math.min(limit, lower + size + 1);
     if (size === 1 || upper > lower) {
       // Prefer a gap. Adjacent floating-point ranks may only admit ties at the endpoints.
@@ -64,10 +65,17 @@ export function layerSteps(objects: readonly BoardObject[], target: BoardObject,
   if (index < 0) return {};
   function plan(direction: 1 | -1): LayerStep | undefined {
     const neighbor = ordered[index + direction];
-    if (!neighbor || !independent(neighbor) || excluded(neighbor)) return;
-    let changes = cross(ordered, index, direction, creation, editable);
-    if (changes?.length !== 1) {
-      const opposite = cross(ordered, index + direction, direction === 1 ? -1 : 1, creation, editable);
+    if (!neighbor || neighbor.opacity === 0 || excluded(neighbor)) return;
+    // Des voisins pris dans un groupe ou une carte mentale se passent d’un bloc, sans changer de rang : `checkLayerStepOrder` fait de même.
+    let run = 1;
+    if (!independent(neighbor)) while (run < batchLimit) {
+      const next = ordered[index + direction * (run + 1)];
+      if (!next || independent(next) || next.opacity === 0 || excluded(next)) break;
+      run++;
+    }
+    let changes = cross(ordered, index, run, direction, creation, editable);
+    if (changes?.length !== 1 && run === 1) {
+      const opposite = cross(ordered, index + direction, 1, direction === 1 ? -1 : 1, creation, editable);
       if (opposite && (!changes || opposite.length < changes.length)) changes = opposite;
     }
     // At opposite numeric limits there may only be space inside the pair itself.
@@ -83,7 +91,7 @@ export function layerSteps(objects: readonly BoardObject[], target: BoardObject,
     }
     if (!changes) return;
     return { guard: { objectId: target.id, neighborId: neighbor.id, direction,
-      observedRevision: revision, originRevision: revision }, changes };
+      observedRevision: revision, originRevision: revision }, changes, ...(run > 1 && { last: ordered[index + direction * run].id }) };
   }
   return { forward: plan(1), backward: plan(-1) };
 }
