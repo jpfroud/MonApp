@@ -175,7 +175,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, copyBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -440,10 +440,13 @@ export function createVersions(db, {
         return result;
       });
     },
-    restore(boardId, userId, versionId, name, principal) {
-      return transaction(() => {
+    restore(boardId, userId, versionId, name, principal, parts) {
+      const authorized = () => {
         const source = requireBoard(boardId, userId, isOwner, principal);
-        const version = versionForBoard(boardId, versionId);
+        return { source, version: versionForBoard(boardId, versionId) };
+      };
+      return createFilledBoard({ check() { authorized(); }, content() {
+        const { source, version } = authorized();
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
         const payloads = objects.map(object => JSON.stringify(object));
@@ -451,11 +454,13 @@ export function createVersions(db, {
         const columnLayouts = tableFields && new Map(tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = new Map(versionRichText(boardId, version, objects).map(({ objectId, format }) => [objectId, format]));
         const richCellFormats = new Map(versionTableTextFormats(version, objects, tableFields).map(({ objectId, format }) => [objectId, format]));
-        const board = copyBoard(userId, copyName, payloads, {
+        return [userId, copyName, payloads, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId),
-        });
+        }];
+      }, after(board) {
+        const { source, version } = authorized();
         if (version.kind === 'automatic') {
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
         } else {
@@ -464,7 +469,7 @@ export function createVersions(db, {
         }
         requireOrganizationSso(source.organization_id, userId, principal);
         return board;
-      });
+      } }, parts);
     },
     nextAutomatic(time) { return nextJob.get(time, time)?.board_id; },
     deferAutomatic(boardId, time) { deferJob.run(time, boardId); },

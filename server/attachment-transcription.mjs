@@ -12,6 +12,8 @@ const bytesPerSecond = sampleRate * 2;
 const minPcmBytes = bytesPerSecond / 50;
 const maxPcmBytes = bytesPerSecond * audioLimitMs / 1000;
 const jobMs = 100_000;
+/** Comptes qui attendent leur tour, une vidéo chacun. */
+const mostWaiting = 4;
 const maxEngineJson = 1024 * 1024;
 const maxCueChars = 50_000;
 const formats = new Map([['video/mp4', 'mov'], ['video/webm', 'matroska']]);
@@ -122,15 +124,41 @@ function run(command, args, { cwd, signal, maxOutput, onFailure }) {
 export function createTranscriber(config) {
   const tempRoot = config ? realpathSync(tmpdir()) : undefined;
   let active;
+  const line = []; // Comptes qui attendent, dans l’ordre d’arrivée.
 
-  async function transcribe(readBytes, mediaType, clientSignal, checkAccess) {
+  /** Un compte a une vidéo à la fois ; la suivante passe derrière celles des autres. */
+  function turn(account, signal) {
+    if (!active) return undefined;
+    if (!account || active.account === account || line.length >= mostWaiting || line.some(waiting => waiting.account === account)) throw busy();
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const waiting = { account, go: resolve, leave };
+    function leave(error) {
+      const rank = line.indexOf(waiting);
+      if (rank >= 0) line.splice(rank, 1);
+      reject(error);
+    }
+    const gone = () => leave(signal.reason);
+    const timer = setTimeout(() => leave(busy()), jobMs).unref();
+    signal.addEventListener('abort', gone, { once: true });
+    line.push(waiting);
+    return promise.finally(() => { clearTimeout(timer); signal.removeEventListener('abort', gone); });
+  }
+  /** La place passe directement au suivant : personne ne se glisse entre les deux. */
+  function release() {
+    active = undefined;
+    const next = line.shift();
+    if (next) { active = { account: next.account }; next.go(); }
+  }
+
+
+  async function transcribe(readBytes, mediaType, clientSignal, checkAccess, account) {
     if (!config) throw processingFailure();
     clientSignal.throwIfAborted();
     const format = formats.get(mediaType);
     if (!format) throw new RequestError(415, 'transcription_media_type', 'Choisissez une vidéo WebM ou MP4.');
-    if (active) throw busy();
+    await turn(account, clientSignal);
     const controller = new AbortController();
-    active = controller;
+    active = { account, abort: error => controller.abort(error) };
     const timer = setTimeout(() => controller.abort(timedOut()), jobMs).unref();
     const signal = AbortSignal.any([clientSignal, controller.signal]);
     let folder;
@@ -163,9 +191,12 @@ export function createTranscriber(config) {
       clearTimeout(timer);
       try {
         if (folder && inside(tempRoot, folder)) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-      } finally { active = undefined; }
+      } finally { release(); }
     }
   }
 
-  return { enabled: Boolean(config), transcribe, stop: () => active?.abort(processingFailure()) };
+  return { enabled: Boolean(config), transcribe, stop() {
+    for (const { leave } of [...line]) leave(processingFailure());
+    active?.abort?.(processingFailure());
+  } };
 }

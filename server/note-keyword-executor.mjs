@@ -1,10 +1,13 @@
 import { Worker } from 'node:worker_threads';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
+import { asker } from './asker.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { pageLanguage } from './board-words.mjs';
 import { heard, phrase } from './phrase.mjs';
 
-const maximumWaiting = 2;
+/** Analyses qui attendent, un compte n’en ayant qu’une : assez de places pour que plusieurs comptes attendent chacun leur tour. */
+const maximumWaiting = 8;
+const maximumUnnamed = 2;
 const deadlineMs = 5_000;
 const unavailable = () => new RequestError(503, 'note_keyword_cluster_unavailable', 'L’analyse par mots-clés est momentanément indisponible. Réessayez.');
 const busy = () => new RequestError(503, 'note_keyword_cluster_busy', 'Des analyses par mots-clés sont déjà en cours. Réessayez dans un instant.');
@@ -41,6 +44,7 @@ function validPlan(plan, noteCount) {
 
 export function createNoteKeywordExecutor() {
   const queue = [];
+  const accounts = new Set();
   let current;
   let closing;
   let closed = false;
@@ -48,6 +52,7 @@ export function createNoteKeywordExecutor() {
 
   function settle(job, error, result) {
     clearTimeout(job.timer);
+    accounts.delete(job.account);
     job.signal?.removeEventListener('abort', job.abort);
     if (error) job.reject(error);
     else job.resolve(result);
@@ -141,21 +146,22 @@ export function createNoteKeywordExecutor() {
     current?.worker.unref();
   }
 
-  function checkCapacity() {
+  function checkCapacity(account = asker()?.userId) {
     if (closed) throw unavailable();
-    if (queue.length >= maximumWaiting) throw busy();
+    if (accounts.has(account) || queue.length >= (account ? maximumWaiting : maximumUnnamed)) throw busy();
   }
 
   return {
-    checkCapacity,
-    async plan(notes, options, { signal, beforeDispatch } = {}) {
+    checkCapacity: () => checkCapacity(),
+    async plan(notes, options, { signal, beforeDispatch, account = asker()?.userId } = {}) {
       if (signal?.aborted) throw abortReason(signal);
-      checkCapacity();
+      checkCapacity(account);
       const deadline = performance.now() + deadlineMs;
       const requestId = identifier(requireRecord(options).requestId);
       const selected = projectNotes(notes);
       return new Promise((resolve, reject) => {
-        const job = { id: ++nextId, language: pageLanguage(), notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
+        if (account) accounts.add(account);
+        const job = { id: ++nextId, account, language: pageLanguage(), notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
         job.abort = () => cancel(job, abortReason(signal));
         job.timer = setTimeout(() => cancel(job, unavailable()), Math.max(0, Math.ceil(deadline - performance.now()))).unref();
         signal?.addEventListener('abort', job.abort, { once: true });

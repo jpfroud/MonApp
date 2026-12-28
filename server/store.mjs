@@ -761,7 +761,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction(() => installAccountColorPaletteTable(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry) });
     librarySearch.initialize();
-    importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
+    importStaging = createBoardBatchImportStaging(db, { ...batchImportStageOptions, removeIndex: (boardId, ids) => librarySearch.removeObjects(boardId, ids) });
     tableFields = createBoardTableFields(db);
     boardRichText = createBoardRichTextStore(db);
     boardRichCells = createBoardRichTableCells(db);
@@ -3406,9 +3406,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return written;
   }
 
-  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true } = {}) {
+  /** Le contenu vérifié d’un tableau à créer, un objet par rang ; rien n’est écrit. */
+  function boardContent(payloads, { columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGridAreas, textBackgrounds = [], allowMissingBranches = true }) {
     const backgrounds = new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color]));
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
@@ -3416,41 +3415,100 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const grids = importedGridAreas === undefined ? [] : normalizeNativeGridAreas(importedGridAreas, portableObjects);
     const gridObjectIds = new Set(gridAreaIds(grids, portableObjects));
     const objects = grids.length ? attachNativeGridAreas(portableObjects, grids) : portableObjects;
+    if (richCellFormats?.size && objects.filter(({ id }) => richCellFormats.get(id)).length !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
+    return { gridObjectIds, rows: objects.map((object, index) => ({ object, source: sources[index], payload: payloads[index], bytes: payloads[index].length,
+      background: backgrounds.get(object.id), layout: columnLayouts?.get(object.id), cellFormat: richCellFormats?.get(object.id), format: richTextFormats?.get(object.id) })) };
+  }
+
+  /** Les rangs `start` à `end` d’un contenu vérifié, avec leur mise en forme et leur recherche. */
+  function writeBoardContent(boardId, { rows, gridObjectIds }, start, end, attachmentIds) {
+    const searchObjects = [];
+    for (let index = start; index < end; index++) {
+      const { object: source, source: given, payload: written, background, layout, cellFormat, format } = rows[index];
+      const portable = stripCardAssignee(source);
+      const attachmentId = portable.type === 'video' ? attachmentIds?.get(portable.attachmentId) : undefined;
+      const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
+      const generation = index - rows.length;
+      const payload = object === given ? written : JSON.stringify(object);
+      const insert = () => statement.insertObject.run(boardId, object.id, payload, generation);
+      if (gridObjectIds.has(object.id)) gridAreas.withPermits(boardId, [object.id], insert); else insert();
+      writeTableCellSidecars(boardId, object, generation, layout, cellFormat);
+      if (format) {
+        boardRichText.settled(boardId, object, generation, true);
+        boardRichText.write(boardId, object.id, generation, format);
+      }
+      if (background !== undefined) statement.setTextBackground.run(boardId, object.id, generation, 0, background);
+      if (searchableImportedObject(object)) searchObjects.push(object);
+    }
+    if (searchObjects.length) librarySearch.addNewObjects(boardId, searchObjects);
+  }
+
+  function publishPreparedBoard(userId, name, { id, thumbnailColor, ...options }) {
+    const time = now();
+    if (statement.activateStagedBoard.run(name, time, time, id, userId).changes !== 1) throw new Error('Prepared board could not be published');
+    return initializeBoardRows(id, userId, name, options);
+  }
+
+  /**
+   * Un tableau créé déjà rempli. `check()` relit les droits et rend ce qui dispense de créer ; `content()` rend [propriétaire, nom, contenus,
+   * options] ; `after(board)` complète le tableau et rend la réponse. Tout tient dans une transaction, sauf `parts` : le contenu s’enregistre alors
+   * par parts courtes dans un tableau caché, qui paraît d’un coup, droits relus. Entre deux parts, les autres écritures passent.
+   */
+  function createFilledBoard({ check, content, after }, parts) {
+    const whole = () => transaction(() => check() ?? after(boardWithObjects(...content())));
+    if (!parts) return whole();
+    const begun = transaction(() => { const earlier = check(); return earlier ? { earlier } : { given: content() }; }, 'DEFERRED');
+    if (begun.earlier) return begun.earlier;
+    const [userId, name, payloads, options] = begun.given;
+    // Une vidéo attend la copie de son fichier, qui appartient déjà au tableau publié.
+    if (payloads.length <= importedObjectChunkSize && payloads.every(payload => payload.length <= importedObjectChunkBytes) && payloads.reduce((sum, { length }) => sum + length, 0) <= importedObjectChunkBytes
+      || payloads.length > 10_000 || options.copyAttachmentsFrom && payloads.some(payload => JSON.parse(payload).attachmentId)) return whole();
+    const prepared = boardContent(payloads, options);
+    const stageId = randomUUID();
+    const boardId = options.id ?? randomUUID();
+    const { rows } = prepared;
+    transaction(() => {
+      const time = now();
+      statement.insertStagedBoard.run(boardId, userId, time, time, options.thumbnailColor ?? colors[Math.floor(Math.random() * colors.length)]);
+      importStaging.openCreation(stageId, userId, boardId, rows.length);
+    });
+    try {
+      for (let start = 0; start < rows.length;) {
+        const end = importChunkEnd(rows, start);
+        transaction(() => {
+          importStaging.advanceCreation(stageId, start, end);
+          writeBoardContent(boardId, prepared, start, end);
+        });
+        start = end;
+      }
+      return transaction(() => {
+        const earlier = check();
+        if (earlier) { importStaging.retire(stageId); return earlier; }
+        if (!importStaging.finishCreation(stageId)) throw importStagingBusy();
+        return after(boardWithObjects(userId, name, payloads, { ...options, id: boardId, prepared }));
+      });
+    } catch (error) {
+      // Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge.
+      try { transaction(() => importStaging.retire(stageId)); } catch { /* L’échéance suffit. */ }
+      throw error;
+    }
+  }
+
+  /** `prepared` : ce que `boardContent` a rendu, déjà enregistré dans le tableau caché `id`. */
+  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
+    copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
+    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true, prepared } = {}) {
+    const content = prepared ?? boardContent(payloads, { columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGridAreas, textBackgrounds, allowMissingBranches });
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
-    const board = createBoardRows(userId, name, { id, thumbnailColor, placement, details, background,
+    const board = (prepared ? publishPreparedBoard : createBoardRows)(userId, name, { id, thumbnailColor, placement, details, background,
       classificationLabelId: sourceClassification?.labelId, classificationFloorId: sourceClassification?.automatic?.baseLabelId });
     const attachmentIds = new Map();
     if (copyAttachmentsFrom) {
       boardAttachments.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
       attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
     }
-    const searchObjects = [];
-    let restoredCellFormats = 0;
-    for (const [index, source] of objects.entries()) {
-      const portable = stripCardAssignee(source);
-      const attachmentId = portable.type === 'video' ? attachmentIds.get(portable.attachmentId) : undefined;
-      const object = attachmentId ? { ...portable, attachmentId } : detachVideoAttachment(portable);
-      const generation = index - objects.length;
-      const payload = object === sources[index] ? payloads[index] : JSON.stringify(object);
-      if (gridObjectIds.has(object.id)) {
-        gridAreas.withPermits(board.id, [object.id], () => statement.insertObject.run(board.id, object.id, payload, generation));
-      } else {
-        statement.insertObject.run(board.id, object.id, payload, generation);
-      }
-      const cellFormat = richCellFormats?.get(object.id);
-      writeTableCellSidecars(board.id, object, generation, columnLayouts?.get(object.id), cellFormat);
-      const format = richTextFormats?.get(object.id);
-      if (format) {
-        boardRichText.settled(board.id, object, generation, true);
-        boardRichText.write(board.id, object.id, generation, format);
-      }
-      if (backgrounds.has(object.id)) statement.setTextBackground.run(board.id, object.id, generation, 0, backgrounds.get(object.id));
-      if (cellFormat) restoredCellFormats++;
-      if (searchableImportedObject(object)) searchObjects.push(object);
-    }
-    if (richCellFormats && restoredCellFormats !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
-    if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
+    if (!prepared) writeBoardContent(board.id, content, 0, content.rows.length, attachmentIds);
     boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
@@ -3512,8 +3570,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const rows = parsed.map((source, index) => {
       const object = detachVideoAttachment(stripCardAssignee(source));
       const payload = object === source ? encoded[index] : JSON.stringify(object);
-      if (searchableImportedObject(object)) searchObjects.push(object);
-      return { id: object.id, payload, bytes: Buffer.byteLength(payload) };
+      const search = searchableImportedObject(object) ? object : undefined;
+      if (search) searchObjects.push(object);
+      return { id: object.id, payload, bytes: Buffer.byteLength(payload), search };
     });
     return { name, rows, searchObjects };
   }
@@ -3563,6 +3622,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = rows[index];
           statement.insertObject.run(pending.board_id, row.id, row.payload, index - rows.length);
         }
+        const searched = rows.slice(pending.written, end).flatMap(({ search }) => search ?? []);
+        if (searched.length) librarySearch.addNewObjects(pending.board_id, searched);
         importStaging.advance(stageId, pending, end);
         return { progress: { boardId: pending.board_id, written: end, total: pending.object_count } };
       }
@@ -3575,7 +3636,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new Error('Reserved import board could not be activated');
         }
         const board = initializeBoardRows(staged.board_id, userId, name, { placement });
-        if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
+        // Une préparation commencée par la version d’avant n’a encore rien rangé.
+        const indexed = librarySearch.indexedObjects(board.id);
+        const late = searchObjects.filter(({ id }) => !indexed.has(id));
+        if (late.length) librarySearch.addNewObjects(board.id, late);
         if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
         return boardSummary(board);
       });
@@ -4151,7 +4215,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const muralBulkImport = createMuralBulkImport(db, {
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession, accountActive, organizations, now: archiveNow,
     spacePeople: spaceId => spaceGroupGrants.roster(spaceId),
-    createBoard: (ownerId, name, objects, options) => boardWithObjects(ownerId, name, normalizeMindMapArchive(objects).map(object => JSON.stringify(object)), options),
+    createFilledBoard,
     archiveBoard: archiveBoardRows,
   });
   const boardRetention = createBoardRetention(db, { transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireOwner: requireOrganizationOwnerWithSso,
@@ -7301,7 +7365,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
-      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
+      iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard,
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
       readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
       readPresentation(boardId, snapshot) {
@@ -7557,7 +7621,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (requestId) statement.recordBoardImport.run(userId, requestId, digest, board.id);
       return boardSummary(board);
     }),
-    importBoard(userId, name, objects, { shapeLabels, tableTextFormats: cellInput, ...options } = {}, requestId, principal) {
+    importBoard(userId, name, objects, { shapeLabels, tableTextFormats: cellInput, ...options } = {}, requestId, principal, parts) {
       const textFormats = options.textFormats === undefined ? undefined : normalizeNativeRichTextFormats(options.textFormats, objects, { shapeLabels });
       const importedGrids = options?.gridAreas === undefined ? undefined : normalizeNativeGridAreas(options.gridAreas, objects);
       const tableTextFormats = cellInput === undefined ? [] : normalizeNativeTableTextFormats(cellInput, objects, options.tableFields);
@@ -7565,25 +7629,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         name, objects, ...options, ...(textFormats && { textFormats }), ...(importedGrids && { gridAreas: importedGrids }),
         ...(tableTextFormats.length && { tableTextFormats }),
       })).digest('hex');
-      return transaction(() => {
+      return createFilledBoard({ check() {
         if (textFormats || importedGrids || tableTextFormats.length) requireCurrentSession(userId, principal?.sessionHash, Date.now());
-        if (requestId) {
-          const earlier = earlierBoard(userId, requestId, digest, principal);
-          if (earlier) return earlier;
-        }
+        return requestId ? earlierBoard(userId, requestId, digest, principal) : undefined;
+      }, content() {
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
         const columnLayouts = options?.tableFields && new Map(options.tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
         const richTextFormats = textFormats?.length ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
         const richCellFormats = tableTextFormats.length ? new Map(tableTextFormats.map(({ objectId, format }) => [objectId, format])) : undefined;
-        const board = boardWithObjects(userId, name, payloads, {
+        return [userId, name, payloads, {
           ...options, columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGrids, allowMissingBranches: false,
-        });
+        }];
+      }, after(board) {
         if (options?.timelineMilestones !== undefined) {
           timelineMilestones.restoreSnapshot(board.id, JSON.stringify(options.timelineMilestones));
         }
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, board.id);
         return board;
-      });
+      } }, parts);
     },
     importBoardBatch(userId, inputs, { spaceId, requestId }) {
       return writeBoardBatchImport(userId, inputs, { spaceId, requestId, digest: boardBatchImportDigest(inputs, spaceId) });
@@ -8489,14 +8552,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     /** `spaceId` : salon choisi, `null` pour aucun ; absent, la copie reste hors de tout salon. `origin` : adresse des liens internes. */
-    duplicateBoard(boardId, userId, name, principal, { spaceId, origin } = {}) {
-      return transaction(() => {
+    duplicateBoard(boardId, userId, name, principal, { spaceId, origin } = {}, parts) {
+      const authorized = () => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
         const placement = authorizeBoardPlacement(spaceId, userId, principal);
         if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
           throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
         }
+        return { source, copyName, placement };
+      };
+      return createFilledBoard({ check() { authorized(); }, content() {
+        const { source, copyName, placement } = authorized();
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
@@ -8507,19 +8574,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const formats = normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects,
           Array.from(columnLayouts, ([objectId, layout]) => ({ objectId, ...layout })));
         const richCellFormats = new Map(formats.map(({ objectId, format }) => [objectId, relink(format)]));
-        const copy = boardWithObjects(userId, copyName, payloads, {
+        return [userId, copyName, payloads, {
           id: copyId, thumbnailColor: source.thumbnail_color, organizationId: source.organization_id, ...(placement && { placement }),
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
-        });
+        }];
+      }, after(copy) {
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
-        requireOrganizationSso(source.organization_id, userId, principal);
+        authorized();
         return copy;
-      });
+      } }, parts);
     },
     grant(boardId, userId, email, role, principal) {
       return transaction(() => {

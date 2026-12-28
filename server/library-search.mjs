@@ -180,6 +180,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     version: 'SELECT version FROM library_search_state WHERE id = 1',
     setVersion: 'INSERT INTO library_search_state (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
     document: 'SELECT document_id FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
+    indexedObjects: "SELECT source_id FROM library_search_documents WHERE board_id = ? AND kind = 'object'",
     addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
     addText: `INSERT INTO library_search_fts (rowid, body)
       SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
@@ -317,6 +318,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     setBoard(boardId, name, description) { setDocument(boardId, 'board', boardId, boardText(name, description)); },
     setObject: (boardId, object) => setObjectDocument(boardId, object.id, objectText(object)),
     addNewObjects,
+    /** Les objets de ce tableau déjà rangés. */
+    indexedObjects: boardId => new Set(statement.indexedObjects.all(boardId).map(({ source_id: id }) => id)),
     /** `removeObject` pour un geste entier. */
     removeObjects(boardId, objectIds) {
       const ids = JSON.stringify(objectIds);

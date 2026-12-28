@@ -38,7 +38,7 @@ function stagedBoards(file, requestId) {
   return inspect(file, db => db.prepare(`SELECT s.board_id AS id, s.object_count AS total, s.written, b.archived,
     (SELECT count(*) FROM board_objects o WHERE o.board_id = s.board_id) AS objectRows,
     (SELECT count(*) FROM board_members m WHERE m.board_id = s.board_id) AS members,
-    (SELECT count(*) FROM library_search_documents d WHERE d.board_id = s.board_id) AS docs
+    (SELECT count(*) FROM library_search_documents d WHERE d.board_id = s.board_id AND d.kind = 'board') AS docs
     FROM board_batch_import_stage_boards s JOIN board_batch_import_stages h ON h.id = s.stage_id
     JOIN boards b ON b.id = s.board_id WHERE h.request_id = ? ORDER BY s.ordinal`).all(requestId));
 }
