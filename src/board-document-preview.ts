@@ -62,15 +62,21 @@ function wrap(text: string, room: number, weight: number, size: number): string[
 }
 
 type Preview = { clip: Box; lines: TextLine[] };
-/** Mesurer coûte : une seule fois par état de la carte. */
-const layouts = new WeakMap<object, Preview>();
+/** Mesurer coûte : une fois par contenu et par taille. Déplacer la carte, recopiée à chaque image, ne remesure rien. */
+const layouts = new Map<string, Preview>();
+const layoutLimit = 400;
+// Une police arrivée après coup change la largeur des mots.
+if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loadingdone', () => layouts.clear());
 
-export function layoutDocumentPreview(object: Source & Box): Preview {
-  const known = layouts.get(object);
-  if (known) return known;
-  const layout = layOut(object);
-  layouts.set(object, layout);
-  return layout;
+export function layoutDocumentPreview({ x, y, w, h, text }: Source & Box): Preview {
+  const key = `${w}|${h}|${text ?? ''}`;
+  let layout = layouts.get(key);
+  if (!layout) {
+    layout = layOut({ x: 0, y: 0, w, h, text });
+    if (layouts.size >= layoutLimit) layouts.delete(layouts.keys().next().value!);
+    layouts.set(key, layout);
+  }
+  return { clip: { ...layout.clip, x: layout.clip.x + x, y: layout.clip.y + y }, lines: layout.lines.map(line => ({ ...line, x: line.x + x, y: line.y + y })) };
 }
 
 function layOut(object: Source & Box): Preview {

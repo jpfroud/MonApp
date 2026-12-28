@@ -2,22 +2,36 @@
 export type LeaveGuard = (leave?: () => void) => boolean;
 
 const patience = 1_500;
+const modifiers = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 
 /**
- * Un clic sur « Mes tableaux » juste après une phrase : la page part dès que le serveur a répondu, sans second clic. Un autre geste, une
- * saisie rouverte ou une réponse trop longue rendent la main, et la raison se dit. Rend de quoi abandonner l’attente.
+ * Un clic sur « Mes tableaux » juste après une phrase : la page part dès que le serveur a tout accepté, sans second clic. `failed` : un
+ * refus est arrivé ou l’accès a changé. La page reste alors, avec le texte rendu et son avis. Un autre geste, une saisie rouverte ou une
+ * réponse trop longue rendent la main, et `refuse` dit pourquoi. Rend de quoi abandonner l’attente sans un mot.
  */
-export function leaveOnceSaved({ saved, waits, leave, refuse }: { saved: () => boolean; waits: () => boolean; leave: () => void; refuse: () => void }) {
+export function leaveOnceSaved({ saved, waits, failed, leave, refuse }: {
+  saved: () => boolean; waits: () => boolean; failed: () => boolean; leave: () => void; refuse: () => void;
+}) {
   const started = performance.now();
+  /** Un refus vide la file avant de s’afficher : l’accord doit durer un tour de plus. */
+  let settled = 0;
   const stop = () => {
     window.clearInterval(timer);
-    window.removeEventListener('pointerdown', stop, true);
-    window.removeEventListener('keydown', stop, true);
+    window.removeEventListener('pointerdown', gesture, true);
+    window.removeEventListener('keydown', gesture, true);
+  };
+  const giveUp = () => { stop(); if (!saved() && !failed()) refuse(); };
+  const gesture = (event: Event) => {
+    if (event instanceof KeyboardEvent && (event.repeat || modifiers.has(event.key))) return;
+    giveUp();
   };
   const timer = window.setInterval(() => {
-    if (saved()) { stop(); leave(); } else if (!waits() || performance.now() - started > patience) { stop(); refuse(); }
+    if (failed()) { stop(); return; }
+    if (saved()) { if (++settled > 1) { stop(); leave(); } return; }
+    settled = 0;
+    if (!waits() || performance.now() - started > patience) giveUp();
   }, 50);
-  window.addEventListener('pointerdown', stop, true);
-  window.addEventListener('keydown', stop, true);
+  window.addEventListener('pointerdown', gesture, true);
+  window.addEventListener('keydown', gesture, true);
   return stop;
 }

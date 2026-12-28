@@ -1336,7 +1336,7 @@ export default function App() {
   }, [inboxInterval, inboxRevision, inboxUserId, setInboxUnread]);
 
   function openBoard(id: string | null, commentId?: string, objectId?: string) {
-    if (id !== boardId && boardLeaveGuard.current?.(() => { openBoard(id, commentId, objectId); }) === false) return false;
+    if (id !== boardId && boardLeaveGuard.current?.(id === null ? () => { openBoard(null); } : undefined) === false) return false;
     setBoardError(null);
     setInvitationError('');
     setIdentityOutcome(null);
@@ -4129,10 +4129,10 @@ function branchedByOthers(state: SyncState, bodies: readonly OperationBody[]) {
     mindMapParentId && removed.has(mindMapParentId) && !removed.has(id) && state.foreign.has(id) ? [mindMapParentId] : []));
 }
 
-/** Un curseur n’a pas d’historique à lui : annuler et rétablir y visent le tableau. */
 /** Page d’erreur : le lecteur d’écran part de son titre, sauf si la personne est déjà ailleurs. */
 const focusIfLost = (title: HTMLElement | null) => { if (title && document.activeElement === document.body) title.focus({ preventScroll: true }); };
 
+/** Un curseur n’a pas d’historique à lui : annuler et rétablir y visent le tableau. */
 function undoesFromSlider(event: KeyboardEvent) {
   return event.target instanceof HTMLInputElement && event.target.type === 'range' && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/iu.test(event.key);
 }
@@ -4217,6 +4217,8 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
   }
 }
 
+/** Au-delà, attendre le nom du dernier éditeur ferait croire que la touche n’a rien fait. */
+const lastEditorPatience = 500;
 const outlinePageSize = 48;
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return t('Aucun objet accessible dans cette vue.');
@@ -5879,6 +5881,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const returnBranch = useRef<(operationId: string) => void>(() => {});
   const [refusedText, showRefusedText] = useState<{ texts: string[]; reason: string }>();
   const refusedTextShown = useRef(false);
+  /** Écritures refusées par le serveur depuis l’ouverture. */
+  const writeRefusals = useRef(0);
   const returnedTexts = useRef<readonly string[]>([]);
   returnedTexts.current = refusedText?.texts ?? [];
   refusedTextShown.current = Boolean(refusedText);
@@ -6014,15 +6018,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
   const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
     ? `${noteEditorScope}/${everyEditor ? 'every' : nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
-  /** Ajoute le dernier éditeur à la description qui vient d’être lue, sauf si autre chose a été dit depuis. Rien en mode privé. */
-  function sayLastEditor(object: BoardObject, described: string) {
-    if (!noteEditorScope || !authorizeNoteEditor()) return;
-    void loadSearchEditors(AbortSignal.timeout(8_000)).then(snapshot => {
-      const editor = readObjectEditors(snapshot, [object], { linkedCopyIds, bounds: declaredCanvasBounds }).get(object.id);
-      if (!editor || editor.key === 'unknown' || !surfaceShown.current) return;
-      const text = t('Dernier éditeur\u00a0: {name}', { name: editor.name });
-      setCanvasObjectAnnouncement(previous => previous?.text === described ? { attempt: previous.attempt + 1, text: `${text}.` } : previous);
-    }).catch(() => undefined);
+  /** Description demandée dont le dernier éditeur se lit encore. */
+  const describing = useRef<AbortController>(undefined);
+  /**
+   * Dit la description et le dernier éditeur d’une seule phrase : une seconde annonce couperait la première. Sans réponse rapide, la
+   * description part seule. Rien en mode privé ; faux s’il n’y a personne à demander.
+   */
+  function sayWithLastEditor(object: BoardObject, described: string) {
+    if (!noteEditorScope || !authorizeNoteEditor()) return false;
+    const reading = new AbortController();
+    describing.current = reading;
+    const known = searchEditors?.revision === revision ? Promise.resolve<NoteEditorSnapshot | undefined>(searchEditors)
+      : loadSearchEditors(AbortSignal.any([reading.signal, AbortSignal.timeout(lastEditorPatience)]));
+    void known.catch(() => undefined).then(snapshot => {
+      if (reading.signal.aborted) return;
+      const editor = surfaceShown.current && snapshot ? readObjectEditors(snapshot, [object], { linkedCopyIds, bounds: declaredCanvasBounds }).get(object.id) : undefined;
+      const text = editor && editor.key !== 'unknown' ? `${described} ${t('Dernier éditeur\u00a0: {name}', { name: editor.name })}.` : described;
+      setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+    });
+    return true;
   }
   const surfaceShown = useRef(false);
   useLayoutEffect(() => { surfaceShown.current = Boolean(noteEditorScope); });
@@ -6274,15 +6288,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const onlySaving = useCallback(() => replication.current.connected && !hasSketch() && !hasConnectorStepWork() && !hasPrivateWork() && !hasPresenterDraft() && !heldImagesRef.current
     && !writingOpen() && !textOpenOnBoard() && !cellDraftDirty.current && !richTextDraftDirty.current && !richCellDraftDirty.current, [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasSketch]);
   const awaitedLeave = useRef<() => void>(undefined);
+  const shownNotice = useRef(notice);
+  useLayoutEffect(() => { shownNotice.current = notice; }, [notice]);
   useEffect(() => () => awaitedLeave.current?.(), []);
   const canLeave = useCallback((leave?: () => void) => {
     awaitedLeave.current?.();
     const obstacle = leaveObstacle();
     if (!obstacle) return true;
-    if (leave && onlySaving()) awaitedLeave.current = leaveOnceSaved({ saved: () => !leaveObstacle(), waits: onlySaving, leave, refuse: () => setNotice(leaveObstacle() ?? '') });
+    if (leave && onlySaving()) {
+      const { current: refusals } = writeRefusals, { current: said } = shownNotice;
+      awaitedLeave.current = leaveOnceSaved({ saved: () => !leaveObstacle(), waits: onlySaving, leave, refuse: () => setNotice(leaveObstacle() ?? ''),
+        failed: () => sync.terminal || refusedTextShown.current || writeRefusals.current !== refusals || Boolean(shownNotice.current) && shownNotice.current !== said });
+    }
     else setNotice(obstacle);
     return false;
-  }, [leaveObstacle, onlySaving]);
+  }, [leaveObstacle, onlySaving, sync]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -7846,7 +7866,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const receive = (event: MessageEvent) => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error') writeRefusals.current++; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         if (!data.type.startsWith('call-') && departure.holds(refusesText(data), () => receive(event))) return;
         switch (data.type) {
@@ -23264,7 +23284,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           containerNavigationScope={containerNavigationScope}
           onKeyboardNavigationAnnouncement={text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }))}
           onSummarizeCanvas={scope => {
-            const text = accessibleCanvasSummary(scope);
+            const text = projectionVeiled ? t('Projection en pause.') : accessibleCanvasSummary(scope);
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}
           onNavigateToObject={(id, scoped) => {
@@ -23278,6 +23298,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               }
               return true;
             }
+            if (projectionVeiled) return false;
             // Le clavier reste au tableau, même quand les propriétés sont ouvertes.
             const reached = selectAndCenter(id, panel ?? { frame: navigationFrame }, null);
             // Pendant un vote, rien ne se sélectionne : l’objet atteint est seulement montré et annoncé.
@@ -23288,6 +23309,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           snowing={snowing} background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
           keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
           onAnnounceObject={(object, spoken) => {
+            describing.current?.abort();
+            if (projectionVeiled) { setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Projection en pause.') })); return; }
             let text = spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.');
             if (object) {
               const displayed = resolveCardMirror(object, shownCards);
@@ -23296,15 +23319,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
               const unavailable = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id);
-              const end = (id?: string) => {
-                const linked = id ? getProjectedObject(sync, id) : undefined;
+              const end = (linked?: BoardObject | 'hidden') => {
+                if (linked === 'hidden') return t('un objet non accessible');
                 return linked && (linkedCopyIds.has(linked.id) && !syncedCopies?.has(linked.id) ? t('Copie liée') : objectRowLabel(resolveCardMirror(linked, shownCards)));
               };
-              const ends = object.type === 'connector' ? { from: end(object.fromId), to: end(object.toId) } : undefined;
+              const ends = spoken?.ends && { from: end(spoken.ends.from), to: end(spoken.ends.to) };
               text = unavailable ? t('Copie liée. Contenu indisponible.')
-                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { type: kind, label, ends, ...spoken });
-              // Demandée exprès, la description finit par le dernier éditeur, dès que le serveur le dit.
-              if (!unavailable && spoken?.whole === false) sayLastEditor(object, text);
+                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { ...spoken, type: kind, label, ends });
+              // Demandée exprès, la description finit par le dernier éditeur, si le serveur le dit vite.
+              if (!unavailable && spoken?.whole === false && sayWithLastEditor(object, text)) return;
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}/>

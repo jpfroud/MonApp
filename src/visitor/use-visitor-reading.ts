@@ -30,9 +30,9 @@ export function useVisitorReading({ objects, reach, say }: {
       const type = objectLabel(object);
       const shown = objectRowLabel(object);
       const label = shown === type && object.text?.trim() !== type ? undefined : shown;
-      const end = (id?: string) => { const linked = find(id); return linked && objectRowLabel(linked); };
+      const end = (linked?: BoardObject | 'hidden') => linked === 'hidden' ? t('un objet non accessible') : linked && objectRowLabel(linked);
       say(spoken?.whole ? readWhole(object, type, label)
-        : describeObject(object, { type, label, ends: object.type === 'connector' ? { from: end(object.fromId), to: end(object.toId) } : undefined, ...spoken }));
+        : describeObject(object, { ...spoken, type, label, ends: spoken?.ends && { from: end(spoken.ends.from), to: end(spoken.ends.to) } }));
     },
   };
   /** Échap revient à tous les objets. Vrai si la touche a servi à cela. */

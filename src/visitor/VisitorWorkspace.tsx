@@ -773,7 +773,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
-          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={speak} {...reading.props} onPresence={presence.sharePointer}
+          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onKeyboardNavigationAnnouncement={speak} {...!presenting && reading.props} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{stage.shown.interrupted ? t('Présentation interrompue. Quittez-la pour revoir le tableau.') : t('Projection en pause.')}</div>}
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">{spoken && <span key={spoken.turn}>{spoken.text}</span>}</span>

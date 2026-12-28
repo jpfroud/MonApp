@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 10_000, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
 const canvas = page => page.getByTestId('board-canvas');
@@ -49,4 +49,40 @@ for (const [name, object] of Object.entries({
   await expect(page.getByRole('status').filter({ hasText: 'avant de quitter le tableau' })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('board')).toBe(id);
   expect(await page.evaluate(() => document.activeElement.value ?? document.activeElement.textContent)).toContain('et la suite');
+});
+
+for (const [name, act] of [
+  ['supprime la note', async owner => { await owner.mouse.click(...await point(owner, 0, 0)); await owner.keyboard.press('Delete'); await expect.poll(() => texts(owner, new URL(owner.url()).searchParams.get('board'))).toEqual([]); }],
+  ['retire l’accès', async (owner, id, email) => expect((await owner.request.delete(`/api/boards/${id}/share?email=${encodeURIComponent(email)}`)).ok()).toBe(true)],
+]) test(`« Mes tableaux » cliqué pendant que quelqu’un ${name} : la page reste, le texte est rendu`, async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+  try {
+    const owner = await context.newPage();
+    const [, email] = [await registerByApi(owner, 'Camille Propriétaire'), await registerByApi(page, 'Anne Refus')];
+    const note = { id: randomUUID(), type: 'sticky', x: -80, y: -80, w: 160, h: 160, text: 'Avant' };
+    const { board: { id } } = await (await owner.request.post('/api/boards/import', { data: { name: 'Refus', objects: [note] } })).json();
+    await grantByApi(owner, id, email, 'editor');
+    await openAtStartView(owner, id);
+    let hold = 0;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      const server = route.connectToServer();
+      // Le direct du serveur prend du retard : la page ne sait pas encore ce que l’autre vient de faire.
+      server.onMessage(message => { if (hold) setTimeout(() => route.send(message), hold); else route.send(message); });
+      route.onMessage(message => { if (hold) setTimeout(() => server.send(message), hold); else server.send(message); });
+    });
+    await openAtStartView(page, id, undefined, owner);
+    await page.mouse.dblclick(...await point(page, 0, 0));
+    await expect(page.locator('.canevif-canvas__editor:not([data-typing-field])')).toBeFocused();
+    await page.keyboard.type(' et ma phrase');
+    // Retiré avant le clic, l’accès aurait déjà fermé le tableau : il l’est pendant l’attente.
+    const after = name === 'retire l’accès';
+    hold = after ? 700 : 300;
+    if (!after) await act(owner, id, email);
+    await page.locator('.home-mark').click();
+    if (after) await act(owner, id, email);
+    await page.waitForTimeout(2500);
+    expect(new URL(page.url()).searchParams.get('board')).toBe(id);
+    const kept = await page.evaluate(() => [...document.querySelectorAll('textarea, input')].map(({ value }) => value).join(' ') + document.body.innerText);
+    expect(kept).toContain('et ma phrase');
+  } finally { await context.close(); }
 });

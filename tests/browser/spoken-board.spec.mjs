@@ -76,12 +76,12 @@ test('un connecteur dit ce qu’il relie, un tableau dynamique son titre, un obj
   // Le contenu importé n’a pas d’éditeur connu : écrire dedans en donne un.
   await page.keyboard.press('Alt+Home');
   await page.keyboard.press('Enter');
-  await page.keyboard.type(' ici');
+  await page.keyboard.type('ici');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(object => object.id === from.id).text).toContain('ici');
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await page.keyboard.press('Alt+d');
-  await expect(spoken(page)).toHaveText('Dernier éditeur : Anne Clavier.');
+  await expect(spoken(page)).toHaveText('Post-it, couleur jaune. ici. Position -400, 0. Dernier éditeur : Anne Clavier.');
 });
 
 /** Touches telles qu’un Mac les envoie. Émulé : à confirmer sur un vrai Mac. */
@@ -108,9 +108,12 @@ test('Mac : Option change le signe, pas le raccourci ; Firefox y annonce AltGr (
   await canvas(page).focus();
   // Option + M : l’outil Main, même avec un objet choisi, sans rien écrire dedans.
   await page.keyboard.press('Alt+Home');
+  const hand = page.locator('[data-tool="hand"], [data-id="hand"]').or(page.getByRole('button', { name: /^(Main|Déplacer la vue)/u })).first();
   await macPress(page, 'µ', 'Semicolon');
+  await expect(hand).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.canevif-canvas__editor:not([data-typing-field])')).toHaveCount(0);
   await macPress(page, 'µ', 'Semicolon');
+  await expect(hand).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Alt+Home');
   const size = () => page.evaluate(async id => (await (await fetch(`/api/boards/${id}`)).json()).objects.map(({ w }) => w).sort().join(), id);
   const before = await size();
@@ -119,6 +122,16 @@ test('Mac : Option change le signe, pas le raccourci ; Firefox y annonce AltGr (
   await page.locator('.board-toolbar button').first().focus();
   await macPress(page, '≠', 'Slash');
   await expect.poll(() => page.evaluate(() => document.activeElement.matches('.canevif-canvas__surface, [data-typing-field]'))).toBe(true);
+});
+
+test('un connecteur ne nomme pas un bout caché, et rien ne se lit sous le voile d’une projection', async ({ page }) => {
+  const from = note('Accueil', -400), secret = note('Surprise', 0, { opacity: 0 });
+  await board(page, [from, secret, { id: randomUUID(), type: 'connector', x: -240, y: 80, w: 240, h: 1, fromId: from.id, toId: secret.id }]);
+  const texts = [];
+  await page.keyboard.press('Alt+Home');
+  for (let step = 0; step < 3; step++) { texts.push(await spoken(page).textContent()); await page.keyboard.press('Alt+ArrowRight'); await page.waitForTimeout(80); }
+  expect(texts.join()).toContain('Relie « Accueil » à « un objet non accessible ».');
+  expect(texts.join()).not.toContain('Surprise');
 });
 
 test('un visiteur parcourt les objets au clavier et les entend (H46)', async ({ browser }) => {

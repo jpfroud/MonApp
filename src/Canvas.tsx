@@ -1841,8 +1841,10 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
 type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
 type DrawableObjectType = Exclude<ObjectType, 'video'>;
 
-/** Écrit dès la création : un tableau sans texte, comme ceux d’avant, garde son en-tête d’exemple. */
+/** Un doigt qui appuie tremble de quelques pixels. */
+const fingerSlop = 9;
 const angleNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+/** Écrit dès la création : un tableau sans texte, comme ceux d’avant, garde son en-tête d’exemple. */
 const blankTable = serializeTableText(Array.from({ length: 3 }, () => ['', '', '']));
 
 function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
@@ -1986,7 +1988,7 @@ type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObjec
 type MarqueeCandidates = { free: BoardObject[]; all: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean; /** Doigt posé sur un objet : la vue ne le suit qu’une fois qu’il a vraiment glissé. */ resting?: boolean }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates;
     /** Parti d’un objet verrouillé : sans mouvement, ce clic choisit cet objet. */
@@ -5108,10 +5110,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // cannot be interpreted as a drag on the eventual pointer-up.
       const activeMove = activePointer.current !== null && interaction.current?.kind === 'move';
       const keepHorizontalOrigin = height === previous.height && activeMove;
-      const afterTurn = (shift: Vector) => {
-        turned.current.shift(shift);
-        if (editing.current && (isCompactBoard() || isTouchScreen())) requestAnimationFrame(() => turned.current.keepShown());
-      };
+      if (editing.current && previous.width && (isCompactBoard() || isTouchScreen())) requestAnimationFrame(() => turned.current.keepShown());
       if (pendingSuggestion.current) closeSuggestion();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
@@ -5132,12 +5131,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
+        const { x: heldX, y: heldY } = viewport.current;
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
           y: viewport.current.y + (height - previous.height) / 2,
         }, undefined, true);
         else fit();
-        if (previous.width && previous.height) afterTurn({ x: keepHorizontalOrigin ? 0 : (width - previous.width) / 2, y: (height - previous.height) / 2 });
+        // Les bords du tableau ont pu retenir la vue : elle glisse d’autant qu’elle a vraiment bougé.
+        turned.current.shift({ x: viewport.current.x - heldX, y: viewport.current.y - heldY });
         resetCameraGesture(canvas);
         return;
       }
@@ -5162,7 +5163,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         } else stopCameraMotion();
         viewport.current.x += x;
         viewport.current.y += y;
-        afterTurn({ x, y });
+        turned.current.shift({ x, y });
         // La personne suivie s’est peut-être arrêtée : sa dernière vue reste à rejoindre, à la nouvelle taille.
         if (motion?.track && motion.view) followView(motion.view, true);
       } else {
@@ -6389,7 +6390,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       && current.current.selectedIds.includes(visible.id));
     if (!visible || !outside && !canvasObjectNavigable(visible)) { current.current.onAnnounceObject?.(undefined, spoken); return; }
     const contents = visible.type === 'frame' ? navigableCanvasObjects().filter(({ frameParentId }) => frameParentId === visible.id) : undefined;
-    current.current.onAnnounceObject?.(visible, { ...spoken, contents, outside });
+    // Un bout caché, ou hors de la zone du groupe, ne se nomme pas.
+    const end = (id?: string) => {
+      const linked = id && objectsById.current.get(id);
+      return !linked ? undefined : canvasObjectNavigable(linked) ? presentedObject(linked, current.current.syncedCopies) : 'hidden' as const;
+    };
+    const ends = visible.type === 'connector' ? { from: end(visible.fromId), to: end(visible.toId) } : undefined;
+    current.current.onAnnounceObject?.(visible, { ...spoken, contents, ends, outside });
   }
 
   function summarizeCanvas() {
@@ -9886,7 +9893,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const parent = branch.fromId && objectsById.current.get(branch.fromId);
         if (isMindMapNode(child) && parent && !child.locked && !parent.locked) {
           mindMapBranchPress.current = { childId: child.id, screen };
-          if (fingerPans) interaction.current = { kind: 'pan', screen, origin: viewport.current };
+          if (fingerPans) interaction.current = { kind: 'pan', screen, origin: viewport.current, resting: true };
           event.preventDefault();
           return;
         }
@@ -9974,7 +9981,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           ...(lockMoveAxis && { lockMoveAxis: true }), ...((deferToggle || narrowed) && { clickSelection: narrowed ?? clickedIds }),
           ...((tapping || deferToggle && ids !== selectedIds) && { dragSelection: ids }),
         });
-      } else if (fingerPans && tool === 'select') interaction.current = { kind: 'pan', screen, origin: viewport.current };
+      } else if (fingerPans && tool === 'select') interaction.current = { kind: 'pan', screen, origin: viewport.current, resting: true };
     } else {
       const add = tapping || event.shiftKey || extend;
       const area = (!add || tapping) && tool === 'select' && event.isPrimary && event.button === 0 && !event.altKey ? areaAt(start) : undefined;
@@ -10214,6 +10221,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       action.comment = false;
       canvas.style.cursor = 'grabbing';
     }
+    if (action?.kind === 'pan' && action.resting) {
+      if (distance(action.screen, screen) <= fingerSlop) return;
+      action.resting = false;
+    }
     if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
@@ -10412,7 +10423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (save) {
         if (editing.current) canvas.focus({ preventScroll: true });
         // Un doigt parti d’un objet immobile a déplacé la vue : il n’a rien choisi.
-        const panned = action?.kind === 'pan' && !action.background && distance(action.screen, localPoint(event, canvas)) > linkPressTravel;
+        const panned = action?.kind === 'pan' && action.resting === false;
         if (tapped && !panned) current.current.onSelection(tapped);
       }
     }
