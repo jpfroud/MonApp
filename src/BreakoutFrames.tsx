@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cutText } from '../server/voting-objects.mjs';
 import type { BoardObject, Presence } from './model';
 import './breakout-frames.css';
@@ -51,7 +51,7 @@ export default function BreakoutFrames(props: Props) {
   </div>;
 }
 
-function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Props) {
+function PrepareGroups({ ready, frames, editors, blocked, error, send, copyFrames }: Props) {
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [assignments, setAssignments] = useState<ReadonlyMap<string, string>>(new Map());
   const [query, setQuery] = useState('');
@@ -59,6 +59,8 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
   const [sourceId, setSourceId] = useState('');
   const [copyCount, setCopyCount] = useState('3');
   const startedAt = useRef(Number.NEGATIVE_INFINITY);
+  // Refusée, la demande peut repartir aussitôt.
+  useEffect(() => { if (error) startedAt.current = Number.NEGATIVE_INFINITY; }, [error]);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
@@ -88,13 +90,13 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
     event.preventDefault();
     // Une seconde demande serait refusée, et son refus resterait affiché sur des groupes bien ouverts.
     if (!canStart || performance.now() - startedAt.current < 3_000) return;
-    startedAt.current = performance.now();
     const validFrames = new Set(rooms.map(({ frameId }) => frameId));
-    send({ type: 'breakout-start', rooms: rooms.map(room => ({ ...room, name: room.name.trim() })), ...(lockNavigation && { lockNavigation: true }),
+    const sent = send({ type: 'breakout-start', rooms: rooms.map(room => ({ ...room, name: room.name.trim() })), ...(lockNavigation && { lockNavigation: true }),
       assignments: editors.flatMap(({ userId }) => {
         const frameId = assignments.get(userId);
         return frameId && validFrames.has(frameId) ? [{ userId, frameId }] : [];
       }) });
+    if (sent) startedAt.current = performance.now();
   }}>
     <p className="dialog-subtitle">{t('Choisissez les zones dans lesquelles les éditeurs travailleront en groupe. Chacun peut changer de groupe pendant l’atelier.')}</p>
     {blocked && <p className="field-hint" role="status">{blocked}</p>}

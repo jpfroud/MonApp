@@ -14,15 +14,20 @@ export function useOpenActivity({ boardId, accountId, changes, paused }: { board
   useEffect(() => {
     if (paused) return setOpen(undefined);
     const controller = new AbortController();
+    let over: number | undefined;
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/activities`, { cache: 'no-store', credentials: 'same-origin',
           headers: { 'X-Canevif-Account': accountId }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) });
-        const activity = response.ok ? (await response.json() as { activity?: Open & { active: boolean; myResponse?: unknown } | null }).activity : undefined;
-        if (!controller.signal.aborted) setOpen(activity?.active && !activity.myResponse ? { id: activity.id, prompt: activity.prompt } : undefined);
+        const activity = response.ok ? (await response.json() as { activity?: Open & { active: boolean; myResponse?: unknown; timing?: { endsAt: number; serverNow: number } } | null }).activity : undefined;
+        if (controller.signal.aborted) return;
+        // Un quiz chronométré reste ouvert jusqu’à sa clôture, mais ne prend plus de réponse à son échéance.
+        const left = activity?.timing ? activity.timing.endsAt - activity.timing.serverNow : Infinity;
+        setOpen(activity?.active && !activity.myResponse && left > 0 ? { id: activity.id, prompt: activity.prompt } : undefined);
+        if (Number.isFinite(left)) over = window.setTimeout(() => setOpen(undefined), Math.max(0, left));
       } catch { if (!controller.signal.aborted) setOpen(undefined); }
     }, changes ? Math.random() * spread : 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
+    return () => { window.clearTimeout(timer); window.clearTimeout(over); controller.abort(); };
   }, [accountId, boardId, changes, paused]);
   return { activity: open && open.id !== dismissed ? open : undefined, dismiss: () => setDismissed(open?.id) };
 }
