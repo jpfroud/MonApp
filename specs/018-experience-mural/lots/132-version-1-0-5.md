@@ -122,6 +122,7 @@ Laissés pour la 1.0.6, sans perte :
 | `mind-map:10`, `start-view:5`, `visitor-presence:385` | Voulus, lot 119 : 100 % garde le centre de la vue, « Tout afficher » montre tout, un avatar touché ouvre son menu |
 | `board-facilitators:94` | Nom voulu : « Bibliothèque de contenu et modèles » |
 | `board-image-drop`, Firefox | Comme `visio-image-budgets` : le fichier se lit avant d’être décodé, l’essai comptait trop tôt |
+| WebKit, partie 1 sur 6, coupée à 60 minutes | La suite a grandi : 3 495 parcours. Huit parties de 36 minutes environ, au lieu de six ; tous les essais restent |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
