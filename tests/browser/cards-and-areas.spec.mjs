@@ -71,6 +71,26 @@ test('verrouiller une carte verrouille aussi sa branche repliée', async ({ page
   await expect.poll(async () => (await all()).filter(({ locked }) => locked).length).toBe(0);
 });
 
+test('qui anime lève le verrou d’animation d’un nœud replié, et sa branche avec lui', async ({ page }) => {
+  const root = node('Centre', -400, -28), middle = node('Milieu', -170, -28, root), leaf = node('Feuille', 60, -28, middle, { locked: true });
+  const { id, read, at } = await openBoard(page, [root, middle, leaf]);
+  await page.mouse.click(...await at(-90, 0));
+  await button(page, 'Replier cette branche').first().click();
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+  const headers = { 'X-Canevif-Account': user.id }, path = `/api/boards/${id}/object-lock/${middle.id}`;
+  const state = await page.request.get(path, { headers: { ...headers, 'X-Canevif-Draft-Scope': draftScope } });
+  expect(state.status(), await state.text()).toBe(200);
+  const { generation } = await state.json();
+  const held = await page.request.put(path, { headers, data: { operationId: randomUUID(), draftScope, expectedGeneration: generation, expectedToken: null, mode: 'facilitator' } });
+  expect(held.status(), await held.text()).toBe(200);
+  await expect.poll(async () => (await read(middle.id)).locked).toBe(true);
+  await page.mouse.click(...await at(0, 260));
+  await page.mouse.click(...await at(-90, 0));
+  await button(page, 'Déverrouiller l’objet').click();
+  for (const { id: key } of [middle, leaf]) await expect.poll(async () => Boolean((await read(key)).locked)).toBe(false);
+});
+
 test('un nœud rétabli après le départ de son parent commence sa propre carte', async ({ page, context }) => {
   const root = node('Centre', -400, -28), middle = node('Milieu', -170, -28, root), leaf = node('Feuille', 60, -28, middle);
   const { id, all, read, at } = await openBoard(page, [root, middle, leaf]);
