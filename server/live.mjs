@@ -1419,9 +1419,22 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const [raw, binary] = waiting.shift();
       client.inboxBytes -= raw.length;
       receive(client, raw, binary);
-      if (client.inbox) { client.inbox = waiting; client.inboxBytes = waiting.reduce((total, [{ length }]) => total + length, 0); return; }
+      if (client.inbox) { client.inbox.push(...waiting); client.inboxBytes = client.inbox.reduce((total, [{ length }]) => total + length, 0); return; }
     }
     if (client.departing && !client.saving) detach(client, true, client.returns);
+  }
+  /** Reprend ce qui attend, sous le bail du tableau comme un message qui arrive. */
+  function resumeInbox(client) {
+    const read = () => { client.reading = false; readInbox(client); };
+    client.reading = true;
+    setImmediate(pods ? () => pods.guard(client.boardId, read) : read);
+  }
+  const readsOn = client => client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart;
+  /** Remet ce message en tête : il se rejoue quand le crédit de la page revient, et tout ce qui le suit attend derrière lui. */
+  function awaitCredit(client, raw) {
+    client.inbox = [[raw, false], ...client.inbox ?? []];
+    client.inboxBytes = client.inbox.reduce((total, [{ length }]) => total + length, 0);
+    client.creditTimer ??= setTimeout(() => { client.creditTimer = undefined; if (!client.closed && readsOn(client)) resumeInbox(client); }, 100).unref();
   }
   /** Une page fermée juste après ses dernières écritures : celles que le serveur a déjà reçues s’enregistrent d’abord, à leur rythme. */
   function leave(client, returns) {
@@ -1433,10 +1446,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.saving--;
     if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
     if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client, true, client.returns); });
-    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart) {
-      client.reading = true;
-      setImmediate(() => { client.reading = false; readInbox(client); });
-    }
+    if (readsOn(client)) resumeInbox(client);
     if (client.saving || !client.afterSave.length) return;
     const waiting = client.afterSave;
     client.afterSave = [];
@@ -2180,7 +2190,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
    * Un geste sur beaucoup d’objets, en une fois : chaque écriture garde son reçu et son refus. Celle qui en entraînerait d’autres passe seule,
    * à sa place (`publishWrites`). Entre deux listes, les écritures des autres passent.
    */
-  function receiveOperationList(client, input, bytes) {
+  function receiveOperationList(client, input, bytes, raw) {
     requireEditor(client);
     const scope = writeScope(client, identifier(input.draftScope));
     const { room, boardId, seenWrites: seen } = client;
@@ -2190,10 +2200,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (new Set(ids).size !== ids.length) throw invalid('Liste de modifications invalide.');
     renewCredit(client, Date.now());
     const refuse = (error, id) => sendOperationError(client, error, id);
-    if (client.atomicOperations + ids.length > atomicOperationLimit) {
-      const busy = new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
-      return ids.forEach(id => refuse(busy, id));
-    }
+    // Refusée, elle repasserait après la suivante, peut-être déjà partie, et rendrait à ses objets leur état d’avant.
+    if (client.atomicOperations + ids.length > atomicOperationLimit) return awaitCredit(client, raw);
     client.atomicOperations += ids.length;
     const operations = input.ops.flatMap((op, index) => {
       try {
@@ -2370,7 +2378,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         client.seenWrites = seenWritesInput(input.seen);
         delete input.seen;
       }
-      if (input.type === 'op-list') return receiveOperationList(client, input, bytes);
+      if (input.type === 'op-list') return receiveOperationList(client, input, bytes, raw);
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);

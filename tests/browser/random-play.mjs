@@ -314,7 +314,12 @@ export async function playRandomly(page, { seed, steps, boardId, slow = 1000, ro
     Object.defineProperty(event, 'clipboardData', { value: transfer });
     (document.activeElement ?? document.body).dispatchEvent(event);
   }, data);
-  const release = async () => { await press('Escape'); await press('Escape'); };
+  // Une fenêtre qui garde une saisie demande avant de se fermer : sans réponse, elle resterait ouverte par-dessus tout ce qui suit.
+  const discard = async () => {
+    const question = page.getByRole('dialog', { name: 'Fermer sans enregistrer ?', exact: true }).getByRole('button', { name: 'Fermer sans enregistrer', exact: true });
+    if (await question.isVisible()) await question.click();
+  };
+  const release = async () => { await press('Escape'); await discard(); await press('Escape'); await discard(); };
   const actions = {
     'choisir': async roll => { await page.mouse.click(...await aim(roll)); },
     'ajouter au choix': async roll => { await page.keyboard.down('Shift'); await page.mouse.click(...await aim(roll)); await page.keyboard.up('Shift'); },

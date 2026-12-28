@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createAuth } from '../../server/auth.mjs';
 import { networksOf } from '../../server/networks.mjs';
+import { relayedFrom } from '../../server/public-ingress.mjs';
 import { createPasswordWork } from '../../server/password-work.mjs';
 import { createStore } from '../../server/store.mjs';
 import { createVisitorRateLimits } from '../../server/visitor-links.mjs';
@@ -58,6 +59,21 @@ test('pendant une mise à jour à plusieurs pods, les pods d’avant reconnaisse
   assert.equal(auth.readSession(client.request), null);
   auth.logout(client.request, client.response);
   assert.deepEqual([...client.jar.keys()].filter(name => name.endsWith('canevif_session')), []);
+});
+
+test('pendant une mise à jour, une session de la version d’avant n’est reconnue que portée par un autre pod', async t => {
+  const { store, auth, person } = fixture(t, { formerCookie: true });
+  const { client } = await person();
+  const token = client.jar.get('__Host-canevif_session');
+  assert.equal(client.jar.get('canevif_session'), token, 'les pods d’avant reconnaissent la nouvelle session');
+  const hash = auth.sessionHash(client.request);
+  const carry = (cookie, relayed) => ({ address: '192.0.2.1', headers: { cookie }, socket: { encrypted: true }, ...(relayed && { [relayedFrom]: { client: '192.0.2.1', encrypted: true } }) });
+  assert.equal(auth.sessionHash(carry(`canevif_session=${token}`)), null, 'arrivée directement, elle se reconnecte');
+  assert.equal(auth.sessionHash(carry(`canevif_session=${token}`, true)), hash);
+  // Un témoin neuf resté d’une session finie ne cache pas celle que l’autre pod vient de reconnaître.
+  assert.equal(auth.sessionHash(carry(`__Host-canevif_session=${'x'.repeat(43)}; canevif_session=${token}`, true)), hash);
+  const alone = createAuth(store, { secureCookies: false, authRateLimit: false, clientAddress: () => '192.0.2.1' });
+  assert.equal(alone.sessionHash(carry(`canevif_session=${token}`, true)), null, 'sans plusieurs pods, jamais');
 });
 
 test('deux cents essais depuis trente adresses n’empêchent pas une vraie personne d’entrer', { timeout: 60_000 }, async t => {
