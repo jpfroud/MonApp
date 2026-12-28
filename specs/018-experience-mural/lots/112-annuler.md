@@ -68,7 +68,10 @@ Laissé : une étape « avancer d’un niveau » peut se retirer après l’annu
 - **Banc à plusieurs**, deux pods. Ordinaire : 11201 et 11202. Annuler et rétablir sans cesse : 11211, 11212 et 11231 à 11236. Aucun défaut.
 - **Graine 11213, un rouge** : un texte tapé jamais enregistré. Rejouée ensuite sept fois sur ce code : verte. Sur `882e2c20`, trois rouges du même genre en six fois. Le défaut existait donc avant ; le texte part en `op-rich-text`, il est refusé car quelqu’un a écrit entre-temps, et son brouillon ne se retrouve plus ensuite. Confié au lot 123.
 - La dernière correction (message d’une cellule verrouillée) est postérieure aux trois moteurs : rejouée sous Chromium seulement. Écrans pas regardés à 1440 et 390 px : seuls des messages changent.
-- **Après fusion avec `6251081a` (1.0.4)** : 14 fichiers sous Chromium, 123 sur 123. Les trois moteurs, la suite produit et le banc n’ont pas été rejoués depuis la fusion.
+- **Après la troisième relecture**, sur la 1.0.4 : 11 fichiers sous les trois moteurs, 430 verts, 2 ignorés ; 139 fichiers sous Chromium, 849 verts, un rouge ; suite produit, 4 051 verts et les 5 écarts attendus.
+- Le rouge, `text-background-copy:9`, venait de la correction de la suite automatique : « Rétablir » une copie perdait le fond de son texte. Corrigé, puis rejoué vert avec quatre autres fichiers sous les trois moteurs ; les 139 fichiers n’ont pas été rejoués ensuite.
+- Pendant ce rejeu, un rouge sous Firefox, `history-after-return:251` : un texte tapé puis Échap, resté vide, avant toute annulation. Rejoué huit fois vert, ici comme sans ce lot : intermittent, cause non établie.
+- **Banc** : 11241 à 11243, 11245 et 11246 sans défaut. **11244, rouge** : même suite que 11213, confiée au lot 123.
 
 ## Reprise
 

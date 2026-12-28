@@ -13379,7 +13379,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const revision = historySteps.current.shownRevision();
     const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
-    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && historySteps.current.redoHistory.some(({ order }) => order === from.order)) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
+    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && historySteps.current.redoHistory.some(({ order, follows }) => order === from.order && follows === from.follows)) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
