@@ -115,6 +115,7 @@ Laissés pour la 1.0.6, sans perte :
 | `visitor-note-comments:211`, WebKit | Non reproduit : 10 verts sur 10, machine chargée. Cause non établie |
 | `people-follow:261`, WebKit | Non reproduit : 8 verts sur 8 sur la tête et autant avec la vraie 1.0.4, machine chargée. Cause non établie |
 | `pod-trials`, attente au-delà de 10 s | La charge de la machine. Trois passages côte à côte avec la vraie 1.0.4 : les deux versions passent deux fois et dépassent la troisième, 11,4 s ici et 11,0 s en 1.0.4. Rien de perdu ni de doublé |
+| `live-health`, compte en dette | L’essai : sur une machine lente, la retenue était presque finie avant d’être mesurée. Il envoie un tiers de plus, et la retenue dure 6,5 s pour 1,1 s exigée |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
@@ -128,6 +129,15 @@ Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur 
 | Gestes au hasard, 0 et 30 objets | 13281 à 13286 | 13284, 30 objets : rouge une fois sur deux |
 
 **13284, corrigé par le [lot 126](126-annuler-fin.md)** : la hauteur d’un texte importé se corrigeait pendant son déplacement dans un groupe, et l’annulation, qui comparait l’ancienne, se faisait refuser avec toutes les étapes d’avant. Rejouée huit fois sur `18ba035e` : sans défaut.
+
+| Banc, treize lots réunis (`44531597`) | Graines | Résultat |
+|---|---|---|
+| Annuler sans cesse, avec pannes, deux pods | 14001 à 14006 | Sans défaut |
+| Gestes et pannes au hasard, deux pods | 14011 à 14014 | Sans défaut |
+| Croquis | 14021 à 14024 | Sans défaut |
+| Gestes au hasard, 0 et 30 objets | 14031 à 14036 | Sans défaut |
+| Deux pods de versions différentes, avec la vraie 1.0.4 | 14041 à 14043, puis 14051 à 14053 | Sans défaut |
+| Page d’une version, serveur de l’autre (`pages-croisees`) | | 5 parcours sur 5 |
 
 ## Page d’une version, serveur de l’autre
 
