@@ -1922,6 +1922,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (recipients.length) notificationRecipients = recipients;
         }
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
+        voting.concealBeforeRemoval(boardId, object.id);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
           deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);

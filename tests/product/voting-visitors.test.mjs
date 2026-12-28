@@ -67,8 +67,22 @@ async function fixture(t) {
       const admission = await call('/api/visitors/redeem', { method: 'POST', body: { token } });
       return { cookie: admission.cookie, visit: link.id, ...(contributes && { scope: await readScope(admission.cookie, link.id) }) };
     },
-    object: (board, id) => db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, 1)')
-      .run(board, id, JSON.stringify({ id, type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: `Texte ${id}` })),
+    async erase(owner, board, objectId) {
+      const socket = new WebSocket(`${app.url.replace('http', 'ws')}/api/boards/${board}/live`, { headers: { Host: host, Origin: origin, Cookie: owner.cookie } });
+      const id = randomUUID();
+      await new Promise((resolve, reject) => {
+        socket.once('error', reject);
+        socket.on('message', raw => {
+          const message = JSON.parse(raw.toString());
+          if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', op: { id, kind: 'delete', objectId } }));
+          else if (message.type === 'error') reject(new Error(raw.toString()));
+          else if (raw.toString().includes(id)) resolve();
+        });
+      });
+      socket.close();
+    },
+    object: (board, id, object = {}) => db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, 1)')
+      .run(board, id, JSON.stringify({ id, type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: `Texte ${id}`, ...object })),
   };
 }
 
@@ -169,3 +183,32 @@ test('a read-only visitor and a visitor during a private round cannot vote', asy
   await voting(workshop, { action: 'close', id: open.id });
   assert.equal((await voting(workshop, opening())).data.code, 'voting_private_round');
 });
+
+for (const [order, removals] of [['l’objet puis son étape', ['porte', 'etape']], ['l’étape puis l’objet qu’elle portait', ['etape', 'porte']]]) {
+  test(`un vote clos avant le masquage ne rend pas le texte d’un objet masqué puis supprimé : ${order}`, async t => {
+    const f = await fixture(t);
+    const owner = await f.account('Nour');
+    const board = await f.board(owner);
+    const issued = await f.link(owner, board, 'contribute');
+    const guest = await f.visitor(issued);
+    f.object(board, 'etape', { w: 400, h: 400, text: 'Le nom du lauréat' });
+    f.object(board, 'porte', { x: 20, y: 20, w: 100, h: 100, text: 'Son prénom' });
+    f.object(board, 'connu', { x: 5_000, text: 'Budget' });
+    const id = randomUUID();
+    const vote = body => f.call(`/api/boards/${board}/voting`, { ...owner, method: 'POST', body });
+    assert.equal((await vote({ action: 'start', id, name: 'Qui ?', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status, 200);
+    assert.equal((await vote({ action: 'vote', id, expectedVersion: 0, votes: ['etape', 'porte', 'connu'] })).status, 200);
+    assert.equal((await vote({ action: 'close', id })).status, 200);
+    f.db.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(board, JSON.stringify([{ id: 'etape', generation: 1, hidden: true }]));
+    for (const objectId of removals) await f.erase(owner, board, objectId);
+
+    const { data } = await f.call(`/api/boards/${board}/voting/${id}`, owner);
+    assert.deepEqual(data.session.entries.map(({ label }) => label).sort(), ['Budget', 'Contenu masqué', 'Contenu masqué']);
+    assert.deepEqual(data.session.entries.map(({ count }) => count), [1, 1, 1], 'les voix restent');
+    for (const path of ['', `?session=${id}`, '/history', `/${id}`]) {
+      const read = await f.call(`${visitorPath}${path}`, guest);
+      assert.equal(read.status, 200, path);
+      assert.doesNotMatch(JSON.stringify(read.data), /lauréat|prénom|Budget/u, path);
+    }
+  });
+}
