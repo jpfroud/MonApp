@@ -220,6 +220,8 @@ import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { forgetKeptTyping, watchDepartures } from './typing/kept-typing';
 import { useResumedTyping } from './typing/use-resumed-typing';
+import type { DropReason } from './command-queue';
+import type { KeptText } from './typing/kept-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
@@ -5648,7 +5650,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commentUnderCover, comments, coveredSteps, objects, outlineCovers, pendingCount, sync]);
   const onRichTextDraftChange = useCallback((dirty: boolean) => {
     const scope = richTextView.current.scope;
-    if (!dirty && richTextDraftDirty.current && sync.richTextAttempt?.intent === 'draft') sync.richTextAttempt = undefined;
+    if (!dirty && richTextDraftDirty.current && sync.richTextAttempt?.intent === 'draft' && !sync.heldTexts.has(sync.richTextAttempt.op.objectId)) sync.richTextAttempt = undefined;
     richTextDraftDirty.current = dirty && !sync.terminal && Boolean(scope && scope === richTextScopeKey(sync));
   }, [sync]);
   const onRichCellDraftChange = useCallback((dirty: boolean) => {
@@ -5904,6 +5906,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const forgetReturned = useRef<(() => Promise<void>)[]>([]);
   /** Rend les textes mis en forme qui attendaient la liaison : ils ne partiront plus. */
   const giveBackHeldTexts = useRef(() => {});
+  /** Ceux que cet appareil ne garde pas, sur un tableau protégé par son organisation : la page est seule à les tenir. */
+  const takeUnkeptTexts = useRef((): string[] => []);
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
@@ -5953,9 +5957,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     paused: accessLost || loggingOut || panel === 'workshop' && workshopSection === 'activities' });
   // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
+  const resumeHeldText = useRef((_kept: KeptText): boolean => false);
   useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
     find: id => objects.find(object => object.id === id), isPrivate: () => cursorChatPrivate.current,
     resumed: () => setNotice(t('Votre saisie a été retrouvée.')),
+    holdAgain: kept => resumeHeldText.current(kept),
     giveBack: (text, reason, forget) => {
       if (!text.trim()) return void forget().catch(() => {});
       forgetReturned.current.push(forget);
@@ -6869,10 +6875,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       pendingGridStickyFollowers.current.clear();
       // Une file jamais relue garde des textes que personne n’a vus : ils se rendent, ils ne s’effacent pas.
       if (scope && (previous || !recovering)) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
-      if (!state.pending.size) return;
+      if (!state.pending.size && !state.heldTexts.size) return;
       giveBackPending();
       clearPending(state);
       invalidateProjection(state);
+      refresh();
     }
 
     const draftTab = crypto.randomUUID?.() ?? pageTab;
@@ -7055,13 +7062,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     /** Le tableau se démonte avec la session : ce qu’il tenait encore attend sur l’écran de connexion. */
     function endSession() {
-      lostWriting.add([...returnedTexts.current, ...commentDrafts.take()]);
+      lostWriting.add([...returnedTexts.current, ...commentDrafts.take(), ...takeUnkeptTexts.current()]);
       onSessionEnded();
     }
 
     function requireOrganizationVerification() {
       if (state.terminal) return;
-      lostWriting.add(returnedTexts.current);
+      lostWriting.add([...returnedTexts.current, ...takeUnkeptTexts.current()]);
       loseAccess(false);
       window.clearTimeout(organizationProofTimer);
       window.clearTimeout(retryTimer);
@@ -11884,7 +11891,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     beginRichText(objectId)(objectId, ...args), [beginRichText]);
 
   // Sans liaison, un texte mis en forme se ferme comme un autre : il attend ici, reste à l’écran, et part au retour.
-  const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, () => !organizationProofDeadline.current));
+  const keepsHeldTexts = () => !organizationProofDeadline.current;
+  const [heldKeepers] = useState(() => createHeldKeepers(user.id, initialBoard.id, keepsHeldTexts));
+  /** Objets dont cette page demande la suppression : leur texte gardé part avec eux si le serveur l’accepte. */
+  const removedHeld = useRef(new Set<string>());
   const heldSubmit = useRef(submitRichText);
   heldSubmit.current = submitRichText;
   const setHeldText = useCallback((id: string, held?: HeldText) => {
@@ -11896,21 +11906,38 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     else heldKeepers.release(id);
     invalidateProjection(sync);
   }, [heldKeepers, sync]);
-  giveBackHeldTexts.current = () => {
-    for (const [id, { before, after }] of sync.heldTexts) {
-      setHeldText(id);
-      if (after.text?.trim() && after.text !== before.text) returnTypedText(after.text, unsavedTextNotice('context'));
-    }
-  };
-  const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after) => {
+  /** Rend un texte gardé qui ne partira pas. Seule sa mise en forme avait changé : il n’y a rien à copier, mais la perte se dit. */
+  const giveBackHeldText = useCallback((id: string, reason: DropReason) => {
+    const held = sync.heldTexts.get(id);
+    if (!held) return;
+    setHeldText(id);
+    if (held.after.text?.trim() && held.after.text !== held.before.text) returnTypedText(held.after.text, unsavedTextNotice(reason));
+    else setNotice(t('Une mise en forme faite sans liaison n’a pas pu être enregistrée.'));
+  }, [returnTypedText, setHeldText, sync]);
+  giveBackHeldTexts.current = () => { for (const id of [...sync.heldTexts.keys()]) giveBackHeldText(id, 'context'); };
+  takeUnkeptTexts.current = () => keepsHeldTexts() ? [] : [...sync.heldTexts.values()].flatMap(({ before, after }) => after.text?.trim() && after.text !== before.text ? [after.text] : []);
+  const holdRichText = useCallback<NonNullable<CanvasProps['holdRichText']>>((objectId, before, after, formatted, submit) => {
     const known = sync.heldTexts.get(objectId);
-    if (canSendNow() && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
+    if ((canSendNow() || !formatted) && !known || sync.terminal || !sync.draftScope || cursorChatPrivate.current || !richTextLabel(getProjectedObject(sync, objectId))) return false;
     const text = after.text === (before.text ?? '') ? before.text : after.text;
-    setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format } });
-    if (!canSendNow()) setNotice(t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.'));
+    setHeldText(objectId, { before: known?.before ?? before, after: { text, format: after.format }, ...(submit && !known && { submit }) });
+    if (!canSendNow()) setNotice(keepsHeldTexts() ? t('Ce texte est gardé sur cet appareil. Il partira au retour de la liaison.')
+      : t('Ce texte partira au retour de la liaison. D’ici là, gardez cette page ouverte.'));
     publishScene();
     return true;
   }, [publishScene, setHeldText, sync]);
+  /** Une page fermée avant le retour de la liaison avait gardé ce texte : il reprend son attente. */
+  resumeHeldText.current = ({ objectId, text, base = '', format = null, savedFormat = null }) => {
+    const object = sync.objects.get(objectId);
+    if (!object || !canEdit || sync.heldTexts.has(objectId) || !richTextLabel(object)) return false;
+    // Un texte vide se lit parfois comme absent : le serveur compare avec ce qu’il a.
+    setHeldText(objectId, { before: { text: base === (object.text ?? '') ? object.text ?? null : base, format: savedFormat }, after: { text, format } });
+    refresh();
+    return true;
+  };
+  useEffect(() => {
+    for (const id of sync.heldTexts.keys()) if ([...sync.pendingByObject.get(id)?.values() ?? []].some(({ kind }) => kind === 'delete')) removedHeld.current.add(id);
+  }, [objects, sync]);
   const sendingHeld = useRef(false);
   const sendHeldTexts = useCallback(async () => {
     if (sendingHeld.current) return;
@@ -11918,15 +11945,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const attempts = new Map<string, number>();
     try {
       for (;;) {
-        const [entry] = sync.heldTexts;
-        if (!entry || !canSendNow()) return;
-        const [id, held] = entry;
+        if (!canSendNow()) return;
         if (cursorChatPrivate.current) { giveBackHeldTexts.current(); return; }
         if (!richTextView.current.scope) return;
-        // Supprimé depuis par son auteur : ce texte part avec l’objet.
-        const removed = awaitsRemoval(sync, id);
+        // Une suppression demandée par cette page attend sa réponse : refusée, l’objet revient et son texte part ; acceptée, il s’en va avec lui.
+        const removing = (id: string) => [...sync.pendingByObject.get(id)?.values() ?? []].some(({ kind }) => kind === 'delete');
+        for (const id of [...sync.heldTexts.keys()]) {
+          if (removing(id)) removedHeld.current.add(id);
+          else if (removedHeld.current.delete(id) && !sync.objects.has(id)) setHeldText(id);
+        }
+        const waiting = [...sync.heldTexts].filter(([id]) => !removing(id));
+        const unanswered = sync.richTextAttempt?.op.objectId;
+        const entry = waiting.find(([id]) => id === unanswered) ?? waiting[0];
+        if (!entry) return;
+        const [id, held] = entry;
         const { before, after } = held;
-        const saved = removed || await heldSubmit.current(id, before.text, before.format, after.text ?? '', after.format);
+        const saved = await (id === unanswered && held.submit && !attempts.has(id) ? held.submit : heldSubmit.current)(id, before.text, before.format, after.text ?? '', after.format);
         const latest = sync.heldTexts.get(id);
         if (!latest) continue;
         const { text = null } = sync.objects.get(id) ?? {};
@@ -11942,15 +11976,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (tries < 4 && saved === false) await new Promise(resolve => { window.setTimeout(resolve, 500); });
           // Le texte est arrivé par une autre voie : reste sa mise en forme.
           else if (tries < 4 && confirmed.text === latest.after.text) setHeldText(id, { before: confirmed, after: latest.after });
-          else {
-            setHeldText(id);
-            if (latest.after.text?.trim()) returnTypedText(latest.after.text, unsavedTextNotice('object'));
-          }
+          else giveBackHeldText(id, 'object');
         }
         refresh();
       }
     } finally { sendingHeld.current = false; }
-  }, [refresh, returnTypedText, setHeldText, sync]);
+  }, [giveBackHeldText, refresh, setHeldText, sync]);
   useEffect(() => {
     if (status !== 'live' || !canEdit) return;
     const send = () => { if (sync.heldTexts.size) void sendHeldTexts(); };
@@ -16199,7 +16230,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (lines) {
             if (!workshopToolAllowed('sticky')) throw new Error(workshopToolUnavailable);
             const { made, show } = landing.land(point, at => placeExternalBoardPaste(lines, at, defaultStickyColor), ({ objects }) => objects);
-            if (createObjects(made.objects)) { reportMasked(); show(); }
+            // La manche peut finir pendant qu’une commande retient ce collage : ces lignes restent alors à leur auteur.
+            if (afterHeld(() => {
+              if (cursorChatPrivate.current) return createObjectsNow(made.objects);
+              keepLanded(made.objects, point);
+              return true;
+            })) { reportMasked(); show(); }
             return true;
           }
           // Des cellules copiées d’un tableur : un tableau privé, sans choix de forme.
@@ -19739,7 +19775,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Des passages portent déjà ce réglage : écrit sur les objets, il ne les atteindrait pas. */
   function applyGroupMarks(objects: readonly BoardObject[], patch: BoardRichTextSelectionPatch) {
     const marks = Object.keys(patch) as (keyof BoardRichTextSelectionPatch)[];
+    // Un nœud de carte mentale ou un contrôle de prototype n’entre pas dans ce lot : le réglage s’écrit alors sur les objets, comme avant.
     if (!sync.richMarkBatches || !sync.draftScope || objects.length > 200 || !marks.every(mark => mark !== 'highlight')
+      || objects.some(object => isMindMapNode(object) || object.prototypeControl != null)
       || !objects.some(({ id }) => sync.richTextFormats.get(id)?.label.runs?.some(run => marks.some(mark => run[mark] !== undefined)))) return false;
     if (selectionContext.current.selectedIds !== selectedIds || objects.some(({ id }) => sync.pendingByObject.has(id))) return true;
     try {

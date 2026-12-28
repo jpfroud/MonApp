@@ -92,6 +92,16 @@ for (const [name, kind] of [['textes', { type: 'text', color: undefined }], ['po
   });
 }
 
+test('gras sur un texte déjà mis en forme et un nœud de carte mentale : le nœud suit toujours', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Un mot', type: 'text', color: undefined },
+    { type: 'rect', color: undefined, text: 'Nœud', x: 160, y: -100, w: 180, h: 64, fill: '#ffffff', stroke: '#424b78', mindMapParentId: null }], [bold('Un mot', 0, 2)]);
+  try {
+    await chooseBoth(page, board);
+    await button(page, 'Gras').click();
+    await expect.poll(async () => (await board.scene()).map(({ fontWeight }) => fontWeight)).toEqual(['bold', 'bold']);
+  } finally { await board.close(); }
+});
+
 test('« Appliquer le style » porte la police, le souligné et le barré, en une annulation (A72)', async ({ page, browser, baseURL }) => {
   const styled = { version: 1, label: { basis: 'Modèle', defaults: { family: 'serif', underline: true } } };
   const board = await shared(page, browser, baseURL, [{ text: 'Modèle', type: 'text', color: undefined, fontWeight: 'bold' }, { text: 'Autre', x: 160, type: 'text', color: undefined }], [styled]);
@@ -119,7 +129,8 @@ test('« Appliquer le style » porte la police, le souligné et le barré, en un
 test('le bouton du lien se pose au-dessus des étiquettes d’un post-it (A58)', async ({ page, browser, baseURL }) => {
   const board = await shared(page, browser, baseURL, [{ text: 'Un', linkUrl: 'https://exemple.fr/', tags: ['Urgent', 'Marketing', 'Juridique', 'Finance'] }]);
   try {
-    const link = page.locator('.object-link-button, [data-object-id] a, [data-object-id]').first();
+    const link = page.getByRole('link', { name: /Ouvrir le lien associé/u });
+    await expect(link).toHaveCount(1);
     await expect(link).toBeVisible();
     const box = await link.boundingBox();
     const [, bottom] = board.at(0, 100);

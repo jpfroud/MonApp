@@ -31,6 +31,7 @@ test('l’ordre affiché suit la norme : ponctuation, chiffres, parenthèses et 
   assert.equal(seen('مرحبا 12.5'), '12.5 ابحرم');
   assert.deepEqual([readsRightToLeft('12 שלום a'), readsRightToLeft('a שלום'), readsRightToLeft('123')], [true, false, false]);
   assert.deepEqual(lineDirections('abc\nשלום עולם\nx', ['abc', 'שלום', 'עולם', 'x']), [false, true, true, false]);
+  assert.deepEqual(lineDirections('שם\tגיל רחוק', ['שם\tגיל…']), [true]);
   assert.equal(lineDirections('abc', ['abc']), undefined);
 });
 

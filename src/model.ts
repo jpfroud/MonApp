@@ -897,7 +897,9 @@ export interface CanvasProps {
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
   /** Sans liaison : garde ce texte et sa mise en forme jusqu’au retour. Faux s’il peut partir tout de suite. */
   holdRichText?: (objectId: string, before: { text: string | null; format: BoardLabelTextFormat | null },
-    after: { text: string; format: BoardLabelTextFormat | null }) => boolean;
+    after: { text: string; format: BoardLabelTextFormat | null },
+    /** Faux pour un texte simple : il n’attend ici que si une version précédente y attend déjà. */
+    formatted: boolean, submit?: NonNullable<CanvasProps['submitRichText']>) => boolean;
   /** Sans liaison : le suivant se pose sur l’appareil. */
   appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>

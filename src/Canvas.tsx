@@ -466,8 +466,9 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   if (known) return known;
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
-  const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, rtl: lineDirections(text, lines), hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
+  const raw = plainCanvasLines(text, box, leading, width);
+  const lines = raw.map(line => line.replaceAll('\t', '    '));
+  const label = { lines, rtl: lineDirections(text, raw), hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
@@ -8381,8 +8382,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { session, format } = rich;
       const shape = isRichShapeEdit(active);
       const formatted = Boolean(format || session.expectedFormat || current.current.richTextFormats?.has(object.id));
-      if (formatted && richDraftChanged(active, rich)
-        && current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format })) {
+      if (richDraftChanged(active, rich)
+        && current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format }, formatted)) {
         clearRichComposition();
         beforeTextInput.current = null;
         richInputSelection.current = null;
@@ -8422,7 +8423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             else {
               updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
               // La liaison vient de tomber : le texte l’attend sans retenir la personne ici.
-              if (current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format })) flushSync(() => {
+              if (current.current.holdRichText?.(object.id, { text: object.text ?? null, format: session.expectedFormat }, { text: value, format }, true, session.submit)) flushSync(() => {
                 stopEditing(false);
                 current.current.onTextFinished?.();
                 afterSave?.();

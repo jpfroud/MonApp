@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { contextCommand, showBoardOptionsGroup } from './support.mjs';
-import { field, given, returned, shared } from './writing-support.mjs';
+import { contextCommand, createBoardByApi, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup, slowReceipts, writeAs } from './support.mjs';
+import { bold, field, given, returned, shared } from './writing-support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const live = page => page.getByText('En direct', { exact: true });
@@ -242,5 +242,123 @@ test('titre de carte trop long collé : la coupe se dit (A86)', async ({ page, b
       field.dispatchEvent(event);
     }, 'a'.repeat(230));
     await expect(table.getByText('Collage coupé : 30 caractères n’ont pas tenu.', { exact: false })).toBeVisible();
+  } finally { await board.close(); }
+});
+
+/** Met tout le texte ouvert en gras, puis écrit à la fin. */
+async function boldThenType(page, text) {
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.press('ControlOrMeta+End');
+  if (text) await page.keyboard.type(text);
+}
+const kept = page => page.evaluate(() => new Promise(resolve => {
+  const request = indexedDB.open('canevif-typing');
+  request.onsuccess = () => {
+    const count = request.result.transaction('texts').objectStore('texts').count();
+    count.onsuccess = () => { request.result.close(); resolve(count.result); };
+  };
+}));
+
+test('droit d’écrire retiré pendant la coupure : le texte en gras revient, et la page peut se quitter', async ({ page, browser, baseURL }) => {
+  const network = await slowReceipts(page);
+  await page.setViewportSize({ width: 1300, height: 840 });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const owner = await context.newPage();
+    await registerByApi(owner, 'Olga Propriétaire');
+    const id = await createBoardByApi(owner, 'Droit retiré');
+    await owner.goto('/');
+    await writeAs(owner, id, { kind: 'create', object: { id: 'note', type: 'sticky', text: 'Idées', x: -100, y: -100, w: 200, h: 200, color: '#fff1aa' } });
+    const anne = await registerByApi(page, 'Anne Écrit');
+    await grantByApi(owner, id, anne, 'editor');
+    await openAtStartView(page, id, undefined, owner);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await network.down();
+    await expect(live(page)).toHaveCount(0);
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(page)).toBeFocused();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await grantByApi(owner, id, anne, 'viewer');
+    network.up();
+    await expect(given(page)).toHaveValue('Idées un', { timeout: 20_000 });
+    await returned(page).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    let asked = false;
+    page.on('dialog', dialog => { asked = true; void dialog.accept(); });
+    await page.goto('about:blank');
+    expect(asked).toBe(false);
+  } finally { await context.close(); }
+});
+
+test('page fermée avant le retour : chaque texte gardé repart seul, avec sa mise en forme, même sans un mot de plus', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }, { text: 'Autre', x: 160 }]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await board.open(260, 0);
+    await boldThenType(page);
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect.poll(() => kept(page)).toBe(2);
+    page.on('dialog', dialog => dialog.accept());
+    const url = page.url();
+    await page.goto('about:blank');
+    board.network.up();
+    await page.goto(url);
+    await expect.poll(() => board.text(0), { timeout: 20_000 }).toBe('Idées un');
+    await expect.poll(() => kept(page), { timeout: 10_000 }).toBe(0);
+    await expect(returned(page)).toHaveCount(0);
+    await page.reload();
+    await expect(live(page)).toBeAttached();
+    for (const x of [0, 260]) {
+      await page.mouse.click(...board.at(x, 60));
+      await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'true');
+    }
+  } finally { await board.close(); }
+});
+
+test('sans liaison, un texte dont on ôte le gras puis que l’on complète garde sa suite', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }], [bold('Idées', 0, 5)]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page);
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await board.open();
+    await page.keyboard.type(' un');
+    await page.keyboard.press('Escape');
+    await board.open();
+    await expect(field(page)).toHaveValue('Idées un');
+    await page.keyboard.press('Escape');
+    board.network.up();
+    await expect.poll(() => board.text(), { timeout: 20_000 }).toBe('Idées un');
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+    await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
+  } finally { await board.close(); }
+});
+
+for (const refused of [true, false]) test(`texte en gras puis objet supprimé sans liaison, suppression ${refused ? 'refusée : le texte n’est pas perdu' : 'acceptée : rien ne revient'}`, async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await page.getByTestId('board-canvas').press('Delete');
+    if (refused) await board.write({ kind: 'update', objectId: board.items[0].id, patch: { locked: true } });
+    board.network.up();
+    await expect(live(page)).toBeAttached({ timeout: 20_000 });
+    if (refused) await expect(given(page)).toHaveValue('Idées un', { timeout: 15_000 });
+    else {
+      await expect.poll(async () => (await board.scene()).length).toBe(0);
+      await expect.poll(() => kept(page), { timeout: 10_000 }).toBe(0);
+      await expect(returned(page)).toHaveCount(0);
+    }
   } finally { await board.close(); }
 });

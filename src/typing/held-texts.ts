@@ -1,10 +1,12 @@
-import type { BoardObject } from '../model';
+import type { BoardObject, CanvasProps } from '../model';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { createTypingKeeper, watchKeeper } from './kept-typing.ts';
 
 type TextValue = { text: string | null; format: BoardLabelTextFormat | null };
 /** Un texte mis en forme, fini sans liaison. `before` : ce que le serveur avait à l’ouverture du champ. */
-export type HeldText = { before: TextValue; after: TextValue };
+export type HeldText = { before: TextValue; after: TextValue;
+  /** Envoi resté sans réponse : le même repart, pour que le serveur le reconnaisse. */
+  submit?: NonNullable<CanvasProps['submitRichText']> };
 export type HeldTexts = ReadonlyMap<string, HeldText>;
 
 const same = (a: BoardLabelTextFormat | null, b: BoardLabelTextFormat | null) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -31,7 +33,7 @@ export function createHeldKeepers(userId: string, boardId: string, allowed: () =
   return {
     keep(objectId: string, { before, after }: HeldText) {
       release(objectId);
-      const keeper = createTypingKeeper(userId, boardId, allowed);
+      const keeper = createTypingKeeper(userId, boardId, allowed, true);
       const unwatch = watchKeeper(keeper);
       keeper.write({ objectId, text: after.text ?? '', base: before.text ?? '', changed: true, format: after.format, savedFormat: before.format });
       const leave = () => { unwatch(); void keeper.close(); };

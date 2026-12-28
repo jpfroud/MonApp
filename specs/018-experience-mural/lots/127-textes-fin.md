@@ -36,3 +36,29 @@ Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et pro
 - Sans alignement choisi, une ligne lue de droite à gauche commence à droite, sauf dans un post-it, toujours centré. Un alignement choisi reste.
 - Couvert : textes, formes, post-it, cartes, titres de zone, cellules simples ou avec liens, libellés, légendes, étiquettes, listes ; PNG, PDF, SVG, PowerPoint modifiable, Visio ; champs de saisie et commentaires.
 - Un texte sans lettre arabe ou hébraïque garde l’ancien chemin.
+
+### Mesures
+
+- **Ordre** : 1 500 suites tirées au hasard (hébreu, arabe, latin, chiffres, ponctuation), comparées au navigateur : 0 écart sous Chromium et Firefox. WebKit en montrait 170 : sa mesure par lettre donne à une lettre la largeur de tout le groupe ; deux morceaux mesurés à part y sont dans le même ordre qu’ici.
+- **Français et anglais** : 400 objets, dont des textes en gras, soulignés, surlignés et en liste, à quatre échelles, trois moteurs, avant et après : 0 pixel d’écart sur 12 images.
+- **Vitesse**, 5 000 objets, trois passes alternées : 25,0 ms de calcul par image contre 26,7 avant, vu de loin ; 4,4 contre 4,2 de près. Dans le bruit.
+
+## À essayer sur un vrai appareil
+
+**Safari, Mac ou iPhone, clavier japonais (A42).** Cliquer sur le nom du tableau, taper `nihon`, choisir 日本 avec Entrée. Le nom doit rester ouvert ; une seconde Entrée l’enregistre. Même geste dans un titre de zone et dans le texte d’une flèche. Les essais imitent la touche de Safari (code 229), pas le vrai clavier.
+
+## Décisions prises en autonomie
+
+- **Un seul écouteur pour A42** (`src/typing/composition-end.ts`) marque la touche pour toute la page, plutôt qu’un contrôle dans chaque champ. Revenir : ôter `watchCompositionEnd` de `main.tsx`.
+- **« Fermer le brouillon » rend aussi le texte**, comme Échap : son bouton voisin le faisait déjà.
+- **Texte gardé sans liaison** : chiffré sur l’appareil, comme une saisie en cours. Page fermée avant le retour : le dernier rouvre son champ, les autres reviennent dans « Texte non ajouté ».
+- **Style d’une sélection (A70, A72)** : une commande existante, celle de la police, étendue et annoncée par `richMarkBatches`. Aucun changement de schéma ; une page ou un serveur plus ancien garde l’ancien comportement.
+- **Collage en mode privé** : il était refusé. Un essai le disait « public » ; ces post-it sont privés, vérifié côté serveur. L’essai est adapté.
+- **Liens dans PowerPoint** : un essai voulait qu’ils n’y soient pas. Ils se voient déjà sur le tableau ; l’essai est adapté.
+- **Sens de lecture** : celui de la première lettre de chaque paragraphe, sans réglage à l’écran.
+
+## Limites
+
+- La recherche dans un PDF ne trouve pas l’arabe ni l’hébreu : la police du texte invisible ne les connaît pas. L’image est juste.
+- Une étape de texte gardée sans liaison entre dans l’historique à son départ : avant, Ctrl+Z vise le geste précédent.
+- PowerPoint et Visio n’ont pas été ouverts dans les vrais logiciels.

@@ -194,7 +194,8 @@ export function lineDirections(text: string, lines: readonly string[]): boolean[
   const source = text.replace(/\r\n?/gu, '\n');
   let cursor = 0, known = false;
   return lines.map(line => {
-    const words = line.replace(/-$/u, '').trim();
+    // Tiret d’une césure, points de suspension d’un libellé coupé : ils ne sont pas dans le texte.
+    const words = line.replace(/[-…]$/u, '').trim();
     const found = words ? source.indexOf(words, cursor) : cursor;
     if (found < 0) return known;
     cursor = found + words.length;
