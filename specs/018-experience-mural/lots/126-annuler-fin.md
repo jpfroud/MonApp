@@ -51,14 +51,18 @@ Deux agents neufs. Le premier, sur le lot 112 : deux blocages et trois important
 - **Hauteur d’un texte** : elle ne compte plus dans la garde d’un déplacement, même si une autre personne a écrit le texte. Sa place compte toujours.
 - **Geste impossible à rétablir** : sa suite automatique quitte aussi l’historique.
 
-## Reprise : partie B, rien n’est commencé
+## Reprise : partie B, aucune correction écrite
 
 Les constats ont été relus dans les sessions d’enquête. Aucun n’a été reproduit sur la tête actuelle.
 
 - **Racine commune.** Point d’entrée : `writeSceneOperation` (`server/store.mjs`), juste après `restoreObject`, à côté de ce qui rattache déjà les colonnes d’un tableau. Piste : tenir pour un vrai retour un objet dont le contenu est celui que `board_object_preimages` garde, comme `returningTextFormat`. L’essai de TM-029 recrée le même identifiant avec un **autre** texte : il devrait rester vert. Sans la copie gardée (30 minutes), rien ne se rattache.
   - Semblent possibles sans schéma : G56 (fond de texte), G77 (vues de tableau), étape du plan de C6 et E28, notes du présentateur de G47 (`board_presenter_note_cuts` existe). À vérifier.
+  - Fond de texte : la ligne de `board_text_backgrounds` survit à la suppression, avec l’ancienne génération. Le déplacer ne suffit pas : la page doit aussi l’apprendre, par le champ `textBackground` de la réponse, comme `textFormat`.
+  - Étape du plan : son rang survit dans `board_presentation_outlines.steps`, avec l’ancienne génération. `presentation-outline.test.mjs:225` fixe aujourd’hui qu’elle ne revient pas, même par le journal : à changer avec l’accord déjà donné pour Ctrl+Z.
+  - Consigne et titre d’étape : le déclencheur `…_discard_deleted_object` les efface. Il est posé par `CREATE TRIGGER IF NOT EXISTS` : une 1.0.4 relancée garderait donc le nouveau.
   - G39 et G43 : relecture de sécurité obligatoire, droits revérifiés.
   - G24 et G29 (original d’une image recadrée), consigne de C6, E28 et G47 : un déclencheur efface la donnée à la suppression. **Demande un changement de schéma**, à proposer au pilotage avec le retour à la 1.0.4.
+- **Lot 132** a corrigé la suppression d’un objet relié (étape réduite à la suppression, `src/released-lines.ts`) : ne pas y revenir.
 - **G76** : l’effacement des suggestions est voulu et figé par un essai ; seul le silence est un défaut.
 - **G53** : comparer l’état réel de l’image, pas le seul numéro.
 - **Planificateur** : C13 et C52 ont la même cause (`server/store.mjs`, place demandée comparée à la place rangée). C33, C45, C8.
