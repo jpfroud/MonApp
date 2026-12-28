@@ -1,0 +1,60 @@
+# Lot 112 · T139 — « Annuler » et « Rétablir » qui ne se bouchent plus (1.0.5)
+
+**But.** Une étape impossible se dit, puis laisse passer les autres. Annuler ne touche pas au travail d’un autre, et chaque objet revient à son plan. Suite des lots [100](100-version-1-0-3.md) et [104](104-files-envoi.md) ; la garde `overtaken-step.ts` reste la seule qui compare le travail d’un autre.
+
+**État.** Première tranche faite, en local, en attente du « DÉGEL ». Il reste environ la moitié des numéros, voir « Reprise ».
+
+## Résultat
+
+Reproduit sur `882e2c20` avant correction, sauf mention.
+
+| Numéros | Ce qui change | Essai |
+|---|---|---|
+| B22, C38 | Un objet sorti d’une zone verrouillée reprend sa place sans y entrer, et la page le dit. À plusieurs aussi | `undo-not-stuck` |
+| C51 | Supprimé d’une zone verrouillée, il revient à sa place, et la page le dit | `undo-not-stuck` |
+| C50 | Un texte qui agrandit un tableau dans une zone verrouillée s’annule. Le post-it posé dessus revient à sa place, hors de la zone | `undo-not-stuck` |
+| B23 | Une étape arrêtée par un verrou attend à sa place ; les plus anciennes passent, sauf celles qui touchent aux mêmes objets ou à ce dont ils dépendent. Verrou levé, elle se reprend | `undo-not-stuck`, `stuck-step.test` |
+| C37 | « Déjà à jour » retire l’étape | `undo-not-stuck`, pas vu rouge avant |
+| B3 | Un verrou d’animation posé sur une sélection avec un rectangle s’annule | `undo-not-stuck`, pas vu rouge avant |
+| B41 | Un nœud qui porte la branche de quelqu’un d’autre reste | `undo-keeps-others` |
+| A26, A68 | Le format d’un lot de post-it s’annule même si quelqu’un en a déplacé ou supprimé un | `undo-keeps-others` |
+| Limite du lot 100 | Un nœud de carte mentale rangé par quelqu’un reste en place ; le message dit pourquoi | `undo-keeps-others` |
+| B2, G17, A25 | Un objet remis reprend son plan, entre ce qu’il couvrait et ce qui le couvrait ; plusieurs gardent leur ordre | `undo-order`, `stuck-step.test` |
+| B44, G79 | Copies et duplications gardent l’empilement, zones comprises | `undo-order` |
+| B34 | Un tableau mis au premier plan garde devant lui ce qui est posé dans ses cases | `undo-order` |
+| B19, B39 | Une forme tournée change de silhouette en gardant son angle ; sa rotation s’annule encore après un groupe | `undo-order` |
+| B50 | Une ellipse changée en rectangle n’est plus coupée à l’export | `stuck-step.test`, export non rejoué |
+| A2 | Ctrl+Z marche depuis un curseur | `undo-order` |
+| B47 | Un clic simple dans une sélection multiple ne garde que l’objet cliqué ; glisser emporte toujours tout | `undo-order` |
+
+**Déjà corrigés, rien à faire.** B14, B33, D4 et E54 : garde du lot 100, essais d’`undo-keeps-others` verts (déplacé, verrouillé, puis repris une fois déverrouillé). B43 : lot 108.
+
+## Comment
+
+- `src/stuck-step.ts` : `stepLost` (refus qui dure ou non), `freeSteps` (quelle étape reprendre), `outsideLockedAreas`. Dans `src/App.tsx`, `settleRefused` décide du sort d’une étape refusée.
+- `src/paint-order.ts` : `painted` et `returnRanks`.
+- Ni schéma, ni protocole. Côté serveur, seule change la mesure d’une forme tournée (`shape-rotation.mjs`).
+
+## Décisions prises en autonomie
+
+- **Étape arrêtée par un verrou** : passée, pas retirée. La retirer obéissait à B23, la garder devant bouchait le reste. Retour en arrière : `freeSteps` rend l’historique tel quel.
+- **Zone verrouillée** : la place est rendue, pas le rattachement. Refuser aurait perdu la place aussi.
+- **Objet serré entre deux autres de même rang** : ce qui le couvrait monte un peu. Au-delà de 50 objets, ou avec un verrou, il passe derrière.
+
+## Relectures
+
+Deux agents neufs. Le premier : aucun bloquant, cinq importants. Le second, sur ces corrections : un bloquant (deux objets sortis ensemble bouchaient l’historique) et quatre importants. Tout est corrigé, avec un essai pour le bloquant. **Les corrections de la seconde relecture n’ont pas été relues.**
+
+Laissé : une étape « avancer d’un niveau » peut se retirer après l’annulation d’une suppression voisine. Hors ligne, un objet supprimé puis remis par un autre onglet du même compte peut revenir devant.
+
+## Contrôles
+
+En cours.
+
+## Reprise
+
+- **Étapes manquantes ou trop fines** : A50, C13, C52, C33, C45, C79, C47, B35. C6 demande un accord : PZ3 l’écrit comme voulu.
+- **Copies** : G24, G53, G29 (déclencheur, donc schéma : accord du pilotage), G76, G77, G56, G47, G52, G39, G43 (TM-029, relecture de sécurité), B24, B42, B51, C8, C53.
+- **A68** : « Changer de type » et « Tout remplacer » pas regardés.
+- **Hors ligne** : rendre à copier les traits et images refusés.
+- Racine commune à G24, G29, G39, G43, G47, G56 et G77 : l’objet remis prend une nouvelle `created_revision`, et ce qui s’y rattachait se détache. Une seule correction côté serveur, au retour d’un objet, vaut mieux que sept.
