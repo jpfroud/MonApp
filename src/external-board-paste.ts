@@ -6,14 +6,19 @@ import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } fro
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { styledNote, styledParagraph, styledPiece, type StyledLine, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
+import { readCopiedRows } from './table-cells/copied-rows.ts';
 import { readDelimitedRows, serializeTableText } from './table.ts';
 import { tableCapacity } from './table-capacity.ts';
+import { fittedTable } from './table-size.ts';
+import { pastedDynamicPoints } from './dynamic-table/dynamic-table.ts';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { objectTextLimit } from './text-edit-merge.ts';
 import { locale, t } from './i18n/text.ts';
 
 type Frame = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
 type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: number;
+  /** Posé en tableau dynamique. */
+  dynamic?: boolean;
   /** La même grille quand la première ligne collée n’est pas un en-tête ; absente si la ligne ajoutée ne tient plus. */
   unheaded?: { text: string; rows: number } };
 export type ExternalPasteMode = ExternalPasteTable
@@ -89,7 +94,7 @@ export function readSpreadsheetPaste(raw: string, html: string) {
   const input = raw.replace(/^\uFEFF/u, '');
   let text = input.replace(/(?:\r\n|[\r\n])$/u, '');
   if (/[\t\r\n]/u.test(text)) {
-    const rows = readDelimitedRows(input, '\t');
+    const rows = readCopiedRows(input);
     if (rows?.length !== 1 || rows[0].length !== 1) return { kind: 'range' } as const;
     text = rows[0][0];
   }
@@ -208,7 +213,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const text = styled?.text ?? withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
   // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
   const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
-  const rows = tabular ? readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
+  const rows = tabular ? spreadsheet ? readCopiedRows(text) : readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
   if (!tabular && rows?.at(-1)?.[0] === '') rows.pop();
   const populated = rows?.filter(row => row.some(cell => cell.trim())) ?? [];
   if (!tabular && !oversized && populated.length < 2) return;
@@ -282,13 +287,16 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const table = mode.kind === 'table';
   const styles = table ? undefined : mode.styles;
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
-  const fullWidth = table ? Math.max(280, mode.columns * 112) : 320;
+  const plain = { w: table ? Math.max(280, mode.columns * 112) : 320, h: table ? Math.max(185, mode.rows * 36) : 0 };
+  // Les cellules longues agrandissent leurs lignes, tant que la zone visée les accueille.
+  const grown = table ? fittedTable({ id: '', type: 'table', text: mode.text, x: 0, y: 0, ...plain, ...(mode.dynamic && { points: pastedDynamicPoints(), w: Math.min(mode.columns * 200, Math.max(mode.columns * 112, frame ? frame.w - 16 : Infinity)), h: mode.rows * 48 }) },
+    frame && { w: frame.w - 16, h: frame.y + frame.h - frameContentTop(frame) - 16 }) : undefined;
   const roomX = frame ? Math.min(1e8, frame.x + frame.w - 8) - Math.max(-1e8, frame.x + 8) : Infinity;
   // Un texte garde la taille de ses lettres : dans une zone étroite, il se mesure à la largeur qu’il y prendra.
-  const width = table ? fullWidth : Math.min(fullWidth, Math.max(fullWidth / 2, roomX));
-  const heights = table ? [Math.max(185, mode.rows * 36)]
+  const width = grown?.w ?? Math.min(plain.w, Math.max(plain.w / 2, roomX));
+  const heights = grown ? [grown.h]
     : items.map((text, index) => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }) }, styles?.[index].format)
-      ?? paragraphHeight(text) * (fullWidth / width) * (styles?.[index].fontSize ? 2 : 1));
+      ?? paragraphHeight(text) * (plain.w / width) * (styles?.[index].fontSize ? 2 : 1));
   const gap = 16;
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
@@ -304,7 +312,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   let nextY = y;
   const objects: BoardObject[] = items.map((text, index) => {
     const object: BoardObject = { id: crypto.randomUUID(), type: table ? 'table' : 'text', text,
-      x, y: nextY, w, h: heights[index] * scale, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }), ...(frame && { frameParentId: frame.id }) };
+      x, y: nextY, w, h: heights[index] * scale, ...(grown?.points && { points: grown.points }), ...(table && mode.dynamic && { stroke: '#c9ccd8', strokeWidth: 1 }), ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }), ...(frame && { frameParentId: frame.id }) };
     nextY += (heights[index] + gap) * scale;
     return object;
   });

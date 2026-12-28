@@ -491,7 +491,8 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     if (!Number.isSafeInteger(validUntil) || validUntil <= time) return undefined;
     const renew = !peer.turn || time >= peer.turn.renewAt || time >= peer.turn.expiresAt || peer.turn.expiresAt > validUntil;
     if (renew) {
-      const participantScope = JSON.stringify([call.id, peer.accountId, session.hash, peer.peerId]);
+      // Un seul nom par personne, quel que soit l’appel : les quotas du relais la suivent d’un tableau à l’autre.
+      const participantScope = JSON.stringify([peer.accountId]);
       peer.turn = issueTurnCredentials(participantScope, time, validUntil);
     }
     return renew || includeCurrent ? peer.turn?.parameters : undefined;

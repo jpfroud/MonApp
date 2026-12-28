@@ -919,6 +919,13 @@
   "Un groupe dépasse de la zone. Rentrez-le en entier ou dégroupez-le.": "A group sticks out of the area. Move all of it inside, or ungroup it.",
   "Un invité de l’espace ne pose pas de copie liée.": "Guests of the workspace can’t place linked copies.",
   "Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.": "A node has rich text formatting: change it in its text.",
+  "Cet objet est verrouillé : il reste tel quel. Déverrouillez-le pour reprendre cette étape.": "This object is locked: it stays as it is. Unlock it to try this step again.",
+  "La zone est verrouillée : l’objet reprend sa place sans y entrer.": "The area is locked: the object goes back to its place without joining it.",
+  "Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.": "This object has been deleted since. There’s nothing left in this step to apply.",
+  "Un objet supprimé depuis n’a pas pu changer ; les autres suivent. | {gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.": {
+    "one": "An object deleted since couldn’t change; the others do.",
+    "other": "{gone} objects deleted since couldn’t change; the others do."
+  },
   "Un objet changé depuis est resté hors de la zone. | {left} objets changés depuis sont restés hors de la zone.": {
     "one": "An object changed since then stayed outside the area.",
     "other": "{left} objects changed since then stayed outside the area."
@@ -1062,5 +1069,33 @@
   "Étape rétablie.": "Step restored.",
   "Étiqueter la liaison": "Label connection",
   "Étiquette": "Label",
-  "Étiquettes, liens et actions": "Tags, links and actions"
+  "Étiquettes, liens et actions": "Tags, links and actions",
+  "Fait": "Done",
+  "Objet relié créé.": "Connected object created.",
+  "Participant anonyme": "Anonymous participant",
+  "Terminez ou annulez votre croquis avant de quitter le tableau.": "Finish or cancel your sketch before leaving the board.",
+  "Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.": "Nothing was changed: part of the selection has been changed or locked since your action.",
+  "Une autre personne a verrouillé cet objet depuis votre geste : il reste tel quel. | D’autres personnes ont verrouillé {count} objets depuis votre geste : ils restent tels quels.": {
+    "one": "Someone else has locked this object since your action: it stays as it is.",
+    "other": "Other people have locked {count} objects since your action: they stay as they are."
+  },
+  "Cet objet a changé depuis votre geste : il reste tel quel. | {count} objets ont changé depuis votre geste : ils restent tels quels.": {
+    "one": "This object has changed since your action: it stays as it is.",
+    "other": "{count} objects have changed since your action: they stay as they are."
+  },
+  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline.",
+  "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être annulée.": "Someone else has changed this cell since: their text stays. This step can no longer be undone.",
+  "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être rétablie.": "Someone else has changed this cell since: their text stays. This step can no longer be redone.",
+  "La colonne « {name} » se calcule avec celle-ci. Changez d’abord sa formule dans les propriétés.": "The “{name}” column is calculated from this one. Change its formula in the properties first.",
+  "Nom à venir": "Name for the new cell",
+  "Déplacer à gauche": "Move left",
+  "Déplacer à droite": "Move right",
+  "Colonne {label}": "Column {label}",
+  "Cette colonne contient des valeurs que ce type ne sait pas lire. Elle garde le sien.": "This column holds values that this type cannot read. It keeps its own type.",
+  "{count} valeur ne se lirait plus | {count} valeurs ne se liraient plus": {
+    "one": "{count} value could not be read",
+    "other": "{count} values could not be read"
+  },
+  "Cette étape n’a pas pu être reprise. Réessayez.": "This step could not be repeated. Try again.",
+  "La ligne ou la colonne n’a pas pu être ajoutée.": "The row or column could not be added."
 }

@@ -1,4 +1,5 @@
 import { readingOrder } from './area-layout.ts';
+import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import type { BoardObject, BoardOperation, Point } from './model';
 import { isConnectionLine } from './connection-line.ts';
 import { frameMoveSelection, frameTranslation } from './frame-layout.ts';
@@ -41,8 +42,43 @@ export function arrangementUnitCount(selection: BoardObject[]) {
   return new Set(selection.map(object => object.groupId ? `group:${object.groupId}` : `object:${object.id}`)).size;
 }
 
+/** Nœuds repliés sous ces nœuds choisis : ils suivent celui qui les montre, sans être visibles eux-mêmes. */
+export function foldedBranches(objects: readonly BoardObject[], hidden: ReadonlySet<string>, selection: readonly BoardObject[]) {
+  const taken = new Set(selection.map(object => object.id));
+  const children = new Map<string, BoardObject[]>();
+  for (const object of objects) {
+    if (!object.mindMapParentId || !hidden.has(object.id) || taken.has(object.id)) continue;
+    const siblings = children.get(object.mindMapParentId);
+    if (siblings) siblings.push(object);
+    else children.set(object.mindMapParentId, [object]);
+  }
+  const folded: BoardObject[] = [];
+  const pending = children.size ? selection.filter(object => object.mindMapParentId !== undefined).map(object => object.id) : [];
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    for (const child of children.get(id) ?? []) {
+      if (taken.has(child.id)) continue;
+      taken.add(child.id);
+      folded.push(child);
+      pending.push(child.id);
+    }
+  }
+  return folded;
+}
+
+/** Le premier nœud choisi dont celui-ci descend : une idée et sa descendance bougent d’un bloc. */
+function branchLeader(object: BoardObject, members: ReadonlyMap<string, BoardObject>) {
+  let leader = object;
+  const seen = new Set([object.id]);
+  for (let parent = object.mindMapParentId; parent && !seen.has(parent) && members.has(parent); parent = leader.mindMapParentId) {
+    seen.add(parent);
+    leader = members.get(parent)!;
+  }
+  return leader;
+}
+
+/** Cadre visible, rotation comprise. */
 function positionBounds(object: BoardObject, indexed: Map<string, BoardObject>): Bounds {
-  if (!isConnectionLine(object)) return object;
+  if (!isConnectionLine(object)) return rotatedShapeBounds(object) as Bounds;
   const from = object.fromId ? indexed.get(object.fromId) : undefined;
   const to = object.toId ? indexed.get(object.toId) : undefined;
   const [start, end] = object.points ?? [];
@@ -59,10 +95,25 @@ function mergeBounds(a: Bounds, b: Bounds): Bounds {
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
-function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
+/** Cadre de ce qu’on voit d’un ensemble : un nœud replié suit, sans compter dans la mesure. */
+function shownBounds(members: BoardObject[], indexed: Map<string, BoardObject>, folded: ReadonlySet<string>) {
+  const shown = members.filter(object => !folded.has(object.id));
+  return (shown.length ? shown : members).map(object => positionBounds(object, indexed)).reduce(mergeBounds);
+}
+
+function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>, folded: ReadonlySet<string>) {
+  const chosen = new Map(selection.map(object => [object.id, object]));
+  // Un groupe et une branche se réunissent dès qu’ils partagent un objet.
+  const parents = new Map<string, string>();
+  const root = (id: string): string => { let at = id; while (parents.has(at) && parents.get(at) !== at) at = parents.get(at)!; return at; };
+  const join = (a: string, b: string) => { const [first, second] = [root(a), root(b)]; if (first !== second) parents.set(first, second); };
+  for (const object of selection) {
+    if (object.groupId) join(object.id, `group:${object.groupId}`);
+    if (object.mindMapParentId && chosen.has(object.mindMapParentId)) join(object.id, object.mindMapParentId);
+  }
   const groups = new Map<string, BoardObject[]>();
   for (const object of selection) {
-    const id = object.groupId ? `group:${object.groupId}` : `object:${object.id}`;
+    const id = root(object.id);
     const members = groups.get(id);
     if (members) members.push(object);
     else groups.set(id, [object]);
@@ -72,11 +123,11 @@ function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
     if (members.some(object => ['line', 'arrow', 'connector'].includes(object.type) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
       throw new Error(t('Groupez le connecteur et ses objets reliés avant de les aligner ou de les espacer.'));
     }
-    return { members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds) };
+    return { members, bounds: shownBounds(members, indexed, folded) };
   });
 }
 
-function packingUnits(objects: BoardObject[], selection: BoardObject[]): PackingUnit[] {
+function packingUnits(objects: BoardObject[], selection: BoardObject[], folded: ReadonlySet<string>): PackingUnit[] {
   const layout = frameMoveSelection(objects, selection.map(object => object.id));
   if (!layout.ok) throw new Error(layout.error.message);
 
@@ -92,6 +143,8 @@ function packingUnits(objects: BoardObject[], selection: BoardObject[]): Packing
   for (const object of layout.objects) {
     const frame = object.frameParentId;
     if (frame && parents.has(frame)) parents.set(root(object.id), root(frame));
+    const idea = object.mindMapParentId;
+    if (idea && parents.has(idea)) parents.set(root(object.id), root(idea));
     const group = object.groupId;
     if (!group) continue;
     const member = groups.get(group);
@@ -119,7 +172,7 @@ function packingUnits(objects: BoardObject[], selection: BoardObject[]): Packing
       throw new Error(t('Placez le connecteur et ses points d’ancrage dans le même groupe ou la même zone avant de les ranger.'));
     }
     const types = new Set(members.filter(object => !object.frameParentId || !ids.has(object.frameParentId)).map(object => object.type));
-    units.push({ members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds),
+    units.push({ members, bounds: shownBounds(members, indexed, folded),
       type: types.size === 1 ? types.values().next().value! : 'mixed' });
   }
   return units;
@@ -171,8 +224,8 @@ function packByType(units: PackingUnit[], origin: Point): Placement[] {
   });
 }
 
-function pack(objects: BoardObject[], selection: BoardObject[], action: PackingArrangement): ObjectPatch[] {
-  const units = packingUnits(objects, selection);
+function pack(objects: BoardObject[], selection: BoardObject[], action: PackingArrangement, folded: ReadonlySet<string>): ObjectPatch[] {
+  const units = packingUnits(objects, selection, folded);
   if (units.length < 2) return [];
   const axis = action === 'pack-row' ? 'x' : 'y';
   const cross = axis === 'x' ? 'y' : 'x';
@@ -224,8 +277,19 @@ function translate(members: BoardObject[], axis: Axis, distance: number): Object
   return members.map(object => ({ objectId: object.id, patch: { [axis]: object[axis] + distance } }));
 }
 
-export function arrange(objects: BoardObject[], selection: BoardObject[], action: Arrangement): ObjectPatch[] {
+/** `branches` : la même sélection avec la descendance de ses idées. Au sein d’une seule carte, chaque nœud choisi se range pour lui-même. */
+export function arrange(objects: BoardObject[], selection: BoardObject[], action: Arrangement, branches = selection, folded: ReadonlySet<string> = new Set()): ObjectPatch[] {
   if (!selection.length) return [];
+  if (action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back') {
+    const chosen = new Map(branches.map(object => [object.id, object]));
+    if (new Set(branches.map(object => branchLeader(object, chosen).id)).size > 1) selection = branches;
+    else {
+      // Une seule idée de tête : sans ce lien, ses nœuds restent des objets distincts.
+      const loose = (object: BoardObject) => object.mindMapParentId ? { ...object, mindMapParentId: null } : object;
+      selection = selection.map(loose);
+      objects = objects.map(loose);
+    }
+  }
   if (action === 'group') {
     if (arrangementUnitCount(selection) < 2) return [];
     const groupId = crypto.randomUUID();
@@ -233,9 +297,9 @@ export function arrange(objects: BoardObject[], selection: BoardObject[], action
   }
   if (action === 'ungroup') return selection.filter(object => !!object.groupId).map(object => ({ objectId: object.id, patch: { groupId: null } }));
   if (action === 'front' || action === 'back') return layers(objects, selection, action);
-  if (isPackingArrangement(action)) return pack(objects, selection, action);
+  if (isPackingArrangement(action)) return pack(objects, selection, action, folded);
 
-  const units = unitsFor(selection, new Map(objects.map(object => [object.id, object])));
+  const units = unitsFor(selection, new Map(objects.map(object => [object.id, object])), folded);
   if (units.length < 2) return [];
   if (action === 'spread-x' || action === 'spread-y') {
     if (units.length < 3) return [];

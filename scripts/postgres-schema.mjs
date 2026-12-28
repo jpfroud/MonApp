@@ -26,7 +26,7 @@ import { spaceOpeningsSchema } from '../server/space-openings-schema.mjs';
 import { stickyReactionCompensationSchema } from '../server/sticky-reaction-compensation-schema.mjs';
 import { stickyReactionCounterSchema } from '../server/sticky-reaction-counter-schema.mjs';
 import { declareSchema } from '../server/store.mjs';
-import { visitorNoteHistoryV13Schema } from '../server/visitor-note-history.mjs';
+import { visitorHistoryAuthorIndexes, visitorNoteHistoryV13Schema } from '../server/visitor-note-history.mjs';
 import { workspaceAdministrationSchema } from '../server/workspace-administration-schema.mjs';
 
 const folder = new URL('../server/postgres/schema/', import.meta.url);
@@ -41,6 +41,7 @@ const evolutions = {
   '0003-secrets-et-limites': { service: readFileSync(new URL('../server/postgres/shared.sql', import.meta.url), 'utf8') },
   '0004-ateliers': { sql: liveWorkshopsSchema },
   '0005-places': { service: readFileSync(new URL('../server/postgres/seats.sql', import.meta.url), 'utf8') },
+  '0006-historique-visiteurs': { sql: visitorHistoryAuthorIndexes },
 };
 const contracts = {
   'organization-sso': organizationSsoPolicySchema,
