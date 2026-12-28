@@ -30,7 +30,7 @@ async function fill(name, board, owner) {
   return each * tables.length;
 }
 
-for (const [version, commit] of [['1.0.3', '46bd670c'], ['1.0.4', '7b15e130']]) {
+for (const [version, commit] of [['1.0.3', '46bd670c'], ['1.0.4', '314df6d0']]) {
   test(`${version} : l’index se pose pendant le service, puis cette version redémarre sans rien demander`, { timeout: 240_000 }, async t => {
     const former = join(folder, `avant-${randomUUID()}`);
     await exec('git', ['worktree', 'add', '--detach', former, commit], { cwd: root });

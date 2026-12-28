@@ -54,4 +54,5 @@ Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupé
 - 450 Mio posés par un seul espace en 1.0.3, puis dépôts en 1.0.5 : acceptés ; la part ne joue qu’une fois qu’un autre espace a un fichier (`files-storage.test.mjs`).
 - La 1.0.3 et la 1.0.4 redémarrent sur la base munie de l’index, sans commande ; deux pods y écrivent pendant la pose (`visitor-history-index.test.mjs`).
 - `damaged policy rows…` (`organization-sso-policy-registry`) échoue sous le pont d’essai, avec le lot comme sans lui.
-- Non joués : suite entière et parcours navigateur sous les trois moteurs ; ils reviennent à la CI après le push.
+- Après fusion avec la 1.0.4 : 376 essais, 373 réussis, 3 ignorés ; index essayé avec le commit gelé de la 1.0.4 (314df6d0). L’envoi de la page attend 150 s, au-delà des 143 s que le serveur laisse à 8 Mio.
+- Suite entière : revient à la CI après le push.
