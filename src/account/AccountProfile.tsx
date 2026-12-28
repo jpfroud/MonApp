@@ -93,7 +93,7 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
       <button className="button button-primary" disabled={busy !== null || !name.trim() || name.trim() === user.name}>{t('Enregistrer le nom')}</button>
     </form>}
     {profile?.canChangePassword ? <form ref={form} className="stack-form" onSubmit={changePassword} aria-labelledby="account-password">
-      <h3 id="account-password">{t('Mot de passe')}</h3>
+      <h2 id="account-password">{t('Mot de passe')}</h2>
       <input type="text" autoComplete="username" value={user.email} readOnly hidden/>
       <label>{t('Mot de passe actuel')}<input name="current" type="password" required maxLength={256} autoComplete="current-password"/></label>
       <label>{t('Nouveau mot de passe')}<input name="next" type="password" required maxLength={256} autoComplete="new-password"/></label>
@@ -105,7 +105,7 @@ export function ProfileSettings({ user, request, onUser }: ProfileProps) {
       <button className="button button-secondary" disabled={busy !== null}>{busy === 'password' ? t('Vérification…') : t('Changer le mot de passe')}</button>
     </form> : profile?.canRename && <p className="field-hint">{t('Ce compte se connecte par votre organisation : il n’a pas de mot de passe Canevif.')}</p>}
     {linked && <section className="stack-form" aria-labelledby="account-identity">
-      <h3 id="account-identity">{t('Identité d’organisation associée')}</h3>
+      <h2 id="account-identity">{t('Identité d’organisation associée')}</h2>
       <ul className="account-identities">{linked.map(({ provider, linkedAt }) => <li key={provider}>
         <strong>{provider}</strong> <span>{t('associée le {date}', { date: day.format(new Date(linkedAt)) })}</span></li>)}</ul>
       {profile?.identityRemoval === 'password' && <form className="stack-form" onSubmit={removeIdentity} aria-labelledby="account-identity">

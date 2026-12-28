@@ -5308,6 +5308,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const AiStudio = aiStudioModule?.default;
   const aiHeading = useRef<HTMLHeadingElement>(null);
   const aiKept = useRef<AiKept>({});
+  /** Commentaires et question : au clavier seulement, le titre reçoit le focus. À la souris, il reste où il était. */
+  const keyboardHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const from = document.activeElement;
+    if ((panel === 'comments' || panel === 'workshop') && (from === document.body || from?.matches('button:focus-visible'))) keyboardHeading.current?.focus({ preventScroll: true });
+  }, [panel]);
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
@@ -15895,7 +15901,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing
-        && (event.key.toLowerCase() === 'k' || event.key === '/' || event.code === 'Slash')) {
+        && (event.key.toLowerCase() === 'k' || event.key === '/' || event.code === 'Slash' && !'-_+='.includes(event.key))) {
         event.preventDefault();
         setDialog('commands');
         return;
@@ -17511,7 +17517,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     properties: t('Propriétés'), people: t('Personnes'), comments: t('Commentaires'), discussion: t('Discussion du tableau'), history: t('Journal d’activité'), 'object-history': t('Activité de l’objet'), workshop: workshopTitles[workshopSection], shortcuts: t('Raccourcis clavier'), ai: t('IA') };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading
+        : panel === 'comments' || panel === 'workshop' ? keyboardHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
     properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people', shortcuts: 'keyboard', ai: 'spark' };
   function changeGrid(preferences: GridPreferences) {
@@ -21513,7 +21520,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
       {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id}
         label={selectedIds.length > 1 ? t('Déplacer la sélection') : toolbarMoveTarget.type === 'sticky' ? t('Déplacer le post-it') : t('Déplacer l’objet')}
-        run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
+        run={() => {
+          if (placeableTarget) { startNotePlacement(placeableTarget); return; }
+          focusBoardSurface();
+          setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Déplacez avec les flèches, plus vite avec Maj.') }));
+        }}/>}
       {lock}
     </BarGroup>;
     const content = selectedIds.length > 1 ? allLocked ? null : <>
@@ -22061,7 +22072,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ];
     const settingsCommands = boardSettingsGroups().flatMap(group => group.items.flat()).flatMap(item => item && !('items' in item) ? [item] : []);
     return [...items, ...actionGroup('Ouvrir', [...menuCommands, ...settingsCommands].filter(({ label }) => !listed.has(label)).map(({ label, checked, disabled, run }) => ({
-      icon: checked ? 'check' as const : 'settings' as const, label, unavailable: disabled ? t('Attendez que le tableau soit chargé.') : undefined, action: run })))];
+      icon: checked ? 'check' as const : 'settings' as const, label, checked, unavailable: disabled ? t('Attendez que le tableau soit chargé.') : undefined, action: run })))];
   }
 
   /**
@@ -22792,7 +22803,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' || panel === 'comments' ? 'plain' : undefined)}
-        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' || panel === 'ai' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' || panel === 'ai'
+            || panel === 'history' || panel === 'object-history' || panel === 'discussion' || panel === 'workshop' ? 'idle' : undefined}>
         {panel === 'ai' && aiPanel()}
         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment

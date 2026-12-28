@@ -62,7 +62,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   const place = space || available.some(room => room.id === wanted) ? wanted : '';
   // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
   const missing = Boolean(wanted) && rooms !== null && !place;
-  const copyName = copyOf && t('{name} (copie)', { name: copyOf.name.slice(0, 111) });
+  const copyName = copyOf && t('{name} (copie)', { name: copyOf.name.slice(0, 111).replace(/\p{Surrogate}$/u, '') });
   const noun = copyOf ? t('Dupliquer le tableau') : t('Nouveau tableau');
 
   async function create(event: FormEvent<HTMLFormElement>) {

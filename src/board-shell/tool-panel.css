@@ -59,7 +59,7 @@
 .tool-panel__action:is(:hover, :focus-visible):enabled { background: #edf3fb; }
 .tool-panel__action:disabled { opacity: .45; }
 .tool-panel__action > svg { flex: none; color: #4a6072; }
-.tool-panel__action small { display: block; margin-block-start: 2px; color: #617688; font-size: 12px; font-weight: 450; }
+.tool-panel__action small { display: block; margin-block-start: 2px; color: #556a7b; font-size: 12px; font-weight: 450; }
 .tool-panel__disclosure { display: flex; min-height: 36px; align-items: center; gap: 5px; margin: 6px 0 0 -6px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: #45596a; font-size: 13px; font-weight: 620; }
 .tool-panel__disclosure:hover { background: #edf2f6; }
 .tool-panel__disclosure[aria-expanded='true'] svg { rotate: 180deg; }
@@ -133,4 +133,12 @@
 }
 
 /* Un outil armé : l’objet attend sous le pointeur. */
-.canvas-area:has(> .board-lens[data-armed]) .canevif-canvas canvas { cursor: crosshair !important; }
+.work-area:has(.board-lens[data-armed]) .canevif-canvas canvas { cursor: crosshair !important; }
+/* Téléphone couché : le panneau entier défile, au lieu d’une liste de quelques pixels. */
+@media (max-height: 480px) and (max-width: 839px) { .tool-panel-host { max-height: calc(100dvh - 76px); } }
+@media (max-height: 480px) {
+  .tool-panel { overflow-y: auto; }
+  .tool-panel > * { flex: none; }
+  .tool-panel__hint { display: none; }
+  .tool-panel__body { overflow: visible; }
+}

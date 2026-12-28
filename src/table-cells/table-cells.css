@@ -7,6 +7,8 @@
 }
 
 .table-cells__field {
+  /* Pincer agrandit le tableau, pas la page (`src/touch/pinch-handover.ts`). */
+  touch-action: pan-x pan-y;
   position: absolute;
   margin: 0;
   padding: 0;

@@ -8517,7 +8517,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     duplicateBoard(boardId, userId, name, principal, { spaceId, origin } = {}) {
       return transaction(() => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
-        const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
+        const copyName = name ?? `${source.name.slice(0, 111).toWellFormed().replace(/\uFFFD$/u, '')} (copie)`;
         const placement = authorizeBoardPlacement(spaceId, userId, principal);
         if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
           throw new RequestError(404, 'space_not_found', 'Salon introuvable.');

@@ -1,0 +1,109 @@
+/**
+ * Au clavier, un bouton se désactive pendant l’envoi, ou s’en va avec ce qu’il vient de fermer : le navigateur laisse alors le clavier à la page,
+ * et Tab repart du début. Le clavier revient au bouton dès qu’il répond, sinon à ce qui l’entoure, sinon au tableau.
+ * À la souris rien ne bouge : c’est le dernier endroit touché qui compte (`board-keys.ts`).
+ */
+const reachable = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+/** Ce qui garde un sens une fois son bouton parti. Ailleurs sur le tableau, le clavier revient au canevas. */
+const places = 'dialog, [role="dialog"], [role="region"], [role="menu"], aside, form, main, header, nav, section, [role="toolbar"]';
+
+const visible = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
+const usable = (element: Element | null | undefined): element is HTMLElement =>
+  element instanceof HTMLElement && element.matches(reachable) && !element.matches(':disabled, [tabindex="-1"], [aria-hidden="true"] *, [inert] *') && visible(element);
+const firstIn = (element: Element | null | undefined) => element ? usable(element) ? element : [...element.querySelectorAll(reachable)].find(usable) : undefined;
+const nobody = () => !document.activeElement || document.activeElement === document.body;
+const board = () => [...document.querySelectorAll<HTMLElement>('.canvas-area canvas[tabindex="0"]')].find(visible);
+
+interface Kept { element: HTMLElement; path: { parent: Element; index: number }[] }
+
+export function keepFocus() {
+  let keyboard = false;
+  let kept: Kept | undefined;
+  /** Bouton désactivé qui reprendra le clavier, et ce qui le tient en attendant. */
+  let waiting: { element: HTMLElement; holder: HTMLElement | null; timer: number } | undefined;
+  let frame = 0;
+  /** Le clavier vient d’arriver ici sans que la personne l’ait demandé : effacer, couper et dupliquer attendent son prochain geste. */
+  let unasked = false;
+
+  const forget = () => { window.clearTimeout(waiting?.timer); waiting = undefined; };
+  function remember(element: EventTarget | null) {
+    if (!(element instanceof HTMLElement) || waiting?.holder === element) return;
+    forget();
+    const path: Kept['path'] = [];
+    for (let child: Element = element; child.parentElement && child.parentElement !== document.body; child = child.parentElement) {
+      path.push({ parent: child.parentElement, index: [...child.parentElement.children].indexOf(child) });
+    }
+    kept = { element, path };
+  }
+  function hold(element: HTMLElement) {
+    if (!element.matches(reachable) && !element.hasAttribute('tabindex')) {
+      element.tabIndex = -1;
+      element.dataset.holdsFocus = '';
+    }
+    element.focus({ preventScroll: true });
+    unasked = !element.matches('input, textarea, [contenteditable="true"]');
+  }
+  /** Voisin de ce qui est parti : ce qui a pris sa place, puis ce qui le précédait, puis le reste du même endroit. */
+  function around({ path }: Kept) {
+    const top = [...document.querySelectorAll('dialog:modal')].at(-1);
+    for (const { parent, index } of path) {
+      if (!parent.isConnected) continue;
+      const nearest = parent.closest(places);
+      // Ce qui contient tout le tableau n’est pas un endroit : une barre voisine n’a rien à voir avec ce qui est parti.
+      const place = nearest?.querySelector('.canvas-area') ? null : nearest;
+      if (!place || top && !top.contains(parent)) break;
+      const found = firstIn(parent.children[index]) ?? firstIn(parent.children[index - 1]) ?? firstIn(parent);
+      if (found) return found;
+      if (parent === place) break;
+    }
+    return firstIn(top) ?? (top ? undefined : board()) ?? path.find(({ parent }) => parent.isConnected && firstIn(parent))?.parent.querySelector<HTMLElement>('h1, h2') ?? firstIn(document.querySelector('main'));
+  }
+  function check() {
+    frame = 0;
+    if (waiting) {
+      const { element, holder } = waiting;
+      if (!element.isConnected) { const lost = kept; forget(); if (lost && (nobody() || document.activeElement === holder)) { const next = around(lost); if (next) hold(next); } return; }
+      if (element.matches(':disabled')) return;
+      const free = nobody() || document.activeElement === holder;
+      forget();
+      if (free) element.focus({ preventScroll: true });
+      return;
+    }
+    if (!keyboard || !kept || !document.hasFocus()) return;
+    const { element }: Kept = kept;
+    const disabled = element.isConnected && element.matches(':disabled');
+    // Rendu exprès à la page : ce qui part plus tard n’y est pour rien.
+    if (element.isConnected && !disabled) { if (nobody()) kept = undefined; return; }
+    if (!(nobody() || document.activeElement === element)) return;
+    if (!disabled) {
+      const next = around(kept);
+      if (next) hold(next);
+      return;
+    }
+    const lost: Kept = kept, place = element.parentElement?.closest<HTMLElement>('dialog, [role="dialog"], aside, form') ?? null;
+    waiting = { element, holder: place, timer: window.setTimeout(() => {
+      // Toujours éteint : plus rien à annuler, plus de vote à donner. Le voisin prend le clavier, et le rend si le bouton se rallume.
+      if (!waiting || waiting.element !== element || !(nobody() || document.activeElement === waiting.holder || document.activeElement === element)) return;
+      const next = around(lost);
+      if (next) { waiting.holder = next; hold(next); }
+    }, 600) };
+    if (place) hold(place);
+  }
+  const plan = () => { if (!frame && (waiting || kept)) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(check); }); };
+
+  window.addEventListener('focusin', event => remember(event.target), true);
+  window.addEventListener('keydown', event => {
+    keyboard = true;
+    if (unasked) {
+      if (event.key === 'Delete' || event.key === 'Backspace' || (event.ctrlKey || event.metaKey) && ['x', 'd'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      } else if (!['Control', 'Meta', 'Shift', 'Alt', 'AltGraph'].includes(event.key)) unasked = false;
+    }
+    forget();
+    if (document.activeElement !== kept?.element && !nobody()) remember(document.activeElement);
+  }, true);
+  window.addEventListener('focusout', plan, true);
+  window.addEventListener('pointerdown', () => { keyboard = unasked = false; kept = undefined; forget(); }, true);
+  new MutationObserver(plan).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+}

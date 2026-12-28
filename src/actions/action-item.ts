@@ -31,6 +31,8 @@ export type ActionItem = {
   words?: string;
   /** Ce qui manque pour lancer la commande : elle reste dans la liste et le dit. */
   unavailable?: string;
+  /** Réglage qui se met ou s’enlève : son état s’annonce. */
+  checked?: boolean;
 } & ({ action: () => void; amount?: undefined } | { amount: ActionAmount; action?: undefined });
 
 type Ungrouped<T> = T extends unknown ? Omit<T, 'group'> : never;

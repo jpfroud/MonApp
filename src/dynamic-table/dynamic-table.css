@@ -18,6 +18,7 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table[data-small] > :not(.table-lanes) { display: none; }
 
 .dynamic-table__numbers span { position: absolute; right: calc(100% + 8px); display: grid; place-items: center end; font-size: 13px; color: #5d6075; font-variant-numeric: tabular-nums; }
+.canvas-area[data-dark='true'] .dynamic-table__numbers span { color: #dfe7ee; }
 .dynamic-table__numbers { position: absolute; inset: 0 auto 0 0; width: 0; }
 /* Alignées sur la première ligne du titre, qui commence en haut de la case. */
 .dynamic-table__head { position: absolute; display: flex; align-items: flex-start; padding-top: 6px; margin-left: -56px; width: 52px; }
@@ -40,7 +41,7 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table__starts span { font-size: 13px; color: #5d6075; }
 .dynamic-table .dynamic-table__skip { min-height: 32px; padding: 0 12px; color: #1f4fc4; border-radius: 6px; }
 
-.table-lanes { position: absolute; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
+.table-lanes { position: absolute; touch-action: pan-x pan-y; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
 /* Une voix se pose sur le canevas : la vue la laisse passer. */
 .dynamic-tables[data-voting] .table-lanes { pointer-events: none; }
 .dynamic-table[data-receiving] .table-lanes { opacity: .55; }

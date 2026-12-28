@@ -93,6 +93,7 @@ import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { watchPinch } from './touch/pinch-handover';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -5149,6 +5150,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
+  useEffect(() => surface.current ? watchPinch(surface.current) : undefined, []);
+
   useLayoutEffect(() => {
     requestDraw();
   }, [props.searchMatchIds]);
@@ -9402,14 +9405,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const sketch = current.current.stickySketchMode;
     if (sketch) { startStickySketchGesture(event, sketch); return; }
     stickySketchClick.current = false;
-    const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
+    const secondary = event.button === 2 && event.pointerType !== 'touch' && Boolean(current.current.onContextMenu);
     if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
     touched.current = touching;
     const touch = touchGesture.current;
     const inking = current.current.canEdit && inkTools.has(current.current.tool);
-    if (event.pointerType === 'pen' && event.button === 0 && inking) {
-      stylusInk.current = true;
+    if (event.pointerType === 'pen' && (event.button === 0 || event.button === 2)) {
+      if (inking && event.button === 0) stylusInk.current = true;
+      // La paume posée d’abord ne retient pas le stylet, quel que soit l’outil.
       if (touch.points.size) dropTouches(event.currentTarget);
     }
     const active = activePointer.current;
@@ -11740,7 +11744,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
           aria-label={!edit ? t('Écrire dans l’objet sélectionné') : lineObject(edit.object) ? t('Libellé de la ligne') : t('Texte de l’objet')}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
-          className="canevif-canvas__editor"
+          data-yields-pinch="" className="canevif-canvas__editor"
           placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}

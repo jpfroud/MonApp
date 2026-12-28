@@ -258,7 +258,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   const drop = drag?.kind === 'move' && drag.to !== undefined ? { axis: drag.axis, at: (drag.axis === 'column' ? xs : ys)[drag.to] } : undefined;
 
   // Caché jusqu’à ce que le canevas l’ait posé : au coin de l’écran, ses traits prendraient le second clic d’un double-clic.
-  return <div key={table.id} className="table-tools" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h, visibility: 'hidden' }}
+  return <div key={table.id} className="table-tools" data-yields-pinch="" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h, visibility: 'hidden' }}
     onContextMenu={context && (event => { event.preventDefault(); if (!live.current) context(table.id, event.clientX, event.clientY); })}
     onPointerLeave={event => { if (!drag && event.relatedTarget instanceof Element && !(event.relatedTarget instanceof HTMLCanvasElement)) setHovered(null); }}>
     {large >= 12 && lines}{borders}
