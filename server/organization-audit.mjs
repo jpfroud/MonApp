@@ -1,3 +1,4 @@
+import { csvCell } from './csv-text.mjs';
 import { randomUUID } from 'node:crypto';
 import { auditRetention, createAuditReserves } from './audit-reserves.mjs';
 import { invalid, RequestError } from './validation.mjs';
@@ -172,13 +173,6 @@ const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_
   ...(previous_space_id && { placement: { previousSpaceId: previous_space_id, spaceId: space_id } }),
 });
 
-function csvCell(value) {
-  const text = value ?? '';
-  const formula = /^[\s\u0000-\u001F\u007F\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/u.test(text);
-  const literal = formula ? `'${text}` : text;
-  return `"${literal.replaceAll('"', '""')}"`;
-}
-
 function auditCsv(rows, withClassification) {
   const header = [...auditColumns.slice(0, -1), 'created_at_utc'];
   if (withClassification) header.push(...classificationColumns);
@@ -188,7 +182,7 @@ function auditCsv(rows, withClassification) {
       const details = JSON.parse(row.classification);
       cells.push(details?.previous?.id, details?.previous?.name, details?.label?.id, details?.label?.name, details?.reason);
     }
-    return cells.map(csvCell).join(',');
+    return cells.map(value => csvCell(value ?? '')).join(',');
   });
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }

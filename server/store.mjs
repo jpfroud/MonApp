@@ -3139,8 +3139,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
+  const commentPlace = db.prepare('SELECT object_id FROM comments WHERE id = ? AND board_id = ?');
+  /** Une étape masquée ne se trouve pas par la recherche, sauf par qui peut la montrer : un résultat dirait déjà son texte. */
+  function uncovered(userId, results) {
+    const curtains = new Map();
+    return results.filter(({ kind, boardId, sourceId }) => {
+      if (kind === 'board') return true;
+      if (!curtains.has(boardId)) {
+        const curtain = presentationOutline.placeCurtain(boardId);
+        curtains.set(boardId, curtain && !(facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId))) ? curtain : null);
+      }
+      return !curtains.get(boardId)?.(kind === 'comment' ? commentPlace.get(sourceId, boardId)?.object_id : sourceId);
+    });
+  }
   const notifications = createNotifications(db, {
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
+    placeCurtain: boardId => presentationOutline.placeCurtain(boardId),
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
@@ -5391,7 +5405,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function syncedTable(board, userId, objectId, requireSso) {
     const { source, sourceObjectId, generation, content, anchor, original, scope } = readableSyncedOriginal(board, userId, objectId, requireSso, true);
-    if (content.type !== 'table') throw unavailableSyncSource(404);
+    if (content.type !== 'table' || presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
     const locked = Boolean(JSON.parse(anchor.payload).locked || JSON.parse(original.payload).locked);
     const table = {
       text: content.text ?? null,
@@ -7556,8 +7570,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     boardRetention,
     searchLibrary(userId, query, principal) {
-      if (!organizationSsoGate) return librarySearch.search(userId, query);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
+      if (!organizationSsoGate) return uncovered(userId, librarySearch.search(userId, query));
+      return transaction(() => uncovered(userId, librarySearch.search(userId, query, ssoVisibilityFor(userId, principal))), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -8059,17 +8073,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
+          // Une étape masquée dans le tableau d’origine l’est aussi dans ses copies liées. Sans étape masquée, rien d’autre n’est lu.
+          const curtains = new Map([...origins.keys()].map(id => [id, presentationOutline.curtain(id)]));
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
+            const curtain = curtains.get(sourceBoardId);
+            if (curtain?.(row.sourceObjectId)) return { id, origin: null };
             const { revision, ...accessScope } = origin;
             // Formats and direct sketches can change without altering the historical scalar projection.
             const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
               ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration,
-              ...(includeCellLinks && { targetGeneration: row.targetGeneration }) };
+              ...(includeCellLinks && { targetGeneration: row.targetGeneration }),
+              ...(curtain && { covers: presentationOutline.covers(sourceBoardId) }) };
           });
           const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
@@ -8108,7 +8127,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!linked.has(boardId)) linked.set(boardId, boardSyncedCopies.links(boardId));
             const payloadOf = boardSyncedCopies.sourcePayloads(boardId, descendants);
             const frame = syncedFramePreview(original, descendants, available, child => {
-              if (linked.get(boardId).get(child.id) === child.generation) return null;
+              if (linked.get(boardId).get(child.id) === child.generation || curtains.get(boardId)?.(child.id)) return null;
               return payloadOf(child);
             }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;

@@ -16317,6 +16317,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   };
 
   function exportOutput(subject: ExportSubject) {
+    if (subject.framed && !subject.objects.length) throw new Error(t('Aucun objet visible à exporter.'));
     const output = captureVisualExport();
     const requireRoom = () => {
       if (subject.selection && !output.roomAvailable()) throw new Error(t('Le tableau a changé de mode pendant cet export. Relancez-le depuis le canevas.'));
@@ -16328,7 +16329,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } };
   }
 
-  const wholeBoard = (): ExportSubject => ({ objects, suffix: '' });
+  /** Ce qui dépasse des limites du canevas reste dehors, comme à l’écran, sauf si la personne a choisi de le voir. */
+  function wholeBoard(): ExportSubject {
+    const bounded = withinCanvas(objects, 24);
+    if (!bounded || !bounded.cut) return { objects, suffix: '' };
+    return { objects: bounded.objects, area: bounded.area, suffix: '', framed: true };
+  }
+
+  /** Objets que les limites du canevas laissent voir, et la partie qu’ils occupent ; rien sans limites, ou si elles sont levées. */
+  function withinCanvas(candidates: readonly BoardObject[], padding: number) {
+    if (!declaredCanvasBounds || showOutsideCanvas) return undefined;
+    const limits = declaredCanvasBounds;
+    const indexed = new Map(objects.map(object => [object.id, object]));
+    const placed = candidates.map(object => ({ object, bounds: isConnectionLine(object)
+      ? connectionLineBounds(object, indexed) : canvasModule.exportedTableBox(object, canvasPlacement.current?.shownLanes()) ?? withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))) }));
+    const visible = placed.filter(({ bounds: box }) => box.x <= limits.x + limits.w && box.y <= limits.y + limits.h
+      && box.x + box.w >= limits.x && box.y + box.h >= limits.y);
+    const x = Math.max(limits.x, Math.min(...visible.map(({ bounds: box }) => box.x)) - padding);
+    const y = Math.max(limits.y, Math.min(...visible.map(({ bounds: box }) => box.y)) - padding);
+    const right = Math.min(limits.x + limits.w, Math.max(...visible.map(({ bounds: box }) => box.x + box.w)) + padding);
+    const bottom = Math.min(limits.y + limits.h, Math.max(...visible.map(({ bounds: box }) => box.y + box.h)) + padding);
+    return { objects: visible.map(({ object }) => object), area: { x, y, w: right - x, h: bottom - y },
+      cut: placed.some(({ bounds: box }) => box.x < limits.x || box.y < limits.y || box.x + box.w > limits.x + limits.w || box.y + box.h > limits.y + limits.h) };
+  }
 
   function exportLook(fill: ImageFill): BoardImageLook {
     if (fill === 'transparent') return { fill: null };
@@ -16387,22 +16410,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function selectionSubject(ids: readonly string[]): ExportSubject {
     let selection = withoutCovered(areaContentSelection(unfoldedView.objects, ids), coveredSteps.hidden).filter(object => object.opacity !== 0);
     let area: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> | undefined;
-    if (declaredCanvasBounds && !showOutsideCanvas) {
-      const limits = declaredCanvasBounds;
-      const indexed = new Map(objects.map(object => [object.id, object]));
-      const visible = selection.map(object => ({ object, bounds: isConnectionLine(object)
-        ? connectionLineBounds(object, indexed) : canvasModule.exportedTableBox(object, canvasPlacement.current?.shownLanes()) ?? withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))) }))
-        .filter(({ bounds: box }) => box.x <= limits.x + limits.w && box.y <= limits.y + limits.h
-          && box.x + box.w >= limits.x && box.y + box.h >= limits.y);
-      selection = visible.map(({ object }) => object);
-      if (visible.length) {
-        const padding = 32;
-        const x = Math.max(limits.x, Math.min(...visible.map(({ bounds: box }) => box.x)) - padding);
-        const y = Math.max(limits.y, Math.min(...visible.map(({ bounds: box }) => box.y)) - padding);
-        const right = Math.min(limits.x + limits.w, Math.max(...visible.map(({ bounds: box }) => box.x + box.w)) + padding);
-        const bottom = Math.min(limits.y + limits.h, Math.max(...visible.map(({ bounds: box }) => box.y + box.h)) + padding);
-        area = { x, y, w: right - x, h: bottom - y };
-      }
+    const bounded = withinCanvas(selection, 32);
+    if (bounded) {
+      selection = bounded.objects;
+      if (selection.length) area = bounded.area;
     }
     if (!selection.length) throw new Error(t('Aucun objet visible à exporter.'));
     return { objects: selection, area, suffix: '-selection', selection: true };
@@ -16559,7 +16570,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setExportingPdf(true);
     const work = beginPictureExport(t('Préparation du PDF'));
     try {
-      const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
+      const output = exportOutput(byFrame ? { objects, suffix: '-zones' } : subject);
       const look = { ...exportLook(fill), iconsApart: new Map(), textsApart: true };
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
@@ -16687,7 +16698,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         reportExport(objectsOutsideBranches(objects, orderedPresentationFrames(snapshot.objects, snapshot.sequence)).length);
         return;
       }
-      const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
+      const output = exportOutput(byFrame ? { objects, suffix: '-zones' } : subject);
       const look = exportLook(fill);
       const [module, sequence] = await Promise.all([
         import('./board-pptx'),
@@ -21832,7 +21843,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function renderExport() {
     const measured = (content: ExportContent) => {
       if (content === 'part') return exportArea;
-      if (content !== 'selection') return canvasModule.boardExportArea(objects, objects, canvasPlacement.current?.shownLanes());
+      if (content !== 'selection') return wholeBoard().area ?? canvasModule.boardExportArea(objects, objects, canvasPlacement.current?.shownLanes());
       try {
         const { objects: selection, area } = selectionSubject(selectedIds);
         return area ?? canvasModule.boardExportArea(selection, objects, canvasPlacement.current?.shownLanes());
@@ -22624,7 +22635,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           openResults={votes.openPage}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
         {privateRoundActive && !loggingOut && !accessLost && !presenting && canEdit && !privateMode.editingId && <PrivateNoteBar mode={privateMode} focusCanvas={focusBoardSurface}/>}
-        {votes.page && !loggingOut && !accessLost && <VotingResults key={votes.page.id ?? ''} access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canManage={facilitating} voteOpen={Boolean(voting.round)}
+        {votes.page && !loggingOut && !accessLost && <VotingResults key={votes.page.id ?? ''} access={votingAccess} changes={votingChanges} initialId={votes.page.id} removing={votes.page.removing} canExport={canReplicateContent} canManage={facilitating} voteOpen={Boolean(voting.round)}
           exists={id => Boolean(getProjectedObject(sync, id))} covered={id => coveredSteps.hidden.has(id)} close={votes.closePage}
           picture={id => votedPicture(canvasModule, withoutCovered(objects, coveredSteps.hidden), id, scene.richTextFormats, tagColors)}
           show={results => {
@@ -23911,7 +23922,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       <button type="button" className="inbox-entry" disabled={saving !== null} onClick={() => open(item)}>
         <strong>{item.boardName}</strong>
         <span>{item.authorName} {inboxDescriptions[item.kind]}</span>
-        <span className="inbox-snippet">{item.snippet}</span>
+        <span className="inbox-snippet">{item.concealed ? t('Contenu masqué') : item.snippet}</span>
         <time dateTime={item.createdAt}>{formatMoment(item.createdAt)}</time>
       </button>
       <IconButton icon={item.read ? 'bell' : 'check'} label={item.read ? t('Marquer comme non lue la notification de {authorName}', { authorName: item.authorName }) : t('Marquer comme lue la notification de {authorName}', { authorName: item.authorName })} disabled={saving !== null} onClick={() => void setRead(item, !item.read)}/>
