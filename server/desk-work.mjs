@@ -75,6 +75,9 @@ const creations = {
     const { requestId, name, objects, options } = boardImportInput(bytes, userId, headers);
     return store.importBoard(userId, name, objects, options, requestId, principal, parts);
   },
+  /** Deux cents objets au plus : une seule écriture. */
+  createFromTemplate: (store, userId, _parts, ...rest) => store.boardTemplates.createBoard(userId, ...rest),
+  prepareArchivedRestore: (store, userId, _parts, boardId, ...rest) => store.prepareArchivedRestore(boardId, userId, ...rest),
   duplicateBoard: (store, userId, parts, boardId, ...rest) => store.duplicateBoard(boardId, userId, ...rest, parts),
   restoreVersion: (store, userId, parts, boardId, ...rest) => store.versions.restore(boardId, userId, ...rest, parts),
   importMural(store, _userId, parts, organizationId, principal, bytes) {

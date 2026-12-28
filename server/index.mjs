@@ -567,6 +567,7 @@ export function createCanevifServer({
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
+  const inboxTurn = createReadTurns();
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
@@ -603,7 +604,7 @@ export function createCanevifServer({
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
     readStates: store.visitorLinks.liveStates,
     projectionSnapshot: store.visitorLinks.projectionSnapshot,
-    projectionDelta: store.visitorLinks.projectionDelta,
+    projectionDeltas: visits => store.visitorLinks.projectionDeltas(visits),
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
     presence: visitorPresence,
@@ -1312,7 +1313,7 @@ export function createCanevifServer({
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (isBoardTemplatesPath(path)) {
-      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, json, readJson, segment,
+      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReads, templateRate, creating, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
@@ -1919,12 +1920,16 @@ export function createCanevifServer({
     if (path === '/api/notifications' && method === 'GET') {
       const principal = notificationPrincipal(request, user, hash);
       const query = notificationQuery(url.searchParams);
-      const page = store.notifications.list(user.id, query, principal);
-      // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
-      const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
-      const spaceRequests = accessRequests ? store.spaceOpenings.waiting(principal) : [];
-      return json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }),
-        ...(spaceRequests.length && { spaceRequests }) });
+      // Lu ici et envoyé aussitôt, droits compris ; quarante relevés demandés ensemble laissent passer le reste entre deux.
+      return void await inboxTurn(() => {
+        requirePrincipalSession(request, principal);
+        const page = store.notifications.list(user.id, query, principal);
+        // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
+        const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
+        const spaceRequests = accessRequests ? store.spaceOpenings.waiting(principal) : [];
+        json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }),
+          ...(spaceRequests.length && { spaceRequests }) });
+      }, () => response.destroyed);
     }
     const notificationMatch = /^\/api\/notifications\/([^/]+)$/.exec(path);
     if (notificationMatch && method === 'PATCH') {
@@ -3069,7 +3074,7 @@ export function createCanevifServer({
           throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
         }
         await signedIn(limitPeoplePage('read', user.id));
-        return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
+        return sendWritten(response, await readBoard('people', reader, { boardId, principal }));
       }
       case 'membership': {
         if (itemId || url.search || (method !== 'GET' && method !== 'DELETE')) break;
@@ -3282,7 +3287,7 @@ export function createCanevifServer({
           return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
             includeHighlights: readsHighlights(request) }));
         }
-        if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
+        if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {
           const input = presentationSequenceInput(await readJson(request, false, presentationSequenceBodyLimit));
           requirePrincipalSession(request, principal);
@@ -3369,8 +3374,12 @@ export function createCanevifServer({
           const { returnToSpaceId, ...unknown } = body;
           if (Object.keys(unknown).length) throw invalid('La restauration n’accepte que le salon annoncé.');
           const principal = organizationMemberPrincipal(request, user, hash);
-          return json(response, 200, { board: await boardRequests.write(boardId, 'restoreArchive', member, [principal,
-            returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId)]) });
+          const spaceId = returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId);
+          // La recherche d’un grand tableau se refait avant, sans retenir personne ; les droits se relisent quand il paraît.
+          const prepared = store.restoresInParts(boardId, user.id, principal)
+            ? await creating(member, { request, response }, create => create('prepareArchivedRestore', [boardId, principal, spaceId], boardId)) : undefined;
+          try { return json(response, 200, { board: await boardRequests.write(boardId, 'restoreArchive', member, [principal, spaceId, prepared]) }); }
+          catch (error) { if (prepared) store.forsakeArchivedRestore(prepared); throw error; }
         }
         break;
       case 'local-data-key': {

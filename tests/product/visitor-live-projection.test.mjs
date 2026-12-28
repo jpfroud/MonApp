@@ -37,6 +37,10 @@ async function fixture(t) {
   const history = { undo: null, redo: null };
   const authorized = (sessionHash, pin) => (!pin || pin === linkId) && expiresAt > Date.now() && sessions.get(sessionHash);
   const deltaReads = [];
+  const batches = [];
+  let slowness = 0;
+  let broken;
+  const burn = ms => { for (const end = performance.now() + ms; performance.now() < end;); };
   const sockets = new Set();
   const live = createVisitorLive({ origin, allowsHost: request => request.headers.host === new URL(origin).host, limit() { counted++; },
     readStates(clients) {
@@ -53,7 +57,8 @@ async function fixture(t) {
       const snapshot = { linkId, role: 'contribute', board: { id: boardId }, revision, version: basis.version, objects: objects() };
       return { snapshot, basis };
     },
-    projectionDelta(sessionHash, pin, caps, basis) {
+    projectionDeltas: visits => void batches.push(visits.length) || void burn(slowness) || visits.map(({ sessionHash, linkId: pin, capabilities: caps, basis }) => {
+      if (broken === sessionHash) throw new Error('Une lecture casse');
       if (revokeAtProjection === sessionHash && revision > basis.revision) {
         revokeAtProjection = undefined;
         sessions.delete(sessionHash);
@@ -66,7 +71,7 @@ async function fixture(t) {
       return { kind: 'delta', basis: makeBasis(actor), projection: { objects: objects(), history,
         freeTextHistory: history, basicShapesHistory: history, shapeColorsHistory: history, privateFixtureMetadata: 'not on the wire',
           ...(wide && { wide: true, created: [], removed: [], textFormats: [], textHighlights: [] }) } };
-    },
+    }),
   });
   const app = createServer((request, response) => {
     try {
@@ -130,7 +135,7 @@ async function fixture(t) {
     live.invalidate();
     return revision;
   };
-  return { connect, base, attest, advance, actors, deltaReads,
+  return { connect, base, attest, advance, actors, deltaReads, batches,
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
     widen() { wide = true; },
@@ -143,6 +148,14 @@ async function fixture(t) {
     hold: () => live.hold(boardId),
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
     revokeBeforeProjection(actor) { revokeAtProjection = actor.sessionHash; },
+    slow(ms) { slowness = ms; },
+    breakFor(actor) { broken = actor.sessionHash; },
+    enter() {
+      const cookie = '__Host-canevif_visitor=c1.' + randomBytes(32).toString('base64url');
+      const actor = { cookie, sessionHash: visitorSessionHash({ headers: { cookie } }), scope: token() };
+      sessions.set(actor.sessionHash, actor);
+      return actor;
+    },
     expire() { expiresAt = Date.now() - 1; live.invalidate(); },
   };
 }
@@ -337,7 +350,7 @@ test('readers following live never take the last places of contributing guests, 
   const live = createVisitorLive({ origin, allowsHost: () => true, limit() {}, places: { contributing: 3, reading: 2 },
     readStates: clients => clients.map(({ sessionHash }) => ({ boardId, revision: 0, writable: false, contribution: sessionHash.startsWith('c1.'), scope: 'lecture', expiresAt: Date.now() + 60_000 })),
     projectionSnapshot: () => ({ basis, snapshot: { linkId, ...(role && { role }), board: { id: boardId }, revision: 0, version: basis.version, objects: [] } }),
-    projectionDelta: () => ({ kind: 'unchanged' }) });
+    projectionDeltas: visits => visits.map(() => ({ kind: 'unchanged' })) });
   const app = createServer();
   app.on('upgrade', (request, socket, head) => live.upgrade(request, socket, head, new URL(request.url, origin)));
   app.listen(0, '127.0.0.1');
@@ -483,4 +496,46 @@ test('nothing moves: only access is read again, and every change still reaches t
   }
   f.revoke(peer.actor);
   await peer.next(isType('ended'), 500);
+});
+
+test('visitors waiting for the same change are read together, and one whose right ended gets nothing', async t => {
+  const f = await fixture(t);
+  const peers = [await f.connect(), await f.connect(f.actors[1])];
+  for (const peer of peers) peer.send(baseAck((await f.attest(peer)).projectionBasis));
+  await delay(400);
+  f.batches.length = 0;
+  f.revokeBeforeProjection(f.actors[1]);
+  f.advance();
+  await Promise.all([peers[0].next(isType('projection-delta'), 1_000), peers[1].next(isType('ended'), 1_000)]);
+  assert.ok(f.batches.includes(2), `lectures : ${f.batches}`);
+  assert.equal(peers[1].frames.filter(isType('projection-delta')).length, 0);
+});
+
+test('during a long pass, a withdrawn visit is cut within the usual bound, served or not', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const actors = Array.from({ length: 100 }, () => f.enter());
+  const peers = [];
+  for (const actor of actors) peers.push(await f.connect(actor));
+  for (const peer of peers) peer.send(baseAck((await f.attest(peer)).projectionBasis));
+  await delay(600);
+  f.slow(45); // Chaque lecture d’ensemble dépasse la part d’un passage.
+  f.advance();
+  await delay(120);
+  const from = performance.now();
+  for (const actor of actors) f.revoke(actor);
+  await Promise.all(peers.map(peer => peer.next(isType('ended'), 5_000)));
+  const lasted = performance.now() - from;
+  assert.ok(lasted < 450, `${Math.round(lasted)} ms`);
+});
+
+test('a reading that fails for one visitor leaves the others served', async t => {
+  const f = await fixture(t);
+  const peers = [await f.connect(), await f.connect(f.actors[1])];
+  for (const peer of peers) peer.send(baseAck((await f.attest(peer)).projectionBasis));
+  await delay(400);
+  f.breakFor(f.actors[1]);
+  f.advance();
+  await peers[0].next(isType('projection-delta'), 1_000);
+  await peers[1].next(isType('projection-refresh'), 1_000);
+  assert.equal(peers[0].frames.filter(isType('projection-refresh')).length, 0);
 });

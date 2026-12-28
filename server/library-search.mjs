@@ -341,11 +341,13 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    restoreBoard(boardId, name, description) {
+    /** `prepared` : tableau caché où les objets de celui-ci sont déjà rangés. */
+    restoreBoard(boardId, name, description, prepared) {
       indexWrite(() => {
         clearBoardIndex(boardId);
         setDocument(boardId, 'board', boardId, boardText(name, description));
-        addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
+        if (prepared) statement.adoptObjects.run(boardId, prepared);
+        else addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
         addNew(boardId, 'comment', statement.commentsInBoard.all(boardId).map(({ id, body }) => [id, body]));
         statement.bumpObjectGeneration.run(boardId);
       });
