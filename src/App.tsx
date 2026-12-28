@@ -4083,13 +4083,14 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
+  const missed = new Set<string>([...received.keys()].filter(id => !state.objects.has(id) && !state.pendingByObject.has(id)));
   // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
   // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
   for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
-    if (!now) continue;
+    if (!now) { missed.add(id); continue; }
     const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
-    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) { state.foreign.add(id); missed.add(id); }
     if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
@@ -4100,6 +4101,7 @@ function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, Board
       if (was !== is && !objectReferences.has(field)) fields.add(field);
     }
   }
+  return missed;
 }
 
 /** Les nœuds que ces suppressions retireraient sous une branche accrochée par quelqu’un d’autre : elle resterait orpheline. */
@@ -4146,8 +4148,12 @@ const arrangedWithOthers = ({ frameParentId, mindMapParentId }: BoardObject) => 
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
 function keepMissedLooks(state: SyncState, before: StoredLooks) {
+  const missed = new Set<string>();
   for (const name of ['richTextFormats', 'tableTextFormats', 'textBackgrounds', 'tableLayouts'] as const) {
     const was = before[name] as ReadonlyMap<string, unknown> | undefined;
+    const now = state[name] as ReadonlyMap<string, unknown> | undefined;
+    // Sans ces mises en forme d’un côté, on ne sait pas : tout objet qui en porte une a pu changer.
+    for (const id of new Set([...was?.keys() ?? [], ...now?.keys() ?? []])) if (JSON.stringify(was?.get(id)) !== JSON.stringify(now?.get(id))) missed.add(id);
     if (!was) continue;
     for (const [id, look] of state[name] as ReadonlyMap<string, unknown> | undefined ?? []) {
       // Ce que cette page a elle-même en route n’est pas le travail d’un autre.
@@ -4156,6 +4162,7 @@ function keepMissedLooks(state: SyncState, before: StoredLooks) {
       state.foreignLook.add(id);
     }
   }
+  return missed;
 }
 
 /** Ma suppression arrive : pour ces champs, l’objet enregistré juste avant elle fait foi, que mes propres écritures aient été acceptées ou non. */
@@ -8167,7 +8174,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 immediatePublicationPending.current = true;
               }
               const received = objectIndex(data.objects);
-              keepMissedChanges(state, received);
+              const missed = keepMissedChanges(state, received);
               // Ce que personne n’a changé pendant la coupure est encore ce que l’auteur voyait.
               for (const [opId, held] of state.held) {
                 const id = operationObjectId(state.pending.get(opId)!);
@@ -8175,12 +8182,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 if (state.others.since([id], held.revision) || held.at === undefined && state.elsewhere.since([id], held.revision)) continue;
                 if (stillSeen(state.objects.get(id), received.get(id), JSON.stringify(former.get(id)) === JSON.stringify(lookOf(state, id)))) held.revision = data.revision;
               }
-              keepMissedLooks(state, looks);
+              for (const id of keepMissedLooks(state, looks)) missed.add(id);
               state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
               state.lockHistory.reset(data.revision);
-              state.others.reset(data.revision);
+              // Ce que la page montrait et retrouve tel quel n’a été changé par personne d’autre : un geste retenu pendant la coupure peut suivre.
+              state.others.resume(data.revision, missed);
               state.elsewhere.reset(data.revision);
               connectionSelectionEpoch.current++;
               for (const frameId of [...presenterDrafts.current.keys()]) if (!state.objects.has(frameId)) returnFrameNotes(frameId);
