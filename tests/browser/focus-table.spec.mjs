@@ -23,6 +23,8 @@ async function press(page, target, key = 'Enter') {
 }
 /** Le clavier se pose, et reste posé, là où il est attendu. */
 async function lands(page, inside) {
+  // Une machine chargée dessine peu d’images par seconde : attendre d’abord que le clavier arrive, puis qu’il reste.
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), { timeout: 5000 }).toBe(true);
   await page.waitForTimeout(900);
   const where = await page.evaluate(() => { const { activeElement: a } = document; return a === document.body ? 'page' : `${a.tagName} ${a.getAttribute('aria-label') ?? a.textContent.slice(0, 40)}`; });
   expect(where).not.toBe('page');
