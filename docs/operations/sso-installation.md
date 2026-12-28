@@ -120,7 +120,29 @@ node server/manage-accounts.mjs password --email secours@example.test --create "
 node server/manage-accounts.mjs password --email personne@example.test
 ```
 
-La seconde commande ferme toutes les sessions du compte ; un tableau déjà ouvert se ferme en 25 secondes au plus. Les jetons de lecture créés par la personne restent valables jusqu’à leur échéance. Le mot de passe s’affiche une seule fois : le remettre par un canal sûr, sans l’écrire dans un ticket ni un journal de commandes. Un compte SSO ou géré par l’annuaire est refusé.
+La seconde commande retire aussi l’identité d’organisation associée, que la personne associera de nouveau (`--keep-identity` la garde), et ferme toutes les sessions du compte ; un tableau déjà ouvert se ferme en 25 secondes au plus. Les jetons de lecture créés par la personne restent valables jusqu’à leur échéance. Le mot de passe s’affiche une seule fois : le remettre par un canal sûr, sans l’écrire dans un ticket ni un journal de commandes. Un compte SSO ou géré par l’annuaire est refusé.
+
+### Adresse déjà réservée par un autre compte
+
+Tant que l’inscription par mot de passe est ouverte, l’adresse saisie n’est pas vérifiée. Un compte peut donc porter l’adresse d’une autre personne, et celle-ci, à sa première connexion par l’organisation, se voit demander un mot de passe qu’elle n’a pas. Au démarrage, avec la connexion automatique, le journal donne le nombre de comptes dans ce cas, sans adresse.
+
+```bash
+node server/manage-accounts.mjs address                                          # les lister, avec leurs tableaux et leurs espaces
+node server/manage-accounts.mjs address --email personne@example.test --release  # libérer une adresse
+```
+
+**Vérifier d’abord avec la personne** qu’elle n’a jamais créé ce compte. L’ancien compte garde son mot de passe, ses tableaux et ses accès, sous une adresse de remplacement affichée par la commande ; ses sessions se ferment. Des tableaux ou des espaces ont pu être partagés avec lui en croyant inviter la personne : les retirer dans **Partager** ou dans l’administration de l’espace. Le compte de secours apparaît aussi dans la liste : le garder. Un compte géré par l’annuaire est refusé. Un compte auquel une identité est associée ne figure pas dans la liste, et cette identité peut porter une autre adresse : en cas de doute, la voir avec `identity`, la retirer si ce n’est pas la bonne, puis libérer l’adresse.
+
+### Identité associée à un compte
+
+La personne voit l’identité d’organisation associée dans **Mon compte**, où une association récente se signale. Elle la retire avec son mot de passe, ce qui ferme ses autres sessions. Dans un espace où cette connexion est obligatoire, il faut en plus une vérification de moins de cinq minutes. Si l’identité n’est pas la sienne, ou si la personne possède cet espace, le retrait revient à l’exploitation :
+
+```bash
+node server/manage-accounts.mjs identity --email personne@example.test           # voir
+node server/manage-accounts.mjs identity --email personne@example.test --remove  # retirer et fermer les sessions
+```
+
+Sans identité associée, le propriétaire d’un espace à connexion obligatoire le ferme à tous : la commande refuse, sauf après avoir confié l’espace ou avec `--space-closes`.
 
 ## 5. Récupérer l’accès et revenir au mode manuel
 

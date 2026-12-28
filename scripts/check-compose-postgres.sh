@@ -47,7 +47,10 @@ compose cp "$work/sauvegardes/$archive" postgres:/sauvegardes/ >/dev/null 2>&1
 compose exec -T --privileged --user 0 postgres chown 26:0 /sauvegardes/abimee.dump "/sauvegardes/$archive"
 compose exec -T postgres bash /outils/restaurer.sh abimee.dump >/dev/null 2>&1 && { echo 'ÉCHEC : une archive abîmée a été acceptée'; exit 1; }
 expect 'une archive abîmée ne change rien' "$(sql postgres -c "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'canevif%'")" canevif
-expect 'la sauvegarde se rend' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" | grep -c '^Sauvegarde rendue')" 1
+compose exec -T postgres bash /outils/restaurer.sh "$archive" > "$work/restauration.txt"
+expect 'la sauvegarde se rend' "$(grep -c '^Sauvegarde rendue' "$work/restauration.txt")" 1
+expect 'la fermeture des accès s’annonce avant, et se compte après' "$(sed -n '1p' "$work/restauration.txt" | grep -c 'fermera les sessions')$(grep -c '^Fermés : sessions : [1-9]' "$work/restauration.txt")" 11
+expect 'aucune session de la sauvegarde ne se rouvre' "$(sql canevif -c 'SELECT count(*) FROM sessions')" 0
 former=$(sql postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'canevif_avant_%'")
 sql postgres -c 'ALTER DATABASE canevif RENAME TO canevif_refusee' -c "ALTER DATABASE $former RENAME TO canevif" >/dev/null
 up

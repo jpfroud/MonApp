@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { refusedWriting } from './carried-text';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
-import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
+import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, writtenSeries, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
 import { t } from '../i18n/text.ts';
 
 /** Image ou tableau dont la page n’a encore que l’empreinte, juste après un rechargement. */
@@ -48,7 +48,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
   const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
   const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
-    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point & Partial<PrivateNote>>(), typing: false, offline: false, abort: new AbortController() });
+    writing: false, stale: false, refused: new Map<string, string>(), /** Refusées en série : chacune repart seule, pour savoir laquelle l’est vraiment. */ alone: new Set<string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point & Partial<PrivateNote>>(), typing: false, offline: false, abort: new AbortController() });
 
   /** Contenus déjà lus ou envoyés, par empreinte : l’état périodique ne donne qu’elle. */
   const contents = useRef(new Map<string, PrivateObject>());
@@ -157,6 +157,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       current.redo = [];
       current.stale = false;
       current.refused.clear();
+      current.alone.clear();
       current.removed.clear();
       current.moves.clear();
       publishDrafts();
@@ -211,6 +212,39 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       return roundOpen.current && current.state?.round && !current.stale
         && [...current.drafts].filter(([id]) => !current.refused.has(id)).sort(([, a], [, b]) => a.dueAt - b.dueAt)[0];
     }
+    /** Tout ce qui est prêt à partir avec cette note. Un retrait, une image ou un tableau partent seuls. */
+    function nextSeries() {
+      const limit = current.state?.batch ?? 1;
+      const ready = limit < 2 ? [] : [...current.drafts].flatMap(([id, { note, version, dueAt }]) => note && !holdsContent(note) && !current.refused.has(id) && !current.alone.has(id)
+        && dueAt <= performance.now() + 5 ? [{ note, version, dueAt }] : []).sort((a, b) => a.dueAt - b.dueAt);
+      const notes = writtenSeries(ready.map(({ note }) => note), limit);
+      return { notes, versions: new Map(ready.slice(0, notes.length).map(({ note, version }) => [note.id, version])) };
+    }
+    /** Refus qui ne vise aucune note en particulier : la série entière attend. */
+    const common = (failure: unknown) => !(failure instanceof PrivateRequestError) || failure.status >= 500 || [401, 408, 429].includes(failure.status)
+      || failure.code === 'private_round_changed' || failure.status === 403 && failure.code !== 'workshop_tool_restricted';
+    async function sendSeries({ notes, versions }: ReturnType<typeof nextSeries>, roundId: string) {
+      const [[id, version]] = versions;
+      current.writing = true;
+      lastWrite = performance.now();
+      try {
+        const result = await requestPrivateMode(boardId, accountId, abort.signal, { action: 'save-notes', roundId, notes });
+        if (abort.signal.aborted) return;
+        for (const [id, version] of versions) if (current.drafts.get(id)?.version === version) current.drafts.delete(id);
+        failures = 0;
+        setOffline(false);
+        setError([...current.refused.values()].at(-1) ?? '');
+        receive(result);
+        publishDrafts();
+      } catch (failure) {
+        if (abort.signal.aborted) return;
+        if (common(failure)) refuse(failure, { id, version, removal: false, roundId });
+        else for (const id of versions.keys()) current.alone.add(id);
+      } finally {
+        current.writing = false;
+        wait();
+      }
+    }
     current.pump = () => {
       const draft = nextDraft();
       if (draft) schedule(Math.max(0, draft[1].dueAt - performance.now(), lastWrite + writeInterval - performance.now()));
@@ -229,6 +263,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       const draft = nextDraft();
       const round = current.state?.round;
       if (draft && round && (failures || draft[1].dueAt <= performance.now() + 5)) {
+        const series = draft[1].note && !current.alone.has(draft[0]) && !holdsContent(draft[1].note) ? nextSeries() : undefined;
+        if (series && series.notes.length > 1) { await sendSeries(series, round.id); return; }
         const [id, { note, version }] = draft;
         current.writing = true;
         lastWrite = performance.now();
@@ -257,6 +293,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
             for (const way of ['undo', 'redo'] as const) current[way] = current[way].map(step => step.id === id && step.note ? { ...step, note: stamped(step.note) } : step);
           }
           if (current.drafts.get(id)?.version === version) current.drafts.delete(id);
+          current.alone.delete(id);
           failures = 0;
           setOffline(false);
           setError([...current.refused.values()].at(-1) ?? '');

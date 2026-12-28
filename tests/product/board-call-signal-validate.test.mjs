@@ -7,7 +7,7 @@ import { createBoardCallSignal } from '../../server/board-call-signal.mjs';
 import { respondToBoardCallValidation } from '../../server/board-call-signal-validate.mjs';
 
 const token = 'synthetic-media-ticket';
-const cookie = 'canevif_session=synthetic-cookie';
+const cookie = '__Host-canevif_session=synthetic-cookie';
 
 async function localServer(testContext, handler) {
   const server = createServer(handler).listen(0, '127.0.0.1');

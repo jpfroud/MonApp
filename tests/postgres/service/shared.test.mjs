@@ -121,25 +121,45 @@ test('une connexion commencée sur un pod finit sur l’autre, une seule fois', 
   const done = finishes.filter(({ status }) => status === 'fulfilled');
   assert.equal(done.length, 1);
   assert.equal(done[0].value.user.email, claims.email);
-  assert.ok(done[0].value.cookies.canevif_session);
+  assert.ok(done[0].value.cookies['__Host-canevif_session']);
   for (const { reason } of finishes.filter(({ status }) => status === 'rejected')) assert.ok([401, 403].includes(reason.status), String(reason.status));
   await assert.rejects(second.ask('complete', { cookies: start.cookies }), { status: 403 });
   const [{ accounts }] = await query(base.name, "SELECT count(*)::int AS accounts FROM users WHERE email = 'camille@example.test'");
   assert.equal(accounts, 1);
-  assert.deepEqual(await query(base.name, 'SELECT * FROM cv_oidc_flows'), []);
+  // Il ne reste qu’une ligne vide : le témoin du navigateur, lui, existe toujours et ne sert plus.
+  assert.deepEqual(await query(base.name, 'SELECT claimed, session_hash, octet_length(sealed) AS size FROM cv_oidc_flows'), [{ claimed: false, session_hash: null, size: 0 }]);
+  assert.notEqual((await first.ask('callback', { path, cookies: start.cookies })).location, '/?oidc=complete');
+  assert.equal(exchanges(), 1);
+
+  // Écrit autrement, le même témoin ne sert pas davantage.
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  for (const other of [...alphabet].map(sign => `${start.cookies[flow].slice(0, -1)}${sign}`).concat([...'Aa-'].map(sign => start.cookies[flow] + sign))) {
+    assert.notEqual((await first.ask('callback', { path, cookies: { [flow]: other } })).location, '/?oidc=complete');
+  }
+  assert.equal(exchanges(), 1);
+
+  const abandoned = await first.ask('start');
+  await second.ask('cancel', { cookies: abandoned.cookies });
+  const late = provider.authorize(abandoned.authorizationUrl, 'Camille', { claims });
+  assert.notEqual((await first.ask('callback', { path: late, cookies: abandoned.cookies })).location, '/?oidc=complete');
+  assert.equal(exchanges(), 1);
 });
 
-test('une connexion commencée expire sur tous les pods, et leur nombre est borné pour tous', { timeout: 120_000 }, async t => {
-  const { base, provider, pods: [first, second] } = await fixture(t);
+test('une connexion commencée expire sur tous les pods ; personne ne remplit la place des autres', { timeout: 120_000 }, async t => {
+  const { base, provider, email, password, pods: [first, second] } = await fixture(t);
   const start = await first.ask('start');
   const path = provider.authorize(start.authorizationUrl, 'Tard', { claims: { email: 'tard@example.test', email_verified: true } });
   await second.ask('later', { milliseconds: 300_001 });
   assert.notEqual((await second.ask('callback', { path, cookies: start.cookies })).location, '/?oidc=complete');
   assert.equal(provider.calls.filter(call => call.endsWith('/token')).length, 0);
-  await query(base.name, `INSERT INTO cv_oidc_flows (key, turn, sealed, expires_at) SELECT 'rempli-' || n, 'x', ''::bytea, ${Date.now() + 200_000} FROM generate_series(1, 4095) AS n`);
-  await assert.rejects(first.ask('start'), { status: 429 });
-  await query(base.name, "DELETE FROM cv_oidc_flows WHERE key = 'rempli-1'");
+  assert.deepEqual(await query(base.name, 'SELECT * FROM cv_oidc_flows'), [], 'une connexion commencée n’occupe rien');
+  await query(base.name, `INSERT INTO cv_oidc_flows (key, turn, sealed, expires_at) SELECT 'rempli-' || n, 'x', 'x'::bytea, ${Date.now() + 200_000} FROM generate_series(1, 4096) AS n`);
   assert.ok((await first.ask('start')).authorizationUrl);
+  const cookies = await first.ask('signIn', { email, password });
+  const link = () => first.ask('start', { mode: 'link', password, cookies });
+  await assert.rejects(link(), { status: 429 });
+  await query(base.name, "UPDATE cv_oidc_flows SET sealed = ''::bytea"); // Déjà servies : elles ne comptent plus.
+  assert.ok((await link()).authorizationUrl);
 });
 
 test('les liens visiteurs se relisent sur tous les pods, après l’ancien fichier et pendant une rotation', { timeout: 120_000 }, async t => {
@@ -177,8 +197,8 @@ test('une base coupée refuse les essais sans en offrir, puis tout reprend', { t
   assert.deepEqual(await one.ask('spend', { name: 'essai', id: 'reprise', most: 12, window: 60_000, count: 13 }), { ok: 12, 429: 1 });
   // Un service coupé de sa base redémarre : le pod neuf n’a pas d’essais neufs.
   const again = await open();
-  const after = await again.ask('login', { count: 20, email, password: randomUUID() });
-  assert.deepEqual(after, { 401: 11, 429: 9 });
+  const after = await Promise.all([1, 2, 3, 4, 5].map(index => again.ask('login', { count: 4, email, password: randomUUID(), address: `198.51.100.${index}` })));
+  assert.deepEqual([sum(after, '401'), sum(after, '429')], [11, 9]);
 });
 
 test('associer une identité passe d’un pod à l’autre ; annulée ou session fermée ailleurs, plus rien ne se fait', { timeout: 120_000 }, async t => {

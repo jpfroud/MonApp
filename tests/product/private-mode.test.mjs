@@ -56,6 +56,10 @@ test('the style envelope is invisible, compact, impossible to type and safe to m
   assert.deepEqual(unpackPrivateNote(packPrivateNote('', plain)), { text: '', style: plain });
   assert.equal(privateNoteText(packPrivateNote('Collé', style)).includes('\u{e0001}'), false);
   assert.equal(unpackPrivateNote('\u{e0001}tronqué').text, '\u{e0001}tronqué');
+  // Des milliers de marqueurs emboîtés se défont en un passage : cent notes ainsi piégées ne retiennent pas le serveur.
+  const nested = '\udb40'.repeat(4000) + '\udc01'.repeat(4000), since = performance.now();
+  for (let turn = 0; turn < 100; turn += 1) assert.equal(privateNoteText(nested), '');
+  assert.ok(performance.now() - since < 3000);
   // Un marqueur caché entre deux moitiés de caractère se reforme après un premier filtre : il part aussi.
   const forged = privateNoteText(`\udb40\u{e0001}\udc01${'\u{e0021}'.repeat(9)}Faux`);
   assert.equal(forged, 'Faux');
@@ -375,4 +379,39 @@ test('a round that shows its authors also names them as last editors, an anonymo
   await reveal(true);
   const hidden = (await editors()).filter(({ objectId }) => objectId !== named.objectId);
   assert.ok(hidden.every(entry => entry.kind === 'anonymous' && entry.name === undefined && entry.key === undefined));
+});
+
+test('a series goes in one request under the rules of single notes, all or none', async t => {
+  const f = await fixture(t);
+  const { round, batch } = (await f.round(f.owner, start())).data;
+  assert.equal(batch, 40);
+  const note = (text, index, extra = {}) => ({ noteId: randomUUID(), text, x: index * 200, y: 0, style, ...extra });
+  const series = notes => ({ action: 'save-notes', roundId: round.id, notes });
+  const notes = Array.from({ length: 40 }, (_, index) => note(`Idée ${index} ${secret}`, index));
+  const saved = await f.round(f.author, series(notes));
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.data.notes.map(({ id, text }) => [id, text]), notes.map(({ noteId, text }) => [noteId, text]));
+  // Renvoyée après une réponse perdue, la même série ne double rien.
+  assert.equal((await f.round(f.author, series(notes))).data.notes.length, 40);
+  // Personne d’autre n’en reçoit le texte ni l’auteur ; un lecteur n’en envoie pas.
+  for (const other of [f.owner, f.editor, f.viewer]) {
+    const { data } = await f.round(other);
+    assert.deepEqual([data.notes.length, data.outlines.length], [0, 40]);
+    assert.deepEqual([JSON.stringify(data).includes(secret), JSON.stringify(data.outlines).includes(f.author.id)], [false, false]);
+  }
+  assert.equal((await f.round(f.viewer, series([note('Lecteur', 0)]))).status, 403);
+  const wrong = [[], Array.from({ length: 41 }, (_, index) => note('Trop', index)), [notes[0], notes[0]], [note('x'.repeat(1001), 0)], [null],
+    [note('', 0, { style: undefined, object: { type: 'table', w: 200, h: 100, text: 'canevif/table\n[["a"]]' } })]];
+  for (const refused of wrong) assert.equal((await f.round(f.editor, series(refused))).status, 400);
+  // La limite d’une personne vaut dans une série : aucune note ne reste d’un envoi refusé.
+  for (let turn = 1; turn < 5; turn += 1) assert.equal((await f.round(f.author, series(notes.map(item => ({ ...item, noteId: randomUUID() }))))).status, 200);
+  const over = await f.round(f.author, series([{ ...notes[0], text: 'Changée' }, note('De trop', 1)]));
+  assert.equal(over.data.code, 'private_workshop_limit');
+  const { data } = await f.round(f.author);
+  assert.equal(data.notes.length, 200);
+  assert.equal(data.notes[0].text, notes[0].text);
+  // Une série compte pour une action : la cadence d’une personne reste bornée.
+  const statuses = [];
+  for (let index = 0; index < 31; index += 1) statuses.push((await f.round(f.editor, series([note('Cadence', index)]))).status);
+  assert.ok(statuses.includes(429));
 });

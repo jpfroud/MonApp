@@ -61,7 +61,7 @@ export function openSessions(database, indexes) {
     const id = fixtureId('compte', index);
     session.run(sha256(token), id, now + 86_400_000);
     metadata.run(sha256(token), sha256(`public ${index}`).slice(0, 32), now);
-    return { index, id, cookie: `canevif_session=${token}` };
+    return { index, id, cookie: `__Host-canevif_session=${token}` };
   });
   commitTransaction(db);
   db.close();

@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat, BoardRichTextListLine, BoardRichTextRun } fr
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 
 type DraftRebase = { ok: true; format: BoardLabelTextFormat | null } | { ok: false };
-type DraftEditHint = { before: { start: number; end: number }; caret: number };
+export type DraftEditHint = { before: { start: number; end: number }; caret: number };
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
@@ -20,7 +20,8 @@ export function repairBoardRichTextList(text: string, lines: readonly BoardRichT
   return result;
 }
 
-function changedRange(previous: string, next: string, hint?: DraftEditHint) {
+/** Plage remplacée entre deux textes ; la place du curseur lève le doute entre deux mots identiques. */
+export function changedDraftRange(previous: string, next: string, hint?: DraftEditHint) {
   if (hint) {
     const newEnd = hint.caret;
     const oldEnd = newEnd - (next.length - previous.length);
@@ -64,7 +65,7 @@ export function rebaseBoardRichTextDraft(previousText: string, nextText: string,
   if (/\p{Cs}/u.test(basis) || basis.length > boardRichTextLimits.text || (format && format.label.basis !== previous)) return { ok: false };
   if (!format || basis === previous) return { ok: true, format };
 
-  const { start, oldEnd, newEnd } = changedRange(previous, basis, hint);
+  const { start, oldEnd, newEnd } = changedDraftRange(previous, basis, hint);
   const shift = newEnd - oldEnd;
   const { defaults, runs, list } = format.label;
   const rebased: BoardRichTextRun[] = [];

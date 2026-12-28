@@ -94,6 +94,8 @@ export type CommandEnvironment = {
   lastOrder: () => number;
   /** Numéros des étapes à annuler, de la plus ancienne à la plus récente. */
   steps: () => readonly number[];
+  /** Cette étape a rejoint une suivante, et s’annule avec elle. */
+  absorbed?: (order: number) => boolean;
   /** Sommet de la pile à rétablir. */
   undone: () => unknown;
   report: (reason: DropReason) => void;
@@ -420,7 +422,8 @@ export class CommandQueue {
     const { at, kind, later } = held;
     if (!aiming(held)) return { step: 0 };
     // Un échec connu avant l’appui ne compte pas ; après, la personne visait bien cette action.
-    const before = this.#actions.filter(action => action.at < at && !action.idle && !(action.failedAt! < at));
+    const before = this.#actions.filter(action => action.at < at && !action.idle && !(action.failedAt! < at)
+      && !(action.orders.length && this.environment.absorbed && action.orders.every(this.environment.absorbed)));
     const aimed = before.filter(action => !action.spent && (action.kind === 'undo') === (kind === 'redo')).at(-1);
     if (kind === 'undo') return aimed ? { aimed, step: this.#steps(aimed).at(-1) ?? 0 } : { step: this.#top(later) };
     if (!aimed) return { step: 1 };

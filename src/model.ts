@@ -42,6 +42,7 @@ import type { NativeTable } from '../server/board-native-tables.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
+import type { CellWordFormats } from './table-cells/cell-word-formats';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import type { ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -417,7 +418,7 @@ export type BoardOperation =
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
       expectedMindMapLink?: { observedRevision: number; parentId: string | null; label?: BoardObject['mindMapBranchLabel'] | null };
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
-      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
+      prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState; /** Mots mis en forme des cellules, avant et après ce contenu. */ cellFormats?: CellWordFormats }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number; expectedText?: string | null };
 
 export type BoardRichTextOperation = {
@@ -999,6 +1000,10 @@ export interface CanvasProps {
   ownWrites?: OwnWrites;
   /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
   onSeparateOperations?: (operations: BoardOperation[]) => void;
+  /** Un pas au clavier va s’écrire, ou vient de l’être ; les pas d’une même flèche tenue portent le même numéro. */
+  onNudge?: (press: number | undefined) => void;
+  /** Un trait trop long pour un seul objet : ses morceaux forment un dessin, annulé d’un coup. */
+  onLongStroke?: (pieces: BoardObject[]) => boolean;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;

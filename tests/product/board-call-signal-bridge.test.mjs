@@ -33,7 +33,7 @@ async function listener(t) {
 
 function clientOf(server, headers = {}) {
   const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}${route}`, {
-    headers: { Host: new URL(origin).host, Origin: origin, Cookie: 'canevif_session=synthetic-cookie', ...headers },
+    headers: { Host: new URL(origin).host, Origin: origin, Cookie: '__Host-canevif_session=synthetic-cookie', ...headers },
   });
   socket.on('error', () => {});
   const closed = new Promise(resolve => socket.once('close', resolve));
@@ -176,7 +176,7 @@ test('malformed downstream handshakes fail before dialing the private relay', { 
     raw.resume();
     await once(raw, 'connect');
     raw.write([`GET ${route} HTTP/1.1`, `Host: ${new URL(origin).host}`, `Origin: ${origin}`,
-      'Cookie: canevif_session=synthetic-cookie', 'Connection: Upgrade', 'Upgrade: websocket', ...headers, '', ''].join('\r\n'));
+      'Cookie: __Host-canevif_session=synthetic-cookie', 'Connection: Upgrade', 'Upgrade: websocket', ...headers, '', ''].join('\r\n'));
     const attempt = await f.prepared;
     assert.equal(await attempt.ready, false);
     await ended;

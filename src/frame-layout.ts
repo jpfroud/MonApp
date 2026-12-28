@@ -88,7 +88,7 @@ function ancestry(index: FrameIndex, object: BoardObject) {
   return { root, depth };
 }
 
-function isTiedLine(object: BoardObject) {
+export function isTiedLine(object: BoardObject) {
   return (object.type === 'connector' || object.type === 'line') && Boolean(object.fromId && object.toId);
 }
 
