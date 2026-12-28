@@ -29,6 +29,8 @@ const userUri = `${scimSchemas.user.toLowerCase()}:`;
 const userFields = new Set(['schemas', 'username', 'displayname', 'name', 'externalid', 'active', 'emails', 'id', 'meta']);
 const nameFields = new Set(['givenname', 'familyname', 'formatted']);
 const emailFields = new Set(['value', 'primary', 'type']);
+const enterpriseUri = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:user:';
+const namePart = /^name\.(?:givenname|familyname|formatted)$/u;
 const patchFields = new Set(['schemas', 'operations']);
 const operationFields = new Set(['op', 'path', 'value']);
 const immutableFields = new Set(['id', 'username', 'externalid', 'emails', 'schemas', 'meta']);
@@ -134,12 +136,15 @@ export function scimCreateUser(input) {
 function patchAttribute(result, path, value) {
   const lower = path.toLowerCase();
   const attribute = lower.startsWith(userUri) ? lower.slice(userUri.length) : lower;
-  if (attribute === 'active') result.active = activeValue(value);
+  // Microsoft Entra envoie aussi « True » et « False » en texte : refuser laisserait ouvert un compte que l’annuaire suspend.
+  if (attribute === 'active') result.active = activeValue(typeof value === 'string' && /^(?:true|false)$/iu.test(value) ? value.toLowerCase() === 'true' : value);
   else if (attribute === 'displayname') {
     const name = nameValue(value);
     if (!name) throw invalidValue('Renseignez le nom affiché.');
     result.displayName = name;
   } else if (immutableFields.has(attribute)) throw new ScimError(400, 'mutability', 'Cet attribut d’identité ne peut pas être modifié.');
+  // Entra joint ces attributs au nom affiché. Canevif ne les garde pas, et les ignore plutôt que de refuser toute la modification.
+  else if (namePart.test(attribute) || lower.startsWith(enterpriseUri)) return;
   else throw new ScimError(400, 'invalidPath', 'Cet attribut ne peut pas être sélectionné.');
 }
 

@@ -150,7 +150,7 @@ export function publicOperation(operation) {
     return applied;
   }
   if (operation.expectedTableFields !== undefined) {
-    const { expectedText, expectedTableFields, patch, ...applied } = operation;
+    const { expectedText, expectedTableFields, cellFormats, patch, ...applied } = operation;
     return { ...applied, patch: tableObjectPatch(patch) };
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
@@ -1293,8 +1293,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
-            const cells = features.cells && cellsById.get(entry.op.object?.id);
-            if (cells) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
+            const cells = features.cells && cellsById.get(entry.op.object?.id ?? entry.op.objectId);
+            if (cells !== undefined && cells !== false) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
             if (!features.shapeLabels && (shapeUpdates || objectFontShapes?.has(entry.op.objectId) || richTextShapeLabelTypes.includes(entry.op.object?.type))) return entry;
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
@@ -1923,7 +1923,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
         } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
-        } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
+        } else if (textFormats || tableTextFormats) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats);
         else if (store.resetsShapeTextSize(client.boardId, operations)) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
         } else broadcastOperationBatch(client.room, commits);
@@ -1974,7 +1974,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       };
       const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
         ...(result.tableFields && { tableFields: result.tableFields }) };
-      if (result.settled && operation.kind === 'update' && result.textFormat !== undefined) {
+      if (result.settled && operation.kind === 'update' && (result.textFormat !== undefined || richCell)) {
         // Un texte mis en forme a changé de hauteur sous une grille : elle s’ajuste juste après lui.
         commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
         broadcastOperationBatch(client.room, result.settled);

@@ -477,6 +477,7 @@ export const openRoutes = `
 /api/auth/oidc/config
 /api/auth/oidc/start
 /api/auth/oidc/link
+/api/auth/oidc/unlink
 /api/auth/oidc/complete-login
 /api/auth/oidc/associate
 /api/auth/oidc/cancel

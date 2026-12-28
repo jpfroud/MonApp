@@ -262,6 +262,7 @@
   "Cellules enregistrées.": "Cells saved.",
   "Cellules {first} à {last}": "Cells {first} to {last}",
   "Centrer le texte": "Center text",
+  "Ces cellules ne se touchent pas : copiez-les une plage à la fois.": "These cells are not next to each other: copy one range at a time.",
   "Ces changements seront partagés après l’enregistrement.": "These changes will be shared once saved.",
   "Cet objet est indisponible sur le canevas. Actualisez l’analyse.": "This object isn’t available on the canvas. Refresh the check.",
   "Cette branche ne peut pas être rattachée ici.": "This branch can’t be attached here.",
@@ -318,6 +319,10 @@
   "Classique": "Classic",
   "Code": "Code",
   "Code copié.": "Code copied.",
+  "Collage coupé : {count} caractère n’a pas tenu. La limite est de {limit}. | Collage coupé : {count} caractères n’ont pas tenu. La limite est de {limit}.": {
+    "one": "Paste cut short: {count} character did not fit. The limit is {limit}.",
+    "other": "Paste cut short: {count} characters did not fit. The limit is {limit}."
+  },
   "Coller": "Paste",
   "Collez le lien d’un objet depuis ce site Canevif.": "Paste an object link from this Canevif site.",
   "Collez le lien d’un objet.": "Paste an object link.",
@@ -1022,6 +1027,7 @@
   "Repérez les images sans description, les zones sans titre et certains contrastes de texte faibles.": "Find images without a description, areas without a title and some text with low contrast.",
   "Responsable": "Assignee",
   "Responsable enregistré.": "Assignee saved.",
+  "Retire la dernière ligne affichée, dans l’ordre d’origine.": "Removes the last row shown, in the original order.",
   "Retire la dernière ligne dans l’ordre d’origine.": "Removes the last row in the original order.",
   "Retirer la couleur {color}": "Remove color {color}",
   "Retirer la dernière colonne": "Remove last column",

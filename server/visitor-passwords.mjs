@@ -1,5 +1,6 @@
 import { randomBytes, scrypt as nativeScrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 const scrypt = promisify(nativeScrypt);
@@ -13,8 +14,6 @@ const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const hexSalt = /^[0-9a-f]{32}$/u;
 const hexDigest = /^[0-9a-f]{64}$/u;
-const concurrencyLimit = 2;
-let running = 0;
 
 function hasVisibleMinimum(password) {
   let count = 0;
@@ -35,33 +34,25 @@ export function visitorPassword(value, { creating = false } = {}) {
   return value;
 }
 
-async function useDerivationSlot(action) {
-  if (running >= concurrencyLimit) {
-    throw new RequestError(429, 'visitor_password_busy', 'La vérification des mots de passe est occupée. Réessayez dans un instant.');
-  }
-  running++;
-  try {
-    return await action();
-  } finally {
-    running--;
-  }
-}
+const busy = () => Object.assign(new RequestError(429, 'visitor_password_busy', 'La vérification des mots de passe est occupée. Réessayez dans un instant.'), { retryAfter: 2 });
+const inTurn = ({ address, before, gone } = {}, action) => passwordWork.run({ address, kind: 'visitor', most: placesPerNetwork, refuse: busy, before, gone }, action);
 
 export function createVisitorPasswordVerifier() {
   return {
-    async derive(password) {
+    /** `turn` : { address, before, gone }, voir password-work.mjs. */
+    async derive(password, turn) {
       const value = visitorPassword(password, { creating: true });
-      return useDerivationSlot(async () => {
+      return inTurn(turn, async () => {
         const salt = randomBytes(saltBytes);
         const digest = await scrypt(value, salt, digestBytes, parameters);
         return { salt: salt.toString('hex'), digest: digest.toString('hex') };
       });
     },
-    async verify(password, material) {
+    async verify(password, material, turn) {
       const value = visitorPassword(password);
       const { salt, digest } = material ?? {};
       if (typeof salt !== 'string' || !hexSalt.test(salt) || typeof digest !== 'string' || !hexDigest.test(digest)) return false;
-      return useDerivationSlot(async () => {
+      return inTurn(turn, async () => {
         const actual = await scrypt(value, Buffer.from(salt, 'hex'), digestBytes, parameters);
         return timingSafeEqual(actual, Buffer.from(digest, 'hex'));
       });

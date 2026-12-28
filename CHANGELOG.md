@@ -4,6 +4,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.4 · à venir
 
+**À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.
+
 ### Corrigé
 
 - **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
@@ -19,6 +21,12 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
 - **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
 - **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
+- **Cellule avec un mot en gras** : s’écrit, se fusionne, se double et se supprime comme les autres, et garde son gras.
+- **Plusieurs cellules** : `Ctrl+C`, `Ctrl+X` et `Ctrl+V` y marchent. Une plage d’Excel avec un guillemet n’est plus refusée. Un collage trop long dit ce qui a été coupé.
+- **Écrire aussitôt après un double-clic dans une grille** : les premières lettres ne se perdent plus.
+- **Zones** : `Ctrl+X` coupe un planificateur ; un texte s’y agrandit, une icône y change de couleur ; ce qu’on aligne ou relie hors d’une zone ne part plus avec elle.
+- **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
+- **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
 - **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
 - **Page fermée avec des modifications en attente** : un autre de vos onglets sur ce tableau les enregistre aussitôt, sans passer sur un travail plus récent.
 - **Droit de modifier retiré pendant l’envoi** : toute modification perdue se dit, même un simple déplacement.
@@ -28,6 +36,21 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 ### Changé
 
 - **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
+
+### Amélioré
+
+**Comptes et connexions**
+
+- **Mon compte** montre l’identité d’organisation associée et permet de la retirer. Une association récente se signale sur l’accueil. Changer de mot de passe propose aussi ce retrait, coché d’avance.
+- **Connexion** : plusieurs personnes d’une même salle entrent ensemble, y compris par un lien protégé par une phrase. Un appareil déjà utilisé garde sa propre part d’essais.
+
+### Exploiter
+
+- **Mot de passe provisoire** (`manage-accounts.mjs password`) : il retire aussi l’identité associée. `--keep-identity` la garde.
+- **Nouvelles commandes** `identity` et `address` : voir ou retirer une identité associée, lister et libérer une adresse que rien ne prouve. [Guide](docs/operations/sso-installation.md).
+- **Annuaire Microsoft Entra** : une suspension envoyée en texte est acceptée.
+- **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés, même en changeant seulement de machine. La commande l’annonce, puis les compte. Recréer les liens utiles.
+- **Installation sous Windows** : le mot de passe d’un proxy ne s’affiche plus dans la fenêtre.
 
 ## 1.0.3 · 28 décembre 2026
 
