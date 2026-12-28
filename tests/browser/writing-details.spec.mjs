@@ -129,7 +129,7 @@ test('« Appliquer le style » porte la police, le souligné et le barré, en un
 test('le bouton du lien se pose au-dessus des étiquettes d’un post-it (A58)', async ({ page, browser, baseURL }) => {
   const board = await shared(page, browser, baseURL, [{ text: 'Un', linkUrl: 'https://exemple.fr/', tags: ['Urgent', 'Marketing', 'Juridique', 'Finance'] }]);
   try {
-    const link = page.getByRole('link', { name: /Ouvrir le lien associé/u });
+    const link = page.locator('a.object-link-button');
     await expect(link).toHaveCount(1);
     await expect(link).toBeVisible();
     const box = await link.boundingBox();

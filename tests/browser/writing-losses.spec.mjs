@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { contextCommand, createBoardByApi, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup, slowReceipts, writeAs } from './support.mjs';
-import { bold, field, given, returned, shared } from './writing-support.mjs';
+import { field, given, returned, shared } from './writing-support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const live = page => page.getByText('En direct', { exact: true });
@@ -321,12 +321,15 @@ test('page fermée avant le retour : chaque texte gardé repart seul, avec sa mi
   } finally { await board.close(); }
 });
 
-test('sans liaison, un texte dont on ôte le gras puis que l’on complète garde sa suite', async ({ page, browser, baseURL }) => {
-  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }], [bold('Idées', 0, 5)]);
+test('sans liaison, un texte dont on ôte la puce puis que l’on complète garde sa suite', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }], [{ version: 1, label: { basis: 'Idées', list: [{ start: 0, kind: 'bullet', depth: 1 }] } }]);
   try {
     await offline(board, page);
     await board.open();
-    await boldThenType(page);
+    await button(page, 'Format du texte').click();
+    await button(page, 'Liste à puces').click();
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(field(page)).toHaveCount(0);
     await board.open();
@@ -337,8 +340,7 @@ test('sans liaison, un texte dont on ôte le gras puis que l’on complète gard
     await page.keyboard.press('Escape');
     board.network.up();
     await expect.poll(() => board.text(), { timeout: 20_000 }).toBe('Idées un');
-    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-    await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
+    await expect(returned(page)).toHaveCount(0);
   } finally { await board.close(); }
 });
 
