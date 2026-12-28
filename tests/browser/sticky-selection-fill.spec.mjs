@@ -157,7 +157,8 @@ test('one palette changes compatible notes together and restores their exact mix
   await button(palette, 'Ajouter').click();
   await expect.poll(() => heldOperations).toBe(2);
   await expect(hexField).toHaveCount(0);
-  await expect(colors).toBeFocused();
+  // Ouvert et validé à la souris, le panneau rend le clavier au tableau (lot 101).
+  await expect(canvas).toBeFocused();
   // Une couleur demandée pendant l’envoi attend sa réception : rien ne part avant.
   await colors.press('Enter');
   await button(palette, 'Appliquer la couleur Menthe').press('Enter');
