@@ -2,7 +2,7 @@
 
 **But.** Ce qu’on exporte, importe, copie ou récupère est fidèle au tableau. Numéros G et K : enquêtes du 27 décembre 2026 sur `7ae1d12c`, repris un à un sur la tête `7b15e130`.
 
-**État.** Livré en local, non poussé (gel de la 1.0.4). Reste ci-dessous.
+**État.** Livré sur la branche de la 1.0.5, après fusion des lots 110 à 126 et 132. Reste ci-dessous.
 
 ## Corrigé
 
@@ -65,7 +65,7 @@ G60 : sous WebKit, le canevas de l’écran et celui de l’export s’accordaie
 
 ## Reste
 
-- Relecture, laissés : un classeur de plus de 9 000 textes distincts reste refusé (G25) ; « Restaurer » une version rejouée après une réponse perdue fait deux tableaux ; la palette exporte les zones sans l’avis « étapes masquées » ; la fenêtre d’export compte comme absent un post-it que le plan emporte.
+- Relecture, laissés : un classeur de plus de 9 000 textes distincts reste refusé (G25) ; la palette exporte les zones sans l’avis « étapes masquées » ; la fenêtre d’export compte comme absent un post-it que le plan emporte.
 
 - G80, pages d’un PDF : garder la fenêtre pendant la coupure.
 - G19 au-delà de 36 millions de points par page : toujours blanc, sans message.
