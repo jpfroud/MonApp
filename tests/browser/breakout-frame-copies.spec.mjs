@@ -105,11 +105,14 @@ function inspectCopies(snapshot, original, fixture) {
     const [from] = descendants;
     expect(from).toMatchObject({ type: 'sticky', text: fixture.from.text });
     expect(connector).toMatchObject({ type: 'connector', fromId: from.id, toId: to.id,
-      lineAnchors: fixture.connector.lineAnchors, points: fixture.connector.points });
+      lineAnchors: fixture.connector.lineAnchors });
     const dx = root.x - fixture.root.x, dy = root.y - fixture.root.y;
-    for (const [copy, template] of [[nested, fixture.nested], [from, fixture.from], [to, fixture.to], [connector, fixture.connector]]) {
+    for (const [copy, template] of [[nested, fixture.nested], [from, fixture.from], [to, fixture.to]]) {
       expect(geometry(copy)).toEqual({ x: template.x + dx, y: template.y + dy, w: template.w, h: template.h });
     }
+    // La copie garde ses points là où le trait se voit : du bord droit du post-it au bord gauche de la forme.
+    const shown = { x: from.x + from.w, y: 263.883 + dy, w: to.x - from.x - from.w, h: .776 };
+    for (const [field, value] of Object.entries(shown)) expect(connector[field], field).toBeCloseTo(value, 2);
   }
   return { roots, appended };
 }

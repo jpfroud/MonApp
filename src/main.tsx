@@ -7,6 +7,7 @@ import { keepForReload, takeKept } from './i18n/reload-link.ts';
 import { t } from './i18n/text.ts';
 import NewRelease from './NewRelease.tsx';
 import { watchBoardPlace } from './keyboard/board-keys.ts';
+import { readShortcutsInLatin } from './keyboard/latin-shortcuts.ts';
 import { watchUnaskedClose } from './typing/unasked-close.ts';
 import './app.css';
 
@@ -14,6 +15,7 @@ import './app.css';
 document.documentElement.dataset.canevif = 'lance';
 // Avant tout autre écouteur : une touche retenue ne doit atteindre personne.
 watchUnaskedClose();
+readShortcutsInLatin();
 watchBoardPlace();
 const container = document.getElementById('root');
 

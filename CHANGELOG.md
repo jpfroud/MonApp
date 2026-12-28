@@ -13,6 +13,18 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Corrigé
 
+**Écrire, coller et étiqueter**
+
+- **Objet verrouillé ou supprimé pendant que vous écrivez** : votre texte vous revient aussitôt, avec la fin de votre phrase.
+- **Ctrl+Z dans un texte** : il défait un mot, plus une lettre. Les raccourcis marchent aussi avec un clavier russe ou grec.
+- **Taper juste après Tab** : le second texte n’est plus perdu si vous le terminez avant que le post-it suivant s’ouvre.
+- **Mots coupés** : le texte rétrécit avant de couper un mot courant. Les guillemets restent avec leur mot.
+- **Long document** : au-delà de cent paragraphes, il se colle en plusieurs textes, et un seul Ctrl+Z les retire.
+- **Listes** : une liste décalée se colle, et Retour arrière ôte une puce.
+- **Étiquettes** : chacune a sa puce tant que la place suffit. Choisir une couleur pour un nom connu la change sur tout le tableau.
+- **« Ranger en grille »** : une rangée posée à la main garde son ordre.
+- **Visiteur qui colle un texte avec un lien** : le texte se pose, sans l’adresse.
+
 **Tableaux et cellules**
 
 - **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
@@ -43,6 +55,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 **Données et copies**
 
 - **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
+- **Docker réglé sur un autre contexte** : le script Windows s’arrête sans rien toucher à l’autre Canevif, et dit comment revenir au bon.
 - **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
 - **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
 - **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.

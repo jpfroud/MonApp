@@ -5,7 +5,7 @@ import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
 import { vectorFromText } from '../image-formats';
 import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice, stilledGifNotice, placeImageDropBatch } from '../board-files';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import type { MindMapRelation } from '../mind-map';
@@ -395,7 +395,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
         reportMasked();
         return true;
       }
-      const support = { lists: true, links: true };
+      // Le serveur refuse les liens d’un visiteur : leurs mots se collent sans eux.
+      const support = { lists: true, links: false };
       const styled = spreadsheet ? undefined : readStyledPaste(plain, html, window.location.origin);
       const plan = prepareExternalBoardPaste(plain, spreadsheet, undefined, styled, support);
       if (plan) {
@@ -439,6 +440,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
       if ('refusal' in gesture) throw new Error(gesture.refusal);
       if (!create(laid, undefined, placed.formats)) throw new Error(t('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.'));
       setExternalPaste(undefined);
+      if (losesStyle(mode, placed)) say(t('Le texte est collé sans sa mise en forme, trop riche pour cette forme.'));
       // Sous la souris, la vue ne bouge que si le collage en dépasse.
       if (landing.isUnderMouse(externalPaste.point)) reveal(bounds);
       else show(bounds);

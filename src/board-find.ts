@@ -58,7 +58,12 @@ export function objectSearchInk(object: BoardObject, paper: BoardPaper,
 
 export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {
   if (!query.trim()) return null;
-  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Un « é » s’écrit d’un signe ou de deux : les deux formes se valent, et « e » ne trouve pas la moitié de la seconde.
+  const literal = query.normalize('NFC').replace(/\P{M}\p{M}*/gu, sign => {
+    const whole = sign.normalize('NFD');
+    return whole === sign ? plain(sign) : `(?:${plain(sign)}|${plain(whole)})`;
+  }) + (/\p{L}\p{M}*$/u.test(query) ? '(?!\\p{M})' : '');
   const word = '[\\p{L}\\p{N}\\p{M}\\p{Pc}]';
   return new RegExp(wholeWord ? `(?<!${word})${literal}(?!${word})` : literal, matchCase ? 'u' : 'iu');
 }

@@ -486,7 +486,7 @@ import { withNudge } from './history-nudge';
 import { refusalsWhileLeaving } from './leaving-page';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { painted, returningInOrder, returnRanks } from './paint-order';
-import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, fitsAreaBatch, singled, type Held } from './stuck-step';
+import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, fitsAreaBatch, type Held } from './stuck-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -3946,10 +3946,6 @@ function historyWithout(ids: ReadonlySet<string>) {
     if ([...entry.undo, ...entry.redo].every(kept)) return [entry];
     const undo = entry.undo.filter(kept);
     const redo = entry.redo.filter(kept);
-    if (undo.length === 1 && redo.length === 1 && entry.undo.length > 1 && undo[0].kind === 'update' && redo[0].kind === 'update') {
-      const { area: _area, ...alone } = entry;
-      return [{ ...alone, atomic: false, undo: singled(undo), redo: singled(redo) }];
-    }
     return undo.length || redo.length ? [{ ...entry, undo, redo }] : [];
   });
 }
@@ -4231,6 +4227,45 @@ function undoneValue(object: BoardObject, field: string, background: BoardBackgr
   const ink = object.type === 'text' && object.textColor === undefined ? renderedParagraphInk(object, background, textBackground) : undefined;
   const inverse = invertOperation(operation, object, pastedStyle ? background : undefined, ink);
   return inverse?.kind === 'update' ? inverse.patch[field as keyof typeof inverse.patch] : undefined;
+}
+
+/** Ces réglages ne s’écrivent qu’à plusieurs objets : seul le serveur d’un lot accepte leur garde, et leur retour à l’apparence par défaut. */
+const lotOnly = ['stickyFill', 'stickyTextSize', 'stickyTypography', 'stickyTags', 'mindMapStyle', 'stickyResize', 'drop'] as const;
+
+/**
+ * Une étape groupée dont il ne reste qu’un objet part comme une écriture simple : le serveur refuse un lot d’un seul, et la garder telle
+ * quelle boucherait l’historique. Ce que le lot remettait par défaut s’écrit alors en clair.
+ */
+function loneStep(entry: HistoryEntry, read: (id: string) => BoardObject | undefined, background: BoardBackground): HistoryEntry {
+  // Sous un verrou d’animation, le serveur accepte un lot d’un seul objet, et lui seul.
+  if (entry.held || !entry.atomic && !entry.area || entry.undo.length !== 1 || entry.redo.length !== 1) return entry;
+  const alone = (body: OperationBody): OperationBody => {
+    if (body.kind !== 'update') return body;
+    const { expectedFrameLayout: guard, expectedStickyStyle, expectedConnectionStyle, expectedImageSizing, ...plain } = body;
+    const resized = guard?.stickyResize || guard?.drop || guard && Object.keys(guard).length === 3;
+    if (guard && !resized && !lotOnly.some(key => guard[key])) return body;
+    const object = read(body.objectId);
+    // Une valeur par défaut dépend des autres : la couleur d’une bordure, de son épaisseur.
+    const bare = object && { ...object, ...Object.fromEntries(Object.entries(body.patch).map(([field, value]) => [field, value ?? undefined])) } as BoardObject;
+    const patch = Object.fromEntries(Object.entries(body.patch).map(([field, value]) => [field, value === null && bare && !(field === 'fontSize' && bare.type === 'sticky') && field !== 'frameParentId'
+      ? undoneValue(bare, field, background) ?? null : value])) as typeof body.patch;
+    return { ...plain, patch, ...(resized && guard && ['x', 'y', 'frameParentId'].some(field => Object.hasOwn(patch, field)) && { expectedFrameLayout: { x: guard.x, y: guard.y, parentId: guard.parentId } }) };
+  };
+  const { area: _area, ...rest } = entry;
+  return { ...rest, atomic: false, undo: entry.undo.map(alone), redo: entry.redo.map(alone) };
+}
+
+/** Une image supprimée depuis ne sert plus de témoin aux autres : le serveur refuserait tout le lot. */
+function withPresentImages(entry: HistoryEntry, read: (id: string) => BoardObject | undefined): HistoryEntry {
+  const missing = (body: OperationBody) => body.kind === 'update' && body.expectedImageSizing?.images.some(({ id }) => !read(id));
+  if (![...entry.undo, ...entry.redo].some(missing)) return entry;
+  const present = (body: OperationBody): OperationBody => {
+    if (body.kind !== 'update' || !body.expectedImageSizing) return body;
+    const { expectedImageSizing: { images, ...guard }, ...plain } = body;
+    const kept = images.filter(({ id }) => read(id));
+    return kept.length > 1 ? { ...plain, expectedImageSizing: { ...guard, images: kept } } : plain;
+  };
+  return { ...entry, undo: entry.undo.map(present), redo: entry.redo.map(present) };
 }
 
 function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground, paragraphInk?: string): OperationBody | null {
@@ -4638,6 +4673,19 @@ function replayTextShift(operation: BoardOperation, state: SyncState): BoardOper
   const moved = { x: x + current.x - guard.x, y: y + current.y - guard.y };
   recordTextShift(state, operation.objectId, { x, y }, moved);
   return { ...operation, patch: { ...operation.patch, ...moved }, expectedFrameLayout: { ...guard, x: current.x, y: current.y } };
+}
+
+/**
+ * La garde d’un dépôt porte la taille que l’objet avait alors. Un texte se remesure dès que sa mise en forme change, et ne reprend pas toujours sa
+ * hauteur d’avant : l’étape vise sa taille d’aujourd’hui, sauf si quelqu’un d’autre l’a donnée.
+ */
+function replayDropSize(operation: BoardOperation, state: SyncState): BoardOperation {
+  if (!isFrameDrop(operation)) return operation;
+  const current = state.objects.get(operation.objectId);
+  const { drop } = operation.expectedFrameLayout;
+  if (!current || current.w === drop.w && current.h === drop.h) return operation;
+  if (state.foreign.has(current.id) && (current.type !== 'text' || current.w !== drop.w)) return operation;
+  return { ...operation, expectedFrameLayout: { ...operation.expectedFrameLayout, drop: { ...drop, w: current.w, h: current.h } } };
 }
 
 /** Un objet encore vide n’a pas de texte, ou un texte vide s’il en a eu un : l’étape qui l’écrit vise l’un comme l’autre. */
@@ -11198,14 +11246,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richSelection || entry.gridArea || entry.ranks || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
     const arriving = new Set(entry[direction].flatMap(body => body.kind === 'create' ? [body.object.id] : []));
     const gone = new Set(entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : []));
-    if (!gone.size) return entry;
-    const [kept] = historyWithout(gone)([entry]);
-    const next = kept?.[direction].length ? kept : undefined;
-    (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
+    const replace = (next?: HistoryEntry) => (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
+    const sized = withPresentImages(entry, readHeld);
+    if (!gone.size) { if (sized !== entry) replace(sized); return sized; }
+    const [kept] = historyWithout(gone)([sized]);
+    const next = kept?.[direction].length ? loneStep(kept, readHeld, background) : undefined;
+    replace(next);
     setNotice(!next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
       : plural(gone.size, 'Un objet supprimé depuis n’a pas pu changer ; les autres suivent.', '{gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.', { gone: gone.size }));
     return next;
-  }, [readHeld]);
+  }, [background, readHeld]);
   /** Une zone verrouillée depuis ne reprend rien : l’étape envoyée y renonce, pour rendre au moins la place. Refusée, elle reste comme avant. */
   const besideLockedArea = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo'): HistoryEntry => {
     if (entry.richSelection || entry.gridArea || entry.strokeCut || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
@@ -11847,7 +11897,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           });
           if (direction === 'redo' || sync.historyOrder === order) {
             // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
-            const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
+            // Son numéro reste celui que sa suite automatique connaît.
+            const confirmed = { ...entry, order: direction === 'redo' ? order : entry.order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
             to(history => withReplayed(history, nextEntry, direction));
           }
@@ -13169,7 +13220,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (unavailable) { setNotice(unavailable); return; }
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.undo, entry.redo, entry.ranks, 'undo', currentAreaScene().objects) : cells ? [cells] : entry.undo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayTurn(replayFormat(replayOperation(body, members), sync), sync), sync), sync), sync), sync));
+    const operations = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayDropSize(replayTextShift(replayTextResize(replayTurn(replayFormat(replayOperation(body, members), sync), sync), sync), sync), sync), sync), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
@@ -13333,7 +13384,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : cells ? [cells] : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
-    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayTextShift(replayTextResize(replayTurn(replayFormat(replayOperation(body, members), sync), sync), sync), sync), sync), sync));
+    const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayEmptyText(replayDeletion(replayDropSize(replayTextShift(replayTextResize(replayTurn(replayFormat(replayOperation(body, members), sync), sync), sync), sync), sync), sync), sync));
     let operations = replayed;
     let copies: ReadonlyMap<string, string> | undefined;
     const creationBatch = entry.atomic && replayed.every(operation => operation.kind === 'create');
@@ -13469,12 +13520,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return sync.others.since(kept.map(body => operationObjectId(newOperation(body))), revision) ? 'object' : undefined;
   }, [sync]);
   // `from` : étape qui vient d’en entraîner une autre. Refusée, elle est encore là et ne se relance pas.
-  const again = useRef<{ undo: (from: number) => void; redo: (from?: HistoryEntry) => void }>({ undo: () => {}, redo: () => {} });
-  const requestUndo = useCallback((from?: number) => {
+  const again = useRef<{ undo: (from: number, gesture: number) => void; redo: (from?: HistoryEntry) => void }>({ undo: () => {}, redo: () => {} });
+  const requestUndo = useCallback((from?: number, gesture?: number) => {
     if (cursorChatPrivate.current && undoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const aimed = (step: number) => historySteps.current.undoHistory.find(({ order }) => order === step);
-    commands.request({ kind: 'undo', run: step => { if (step === from || from !== undefined && aimed(from)) return; const follows = aimed(step)?.follows; historySteps.current.undoStep(step); if (follows) again.current.undo(step); }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
+    commands.request({ kind: 'undo', run: step => { 
+      // Une suite n’entraîne que son geste : s’il a quitté l’historique, celui d’avant n’a rien à voir.
+      if (from !== undefined && (step !== gesture && aimed(step)?.follows !== gesture || aimed(from)?.follows !== undefined && step === from)) return;
+      const follows = aimed(step)?.follows;
+      historySteps.current.undoStep(step);
+      if (follows !== undefined && aimed(follows)) again.current.undo(step, follows);
+    }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
       ready: step => historySteps.current.historyReady(aimed(step), aimed(step)?.undo ?? []) });
   }, [commands, stepOvertaken, undoPrivateNote]);
   const performUndo = useCallback(() => requestUndo(), [requestUndo]);
@@ -13483,7 +13540,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const revision = historySteps.current.shownRevision();
     const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
-    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && historySteps.current.redoHistory.some(({ order, follows }) => order === from.order && follows === from.follows)) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
+    commands.request({ kind: 'redo', run: () => { 
+      const entry = aimed();
+      if (from) {
+        if (entry?.follows === undefined || historySteps.current.redoHistory.some(({ order, follows }) => order === from.order && follows === from.follows)) return;
+        // Son geste n’a pas pu se rétablir : la suite seule n’a plus de sens.
+        if (!historySteps.current.undoHistory.some(({ order }) => order === sync.historyOrder)) { setRedoHistory(history => history.filter(candidate => candidate !== entry)); return; }
+      }
+      const next = pile().at(-2);
+      historySteps.current.redoStep();
+      if (entry && next?.follows !== undefined && [entry.order, entry.follows].includes(next.follows)) again.current.redo(entry);
+    }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
@@ -15979,7 +16046,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     function paste(event: ClipboardEvent) {
       const data = event.clipboardData;
-      if (!canEdit || outsideClipboardContext(event) || editingField(event) || !data) return;
+      // Un texte ouvert ne sait pas recevoir une image : elle se pose à côté, sur le tableau.
+      const beside = data && !data.getData('text/plain') && event.target instanceof Element && event.target.matches('.canevif-canvas__editor') && clipboardImages(data).length > 0;
+      if (!canEdit || !data || !beside && (outsideClipboardContext(event) || editingField(event))) return;
       if (pasteBoardContent(data, getPastePoint())) event.preventDefault();
       else if (workshopClipboard.current?.written && !workshopToolAllowed('shapes')) {
         setNotice(t('Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.'));
@@ -19795,7 +19864,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       setNotice(t('Sélection copiée.'));
     } catch (error) {
-      setNotice(errorText(error));
+      setNotice(error instanceof DOMException ? t('Le navigateur a refusé la copie. Utilisez Ctrl+C ou ⌘C.') : errorText(error));
     }
   }
 
@@ -20029,7 +20098,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } });
     });
     if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)) return false;
-    if (operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
+    if (!listed && operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
     return enqueueOperations(operations, true, { reject: error => { setError(error || t('Les étiquettes n’ont pas pu être enregistrées.')); refused?.(); } });
@@ -20048,8 +20117,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
     // Le panneau peut s’être fermé pendant l’attente.
     const refuse = (message: string) => { setError(message); setNotice(message); return false; };
-    const outcome: PendingCompletion = { accept: done, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
+    const accepted = () => {
+      // La recherche filtrée par cette étiquette suit son nouveau nom.
+      if (label) setBoardSearch(current => current.tag && stickyTagKey(current.tag) === key ? { ...current, tag: label } : current);
+      done();
+    };
+    const outcome: PendingCompletion = { accept: accepted, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
     setError();
+    if (next && boardTags && !boardTagChoices(boardTags, projectObjects(sync)).some(({ label }) => stickyTagKey(label) === key)) {
+      return refuse(t('Cette étiquette vient d’être renommée ou supprimée par une autre personne.'));
+    }
     if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse(t('Attendez l’enregistrement en cours, puis réessayez.'));
     if (!notes.length || label === tag.label) {
       const note = sync.objects.get(open);

@@ -1,5 +1,6 @@
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { keepTextSigns } from './french-signs.ts';
+import { lineTokens, paintedText } from './word-breaks.ts';
 
 export const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
@@ -31,14 +32,21 @@ export function longestFit(count: number, fits: (size: number) => boolean) {
   return kept;
 }
 
+/** Lignes d’un texte à taille « Auto » : la dernière se voit jusqu’au bas de ses lettres. */
+export const wholeLines = (height: number, leading: number) => Math.max(1, Math.floor(height / leading + 1e-6));
+
 /** Lignes d’un libellé simple, coupées comme celles du texte enrichi : rien ne bouge à la fin de la saisie. */
 export function plainCanvasLines(text: string, box: { width: number; height: number }, leading: number, measure: (value: string) => number) {
+  return wrapPlain(text, box, leading, measure).map(line => line.replace(/\u00ad$/u, '-'));
+}
+
+function wrapPlain(text: string, box: { width: number; height: number }, leading: number, measure: (value: string) => number) {
   const lines: string[] = [];
   const limit = visibleLines(box.height, leading);
-  const fits = (value: string) => measure(value.replaceAll('\t', '    ')) <= box.width;
+  const fits = (value: string) => measure(paintedText(value)) <= box.width;
   for (const paragraph of normalizeBoardRichTextLines(text).split('\n')) {
     let line = '';
-    const tokens = keepTextSigns(paragraph.match(/[ \t]+|[^ \t]+/gu) ?? [], fits);
+    const tokens = keepTextSigns(lineTokens(paragraph), fits);
     for (let index = 0; index < tokens.length; index++) {
       const start = line, from = index;
       const reach = (size: number) => start + tokens.slice(from, from + size).join('');

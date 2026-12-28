@@ -96,7 +96,7 @@ test('paste strips only list markers, rebases remaining text and styles, and ref
   assert.deepEqual(changed, { ok: true, value: inserted + 'Après', selection: at(inserted.length), format: format(inserted + 'Après', [
     ...lines([0]), { start: 3, kind: 'bullet', depth: 2 }, ...lines([9], 'ordered'), ...lines([13]),
   ], { runs: [{ start: 13, end: 18, bold: true }] }) });
-  assert.deepEqual(pasteBoardRichTextList(text, previous, at(0, 6), '- Premier\n      - Trop profond'), { ok: false, reason: 'depth' });
+  assert.deepEqual(pasteBoardRichTextList(text, previous, at(0, 6), '- Premier\n  - Deux\n    - Trois\n      - Trop profond'), { ok: false, reason: 'depth' });
   assert.equal(pasteBoardRichTextList(text, previous, at(2), '- Une liste'), undefined);
   assert.equal(pasteBoardRichTextList(text, previous, at(0, 6), '<ul><li>Corps</li></ul>'), undefined);
 });
