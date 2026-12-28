@@ -2,7 +2,7 @@
 
 **But.** Regard neuf sur le [lot 112](112-annuler.md) avant la 1.0.5, puis les numéros qu’il a laissés. Une seule garde, une seule mécanique.
 
-**État.** Partie A faite, pas encore poussée. Partie B à faire, voir « Reprise ».
+**État.** Partie A poussée le 28 décembre 2026, avec l’accord du pilotage. Partie B à faire, voir « Reprise ».
 
 ## Partie A
 
@@ -43,7 +43,9 @@ Deux agents neufs. Le premier, sur le lot 112 : deux blocages et trois important
 - **Chromium, 243 fichiers** qui annulent ou rétablissent, avant la seconde relecture : 1 841 verts, 5 rouges, 1 ignoré. Quatre sont corrigés et rejoués verts.
 - Le cinquième, `canvas-context-menu:194`, échoue aussi sur `117984b3` : « Grouper » est proposé avec une forme tournée. Cause pas cherchée plus loin.
 - **Gestes au hasard**, 4413 à 4430, 30 objets, 60 gestes : 4413 verte. 4423 montre une image différente après rechargement, au zoom 0,05 ; pas cherchée.
-<!-- SUITE -->
+- **Sur le code corrigé** : dix autres graines du banc à plusieurs, 12621 à 12630, et 4413 à 4422 au hasard, 100 gestes : aucun défaut.
+- **Suite produit** : 4 120 verts sur 4 184, 58 ignorés, 6 rouges : les 5 écarts attendus, et `organization-sso-runtime` (secret OIDC), vert rejoué seul.
+- **Après fusion avec les lots 114, 125 et 132** (`b2ab911d`) : cinq fichiers sous les trois moteurs, dont `linked-deletion`, verts. Le reste n’a pas été rejoué depuis cette fusion : la CI le joue. `canvas-context-menu:194` reste rouge, confié au lot 132.
 
 ## Décisions prises en autonomie
 
