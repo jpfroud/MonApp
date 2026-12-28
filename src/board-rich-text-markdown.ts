@@ -5,7 +5,8 @@ import { normalizeObjectLink } from '../server/object-link.mjs';
 type InlineStyle = Pick<BoardRichTextRun, 'bold' | 'italic' | 'strikethrough' | 'family' | 'link'>;
 
 // Clipboard markup is parsed into text and native runs. HTML and unmatched markup stay literal.
-const inlineMarkup = /(?<![\\`])(?<code>`{1,3})(?<mono>[^`\r\n]+)\k<code>(?!`)|(?<![\\\p{L}\p{M}\p{N}*])(?<star>\*{1,3})(?<em>[^\s*](?:[^*\r\n]*?[^\s*])?)\k<star>(?![\p{L}\p{M}\p{N}*])|(?<![\\\p{L}\p{M}\p{N}_])(?<underscore>_{1,3})(?<under>[^\s_](?:[^_\r\n]*?[^\s_])?)\k<underscore>(?![\p{L}\p{M}\p{N}_])|(?<![\\~])~~(?<strike>[^\s~](?:[^~\r\n]*?[^\s~])?)~~(?!~)/gu;
+// So do file patterns (*.txt) and code names (__init__): one lowercase ASCII word between double underscores is not bold.
+const inlineMarkup = /(?<![\\`])(?<code>`{1,3})(?<mono>[^`\r\n]+)\k<code>(?!`)|(?<![\\\p{L}\p{M}\p{N}*])(?<star>\*{1,3})(?![.,;:?/\\])(?<em>[^\s*](?:[^*\r\n]*?[^\s*])?)\k<star>(?![\p{L}\p{M}\p{N}*])|(?<![\\\p{L}\p{M}\p{N}_])(?<underscore>_{1,3})(?![.,;:?/\\])(?!(?<=(?<!_)__)[a-z\d]+(?:_[a-z\d]+)*__(?!_))(?<under>[^\s_](?:[^_\r\n]*?[^\s_])?)\k<underscore>(?![\p{L}\p{M}\p{N}_])|(?<![\\~])~~(?<strike>[^\s~](?:[^~\r\n]*?[^\s~])?)~~(?!~)/gu;
 
 function equalInlineStyle(left: InlineStyle, right: InlineStyle) {
   return left.bold === right.bold && left.italic === right.italic && left.strikethrough === right.strikethrough

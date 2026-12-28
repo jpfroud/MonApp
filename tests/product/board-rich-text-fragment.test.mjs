@@ -98,10 +98,15 @@ test('a fragment inserts an editable nested list before a complete destination p
       { start: 6, kind: 'bullet', depth: 1 }, { start: 14, kind: 'bullet', depth: 2 },
     ], runs: [{ start: 6, end: 13, link, family: 'serif' }, { start: 21, end: 26, link: target }] }),
   });
-  assert.deepEqual(pasteBoardRichTextFragment(text, previous, range(2), source), { ok: false });
-  assert.deepEqual(pasteBoardRichTextFragment(text, previous, range(6), { ...source, text: insertion.trimEnd(),
+  // Au milieu d’un mot, ou sans fin de ligne devant la suite, les puces n’ont pas de place : le texte et son style entrent sans elles.
+  const inside = pasteBoardRichTextFragment(text, previous, range(2), source);
+  assert.equal(inside.value, 'AvPremier\nEnfant\nant\nAprès');
+  assert.equal(inside.format.label.list, undefined);
+  assert.deepEqual(inside.format.label.runs[0], { start: 2, end: 9, link, family: 'serif' });
+  const joined = pasteBoardRichTextFragment(text, previous, range(6), { ...source, text: insertion.trimEnd(),
     format: label(insertion.trimEnd(), { list: [{ start: 0, kind: 'bullet', depth: 1 }, { start: 8, kind: 'bullet', depth: 2 }] }),
-  }), { ok: false });
+  });
+  assert.deepEqual([joined.value, joined.format.label.list], ['Avant\nPremier\nEnfantAprès', undefined]);
 });
 
 test('invalid envelopes, forbidden links, unsupported capabilities and oversized replacements fail atomically', () => {
