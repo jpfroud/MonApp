@@ -13,9 +13,11 @@ export const transferPace = Object.freeze({
 export function createTransferPlaces({ account, total = 16, share = 12, busy, pace = transferPace, now = () => performance.now(), checkMs = 1_000 }) {
   const active = new Set();
   let timer;
+  /** Les transferts simultanés d’un compte se partagent sa liaison. */
+  const together = ({ accountId }) => { let found = 0; for (const place of active) if (place.accountId === accountId) found++; return Math.max(1, found); };
   const below = (place, { graceMs, bytesPerSecond, silentMs }, time) => {
     const elapsed = time - place.started;
-    return time - place.last > silentMs || elapsed > graceMs && place.bytes < (elapsed - graceMs) / 1000 * bytesPerSecond;
+    return time - place.last > silentMs || elapsed > graceMs && place.bytes < (elapsed - graceMs) / 1000 * bytesPerSecond / together(place);
   };
   /** Jusqu’au dernier octet passé : un tampon de réseau se vide par paquets, et l’attente du suivant n’est pas de la lenteur. */
   const rate = ({ bytes, started, last }) => bytes ? bytes / Math.max(1, last - started) * 1000 : 0;
@@ -23,7 +25,7 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
     const { crowded } = pace;
     measure(time);
     return [...active].filter(place => place.cut && time - place.started > crowded.graceMs
-      && (time - place.last > crowded.silentMs || rate(place) < crowded.bytesPerSecond)).sort((left, right) => rate(left) - rate(right))[0];
+      && (time - place.last > crowded.silentMs || rate(place) < crowded.bytesPerSecond / together(place))).sort((left, right) => rate(left) - rate(right))[0];
   }
   function stop(place) {
     const { cut } = place;
@@ -71,17 +73,20 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
 
 /** Envoie `body` en gardant la place jusqu’au dernier octet. L’envoi par parts et la mémoire appartiennent à response-progress.mjs ; seul le débit se juge ici. */
 export function sendSteadily(response, body, place) {
+  // La réponse n’a pas encore de connexion quand une demande précédente, sur la même, n’est pas finie ; « close » peut alors ne venir que de la connexion.
+  const { socket } = response.req;
   const finish = () => {
+    socket.off('close', finish);
     response.off('close', finish);
     response.off('finish', finish);
     place();
   };
   response.once('close', finish);
   response.once('finish', finish);
-  if (response.destroyed) return finish(); // Partie pendant une attente : « close » est déjà passé et ne reviendra pas.
-  const { socket } = response;
+  socket.once('close', finish);
+  if (response.destroyed || socket.destroyed) return finish(); // Partie pendant une attente : « close » est déjà passé et ne reviendra pas.
   const gone = () => socket.bytesWritten - socket.writableLength;
   const first = gone();
-  place.cutWith(() => response.destroy(), () => gone() - first);
+  place.cutWith(() => socket.destroy(), () => gone() - first);
   response.end(body);
 }

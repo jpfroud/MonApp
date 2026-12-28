@@ -183,16 +183,16 @@ export function createBoardReadGrants(db, {
   const laterItems = db.prepare(`${itemRows} AND created_revision <= :watermark AND (created_revision, id) > (:generation, :id)
     ORDER BY created_revision, id LIMIT ${pageSize + 1}`);
   // Bound the journal read by its primary key and project only the permitted identifiers.
-  const readChanges = db.prepare(`SELECT * FROM (SELECT revision, json_extract(payload, '$.kind') AS kind,
+  const readChanges = db.prepare(`SELECT revision, kind, object_id AS objectId FROM (SELECT revision, json_extract(payload, '$.kind') AS kind,
       CASE json_extract(payload, '$.kind')
         WHEN 'create' THEN json_extract(payload, '$.object.id')
         WHEN 'update' THEN json_extract(payload, '$.objectId')
         WHEN 'delete' THEN json_extract(payload, '$.objectId')
-      END AS objectId
+      END AS object_id
     FROM board_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
     ORDER BY revision LIMIT ${pageSize + 1}) members
     UNION ALL
-    SELECT * FROM (SELECT revision, json_extract(payload, '$.kind') AS kind, object_id AS objectId
+    SELECT revision, kind, object_id AS objectId FROM (SELECT revision, json_extract(payload, '$.kind') AS kind, object_id
     FROM board_visitor_operations WHERE board_id = :boardId AND revision > :afterRevision AND revision <= :throughRevision
     ORDER BY revision LIMIT ${pageSize + 1}) visitors
     ORDER BY revision LIMIT ${pageSize + 1}`);

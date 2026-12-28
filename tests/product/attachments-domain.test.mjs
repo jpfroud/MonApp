@@ -183,7 +183,7 @@ test('board limits reserve undo bytes and cap many small uploads', t => {
 });
 
 test('la place de l’installation se règle, et un compte laisse le dernier quart aux autres', t => {
-  const { db, options } = fixture(t);
+  const { db, options, transaction } = fixture(t);
   assert.equal(attachmentStorage({}).bytes, attachmentLimits.serviceBytes);
   assert.equal(attachmentStorage({ CANEVIF_FILES_MAX_MIB: '2048' }).bytes, 2048 * 1024 * 1024);
   for (const wrong of ['12', '1e9', '-600', 'beaucoup']) assert.throws(() => attachmentStorage({ CANEVIF_FILES_MAX_MIB: wrong }), /CANEVIF_FILES_MAX_MIB/u);
@@ -193,7 +193,12 @@ test('la place de l’installation se règle, et un compte laisse le dernier qua
   assert.throws(() => put('board-a', 'owner', 20), { code: 'attachment_share_full' });
   // Le tableau d’à côté, dans un espace, garde de la place.
   db.exec("INSERT INTO organization_boards VALUES ('board-b', 'espace')");
-  put('board-b', 'owner', 90);
+  put('board-b', 'owner', 45);
+  // Une copie partage les octets de l’original.
+  db.exec("INSERT INTO boards (id) VALUES ('board-c')");
+  db.exec("INSERT INTO organization_boards VALUES ('board-c', 'espace')");
+  transaction(() => files.copyActive('board-b', 'board-c', 'owner'));
+  put('board-b', 'owner', 45);
   assert.throws(() => put('board-b', 'owner', 15), { code: 'attachment_share_full' });
   assert.throws(() => put('board-b', 'owner', 25), { code: 'attachment_service_full' });
 });

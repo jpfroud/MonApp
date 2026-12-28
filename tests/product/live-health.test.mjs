@@ -11,12 +11,12 @@ const mebibyte = 1024 * 1024;
 test('le budget d’un compte suit toutes ses liaisons, se refait avec le temps et s’oublie', () => {
   let time = 0;
   const budget = createByteBudget({ burst: 4 * mebibyte, perSecond: mebibyte, now: () => time });
-  for (let index = 0; index < 4; index++) assert.equal(budget.spend('a', mebibyte), true);
-  assert.equal(budget.spend('a', 1), false);
-  assert.equal(budget.spend('b', mebibyte), true);
-  time += 2_000;
-  assert.equal(budget.spend('a', 2 * mebibyte), true);
-  assert.equal(budget.spend('a', 1), false);
+  for (let index = 0; index < 4; index++) assert.equal(budget.spend('a', mebibyte), 0);
+  assert.equal(budget.spend('a', mebibyte / 2), 500);
+  assert.equal(budget.spend('b', mebibyte), 0);
+  time += 2_500;
+  assert.equal(budget.spend('a', 2 * mebibyte), 0);
+  assert.equal(budget.spend('a', mebibyte), 1_000);
   time += 61_000;
   budget.spend('c', 1);
   assert.equal(budget.size(), 1);
@@ -70,4 +70,29 @@ test('un curseur énorme ferme la liaison ; une session fermée ailleurs aussi, 
   sql.close();
   await closed;
   assert.ok(performance.now() - from < 8_000);
+});
+
+test('une page silencieuse garde sa liaison ; une rafale de contrôles la ferme ; un gros collage attend sans rien perdre', { timeout: 40_000 }, async t => {
+  const { path, close } = await temporaryDatabase();
+  const app = await startServer(path);
+  t.after(async () => { await app.close(); await close(); });
+  const owner = await account(app.url, 'Propriétaire');
+  const { data } = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Contrôles' } });
+  const id = data.board?.id ?? data.id;
+  const open = async () => { const page = connectBoard(app.url, id, owner.cookie); await once(page.socket, 'open'); return page.socket; };
+  const calm = await open(), noisy = await open(), busy = await open();
+  const ended = once(noisy, 'close');
+  // Plus de contrôles qu’il n’en faut, mais étalés : la fenêtre se referme entre eux.
+  for (let round = 0; round < 3; round++) {
+    for (let index = 0; index < 60; index++) calm.pong();
+    await new Promise(resolve => setTimeout(resolve, 1_050));
+  }
+  assert.equal(calm.readyState, 1);
+  for (let index = 0; index < 400; index++) noisy.ping();
+  await ended; // Le motif se perd parfois : l’autre bout écrit encore quand la liaison se ferme.
+  // 36 messages refusés de près d’un mébioctet dépassent le budget : la liaison ralentit et répond à tous.
+  let refused = 0;
+  busy.on('message', raw => { if (JSON.parse(raw).type === 'error') refused++; });
+  for (let index = 0; index < 36; index++) busy.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
+  while (refused < 36) { assert.equal(busy.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
 });

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, request as send } from 'node:http';
+import { connect } from 'node:net';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test } from 'node:test';
 import { createTransferPlaces, sendSteadily, transferPace } from '../../server/steady-transfers.mjs';
@@ -79,4 +80,32 @@ test('un téléchargement que personne ne lit se coupe ; un lecteur ordinaire re
   let length = 0;
   for await (const part of read) length += part.length;
   assert.equal(length, body.length);
+});
+
+test('une demande enchaînée dont la connexion meurt avant son tour rend sa place', async t => {
+  const take = createTransferPlaces({ account: 1, total: 1, busy });
+  const second = Promise.withResolvers();
+  const server = createServer((request, response) => {
+    if (request.url === '/premiere') return; // Jamais finie : la suivante reste en file.
+    sendSteadily(response, 'contenu', take('compte'));
+    second.resolve();
+  }).listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const link = connect(server.address().port, '127.0.0.1');
+  link.write('GET /premiere HTTP/1.1\r\nHost: x\r\n\r\nGET /archive HTTP/1.1\r\nHost: x\r\n\r\n');
+  await second.promise;
+  assert.throws(() => take('compte'), /occupé/u);
+  link.destroy();
+  await pause(100);
+  take('compte')();
+});
+
+test('deux transferts d’un même compte se partagent sa liaison', async () => {
+  const { take, later } = places({ account: 2 });
+  const cut = [];
+  const both = ['a', 'b'].map(name => { const place = take('compte'); place.cutWith(() => cut.push(name)); return place; });
+  for (let second = 0; second < 145; second++) { for (const place of both) place.moved(57_000); await later(1_000); }
+  assert.deepEqual(cut, []);
+  for (const place of both) place();
 });

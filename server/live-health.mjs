@@ -11,7 +11,10 @@ export const liveBytes = Object.freeze({ burst: 32 * mebibyte, perSecond: 4 * me
 /** Seules les écritures portent de gros messages : images, collages, textes mis en forme. */
 export const heavyMessage = type => typeof type === 'string' && type.startsWith('op');
 
-/** Octets reçus par compte, toutes liaisons comprises : se reconnecter ne rend rien. Compté avant toute lecture du message. */
+/**
+ * Octets reçus par compte, toutes liaisons comprises : se reconnecter ne rend rien. Compté avant toute lecture du message.
+ * `spend` rend le temps, en ms, avant que le budget redevienne positif ; zéro s’il en reste.
+ */
 export function createByteBudget({ burst = liveBytes.burst, perSecond = liveBytes.perSecond, now = () => performance.now() } = {}) {
   const accounts = new Map();
   let sweptAt = now();
@@ -27,9 +30,7 @@ export function createByteBudget({ burst = liveBytes.burst, perSecond = liveByte
       account.left = Math.min(burst, account.left + (time - account.at) / 1000 * perSecond) - bytes;
       account.at = time;
       accounts.set(accountId, account);
-      if (account.left >= 0) return true;
-      account.left = 0;
-      return false;
+      return account.left >= 0 ? 0 : Math.ceil(-account.left / perSecond * 1000);
     },
   };
 }

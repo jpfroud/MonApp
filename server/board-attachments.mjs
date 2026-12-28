@@ -128,12 +128,13 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     receiptBoard: 'SELECT count(*) AS count FROM board_attachments WHERE board_id = ?',
     receiptService: 'SELECT count(*) AS count FROM board_attachments',
     byteService: 'SELECT coalesce(sum(byte_length), 0) AS bytes FROM board_attachment_blobs',
-    // Même espace, ou même propriétaire hors de tout espace.
-    byteShare: `SELECT coalesce(sum(f.byte_length), 0) AS bytes FROM board_attachments f
-      JOIN boards b ON b.id = f.board_id LEFT JOIN organization_boards o ON o.board_id = f.board_id
-      WHERE f.blob_id IS NOT NULL AND coalesce(o.organization_id, 'compte ' || b.owner_id) = (
-        SELECT coalesce(mine.organization_id, 'compte ' || board.owner_id) FROM boards board
-        LEFT JOIN organization_boards mine ON mine.board_id = board.id WHERE board.id = ?)`,
+    holder: `SELECT b.owner_id, o.organization_id FROM boards b LEFT JOIN organization_boards o ON o.board_id = b.id WHERE b.id = ?`,
+    // Un tableau copié partage ses fichiers avec l’original : ils ne comptent qu’une fois.
+    spaceBytes: `SELECT coalesce(sum(byte_length), 0) AS bytes FROM (SELECT DISTINCT f.blob_id, f.byte_length
+      FROM organization_boards o JOIN board_attachments f ON f.board_id = o.board_id WHERE o.organization_id = ? AND f.blob_id IS NOT NULL) files`,
+    ownerBytes: `SELECT coalesce(sum(byte_length), 0) AS bytes FROM (SELECT DISTINCT f.blob_id, f.byte_length
+      FROM boards b JOIN board_attachments f ON f.board_id = b.id WHERE b.owner_id = ? AND f.blob_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)) files`,
     purgeBoardRemoved: `UPDATE board_attachments SET blob_id = NULL
       WHERE board_id = ? AND deleted_at IS NOT NULL AND blob_id IS NOT NULL AND undo_until <= ?
       AND NOT ${boardUnderRetentionHold('board_attachments.board_id')}`,
@@ -161,7 +162,9 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     const after = statement.byteService.get().bytes + extraBytes;
     if (after > storage.bytes) throw serviceFull();
     if (after <= storage.bytes - storage.reserve) return;
-    if (statement.byteShare.get(boardId).bytes + extraBytes > storage.share) throw shareFull();
+    const { organization_id: space, owner_id: owner } = statement.holder.get(boardId);
+    const { bytes } = space ? statement.spaceBytes.get(space) : statement.ownerBytes.get(owner);
+    if (bytes + extraBytes > storage.share) throw shareFull();
   }
 
   function change(boardId, userId, scope, inputId, inputVersion, restoring, principal) {
