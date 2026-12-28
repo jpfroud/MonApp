@@ -51,16 +51,19 @@ function objectText(object: BoardObject): string {
   }
 }
 
+/** Objets qui ont un papier ou un fond ; la couleur d’un trait ou d’une image ne dirait rien ici. */
+const painted: ReadonlySet<BoardObject['type']> = new Set(['sticky', 'rect', 'ellipse', 'card', 'frame']);
+
 /** `editors` ajoute la colonne du dernier éditeur, vide pour un objet sans nom connu. */
 export function boardTextCsv(objects: readonly BoardObject[], editors?: ReadonlyMap<string, string>): string {
-  const rows: TableRows = [[t('Identifiant'), t('Type'), t('Texte'), t('Description'), t('Lien'), t('Étiquettes'), ...(editors ? [t('Dernier éditeur')] : [])]];
+  const rows: TableRows = [[t('Identifiant'), t('Type'), t('Texte'), t('Description'), t('Lien'), t('Étiquettes'), t('Couleur'), t('Largeur'), t('Hauteur'), ...(editors ? [t('Dernier éditeur')] : [])]];
   for (const object of objects) {
     const text = objectText(object);
     const description = object.type === 'card' ? object.cardDescription ?? '' : '';
     const link = normalizeObjectLink(object.linkUrl) ?? '';
     const tags = object.tags?.filter(hasText).join(', ') ?? '';
     if (hasText(text) || hasText(description) || link || tags) {
-      rows.push([object.id, typeLabels[object.type], text, description, link, tags, ...(editors ? [editors.get(object.id) ?? ''] : [])]);
+      rows.push([object.id, typeLabels[object.type], text, description, link, tags, painted.has(object.type) ? objectBodyFill(object) : '', String(object.w), String(object.h), ...(editors ? [editors.get(object.id) ?? ''] : [])]);
     }
   }
   return tableToCsv(rows);

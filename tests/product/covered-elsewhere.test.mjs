@@ -17,7 +17,8 @@ async function fixture(t, objects, stickyTags) {
     return response.data;
   }
   const { board: { id: source } } = await call(owner, '/api/boards/import', { method: 'POST', status: 201,
-    body: stickyTags ? { format: 'canevif-board', version: 3, name: 'Origine', scene: { objects, textFormats: [], gridAreas: [], stickyTags } } : { name: 'Origine', objects } });
+    body: stickyTags ? { format: 'canevif-board', version: 3, name: 'Origine', scene: { objects, textFormats: [], gridAreas: [], stickyTags,
+      textBackgrounds: objects.filter(({ type }) => type === 'text').map(({ id }) => ({ objectId: id, color: '#fff2a8' })) } } : { name: 'Origine', objects } });
   const path = `/api/boards/${source}`;
   await call(owner, `${path}/share`, { method: 'POST', body: { email: editor.email, role: 'editor' } });
   const outline = `${path}/presentation-outline`;
@@ -165,13 +166,14 @@ test('an archive names neither the hidden parent of a node nor a tag only hidden
   const zone = object('frame', 'Zone', { x: 0, y: 0, w: 300, h: 300 });
   const root = node('Sujet', null, { frameParentId: zone.id });
   const child = node('Branche', root.id, { x: 400 });
+  const words = object('text', 'Mots', { x: 50, y: 200, h: 40, frameParentId: zone.id });
   const note = object('sticky', 'Réponse', { x: 900, tags: ['Secrète'] });
   const other = object('sticky', 'Énoncé', { x: 1300, tags: ['Commune'] });
-  const f = await fixture(t, [zone, root, child, note, other], [{ label: 'Secrète', color: '#e5484d' }, { label: 'Commune', color: '#3b82f6' }]);
+  const f = await fixture(t, [zone, root, words, child, note, other], [{ label: 'Secrète', color: '#e5484d' }, { label: 'Commune', color: '#3b82f6' }]);
   for (const item of [zone, note]) { await f.pin(item); await f.cover('hide', item); }
   const archive = await f.call(f.editor, `${f.path}/native-archive`, { headers: { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Text-Highlights': '1',
     'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Cell-Formats': '1' } });
   assert.deepEqual(archive.objects.map(({ id }) => id).sort(), [child.id, other.id].sort());
   assert.deepEqual(archive.stickyTags.map(({ label }) => label), ['Commune']);
-  for (const secret of [zone.id, root.id, note.id, 'Secrète']) assert.equal(JSON.stringify(archive).includes(secret), false, secret);
+  for (const secret of [zone.id, root.id, words.id, note.id, 'Secrète']) assert.equal(JSON.stringify(archive).includes(secret), false, secret);
 });

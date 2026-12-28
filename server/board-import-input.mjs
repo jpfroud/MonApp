@@ -2,7 +2,7 @@
 import { boardBackgroundInput } from './board-appearance.mjs';
 import { normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { boardDetailsInput } from './board-details.mjs';
-import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { nativeRichTextImportScene, normalizeNativeTextBackgrounds } from './board-native-rich-text.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { presentationFramesInput } from './presentation-sequence.mjs';
@@ -64,5 +64,6 @@ export function boardImportInput(bytes, userId, headers) {
     ...(input.version === 3 && { gridAreas: scene.gridAreas }),
     ...(richScene?.hiddenSteps !== undefined && { hiddenSteps: hiddenStepList(richScene.hiddenSteps, normalized) }),
     ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
+    ...(richScene?.textBackgrounds !== undefined && { textBackgrounds: normalizeNativeTextBackgrounds(richScene.textBackgrounds, normalized) }),
   } };
 }

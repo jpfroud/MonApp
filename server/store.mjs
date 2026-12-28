@@ -90,6 +90,7 @@ import { createBoardSettings } from './board-settings.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
+import { createVersionExtras } from './version-extras.mjs';
 import { colorBatchHash, isColorBatchTarget } from './text-background-batch.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -5112,6 +5113,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
     JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
+  const versionExtras = createVersionExtras(db);
+
   /**
    * Ce qu’une archive emporte des étapes masquées : tout, avec leur masque, pour qui peut les révéler ; rien, et leur nombre, pour les autres.
    */
@@ -5155,7 +5158,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const { tags: every } = boardTags.read(boardId);
     const tags = curtain ? carriedTagColors(every, objects) : every;
+    const backgrounds = version >= 2 ? currentTextBackgrounds(board).filter(({ objectId }) => !kept || kept.has(objectId)) : [];
     return { revision: board.revision, objects,
+      ...(backgrounds.length && { textBackgrounds: backgrounds }),
       ...(hiddenSteps && { hiddenSteps }), ...(omittedSteps && { omittedSteps }),
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
@@ -5191,7 +5196,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board, userId) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas, hiddenSteps, omittedSteps } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas, textBackgrounds, hiddenSteps, omittedSteps } =
       readNativeArchiveScene(board, userId, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const present = omittedSteps && new Set(objects.map(({ id }) => id));
     const presentationSequence = presentationSequences.captureNativeOrder(board.id)?.filter(({ id }) => !present || present.has(id));
@@ -5201,6 +5206,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
       ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }), ...(hiddenSteps && { hiddenSteps }),
+      ...(textBackgrounds && { textBackgrounds }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -7483,7 +7489,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versionManagement: createVersionManagement(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
-      forgetHighlights: boardRichText.highlights.forgetVersions,
+      forgetHighlights(boardId) {
+        boardRichText.highlights.forgetVersions(boardId);
+        versionExtras.forget(boardId);
+      },
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
@@ -8756,6 +8765,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
         boardSettings.copy(boardId, copy.id);
+        startViews.copy(boardId, copy.id);
+        boardCanvasBounds.copy(boardId, copy.id);
+        boardCovers.copy(boardId, copy.id);
         requireSameOrigin(startedIn, authorized().source);
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
         return copy;

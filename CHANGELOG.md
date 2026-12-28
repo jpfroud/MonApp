@@ -10,6 +10,9 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Linux, mise à jour et retour** : un script garde tous les réglages de Canevif en marche, sauvegarde la base et construit la nouvelle version avant d’arrêter l’ancienne. Employer la nouvelle ligne du [guide](docs/operations/installation.md#linux-avec-docker).
 - **Kubernetes sur un PC** : `-Sauvegarder` copie la base à la demande. La sauvegarde de nuit se rattrape si le PC était éteint.
 - **Base PostgreSQL de votre organisation avec plusieurs pods** : une pièce toute prête.
+- **PDF et PowerPoint par zone** : les pages suivent vraiment l’ordre du plan, post-it et textes compris ; les zones absentes du plan viennent ensuite.
+- **Export CSV** : couleur et taille de chaque objet, et une partie du tableau à cadrer.
+- **PowerPoint avec un graphique** : il s’importe. Le graphique n’est pas repris, et l’aperçu le dit.
 
 ### Corrigé
 
@@ -67,6 +70,20 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
 - **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
 - **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
+
+**Exports, fichiers reçus et versions**
+
+- **Fond d’un texte** : gardé dans l’export JSON, dans une version enregistrée, dans le tableau créé depuis elle et dans ce que vous y récupérez. Les versions déjà enregistrées ne l’ont pas. Une version plus ancienne de Canevif refuse un fichier JSON qui contient de tels fonds, sans rien créer.
+- **Versions** : elles gardent le fond du tableau, et les jalons aussi pour les versions automatiques.
+- **Dupliquer un tableau** : la vue de départ, la taille du canevas et la couverture suivent. Réessayer après une coupure ne fait plus deux copies, ni deux versions.
+- **SVG** : mots mis en forme dans les formes, espaces, transparences et adresses des cellules.
+- **PowerPoint modifiable et Visio** : textes centrés dans leur forme ; branches des cartes mentales dans Visio.
+- **Images reçues** : une photo incomplète est refusée au lieu d’être posée à moitié. Dessins SVG en em, en rem ou avec d’anciens accents. Image copiée depuis un document.
+- **PDF reçus** : réponses des formulaires visibles, pages numérisées à 600 points par pouce.
+- **CSV et Excel** : « 2,5 » reste entier dans un fichier à points-virgules ; une petite feuille s’importe à côté d’une longue.
+- **Coupures** : le choix de collage et la fenêtre d’import Word restent ouverts ; un recadrage dont la réponse s’est perdue peut s’annuler. L’export et l’import JSON laissent le temps à une liaison lente.
+- **Objet verrouillé par quelqu’un** : l’adresse que vous tapiez dans ses propriétés vous est rendue.
+- **Ctrl+P** : le tableau garde ses proportions, sans l’interface.
 
 **Données et copies**
 

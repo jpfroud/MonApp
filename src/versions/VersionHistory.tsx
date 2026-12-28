@@ -30,12 +30,13 @@ interface Props {
   accountId: string;
   request: ApiRequest;
   /** Tableau d’aujourd’hui : dernière position de la frise, et cadrage de départ. */
-  live: { objects: BoardObject[]; background: BoardBackground | undefined; textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; view: BoardView; revision?: number };
+  live: { objects: BoardObject[]; background: BoardBackground | undefined; textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; textBackgrounds?: ReadonlyMap<string, string>; view: BoardView; revision?: number };
   /** Une version garde le nom de ses étiquettes ; leur couleur est celle d’aujourd’hui. */
   tagColors?: TagColors;
   /** Change quand le serveur annonce une nouvelle liste de versions. */
   refresh: number;
-  canRecover: boolean;
+  /** Vrai, ou pourquoi la récupération est éteinte. */
+  canRecover: true | string;
   onRecover: (recovered: RecoveredScene) => void;
   onClose: () => void;
   restoreFocus?: HTMLElement | null;
@@ -188,7 +189,9 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
   // Pendant une lecture, l’état précédent reste en place, estompé ; après un échec, rien ne passe pour la version demandée.
   const scene = current ? content : undefined;
   const formats = useMemo(() => scene?.textFormats && new Map(scene.textFormats.map(({ objectId, format }) => [objectId, format])), [scene]);
-  const background = scene ? isBoardBackground(scene.presentation?.background) ? scene.presentation.background : undefined : live.background;
+  const surface = scene?.background ?? scene?.presentation?.background;
+  const background = scene ? isBoardBackground(surface) ? surface : undefined : live.background;
+  const textBackgrounds = useMemo(() => scene ? new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) : live.textBackgrounds, [scene, live.textBackgrounds]);
   const actions: BoardContextAction[] = current && menu ? [
     { label: t('Créer un tableau depuis cette version'), icon: <Plus size={16} aria-hidden="true"/>, run: () => openWindow('copy', menu) },
     { label: t('Détails et partage de la version'), icon: <History size={16} aria-hidden="true"/>, run: () => openWindow('details', menu) },
@@ -233,7 +236,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
     <div className="version-history-canvas" data-past={current ? '' : undefined} role="region" aria-label={t('Canevas de la version')} aria-busy={Boolean(current && !loaded && !contentError)}>
       <Canvas objects={current && contentError ? [] : scene?.objects ?? live.objects} selectedIds={selected} tool={tool} peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
         onSelection={current && loaded ? setSelected : idle} onToolChange={setTool} onOperation={idle} onPresence={idle} cameraCommand={camera} onZoomChange={setZoom} showCursors={false}
-        background={background} richTextFormats={scene ? formats : live.textFormats} tagColors={tagColors}/>
+        background={background} richTextFormats={scene ? formats : live.textFormats} textBackgrounds={textBackgrounds} tagColors={tagColors}/>
       {contentError ? <p className="version-history-message" role="alert">{contentError} <button type="button" className="text-button" onClick={() => {
         setContentError('');
         setAttempt(value => value + 1);
@@ -246,7 +249,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
     <footer className="version-history-bar">
       {selected.length > 0 && <div className="version-history-selection" role="group" aria-label={t('Objets sélectionnés dans la version')}>
         <span role="status">{plural(selected.length, '1 objet sélectionné', '{count} objets sélectionnés', { count: selected.length })}</span>
-        <button type="button" className="button button-primary" disabled={!canRecover} title={canRecover ? undefined : t('Rouvrez le tableau en édition pour récupérer des objets.')}
+        <button type="button" className="button button-primary" disabled={canRecover !== true} title={canRecover === true ? undefined : canRecover}
           onClick={recover}><RotateCcw size={15} aria-hidden="true"/>{' '}{t('Récupérer')}</button>
       </div>}
       <div className="version-history-commands">

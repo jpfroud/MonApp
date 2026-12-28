@@ -817,8 +817,16 @@ export function createCanevifServer({
     response.end(answer.body);
   }
 
-  async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal) {
-    if (!versionCapture) return store.versions.save(boardId, userId, name, principal);
+  function versionRequestId(value) {
+    if (typeof value !== 'string' || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u.test(value)) throw invalid('Identifiant invalide.');
+    return value;
+  }
+
+  async function saveNamedVersion(response, boardId, userId, sessionHash, name, principal, requestId) {
+    // La réponse d’une première demande a pu se perdre : la même demande rend la version déjà faite.
+    const earlier = requestId && store.versions.earlier(boardId, userId, requestId, principal);
+    if (earlier) return earlier;
+    if (!versionCapture) return store.versions.save(boardId, userId, name, principal, requestId);
     const { anchor, byteBudget } = store.versions.prepareNamedCapture(boardId, userId, sessionHash, principal);
     const lifetime = new AbortController();
     const disconnected = () => lifetime.abort(new DOMException('La demande est terminée.', 'AbortError'));
@@ -827,7 +835,7 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal);
+      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal, requestId);
     } finally {
       response.off('close', disconnected);
     }
@@ -1613,8 +1621,8 @@ export function createCanevifServer({
         if (!target || url.search || method !== 'POST') return failNotFound();
         const principal = departurePrincipal(request, user, hash);
         const memberId = segment(target);
+        store.identityLinks.authorize(organizationId, memberId, principal, { standing: !oidc.enabled || await oidc.linkAllowed(organizationId, memberId) });
         if (!oidc.enabled) return failNotFound();
-        store.identityLinks.authorize(organizationId, memberId, principal, { standing: await oidc.linkAllowed(organizationId, memberId) });
         return json(response, 200, { expiresAt: new Date(await oidc.allowLink(organizationId, memberId)).toISOString() });
       }
       if (section === 'member-rules') {
@@ -2976,7 +2984,8 @@ export function createCanevifServer({
           if (textFormats) requirePrincipalSession(request, principal);
           await signedIn(heavyReads.take(user.id));
           return sendWritten(response, await readBoard('version', reader, { boardId, versionId: segment(itemId), principal,
-            options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) } }));
+            options: { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request),
+              textBackgrounds: request.headersDistinct['x-canevif-version-text-backgrounds']?.[0] === '1' } }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -3012,7 +3021,8 @@ export function createCanevifServer({
               board: await creating({ userId: user.id, sessionHash: hash }, { request, response }, create => create('restoreVersion', [boardId, segment(itemId), copyName, principal, requestId === undefined ? undefined : identifier(requestId)], boardId)),
             });
           }
-          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
+          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal,
+            requestId === undefined ? undefined : versionRequestId(requestId));
           live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }

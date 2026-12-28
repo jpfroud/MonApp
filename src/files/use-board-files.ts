@@ -243,7 +243,17 @@ export function useBoardFiles(options: {
 
   /** Le fichier entier, vérifié contre la liste. */
   const read = useCallback(async (id: string, signal: AbortSignal) => {
-    const response = await attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, t('Le fichier est indisponible.'));
+    const load = () => attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, t('Le fichier est indisponible.'));
+    let response: Response | undefined;
+    // « Ouvrez tous le document » : le serveur sert quelques fichiers à la fois, les autres attendent leur tour.
+    for (let attempt = 0; !response; attempt += 1) {
+      try { response = await load(); }
+      catch (failure) {
+        if (!(failure instanceof AttachmentError) || failure.status !== 429 || attempt >= 20) throw failure;
+        await pause(1200 + Math.random() * 1200, signal);
+        signal.throwIfAborted();
+      }
+    }
     const bytes = await response.blob();
     const file = knownFile(id);
     // Un PDF n’est lu que par qui l’ajoute ou l’ouvre : jamais de travail de fond sur un document non fiable.

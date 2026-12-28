@@ -106,8 +106,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     let followsField = false;
     /** Saisie qui s’enregistrait quand le champ d’attente a pris le curseur. */
     let savedId: string | undefined;
-    /** Saisie composée en cours dans le champ d’attente : la saisie `from` s’enregistrait quand elle a commencé. */
-    let composed: { from?: string; to?: string | null; ended?: boolean } | undefined;
+    /** Saisie composée en cours dans le champ d’attente : la saisie `from` s’enregistrait quand elle a commencé ; `afterClick`, un clic sur le tableau l’avait déjà close. */
+    let composed: { from?: string; to?: string | null; ended?: boolean; afterClick?: boolean } | undefined;
 
     const inNext = (target: EventTarget | null) => target !== null && target === latest.current.nextField.current;
     const focusCanvas = () => latest.current.canvas.current?.focus({ preventScroll: true });
@@ -182,11 +182,16 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     const collect = () => {
       const input = latest.current.nextField.current;
       const text = input && receivedText(input.value);
+      const early = composed && !composed.afterClick;
       const { from = latest.current.edited()?.id, to = landingTarget() } = composed ?? {};
       composed = undefined;
       if (!input || !text) return;
       input.value = '';
-      if (ahead?.text?.endsWith(leftBoard)) return;
+      if (ahead?.text?.endsWith(leftBoard)) {
+        // Commencé avant le clic, ce texte passe avant lui.
+        if (early) ahead.text = ahead.text.slice(0, -leftBoard.length) + text + leftBoard;
+        return;
+      }
       // Rien n’est choisi : comme sur le canevas, ce texte ne va nulle part.
       if (from && to !== null) hold(from, to, (startedAhead(from, to)?.text ?? '') + text);
       else if (from && ahead?.from === from) hold(from, ahead.to, (ahead.text ?? '') + text);
@@ -396,7 +401,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     window.addEventListener('compositionstart', event => {
       if (!inNext(event.target)) return;
       // Deux saisies qui se suivent sans pause arrivent ensemble : la première dit encore d’où elles partent.
-      composed = composed ? { from: composed.from, to: composed.to } : { from: latest.current.edited()?.id, to: landingTarget() };
+      composed = { ...(composed ? { from: composed.from, to: composed.to } : { from: latest.current.edited()?.id, to: landingTarget() }), afterClick: ahead?.text?.endsWith(leftBoard) };
     }, listener);
     window.addEventListener('compositionend', event => {
       const ending = composed;
