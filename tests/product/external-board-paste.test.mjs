@@ -97,7 +97,7 @@ test('plain text stays text and unsupported representations keep only safe bound
   assert.deepEqual(malformed.modes.map(mode => mode.kind), ['block']);
   assert.equal(place(malformed, 'block').objects[0].text, 'A\tB\n"Cellule inachevée\tB');
   const large = prepareExternalBoardPaste(Array.from({ length: 101 }, (_, index) => String(index)).join('\n'));
-  assert.deepEqual(large.modes.map(mode => mode.kind), ['paragraphs', 'block']);
+  assert.deepEqual(large.modes.map(mode => mode.kind), ['block']);
   assert.ok(!option(prepareExternalBoardPaste('A\t' + 'x'.repeat(1_100)), 'table'));
   assert.throws(() => prepareExternalBoardPaste('a\n'.repeat(140_000)), /pèse 274 Ko\. Canevif en accepte 256/u);
   assert.throws(() => prepareExternalBoardPaste('"' + 'a'.repeat(9000) + '\t'), /aucun format/u);
@@ -157,7 +157,7 @@ test('a format the text exceeds is announced with its reason instead of silently
   const reasons = (text, spreadsheet) => Object.fromEntries(prepareExternalBoardPaste(text, spreadsheet).refused.map(({ kind, reason }) => [kind, reason]));
   const lines = (length, text = 'a') => Array.from({ length }, () => text).join('\n');
   assert.equal(reasons(Array(27).fill('a').join('\t')).table, '100 lignes et 26 colonnes au plus');
-  assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes']);
+  assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes', 'paragraphs']);
   assert.deepEqual(reasons(`${'a'.repeat(601)}\nb`), { 'row-notes': '600 caractères au plus par post-it' });
   assert.match(reasons(`${'a'.repeat(1025)}\tb`).table, /trop long/u);
   assert.match(reasons(`${'a'.repeat(601)}\tb`)['cell-notes'], /600 caractères/u);
@@ -186,4 +186,23 @@ test('un document de plusieurs pages se colle en plusieurs textes, sans rien per
   }
   const emoji = option(prepareExternalBoardPaste('😀'.repeat(9000)), 'paragraphs');
   assert.ok(emoji.texts.every(item => item.isWellFormed()));
+});
+
+test('une ligne trop longue garde sa mise en forme, part après part, et celle des autres', () => {
+  const long = 'mot '.repeat(3000).trim(), text = `Titre\n${long}\nFin`;
+  const styled = { text, lines: [{ text: 'Titre', runs: [{ start: 0, end: 5, bold: true }] }, { text: long, runs: [{ start: 0, end: long.length, italic: true }] }, { text: 'Fin', runs: [] }] };
+  const { styles, texts } = option(prepareExternalBoardPaste(text, undefined, undefined, styled, { lists: true, links: true }), 'paragraphs');
+  assert.deepEqual(texts.join(' ').split(/\s+/u), text.split(/\s+/u));
+  assert.ok(styles.some(({ format }) => format?.label.runs.some(run => run.bold)));
+  assert.ok(texts.length > 1 && styles.filter(({ format }) => format?.label.runs.some(run => run.italic)).length > 1);
+});
+
+test('dans une zone étroite, un texte se mesure à sa vraie largeur, ou se refuse', () => {
+  const plan = prepareExternalBoardPaste('Un\nDeux');
+  const widths = [];
+  const fit = ({ w }) => { widths.push(w); return 64000 / w; };
+  const frame = { id: 'colonne', x: 0, y: 0, w: 216, h: 900 };
+  const { objects } = placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 100, y: 300 }, '#ffffff', frame, fit);
+  assert.deepEqual([new Set(widths).size, widths[0], objects[0].w, objects[0].h], [1, 200, 200, 320]);
+  assert.throws(() => placeExternalBoardPaste(option(plan, 'paragraphs'), { x: 100, y: 300 }, '#ffffff', { ...frame, h: 500 }, fit), /zone.*petite/iu);
 });

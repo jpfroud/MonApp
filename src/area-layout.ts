@@ -18,13 +18,16 @@ const surrounds = (area: BoardObject, { x, y, w, h }: BoardObject) => x >= area.
 
 /** Ordre de lecture : de haut en bas, puis de gauche à droite pour les post-it d’une même rangée. */
 export function readingOrder<Box extends Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>(notes: readonly Box[]) {
-  const rows: { bottom: number; notes: Box[] }[] = [];
-  for (const note of [...notes].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    const row = rows.at(-1);
-    if (row && note.y + note.h / 2 < row.bottom) row.notes.push(note);
-    else rows.push({ bottom: note.y + note.h, notes: [note] });
+  const rows: Box[][] = [];
+  // Un reste de calcul ne change pas l’ordre : ranger deux fois ne bouge plus rien.
+  const place = (value: number) => Math.round(value * 1000);
+  for (const note of [...notes].sort((a, b) => place(a.y) - place(b.y) || a.x - b.x)) {
+    const first = rows.at(-1)?.[0];
+    // Petite ou grande, une note est dans la rangée quand le milieu de l’une tombe dans l’autre.
+    if (first && (note.y + note.h / 2 < first.y + first.h || first.y + first.h / 2 > note.y)) rows.at(-1)!.push(note);
+    else rows.push([note]);
   }
-  return rows.flatMap(row => row.notes.sort((a, b) => a.x - b.x));
+  return rows.flatMap(row => row.sort((a, b) => place(a.x) - place(b.x)));
 }
 
 /** Prépare le passage d’une zone libre en grille, ou l’inverse, en gardant son identité. */

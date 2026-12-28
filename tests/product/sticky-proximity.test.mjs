@@ -57,3 +57,12 @@ test('confirmed dimensions prevail and a round outline needs compatible geometry
   assert.deepEqual(paper(225, 50, notes, { grid: { ...grid, roundNotes: false } }), { color: note.color, w: 160, h: 160 });
   assert.deepEqual(paper(225, 50, [{ ...note, color: undefined }]), { color: '#fff1a5', w: 267, h: 160 });
 });
+
+test('d’une zone à l’autre, seule une note presque touchée donne sa couleur', () => {
+  const columns = [{ id: 'bleu', type: 'frame', x: 0, y: 0, w: 220, h: 400 }, { id: 'rose', type: 'frame', x: 240, y: 0, w: 400, h: 400 }];
+  const held = { ...note, frameParentId: 'bleu' };
+  const free = { isFreeArea: () => true };
+  assert.equal(paper(400, 50, [...columns, held], free), undefined);
+  assert.equal(paper(260, 50, [...columns, held], free).color, note.color);
+  assert.equal(paper(400, 50, [...columns, { ...held, frameParentId: 'rose' }], free).color, note.color);
+});

@@ -4,7 +4,7 @@ import { addressEnd, pastedWebAddress } from './links/web-address.ts';
 import { kilobytes, pasteSize, pasteWarning } from './paste-size.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
+import { styledNote, styledParagraph, styledPiece, type StyledLine, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readDelimitedRows, serializeTableText } from './table.ts';
 import { tableCapacity } from './table-capacity.ts';
@@ -171,17 +171,30 @@ function linePackets<Line extends { text: string }>(lines: readonly Line[]) {
   return packets.map(packet => packet.lines);
 }
 
-/** Un document entier en plusieurs textes. Une ligne trop longue pour un objet y laisse sa mise en forme. */
+/** La même coupe pour une ligne mise en forme : chaque part garde ses passages. */
+function cutStyledLine(line: StyledLine): StyledLine[] {
+  if (line.text.length <= objectTextLimit) return [line];
+  let from = 0;
+  return cutLine(line.text).map((text, index) => {
+    const start = line.text.indexOf(text, from), end = from = start + text.length;
+    const runs = line.runs.filter(run => run.start < end && run.end > start)
+      .map(run => ({ ...run, start: Math.max(run.start, start) - start, end: Math.min(run.end, end) - start }));
+    const { list: _list, ...rest } = line;
+    return { ...(index ? rest : line), text, runs };
+  });
+}
+
+/** Un document entier en plusieurs textes ; un seul suffirait à ce qui tient dans un bloc. */
 function longDocument(lines: readonly string[], styled: StyledText | undefined, support: StyledSupport | undefined): ExternalPasteMode | undefined {
   const filled = styled?.lines.filter(line => line.text.trim());
-  if (filled?.every(line => line.text.length <= objectTextLimit)) {
-    const pieces = linePackets(filled).map(packet => styledPiece(packet, support));
-    if (pieces.length <= stickyBatchLimits.notes && pieces.every(piece => piece.text.length <= objectTextLimit)) {
+  if (filled) {
+    const pieces = linePackets(filled.flatMap(cutStyledLine)).map(packet => styledPiece(packet, support));
+    if (pieces.length > 1 && pieces.length <= stickyBatchLimits.notes && pieces.every(piece => piece.text.length <= objectTextLimit)) {
       return { kind: 'paragraphs', grouped: true, texts: pieces.map(piece => piece.text), styles: pieces };
     }
   }
   const texts = linePackets(lines.flatMap(cutLine).map(text => ({ text }))).map(packet => packet.map(({ text }) => text).join('\n'));
-  return texts.length <= stickyBatchLimits.notes ? { kind: 'paragraphs', grouped: true, texts } : undefined;
+  return texts.length > 1 && texts.length <= stickyBatchLimits.notes ? { kind: 'paragraphs', grouped: true, texts } : undefined;
 }
 
 /** `styled` porte le même texte avec sa mise en forme : chaque forme proposée garde ce que le tableau sait en tenir. */
@@ -269,10 +282,13 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const table = mode.kind === 'table';
   const styles = table ? undefined : mode.styles;
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
-  const width = table ? Math.max(280, mode.columns * 112) : 320;
+  const fullWidth = table ? Math.max(280, mode.columns * 112) : 320;
+  const roomX = frame ? Math.min(1e8, frame.x + frame.w - 8) - Math.max(-1e8, frame.x + 8) : Infinity;
+  // Un texte garde la taille de ses lettres : dans une zone étroite, il se mesure à la largeur qu’il y prendra.
+  const width = table ? fullWidth : Math.min(fullWidth, Math.max(fullWidth / 2, roomX));
   const heights = table ? [Math.max(185, mode.rows * 36)]
     : items.map((text, index) => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }) }, styles?.[index].format)
-      ?? paragraphHeight(text) * (styles?.[index].fontSize ? 2 : 1));
+      ?? paragraphHeight(text) * (fullWidth / width) * (styles?.[index].fontSize ? 2 : 1));
   const gap = 16;
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
@@ -281,7 +297,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);
-  if (scale < 0.5) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
+  if (scale < (table ? 0.5 : 1)) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
   const w = width * scale, h = height * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));
   const y = Math.max(top, Math.min(bottom - h, center.y - h / 2));
