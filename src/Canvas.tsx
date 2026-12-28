@@ -8200,7 +8200,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           });
           else if (!editing.current.rich.conflicted) {
             // Aucune mise en forme en jeu : le texte suit le chemin ordinaire, qui réunit les deux textes ou rend le sien à la personne.
-            if (result === 'conflict' && !afterSave && !shape && !format && !session.expectedFormat && !current.current.richTextFormats?.has(object.id)
+            // Coupé en route, il attend dans la file commune, au lieu d’un brouillon que rien ne renvoie.
+            if (!afterSave && !shape && !format && !session.expectedFormat && !current.current.richTextFormats?.has(object.id)
               && current.current.canEdit && !current.current.placePrivateNote) {
               updateEdit({ ...editing.current, rich: undefined });
               stopEditing(true, { explicit });

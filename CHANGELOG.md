@@ -29,6 +29,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
 - **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
 - **Écrire à deux dans le même post-it juste après l’avoir déplacé** : vos deux textes sont réunis, au lieu d’un brouillon refusé.
+- **`Ctrl+Z` plusieurs fois de suite, pendant un enregistrement** : les derniers gestes s’annulent dans l’ordre, sans en oublier un.
+- **Liaison coupée ou droit retiré au milieu d’un mot** : le mot entier s’enregistre au retour, ou vous revient.
 - **« Texte non ajouté »** : cette fenêtre attend que vous ayez fini votre phrase avant de s’ouvrir.
 - **Annuler, rétablir, ou supprimer une ligne de tableau avec son contenu** : ce qu’une autre personne vient d’y changer reste aussi.
 - **Connexion renouvelée pendant que vous remplissez les Propriétés** : le brouillon d’une grille ou d’une description d’image reste sous vos yeux.

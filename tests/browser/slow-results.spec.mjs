@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button, everythingConfirmed, openBoard } from './slow-support.mjs';
-import { chooseContextCommand, copyText, createBoardByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, undoReady, writeAs } from './support.mjs';
+import { chooseContextCommand, copyText, createBoardByApi, openAtStartView, openBoardSearch, registerByApi, showBoardOptionsGroup, undoReady, writeAs } from './support.mjs';
 
 const unapplied = page => page.getByText('Commande non appliquée', { exact: false });
 const note = (text, x, y, more) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 120, h: 120, ...more });
@@ -501,6 +501,50 @@ for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplac
     await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
     await expect(editor).toHaveValue('Gauche neuve');
     expect(await text()).toBe('Bruno. Gauche');
+  } finally { await peer.close(); }
+});
+
+for (const arrived of [true, false]) test(`liaison coupée pendant l’envoi d’un mot ${arrived ? 'déjà enregistré' : 'qui n’est pas arrivé'} : il est là au retour`, async ({ page }) => {
+  const { at, left, read, receipts, step, writes } = await openBoard(page);
+  const editor = page.locator('.canevif-canvas__editor');
+  receipts.hold();
+  await step('Shift+ArrowRight', [10, 0]);
+  await page.mouse.dblclick(...at(left.x + 70, left.y + 60));
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' neuve');
+  // Le mot attend la réponse au déplacement, puis part ; la liaison tombe avant sa réponse.
+  await page.mouse.click(...at(-300, 300));
+  if (!arrived) receipts.lose('op-rich-text');
+  await expect.poll(() => { receipts.confirm(); return writes.some(({ type }) => type === 'op-rich-text'); }).toBe(true);
+  if (arrived) await expect.poll(async () => (await read()).find(object => object.id === left.id).text).toBe('Gauche neuve');
+  await receipts.down();
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  receipts.up();
+  await expect.poll(async () => (await read()).find(object => object.id === left.id).text, { timeout: 20_000 }).toBe('Gauche neuve');
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true })).toHaveCount(0);
+});
+
+test('droit d’écrire retiré au milieu d’un mot : le mot entier revient', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { at, id, left } = await openBoard(page, member);
+    await openAtStartView(guest, id, undefined, page);
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    const [x, y] = at(left.x + 60, left.y + 60);
+    const own = await page.getByTestId('board-canvas').boundingBox();
+    await guest.mouse.dblclick(x - own.x - own.width / 2 + box.x + box.width / 2, y - own.y - own.height / 2 + box.y + box.height / 2);
+    await expect(guest.locator('.canevif-canvas__editor')).toBeFocused();
+    await guest.keyboard.press('ControlOrMeta+a');
+    await guest.keyboard.type('Un');
+    const shared = page.request.post(`/api/boards/${id}/share`, { data: { email: member, role: 'viewer' } });
+    await guest.keyboard.type(' mot entier', { delay: 120 });
+    expect((await shared).ok()).toBe(true);
+    await expect(guest.getByRole('dialog', { name: 'Texte non ajouté', exact: true }).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un mot entier');
   } finally { await peer.close(); }
 });
 

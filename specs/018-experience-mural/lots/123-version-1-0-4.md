@@ -19,6 +19,9 @@ Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qu
 | Accusé perdu entre une 1.0.3 et une 1.0.4 : écriture de cellules enregistrée, annoncée refusée | Non | `table-rich-cell-runtime` |
 | Texte refusé pendant que la personne écrit ailleurs : la fenêtre prenait les lettres suivantes. Elle attend une pause. Trouvé par le banc, graine 3302 | Oui | `slow-results` |
 | Texte écrit pendant qu’un déplacement de plusieurs objets s’enregistre, puis changé par une autre personne : refusé comme un texte mis en forme, il restait en brouillon et se perdait. Sans mise en forme, les deux textes sont maintenant réunis. Signalé par le lot 112, graine 11213 | Oui : 1 partie sur 3 | `slow-results` ; graine rejouée 12 fois, 0 défaut (3 rouges sur 6 avant) |
+| Mot ajouté à un objet encore en cours d’enregistrement, puis liaison coupée avant l’arrivée de l’envoi : il restait en brouillon, que rien ne renvoyait. Sans mise en forme, il attend dans la file commune. Banc, graine 3402 | Non établi | `slow-results` |
+| Droit d’écrire retiré au milieu d’un mot : la fenêtre rendait le début du mot sans la fin. Banc, graines 3307 et 3308 | Non établi | `slow-results` |
+| Plusieurs `Ctrl+Z` donnés pendant que des déplacements s’enregistrent : l’un d’eux pouvait viser le plus ancien, être refusé et l’ôter de l’historique. Un rendu relisait la file pendant le départ du geste et lui prenait son numéro. Banc au hasard, graine 4410 : 11 rejeux rouges sur 12 avant, 12 verts sur 12 après | Même code de file | `command-queue` |
 | Propriétés : mon propre envoi, pas encore affiché, passait pour le texte d’une autre personne | Non | `unsaved-writing`, vu une fois sous WebKit |
 | Message repris d’une file : le bail du tableau se vérifie comme à l’arrivée | Oui | – |
 | La restauration dit que mots de passe et identités associées reviennent aussi | Oui | – |
@@ -66,6 +69,18 @@ Joué sur la 1.0.3 en ligne, passe `52250633130` : **réussi**. GitHub répond 3
 | `sticky-selection-fill` | Un panneau ouvert à la souris rend le clavier au tableau (lot 101) |
 | `kanban`, Firefox | L’essai lisait l’envoi avant que Firefox ne l’annonce |
 | `long-gestures` | L’essai retirait parfois l’accès après la lecture ; il le retire toujours pendant |
+
+## Bancs à graines neuves
+
+| Banc, sur `6ccd6954` | Graines | Résultat |
+|---|---|---|
+| Plusieurs personnes, avec pannes | 3301 à 3308 | 6 sans défaut ; 3307 et 3308 : fin de mot perdue, corrigé |
+| Annulations sans arrêt | 3401 à 3408 | 6 sans défaut ; 3402 : corrigé ; 3406 : artefact, le banc rechargeait la page pendant que le texte refusé y était affiché |
+| Gestes au hasard, 0 et 30 objets | 4401 à 4412 | 23 parties sur 24 ; 4410 : corrigé |
+| Croquis | 71 à 78 | Sans défaut |
+| Versions 1.0.3 et 1.0.4 mêlées | 3501 à 3506 | Sans défaut |
+
+Sur machine chargée, `slow-results` peut rougir sous WebKit à la pose d’une vidéo : l’essai retient la réponse plus de 8 secondes, et la page abandonne la commande en le disant.
 
 ## Décisions prises en autonomie
 

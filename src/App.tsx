@@ -5766,14 +5766,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
   }, []);
+  /** La suite d’une phrase interrompue s’ajoute au texte déjà rendu. */
+  const followReturned = useCallback((text: string) => catchTypedTail(text, whole => showRefusedText(current => {
+    const at = current?.texts.lastIndexOf(text) ?? -1;
+    return current && at >= 0 ? { ...current, texts: current.texts.map((other, index) => index === at ? whole : other) } : current;
+  })), []);
   // Une fenêtre ou un volet s’est fermé sans son auteur : objet supprimé, droit retiré, manche commencée.
   const returnClosedText = useCallback((text: string, reason: string) => {
     returnTypedText(text, reason);
     // Fermée au milieu d’une phrase : la suite rejoint le texte rendu.
     if (typedWithin(1500) && !(document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)) {
-      catchTypedTail(text, whole => showRefusedText(current => current && { ...current, texts: current.texts.map(other => other === text ? whole : other) }));
+      followReturned(text);
     }
-  }, [returnTypedText]);
+  }, [followReturned, returnTypedText]);
   useLayoutEffect(() => receiveWriting(text => returnClosedText(text, t('Votre saisie s’est fermée avant d’être enregistrée.'))), [returnClosedText]);
   /** Zone supprimée : ses notes commencées n’ont plus où s’enregistrer. */
   const returnFrameNotes = useCallback((frameId: string) => {
@@ -8901,7 +8906,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
-    returnText: (text, reason) => returnTypedText(text, unsavedTextNotice(reason)),
+    returnText: (text, reason) => {
+      returnTypedText(text, unsavedTextNotice(reason));
+      // Fermé entre deux lettres, avec un droit retiré par exemple : la fin du mot le rejoint. Dans un autre champ, la première touche l’arrête.
+      if (typedWithin(1500)) followReturned(text);
+    },
   };
   /** Relève les objets que cet envoi pose dans une cellule ; une fois l’envoi parti, leur ligne et leur colonne s’ajustent à eux. */
   const raisedOnTables = useCallback((operations: BoardOperation[]) => {
