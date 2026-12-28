@@ -27,6 +27,7 @@ Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous r
 ## Décisions prises en autonomie
 
 - **Mot courant** : 25 lettres au plus. Il rétrécit jusqu’à 9 unités sur un post-it et 7 px dans une forme, puis se coupe. Une adresse se coupe toujours. Revenir : `isCommonWord`, `src/word-breaks.ts`.
+- **Trait d’union** : la ligne peut se couper après lui, comme dans un navigateur ; sans cela « pourrions-nous » rétrécissait trop dans un modèle livré.
 - **Étiquettes sans couleur** : une puce chacune au lieu d’un bandeau « premier nom, +N ».
 - **`__mot__`** : un seul mot en minuscules ASCII garde ses signes ; `__Deux mots__` devient gras.
 - **Clic pendant l’attente** : il finit le texte, et ne fait que cela.
@@ -37,7 +38,9 @@ Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous r
 
 - Relecture indépendante : un important et huit mineurs, tous corrigés ; ces dernières corrections n’ont pas été relues.
 - `writing-together` : neuf sur neuf sous les trois moteurs, après ces corrections.
-- Écrans de 1440 et 390 px : non regardés.
+- Après fusion de la branche : 19 fichiers de parcours sous Chromium (204 verts, un essai de l’ancien comportement, adapté) ; 134 fichiers produit, un échec corrigé (`template-reading`), puis les fichiers touchés rejoués, verts.
+- `canvas-sticky-text-scale:57`, WebKit : un échec dans une passe chargée, quatre reprises vertes seul. Cause non établie.
+- Post-it, étiquettes et formes regardés à 1440 et 390 px. Ce regard a trouvé un « « » resté seul en fin de ligne ; corrigé, avec son essai.
 
 ## Reprise
 

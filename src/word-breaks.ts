@@ -3,11 +3,13 @@
 const unspaced = /[\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
 const words = new Intl.Segmenter('und', { granularity: 'word' });
 const softHyphen = '\u00ad';
+const hyphenated = /(?<=\p{L}{2}-)(?=\p{L}{2})/u;
 
-/** Morceaux d’un mot entre lesquels la ligne se coupe : mots du thaï, du lao, du khmer et du birman, césure proposée par un tiret conditionnel. */
+/** Morceaux d’un mot entre lesquels la ligne se coupe : mots du thaï, du lao, du khmer et du birman, trait d’union, césure proposée par un tiret conditionnel. */
 export function wordPieces(text: string): string[] {
-  if (!text.includes(softHyphen) && !unspaced.test(text)) return [text];
-  return text.split(/(?<=\u00ad)/u).flatMap(part => unspaced.test(part) ? Array.from(words.segment(part), ({ segment }) => segment) : [part]);
+  // Une adresse garde ses traits d’union : elle ne se coupe que si elle ne tient pas.
+  if (/[\/@]/u.test(text) || !hyphenated.test(text) && !text.includes(softHyphen) && !unspaced.test(text)) return [text];
+  return text.split(hyphenated).flatMap(part => part.split(/(?<=\u00ad)/u)).flatMap(part => unspaced.test(part) ? Array.from(words.segment(part), ({ segment }) => segment) : [part]);
 }
 
 /** Mots et espaces d’une ligne, prêts à être coupés. */

@@ -124,7 +124,8 @@ export function fitStickyTextSize(text: string, note: { w: number; h: number; fo
   const whole = largestFit(lower, fitted.size * 4 - 1, false);
   if (whole) return withSigns(whole);
   // Une adresse peut se couper ; un mot courant, seulement quand il deviendrait illisible.
-  return largestFit(Math.max(smallestSize * 4, smallestWholeWord * 4), fitted.size * 4, 'long')?.size ?? fitted.size;
+  const common = largestFit(Math.max(smallestSize * 4, smallestWholeWord * 4), fitted.size * 4, 'long');
+  return common ? withSigns(common) : fitted.size;
 }
 
 function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: WordBreaks, strandSigns: boolean, measure: (text: string) => number) {

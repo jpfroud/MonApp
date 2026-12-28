@@ -78,6 +78,7 @@ test('un mot courant rétrécit avant d’être coupé, une adresse se coupe tou
     const { lines } = stickyTextLayout({ ...note, id: text }, text);
     assert.deepEqual(lines.join(' ').split(' '), text.split(' '), text);
   }
+  assert.ok(stickyTextLayout({ ...note, id: 'cité' }, 'Il a dit « Internationalisation des équipes » hier').lines.some(line => line.startsWith('« Inter')));
   const mixed = stickyTextLayout({ ...note, id: 'mixte' }, `Accompagnement https://example.test/${'a'.repeat(60)}`);
   assert.ok(mixed.lines.includes('Accompagnement'), mixed.lines.join('|'));
   assert.ok(mixed.size >= 9);
@@ -101,6 +102,7 @@ test('les guillemets français restent avec leur mot, le thaï se coupe entre de
   assert.deepEqual(wrap('Il dit « oui » ici', 9), ['Il dit', '« oui »', 'ici']);
   assert.equal(withFixedSigns('« oui » ?'), '«\u00a0oui\u00a0»\u00a0?');
   assert.deepEqual(wrap('สวัสดีครับ', 7), ['สวัสดี', 'ครับ']);
+  assert.deepEqual(wrap('pourrions-nous ici', 12), ['pourrions-', 'nous ici']);
   assert.deepEqual(wrap('extra\u00adordinaire', 8), ['extra-', 'ordinair', 'e']);
 });
 
