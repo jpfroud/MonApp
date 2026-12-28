@@ -439,8 +439,19 @@ type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baselin
 const wrappedLabels = new Map<string, WrappedLabel>();
 /** Les longs, à part et moins nombreux : ils pèsent lourd. */
 const longLabels = new Map<string, WrappedLabel>();
+/**
+ * Découpe du texte d’une cellule, gardée avec elle : un grand tableau a plus de textes que ces réserves n’en retiennent, et les
+ * redécouperait à chaque image. La cellule change dès que son tableau change.
+ */
+let cellDrawings = new WeakMap<TableCellBox, { links: readonly CellLink[]; label?: WrappedLabel; parts?: ReturnType<typeof placedCellParts> }>();
+function cellDrawing(cell: TableCellBox) {
+  let known = cellDrawings.get(cell);
+  if (!known) cellDrawings.set(cell, known = { links: cellLinks(cell.text) });
+  return known;
+}
 /** Une police arrivée après coup change les largeurs. */
 function forgetMeasures() {
+  cellDrawings = new WeakMap();
   wrappedLabels.clear();
   longLabels.clear();
   forgetLineWidths();
@@ -459,10 +470,13 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
-  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook) {
+  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox) {
   if (!text || box.width <= 0 || box.height <= 0) return;
   const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
-  const { lines, widths, baseline: first } = wrappedLabel(context, font, text, box, size, leading);
+  const kept = cell && cellDrawing(cell);
+  const label = kept?.label ?? wrappedLabel(context, font, text, box, size, leading);
+  if (kept) kept.label = label;
+  const { lines, widths, baseline: first } = label;
   const baseline = box.y + first + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
   if (!writesText(size, zoom)) {
     drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
@@ -1074,14 +1088,18 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
         ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
       }, text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
     }
-    const links = cellLinks(text);
+    const { links } = cellDrawing(cell);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
-    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look);
+    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell);
   }
 }
 
 /** Morceaux de texte d’une cellule qui porte des liens, à leur place sur le tableau. */
-function linkedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
+function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, links: readonly CellLink[], box: Box) {
+  return cellDrawing(cell).parts ??= placedCellParts(context, cell, links, box);
+}
+
+function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
   const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
@@ -1129,7 +1147,7 @@ function plainCellLinkAt(context: CanvasRenderingContext2D, object: BoardObject,
   const box = bounds(object);
   const { cells, maxFont, inner } = layoutTable(object, box);
   const cell = maxFont * zoom < 7 ? undefined : cells.find(entry => contains(entry, local));
-  const links = cell && cellLinks(cell.text);
+  const links = cell && cellDrawing(cell).links;
   if (!cell || !links?.length) return;
   context.save();
   context.font = cellFont(cell.look, cell.font);
@@ -7442,6 +7460,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { selection } = current.current.tableCells ?? {};
     const table = selection ? objectsById.current.get(selection.id) : undefined, dynamic = dynamicStyleOf(table);
     const cell = selection && table && dynamic && pickedCell(table, dynamic, selection);
+    const columnMenu = !cell && event.altKey && event.key === 'ArrowDown' ? dynamicLayer.current?.querySelector<HTMLElement>('[data-testid="table-column-menu"] button') : undefined;
+    if (columnMenu) { event.preventDefault(); columnMenu.focus({ preventScroll: true }); return true; }
     if (!cell || event.ctrlKey || event.metaKey) return false;
     if (cell.kind === 'check' && !isCheckValue(event.target instanceof HTMLTextAreaElement ? event.target.value : cell.text)) return false;
     if (cell.kind === 'check' ? event.key !== ' ' && event.key !== 'Enter' : !(event.altKey && event.key === 'ArrowDown')) return false;

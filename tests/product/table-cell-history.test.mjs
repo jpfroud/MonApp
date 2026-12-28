@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { replayedCells } from '../../src/table-history.ts';
+import { brokenFormula } from '../../server/table-formula.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 
 const text = rows => serializeTableText(rows);
@@ -27,4 +28,10 @@ test('a cell someone rewrote is lost, an untouched table and a structural step k
   assert.equal(replayedCells(...grown, () => table([...before, ['x', '']])), undefined);
   const colored = [{ ...undo[0], patch: { ...undo[0].patch, points: [] } }], after2 = [{ ...redo[0], patch: { ...redo[0].patch, points: [{ x: 200 * 256 + 255, y: 1 }] } }];
   assert.equal(replayedCells(colored, after2, () => table([['Nom', 'Statut'], ['Accueil 2', ''], ['Paiement', 'réglé']])), undefined);
+});
+
+test('a formula left without one of its columns is named', () => {
+  const fields = [{ id: 'total', kind: 'decimal', formula: [{ fieldId: 'prix' }, '*', { constant: '2' }] }, { id: 'prix', kind: 'decimal' }];
+  assert.equal(brokenFormula(fields), undefined);
+  assert.equal(brokenFormula(fields.slice(0, 1)), 0);
 });

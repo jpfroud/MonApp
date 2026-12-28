@@ -100,6 +100,17 @@ test('des cellules de tableur collées en tableau montrent tout leur texte', asy
   expect((await pasted()).h).toBeGreaterThan(190);
 });
 
+test('des cellules collées arrivent aussi en tableau dynamique', async ({ page }) => {
+  await start(page, { x: 2000 });
+  await page.getByTestId('board-canvas').focus();
+  await paste(page, 'Tâche\tQui\nAccueillir\tLou');
+  await page.getByRole('switch', { name: 'Tableau dynamique', exact: true }).check();
+  await shot(page, 'choix-collage');
+  await button(page, 'Coller en tableau').click();
+  await expect(button(page, 'Type de Tâche : Texte')).toBeVisible();
+  await shot(page, 'collage-dynamique');
+});
+
 test('plusieurs cellules choisies se copient, se coupent, reçoivent un texte collé et se remplacent en tapant', async ({ page }) => {
   const table = await start(page);
   const choose = async () => {
