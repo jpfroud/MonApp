@@ -20,9 +20,15 @@ async function fixture(t, options = {}) {
   const live = connectBoard(app.url, board.id, owner.cookie, [['account', owner.id]]);
   await live.open;
   const { draftScope } = await live.next(({ type }) => type === 'snapshot');
-  await live.close();
+  /** Une version automatique ne se fait que si le contenu a changé. */
+  const move = async objectId => {
+    const op = { id: randomUUID(), kind: 'update', objectId, patch: { x: 7 } };
+    live.send({ type: 'op', op, draftScope });
+    await live.next(message => message.type === 'op' && message.op.id === op.id);
+  };
+  t.after(() => live.close());
   const sql = work => { const db = openDatabase(database.path); try { return work(db); } finally { db.close(); } };
-  return { board, call, draftScope, path: `/api/boards/${board.id}`, sql };
+  return { board, call, draftScope, move: () => move(objects[0].id), path: `/api/boards/${board.id}`, sql };
 }
 const settings = db => id => ({
   view: { ...db.prepare('SELECT x, y, zoom FROM board_start_views WHERE board_id = ?').get(id) },
@@ -66,12 +72,13 @@ test('une version garde le fond du tableau sans zone, et le rend', async t => {
 
 test('une version automatique garde le fond et les jalons, et sa copie les reprend', async t => {
   let time = Date.UTC(2032, 2, 18, 10, 5), tick;
-  const { call, draftScope, path } = await fixture(t, { versionOptions: { now: () => time, schedule(run) { tick = run; return () => {}; } } });
+  const { call, draftScope, move, path } = await fixture(t, { versionOptions: { now: () => time, schedule(run) { tick = run; return () => {}; } } });
   await call(`${path}/appearance`, 'PATCH', { background: 'night', draftScope });
   const milestones = [{ id: randomUUID(), title: 'Livraison', date: '2032-04-01', color: 'violet' }];
   const live = async id => (await call(`/api/boards/${id}/timeline-milestones`)).milestones;
   await call(`${path}/timeline-milestones`, 'PUT', { expectedVersion: 0, draftScope, milestones });
   const kept = await live(path.split('/').at(-1));
+  await move();
   time += 60 * 60 * 1000;
   await tick();
   const [version] = (await call(`${path}/versions`)).versions;

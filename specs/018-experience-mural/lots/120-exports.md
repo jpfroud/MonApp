@@ -9,7 +9,7 @@
 | Points | Ce qui change | Essai |
 |---|---|---|
 | G1, G40 (T021a en partie) | Le fond d’un texte suit l’archive JSON, seule ou en lot, la version nommée ou automatique, le tableau créé depuis elle et ce qu’on y récupère | `text-background-copies`, `faithful-files` |
-| G3, G57 | Une version garde le fond du tableau, et les jalons même automatique | `board-copy-complete` (jalons : sans essai propre) |
+| G3, G57 | Une version garde le fond du tableau, et les jalons même automatique | `board-copy-complete` |
 | G26, G69, G81 | Dupliquer garde la vue de départ, la taille et la place du canevas, la couverture | `board-copy-complete` |
 | G73, G89 | Même demande rejouée après une réponse perdue : une seule copie, une seule version | `board-copy-complete` |
 | G5, G58 | CSV : le point-virgule l’emporte à égalité ; un classement coupé à cent objets le dit dans le fichier et en haut de la fenêtre | `table-csv`, `voting-csv` |
@@ -44,7 +44,21 @@
 - **Formulaires PDF (G20)** : les réponses se dessinent, donc aussi les annotations du document.
 - **CSV** : les colonnes nouvelles viennent après « Étiquettes », avant « Dernier éditeur ».
 
+## Relecture
+
+Un agent neuf, droits et compatibilité compris : aucun bloquant. Trois importants corrigés : un plan de plus de trente étapes faisait refuser l’export (il laisse la place aux zones, et l’avis dit ce qui manque) ; une zone écartée de la présentation revenait par le plan ; la fenêtre des fichiers coupait encore à 25 s. Corrigés aussi : titre d’un document sur sa page, jalons dans l’aperçu d’une version automatique. **Ces corrections n’ont pas été relues.**
+
+## Contrôles
+
+- Suite produit entière, avant les dernières corrections : 4 116 essais, 4 048 verts, 58 ignorés, 11 rouges dont 5 attendus. Deux venaient du lot, corrigés et rejoués. `pods` et `pod-trials` tournaient pendant d’autres travaux ; `pods` rejoué seul est vert, sauf une fois sur huit ; **`pod-trials` n’est pas rejoué**.
+- **Défaut d’avant le lot, à traiter ailleurs** : `long-gestures`, « a source withdrawn meanwhile is not sent », échoue environ une fois sur trente sur `7b15e130` aussi : une personne retirée pendant la lecture d’une copie liée peut encore en recevoir le contenu, ou l’essai se croise. Cause non cherchée.
+- `languages-files:60` échouait déjà sur `7b15e130`.
+- Navigateur : 25 fichiers sous Chromium ; `faithful-files`, `canvas-image-crop`, `board-visio-export` et `presentation-sequence` sous les trois moteurs.
+
 ## Reste
+
+- Relecture, laissés : un classeur de plus de 9 000 textes distincts reste refusé (G25) ; « Restaurer » une version rejouée après une réponse perdue fait deux tableaux ; la palette exporte les zones sans l’avis « étapes masquées » ; la fenêtre d’export compte comme absent un post-it que le plan emporte.
+- **À relire pour la sécurité** : une place d’envoi peut être tenue 120 s au lieu de 20 (TM-014), quatre au plus sur le serveur ; le classeur d’un graphique PowerPoint est admis sans être lu.
 
 - **G88** (lien associé effacé si un collègue verrouille l’objet) et **G72** (recadrage appliqué dont la réponse s’est perdue : « Annuler » reste gris) : pas commencés.
 - G80, pages d’un PDF : garder la fenêtre pendant la coupure.
