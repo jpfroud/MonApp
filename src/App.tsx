@@ -16410,7 +16410,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
-      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
+      // Exporter et la palette valent aussi depuis un volet qui vient de s’ouvrir, champ de recherche compris. Ctrl+E y reste la fin de ligne sur Mac.
+      const panelCommand = event.ctrlKey !== event.metaKey && !event.altKey && !event.isComposing && event.target instanceof Element
+        && Boolean(event.target.closest('.side-panel, .tool-panel')) && (event.key === '/' || event.code === 'Slash' || !event.shiftKey && event.key.toLowerCase() === 'e'
+          && !(event.ctrlKey && /Mac/u.test(navigator.platform) && event.target.matches('input, textarea')));
+      if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !panelCommand && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !undoesFromSlider(event)))) return;
       // Tant que des commandes attendent, une touche tenue n’en ajoute pas d’autres.
       const repeatedInVain = event.repeat && commands.size > 0;
       if (!sharedCanvas && !accessLost && !loggingOut && isBackToBoard(event)
@@ -16426,7 +16430,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       const removal = event.key === 'Delete' || event.key === 'Backspace';
-      if (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body)) {
+      if (!panelCommand && (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body))) {
         if (removal) event.preventDefault();
         return;
       }
@@ -20977,6 +20981,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (single && context.announceSelection) information.push(menuItem(t('Objet'), t('Annoncer la sélection'), 'keyboard', context.announceSelection));
     information.push(menuItem(t('Objet'), t('Propriétés'), 'settings', () => setPanel('properties')));
 
+    // La légende d’une image s’ajoute et se modifie sans sous-menu.
+    const captions: BoardContextAction[] = [];
     const content: BoardContextAction[] = [];
     if (single && canComment) {
       const { point, anchor } = context;
@@ -21001,7 +21007,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (canViewImage(single)) content.push(menuItem(t('Contenu'), t('Voir en grand'), 'expand', () => openImage(single)));
     if (single?.type === 'image' && canEdit && !single.locked && !linkedCopyIds.has(single.id)) {
-      content.push(menuItem(t('Contenu'), hasImageCaption(single) ? t('Modifier la légende') : t('Ajouter une légende'), 'text', () => openBarPanel('caption')));
+      captions.push(menuItem(t('Contenu'), hasImageCaption(single) ? t('Modifier la légende') : t('Ajouter une légende'), 'text', () => openBarPanel('caption')));
       if (workshopImagesAllowed) content.push(menuItem(t('Contenu'), t('Remplacer l’image'), 'upload', () => chooseLocalImage(single)));
       if (hasImageCaption(single)) content.push(menuItem(t('Contenu'), imageCaptionHidden(single) ? t('Afficher la légende') : t('Masquer la légende'), 'text',
         () => updateObject(imageCaptionPatch(!imageCaptionHidden(single)))));
@@ -21136,6 +21142,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...choosingActions(),
       ...menuFolder(t('Repères'), t('Informations'), 'document', information),
       ...(single ? [menuItem(t('Repères'), t('Copier le lien'), 'link', () => void copyContextObjectLink(single.id))] : []),
+      ...captions,
       ...menuFolder(t('Contenu'), t('Ajouter du contenu'), 'plus', content),
       ...menuFolder(t('Contenu'), t('Organiser'), 'layers', organization),
       ...locks,
@@ -25174,6 +25181,8 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
   board: BoardSummary; close: () => void; onBoard: (board: BoardSummary) => void; accountId?: string; restoreFocus?: HTMLButtonElement;
 }) {
   const nameInput = useRef<HTMLInputElement>(null);
+  // À l’ouverture, l’ancien nom est choisi : la frappe le remplace.
+  const named = useRef(false);
   const librarySave = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25212,7 +25221,7 @@ function RenameDialog({ board, close, onBoard, accountId, restoreFocus }: {
   }
   return <Dialog title={t('Renommer le tableau')} icon="edit" initialFocus={nameInput} restoreFocus={restoreFocus}
     dismissible={!accountId || !busy} onClose={close}><form className="stack-form" onSubmit={submit}>
-      <label>{t('Nom du tableau')}<input name="name" defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
+      <label>{t('Nom du tableau')}<input name="name" onFocus={event => { if (!named.current) { named.current = true; event.currentTarget.select(); } }} defaultValue={board.name} ref={nameInput} maxLength={120} required/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="button button-secondary" disabled={Boolean(accountId && busy)} onClick={close}>{t('Annuler')}</button>

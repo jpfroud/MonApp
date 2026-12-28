@@ -1613,13 +1613,15 @@ function drawObject(
       const { padding, width } = stickyTextBox(object);
       const size = Math.min(11, padding - 2);
       if (size * zoom >= 7 && width * zoom >= 48) {
-        const x = box.x + padding;
         const y = box.y + padding - size - 1;
         const label = t('Édition · {name}', { name: noteEditor });
         context.font = `650 ${size}px ${BOARD_FONT}`;
         context.textAlign = 'left';
         context.textBaseline = 'top';
         const available = Math.min(context.measureText(label).width + 8, width);
+        // Le nom suit l’alignement du texte qu’il surmonte.
+        const align = object.textAlign ?? 'center';
+        const x = box.x + padding + (align === 'left' ? 0 : (width - available) / (align === 'right' ? 1 : 2));
         roundedRect(context, { x, y, width: available, height: size + 2 }, 3);
         context.fillStyle = '#f5f2ff';
         context.fill();
