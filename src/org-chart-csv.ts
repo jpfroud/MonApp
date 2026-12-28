@@ -1,9 +1,10 @@
+import { csvLiteral } from '../server/csv-text.mjs';
 import { shownFigure } from '../server/drawing-looks.mjs';
 import { connectionStyle } from './connection-line.ts';
 import { boardDiagramLimit, type MermaidEdge, type MermaidNode } from './mermaid-flowchart.ts';
 import { mermaidFlowchartObjects } from './mermaid-layout.ts';
 import type { BoardObject } from './model';
-import { readDelimitedRows, requiresCsvFormulaEscape, tableToCsv } from './table.ts';
+import { readDelimitedRows, tableToCsv } from './table.ts';
 import { t } from './i18n/text.ts';
 
 export const orgChartCsvByteLimit = 64 * 1024;
@@ -158,7 +159,7 @@ export function boardSelectionOrgChartCsv(selection: readonly BoardObject[]): st
 
   checkHierarchy(people);
   const rows = hierarchyPreorder(people).map(person => [person.id, person.managerId, person.name, person.title]);
-  if (rows.some(row => row.some(requiresCsvFormulaEscape))) {
+  if (rows.some(row => row.some(value => csvLiteral(value) !== value))) {
     throw new Error(t('Un identifiant, un nom ou une fonction ressemble à une formule de tableur. Corrigez la valeur pour conserver son texte à la réimportation.'));
   }
   // hors traduction : en-têtes que l’import relit quelle que soit la langue.

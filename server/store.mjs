@@ -3149,8 +3149,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
+  const commentPlace = db.prepare('SELECT object_id FROM comments WHERE id = ? AND board_id = ?');
+  /** Une étape masquée ne se trouve pas par la recherche, sauf par qui peut la montrer : un résultat dirait déjà son texte. */
+  function uncovered(userId, results) {
+    const curtains = new Map();
+    return results.filter(({ kind, boardId, sourceId }) => {
+      if (kind === 'board') return true;
+      if (!curtains.has(boardId)) {
+        const curtain = presentationOutline.placeCurtain(boardId);
+        curtains.set(boardId, curtain && !(facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId))) ? curtain : null);
+      }
+      return !curtains.get(boardId)?.(kind === 'comment' ? commentPlace.get(sourceId, boardId)?.object_id : sourceId);
+    });
+  }
   const notifications = createNotifications(db, {
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
+    placeCurtain: boardId => presentationOutline.placeCurtain(boardId),
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
@@ -3280,7 +3294,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
-    keepsRestriction: () => administrationInstalled });
+  });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -5482,7 +5496,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     requireSso(source);
     const content = syncedCopyContent(original.payload);
-    if (!content) throw unavailableSyncSource(404);
+    if (!content || link && presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
     return { source, scope, sourceObjectId, generation: original.created_revision, content, anchor, original };
   }
 
@@ -7042,6 +7056,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
+        if (changed && role) organizationAudit.admitAccess(organizationId, userId, { role, previousRole });
         if (changed) organizationAudit.record(organizationId, {
           type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
         });
@@ -7662,8 +7677,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     boardRetention,
     searchLibrary(userId, query, principal) {
-      if (!organizationSsoGate) return librarySearch.search(userId, query);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
+      const shown = results => uncovered(userId, results);
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -8165,17 +8181,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
+          // Une étape masquée dans le tableau d’origine l’est aussi dans ses copies liées. Sans étape masquée, rien d’autre n’est lu.
+          const curtains = new Map([...origins.keys()].map(id => [id, presentationOutline.curtain(id)]));
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
+            const curtain = curtains.get(sourceBoardId);
+            if (curtain?.(row.sourceObjectId)) return { id, origin: null };
             const { revision, ...accessScope } = origin;
             // Formats and direct sketches can change without altering the historical scalar projection.
             const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
               ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration,
-              ...(includeCellLinks && { targetGeneration: row.targetGeneration }) };
+              ...(includeCellLinks && { targetGeneration: row.targetGeneration }),
+              ...(curtain && { covers: presentationOutline.covers(sourceBoardId) }) };
           });
           const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
@@ -8214,7 +8235,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!linked.has(boardId)) linked.set(boardId, boardSyncedCopies.links(boardId));
             const payloadOf = boardSyncedCopies.sourcePayloads(boardId, descendants);
             const frame = syncedFramePreview(original, descendants, available, child => {
-              if (linked.get(boardId).get(child.id) === child.generation) return null;
+              if (linked.get(boardId).get(child.id) === child.generation || curtains.get(boardId)?.(child.id)) return null;
               return payloadOf(child);
             }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
@@ -8555,6 +8576,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!target || !organizations.canJoinBoard(boardId, targetId)) {
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
+        if (!accountActive(targetId)) throw new RequestError(409, 'account_suspended', 'Ce compte est suspendu : il ne peut pas recevoir ce tableau.');
         organizations.refuseGuestTransfer(boardId, targetId);
         organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {

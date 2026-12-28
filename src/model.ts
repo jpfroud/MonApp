@@ -315,6 +315,8 @@ export type InboxNotification = {
   boardName: string;
   authorName: string;
   snippet: string;
+  /** Une étape masquée le cache : le serveur n’en donne pas le texte. */
+  concealed?: true;
   createdAt: string;
   read: boolean;
 } & (
