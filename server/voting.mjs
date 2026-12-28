@@ -14,9 +14,8 @@ import { phrase } from './phrase.mjs';
  * La clôture ne garde que des totaux, puis efface tous les bulletins. À un ou deux votants, ces totaux peuvent désigner
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
+/** Pour les membres, et autant pour les visiteurs : un lien qui circule ne ferme pas le vote aux membres. */
 const voterLimit = 2000;
-/** Part des visiteurs : un lien qui circule ne ferme pas le vote aux membres. */
-const visitorLimit = 1500;
 const resultEntryLimit = 100;
 const historyLimit = 50;
 const labelLimit = 500;
@@ -242,11 +241,8 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     if (expectedVersion !== version) throw conflict('voting_ballot_changed', 'Vos votes ont changé dans une autre fenêtre.');
     // Un bulletin vide n’est pas une voix : le premier ne s’écrit pas, et ceux des visiteurs s’effacent quand la place manque.
     if (!previous && value === '""') return;
-    if (!previous && visitors.count.get(boardId, id).total >= visitorLimit) visitors.dropEmpty.run(boardId, id);
-    if (!previous && table === visitors && visitors.count.get(boardId, id).total >= visitorLimit) {
-      throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 1 500 votants par lien.');
-    }
-    if (!previous && members.count.get(boardId, id).total + visitors.count.get(boardId, id).total >= voterLimit) {
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) table.dropEmpty.run(boardId, id);
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) {
       throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 2 000 votants.');
     }
     table.write.run(boardId, id, voter, version + 1, value);

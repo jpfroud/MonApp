@@ -1,3 +1,4 @@
+import { sharedLimit } from './adjustable-share.mjs';
 import { csvCell } from './csv-text.mjs';
 import { randomUUID } from 'node:crypto';
 import { auditRetention, createAuditReserves } from './audit-reserves.mjs';
@@ -81,11 +82,11 @@ const roomTextEvents = ['space.renamed', 'space.described'];
 /** Qui a donné quel accès : à part, aucun réglage répété ne chasse ces lignes, et leur propre répétition est comptée. */
 const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
 /** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */
-const accessGrantsPerDay = 1_000;
+const standardAccessGrants = 1_000;
 /** Du moindre au plus large. */
 const accessRanks = ['viewer', 'commenter', 'editor'];
 /** Pour tous sauf le propriétaire, au-delà de ce que chacun garde. */
-const accessGrantsPerDayTogether = 3_000;
+const accessGrantsShare = 3;
 /** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
 const transferEvents = ['board.ownership.transferred'];
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && ![...responsibilityEvents, ...accessEvents].includes(type) && !roomTextEvents.includes(type));
@@ -221,6 +222,8 @@ const selectedEvents = floorSql => `${events}
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
 export function createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso = () => {} }) {
+  // La moitié de la réserve au plus : une journée ne doit pas la vider.
+  const accessGrantsPerDay = sharedLimit('CANEVIF_ACCESS_GRANTS_PER_DAY', standardAccessGrants, auditRetention / 2);
   const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: auditReserveTypes });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -346,8 +349,8 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       if (previousRole && accessRanks.indexOf(role) <= accessRanks.indexOf(previousRole)) return;
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { own, together, owner } = statement.recentAccess.get({ organizationId, actorId, since });
-      if (own >= accessGrantsPerDay || !owner && own >= ownReserve && together >= accessGrantsPerDayTogether) {
-        throw new RequestError(429, 'administration_rate_limited', 'Trop de rôles ou d’accès ont changé aujourd’hui dans cet espace. Réessayez demain.');
+      if (own >= accessGrantsPerDay || !owner && own >= ownReserve && together >= accessGrantsPerDay * accessGrantsShare) {
+        throw new RequestError(429, 'administration_rate_limited', 'Vous avez donné trop d’accès aujourd’hui dans cet espace. Passez par un groupe, qui compte pour un seul accès, ou réessayez demain.');
       }
     },
     /** Entrer et repartir en boucle viderait la réserve des retraits. */

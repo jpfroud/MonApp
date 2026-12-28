@@ -100,7 +100,7 @@ test('visitors who come, vote for nothing and leave never close a vote to the ro
   const fill = value => {
     const fields = Object.keys(common);
     const insert = f.db.prepare(`INSERT INTO board_activity_guest_responses (participant_id, ${fields.join(', ')}) VALUES (?, ${fields.map(() => '?').join(', ')})`);
-    for (let count = rows(); count < 1500; count += 1) insert.run(randomUUID(), ...Object.values({ ...common, value }));
+    for (let count = rows(); count < 2000; count += 1) insert.run(randomUUID(), ...Object.values({ ...common, value }));
   };
   fill('""');
   assert.equal((await cast(ballot(session.id, ['alpha'])))[0].status, 200, 'les bulletins vides rendent la place');

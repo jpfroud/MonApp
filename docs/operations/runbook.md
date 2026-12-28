@@ -305,7 +305,13 @@ Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Config
 |---|---|
 | `CANEVIF_HTTPS=1` | HTTPS sur le port habituel, TLS 1.2 au moins. Demande `CANEVIF_PUBLIC_ORIGIN` et `CANEVIF_SECURE_COOKIES=1` |
 | `CANEVIF_HTTPS_CERT_FILE` et `CANEVIF_HTTPS_KEY_FILE` | Votre certificat, avec sa chaîne, et sa clé sans mot de passe, au format PEM. Ils vont ensemble |
-| `CANEVIF_HSTS_SECONDS` | Durée pendant laquelle un navigateur refuse de revenir en clair à cette adresse : 2592000 (30 jours) au départ, 0 pour ne rien envoyer. L’en-tête part dès que `CANEVIF_PUBLIC_ORIGIN` est en https, derrière un relais aussi. Jamais avec le certificat que Canevif fabrique, ni pour une adresse IP. Il vaut pour tous les ports de ce nom de machine |
+| `CANEVIF_HSTS_SECONDS` | Durée pendant laquelle un navigateur refuse de revenir en clair à cette adresse : 2592000 (30 jours) au départ. Voir ci-dessous |
+
+**Rester en HTTPS.** Dès que `CANEVIF_PUBLIC_ORIGIN` donne un nom public en https, derrière un relais aussi, Canevif demande au navigateur de ne plus ouvrir ce nom en clair (`Strict-Transport-Security`). Cette règle vaut pour **tous les ports du même nom** : un autre outil servi en `http://` sous ce nom ne s’ouvrirait plus. Canevif ne l’envoie donc jamais pour `localhost`, une adresse IP, un nom sans point ou un nom de réseau local (`.local`, `.lan`, `.home.arpa`, `.internal`…), ni avec le certificat qu’il fabrique.
+
+Pour l’éteindre, régler `CANEVIF_HSTS_SECONDS=0` et redémarrer. Chaque navigateur oublie la règle à sa prochaine visite en HTTPS ; celui qui ne revient pas la garde jusqu’à 30 jours. Garder le certificat valable pendant ce temps. Sans cette règle, une première visite tapée en `http://` peut de nouveau partir en clair.
+
+**Parts par personne.** `CANEVIF_ACCESS_GRANTS_PER_DAY` (1000, de 1 à 5000) limite les accès qu’une personne donne en un jour dans un espace. Un groupe compte pour un seul accès ; les membres reçus de l’annuaire et les imports Mural ne comptent pas. `CANEVIF_ACTIVITY_SEATS_PER_OWNER` (4000, de 1 à 20000) limite les places prises par les activités ouvertes d’un même propriétaire ; l’augmenter pour plus de deux salles pleines de 2 000 personnes à la fois.
 
 - Sans certificat fourni, Canevif en fabrique un pour le nom de l’adresse publique. Il vaut un an environ et se renouvelle seul 30 jours avant sa fin ; le navigateur avertit alors de nouveau. Clé et certificat sont dans un seul fichier du volume, `https.pem`, que seul le compte de Canevif peut lire. Le supprimer en fait fabriquer un autre au démarrage.
 - Un certificat fourni est relu dans les six heures après son remplacement. S’il ne convient pas, l’ancien continue et le journal le dit ; au démarrage, Canevif s’arrête. Dans ses 30 derniers jours, le journal donne sa date de fin.
