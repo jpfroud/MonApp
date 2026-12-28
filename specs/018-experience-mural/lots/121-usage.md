@@ -10,10 +10,10 @@ Chaque point a un essai qui échoue sur `62510811` et passe avec la correction.
 
 | Point | Ce qui change |
 |---|---|
-| D30 | Une note écrite hors connexion dans deux onglets garde les deux textes. Chaque onglet a sa suite d’écritures : elles ne sont plus reprises comme une seule. |
+| D30 | Une note écrite hors connexion dans deux onglets garde les deux textes. Chaque onglet a sa suite d’écritures : elles ne sont plus reprises comme une seule, et la réunion attend la réponse aux écritures de l’autre. Si elle échoue, le texte revient dans « Texte non ajouté ». |
 | D7, B48 | Un texte changé entre-temps se dit sans parler de recherche. |
 | D35 | La bulle du chat du curseur se pose à côté de la barre d’outils, plus dessous. |
-| D41 | « Supprimer la zone et son contenu » s’arrête si un objet y est arrivé pendant la question. |
+| D41 | « Supprimer la zone et son contenu » s’arrête si un objet y est arrivé pendant la question ; de même pour un tableau garni. |
 | K1, K41 | Qui anime choisit un objet verrouillé avec Ctrl+Maj+clic puis le déplace, ou le coupe avec Ctrl+X. Un membre reste devant le verrou. Ctrl+C était déjà permis (lot 108). |
 | K28 | Maj, ou Ctrl+Maj, et glisser depuis un objet verrouillé trace un cadre ; sans mouvement, l’objet se choisit. |
 | K29 | Ctrl+Alt+N, M, X, L et C répétés posent côte à côte. |
@@ -25,11 +25,20 @@ Chaque point a un essai qui échoue sur `62510811` et passe avec la correction.
 | B28 | Échap fait sortir du groupe ouvert au clavier. |
 | B29 | Un bout de connecteur reposé à la même attache n’ajoute pas d’étape. |
 | B54 | Couper une zone garnie hors connexion parle de la connexion. |
-| C9 | Aligner des zones emmène leur contenu. |
+| C9 | Aligner des zones emmène leur contenu, choisi ou non avec elles ; chacune garde le sien même si elles se superposent. |
 | C10 | Un objet placé hors de sa zone par ses coordonnées la quitte. |
-| C82 | Un planificateur verrouillé garde sa place et sa largeur. |
+| C82 | Un planificateur verrouillé garde sa place et sa largeur : retirer ou ajouter une colonne y est refusé. |
 | C60 | Au téléphone, une date de la vue Kanban s’affiche entière. |
 | C34 | L’aide dit que le repli d’une branche reste. (Texte seul, sans essai.) |
+
+Sans essai propre : C34 (texte), le message de D7 et B48 (essais existants accordés au nouveau texte, geste hors connexion de D7 non rejoué), Ctrl+Alt+M, X et C de K29.
+
+## Contrôles
+
+- Essais du lot sous Chromium, Firefox et WebKit ; 21 parcours voisins sous Chromium (184 essais). Les suites entières restent à la CI.
+- Suite produit entière jouée une fois, avant les corrections de relecture : onze fichiers en échec. Rejoués ensuite machine calme, avec les fichiers touchés : 94 réussis, 3 ignorés, et les 5 écarts attendus du banc.
+- Relecture par un agent neuf en lecture seule : aucun bloquant, quatre importants, tous corrigés avec un essai ; mineurs 5 et 7 corrigés sans essai propre, 6 corrigé par le même calcul que la souris. La correction de D30 faite ensuite n’a pas été relue.
+- Pas de regard sur écran à 390 px en dehors de l’essai du Kanban.
 
 ## Non reproduits, sans correction
 
