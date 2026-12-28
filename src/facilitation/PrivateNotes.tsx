@@ -1,3 +1,4 @@
+import { followedTable } from '../../server/table-extras.mjs';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CloudOff, Copy, Trash2 } from 'lucide-react';
 import type { BoardPaper } from '../board-background';
@@ -219,7 +220,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
     {note.object && <PrivatePicture object={shown} drawing={drawing} zoom={zoom} paper={paper} editing={editing && !isPrivateTable(note)}/>}
     {isTraced(note) && <PrivateHitArea object={shown}/>}
     {editing && isPrivateTable(note) ? <PrivateTableCells object={shown} from={cellAt.current} close={endEditing} refuse={mode.setError}
-      save={text => mode.change(note.id, { object: { ...note.object!, text, content: undefined } })}/>
+      save={text => mode.change(note.id, { object: { ...note.object!, ...followedTable(note.object!, text), content: undefined } })}/>
       : editing ? <textarea ref={field} aria-label={!note.object ? t('Texte du post-it privé') : note.object.type === 'text' ? t('Texte privé') : t('Texte de la forme privée')} value={note.text} maxLength={privateNoteLimits.text} spellCheck
       style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onPaste={event => mode.pasted(event.currentTarget, event.clipboardData.getData('text/plain'))}

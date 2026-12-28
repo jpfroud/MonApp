@@ -207,3 +207,56 @@ test('corriger une cellule depuis une copie liée garde les mots en forme et les
   assert.equal(now.text, next);
   assert.deepEqual(readTableExtras(now.points).extras.w, words('Voir vite le guide', 13).w);
 });
+
+test('annuler ou reprendre une saisie garde le lien posé entre-temps par une autre personne', async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const owner = await account(app.url, 'Inès'), object = table([['Tâche'], ['Voir guide']], { name: 'S', columns: [] });
+  const { data: { board } } = await request(app.url, '/api/boards/import', { cookie: owner.cookie, method: 'POST', body: { name: 'Suivi', objects: [object] } });
+  const open = async () => {
+    const live = connectBoard(app.url, board.id, owner.cookie, [['account', owner.id], ['tableViews', '1'], ['dynamicTables', '1'], ['largeTables', '1'], ['tableColumns', '1']]);
+    await live.open;
+    t.after(() => live.socket.close());
+    const { draftScope } = await live.next(message => message.type === 'snapshot');
+    return async (patch, guards) => {
+      const op = { id: randomUUID(), kind: 'update', objectId: object.id, patch, ...guards };
+      live.send({ type: 'op', draftScope, op });
+      const reply = await live.next(message => message.op?.id === op.id || message.opId === op.id || message.operations?.some(entry => entry.op.id === op.id));
+      assert.equal(reply.code, undefined, reply.message);
+      return reply.op ?? reply.operations?.find(entry => entry.op.id === op.id).op;
+    };
+  };
+  const a = await open(), b = await open(), first = object.text, second = text([['Tâche'], ['Voir le guide']]);
+  await a({ text: second }, { expectedText: first });
+  const link = (value, start) => writeTableExtras({ w: [[1, 0, textHash(value), [[start, start + 5, 3, '', 'https://exemple.fr/']]]] });
+  await b({ points: [...object.points, ...link('Voir le guide', 8)] });
+  const undone = await a({ text: first }, { expectedText: second });
+  assert.deepEqual(undone.patch.points.filter(isTableExtra), link('Voir guide', 5), 'l’auteur reçoit les mots que le serveur a fait suivre');
+  const now = (await request(app.url, `/api/boards/${board.id}`, { cookie: owner.cookie })).data.objects[0];
+  assert.deepEqual(readTableExtras(now.points).extras.w, readTableExtras(link('Voir guide', 5)).extras.w);
+});
+
+test('un bloc hostile ne coûte presque rien au serveur', async () => {
+  const { visitorTablePatch } = await import('../../server/table-extras.mjs');
+  const rows = [['A', 'B'], ...Array.from({ length: 60 }, (_, row) => [`${row}`.padEnd(1000, 'x'), ''])];
+  const w = [...rows.slice(1).map(([value], row) => [row + 1, 0, textHash(value), [[0, 1, 3]]]), ...Array.from({ length: 200 }, (_, index) => [99, 0, index.toString(36), []])];
+  const object = { ...table(rows, { name: 'S', columns: [] }), points: writeTableExtras({ w }) }, next = rows.map((cells, row) => row === 1 ? [cells[0], 'y'] : cells);
+  visitorTablePatch({ text: text(next) }, object, () => new Error('refus'));
+  const start = performance.now();
+  for (let turn = 0; turn < 15; turn++) visitorTablePatch({ text: text(next) }, object, () => new Error('refus'));
+  assert.ok(performance.now() - start < 1500, `${Math.round(performance.now() - start)} ms pour quinze`);
+});
+
+test('un modèle n’emporte ni nom dans un filtre ni lien dans une colonne « Personne », et une copie redirige ses liens', async () => {
+  const { withoutPeople } = await import('../../server/template-scene.mjs'), { boardCopyLinks } = await import('../../server/board-copy-links.mjs');
+  const rows = [['Tâche', 'Qui'], ['Salle', 'Camille Durand']], link = 'https://canevif.test/?board=source';
+  const w = [[1, 0, textHash('Salle'), [[0, 5, 0, '', link]]], [1, 1, textHash('Camille Durand'), [[0, 7, 0, '', 'https://exemple.fr/camille']]]];
+  const object = { ...table(rows, { name: 'S', columns: [undefined, { kind: 'person' }] }) };
+  object.points = [...object.points, ...writeTableExtras({ v: [{ i: 'v', t: 't', f: [[1, 'is', 'Camille Durand'], [0, 'has', 'a']] }], w })];
+  const { extras } = readTableExtras(withoutPeople(object).points);
+  assert.equal(JSON.stringify(extras).match(/camille/iu), null);
+  assert.deepEqual([extras.v[0].f, extras.w.length], [[[0, 'has', 'a']], 1]);
+  const copied = boardCopyLinks('source', 'copie', 'https://canevif.test')(object);
+  assert.equal(readTableExtras(copied.points).extras.w[0][3][0][4], 'https://canevif.test/?board=copie');
+});

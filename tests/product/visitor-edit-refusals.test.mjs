@@ -484,3 +484,22 @@ test('un visiteur qui écrit autour d’un mot en lien garde ce lien', async t =
   await accepted(guest.edit([await update(table, { text: serializeTableText([['Projet'], ['Voir vite le guide']]), points: writeTableExtras({ w: [word('Voir vite le guide', 13)] }) })]));
   assert.deepEqual(readTableExtras((await current(table.id)).points).extras.w, [word('Voir vite le guide', 13)]);
 });
+
+test('annuler sa saisie laisse à un visiteur le lien qu’un membre a posé autour, et se refuse sur le mot en lien', async t => {
+  const { textHash } = await import('../../src/table-cells/table-words.ts');
+  const word = (value, start, end) => [1, 0, textHash(value), [[start, end, 3, '', 'https://exemple.fr/']]];
+  const grid = value => serializeTableText([['Projet'], [value]]);
+  const table = { id: randomUUID(), type: 'table', x: 40, y: 60, w: 400, h: 200, text: grid('Voir guide') };
+  const { guest, update, current, refused, server, owner, boardId } = await stage(t, [table]);
+  const live = await server.member(owner, boardId);
+  const edited = await accepted(guest.edit([await update(table, { text: grid('Voir le guide') })]));
+  await live.write(table.id, { points: writeTableExtras({ w: [word('Voir le guide', 8, 13)] }) });
+  const undone = await accepted(guest.history('undo', edited.history.undo));
+  const after = await current(table.id);
+  assert.equal(after.text, grid('Voir guide'));
+  assert.deepEqual(readTableExtras(after.points).extras.w, [word('Voir guide', 5, 10)]);
+  assert.ok(undone.history.redo);
+  const second = await accepted(guest.edit([await update(table, { text: grid('Voir guide neuf') })]));
+  await live.write(table.id, { points: writeTableExtras({ w: [word('Voir guide neuf', 11, 15)] }) });
+  await refused(() => guest.history('undo', second.history.undo), 'visitor_history_conflict');
+});

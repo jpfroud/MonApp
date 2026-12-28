@@ -11,3 +11,5 @@ export function reorderTableExtras(extras: TableExtras, columns: readonly (numbe
 export function tableExtrasMark(points: readonly Point[] | undefined): string;
 export function textHash(text: string): string;
 export function placeWords<Entry extends readonly [row: number, column: number, hash: string, ...rest: unknown[]]>(words: readonly Entry[], rows: readonly (readonly string[])[]): Entry[];
+/** Le contenu neuf d’un tableau, et ses mots mis en forme qui le suivent. */
+export function followedTable(table: { text?: string; points?: Point[] }, text: string): { text: string; points?: Point[] };

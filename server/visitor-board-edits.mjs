@@ -1,4 +1,4 @@
-import { requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
+import { knownLinkedCells, requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -553,11 +553,11 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const shared = new Set([...groups].filter(([group, count]) => count > 1 && !groupTaken.get(boardId, group)).map(([group]) => group));
     const removed = plan.filter(({ kind }) => kind === 'delete').map(({ objectId }) => objectId);
     const recoveryRoom = {}; // Rien ne s’écrit entre deux suppressions qu’une autre suppression.
-    let unused = false;
+    let unused = false, knownLinks;
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') requireKnownWordLinks(object, () => tablesOf.all(boardId).map(({ payload }) => JSON.parse(payload)), linkedWords);
+      if (kind === 'create') requireKnownWordLinks(object, () => knownLinks ??= knownLinkedCells(tablesOf.all(boardId).map(({ payload }) => JSON.parse(payload))), linkedWords);
       if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
       if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object, linkedWords), frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
@@ -619,7 +619,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
     if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))
       || has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw historyConflict();
-    return update(session, revision, id, object, createdRevision, patch, area, carried);
+    // Le geste d’origine n’a écrit que le texte : les mots mis en forme depuis par un membre le suivent, ou l’annulation se refuse.
+    const followed = has(patch, 'text') && !has(patch, 'points') ? visitorTablePatch(patch, object, historyConflict) : patch;
+    return update(session, revision, id, object, createdRevision, followed, area, carried);
   }
 
   const movesOnly = ({ operation }) => operation.kind === 'update' && !operation.visitorText;

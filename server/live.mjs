@@ -2638,6 +2638,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const typed = client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
     if (!client.tableColumns) return keepTableExtras(typed, read);
     const expected = sent?.expectedTableExtras;
+    // Une saisie, son annulation ou un envoi repris après une coupure ne porte que le texte : les mots mis en forme depuis par d’autres le suivent.
+    if (typed.kind === 'update' && typed.patch.text !== undefined && typed.patch.points === undefined) return keepTableExtras(typed, read);
     return typeof expected === 'string' && expected.length < 40 && typed.kind === 'update' && typed.patch.points ? { ...typed, expectedTableExtras: expected } : typed;
   };
 

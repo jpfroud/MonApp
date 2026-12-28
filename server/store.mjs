@@ -8664,7 +8664,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         settle = [timelineMilestones, boardSettings, startViews, boardCanvasBounds, boardCovers].map(part => part.copying(boardId));
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
-        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
+        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) || payload.includes('"type":"table"') ? JSON.stringify(relink(JSON.parse(payload))) : payload);
         const objects = payloads.map(payload => JSON.parse(payload));
         const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true, highlights: true })
           .map(({ objectId, format }) => [objectId, relink(format)]));

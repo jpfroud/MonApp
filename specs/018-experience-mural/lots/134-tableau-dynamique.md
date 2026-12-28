@@ -64,6 +64,8 @@ Aucune mise en forme ne se retire en silence : chaque mot réserve d’avance la
 
 Cinquième relecture, sécurité et données : huit constats, dont deux bloquants (annuler sa saisie effaçait le lien posé depuis par une autre personne ; corriger depuis une copie liée effaçait les mots de l’original). Tous corrigés. Le serveur fait maintenant suivre les mots lui-même pour un visiteur, une copie liée et une page 1.0.5. Un visiteur ne change pas le texte d’un mot en lien : refus avec le message déjà employé pour les post-it.
 
+Sixième relecture : six constats, dont trois bloquants (annuler une saisie de texte seul, ou la reprendre après une coupure, effaçait le lien posé depuis ; de même pour un visiteur ; un tableau hostile pouvait occuper longtemps le serveur). Tous corrigés, avec leurs essais. Un modèle n’emporte plus de nom dans un filtre ni de lien dans une colonne « Personne », et un tableau blanc dupliqué redirige les liens de ses cellules.
+
 ## Mesure
 
 Mise en page du plus grand tableau (100 × 26), hors navigateur, médiane de 40 : 2,2 ms sans mots, 13,6 ms avec 150 cellules en mots de 260 caractères. Une saisie y prend 28 ms de calcul, contre 5.
