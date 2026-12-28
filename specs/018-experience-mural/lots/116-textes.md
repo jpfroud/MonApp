@@ -44,6 +44,7 @@ Essais : `writing-and-tags` (produit et navigateur), `writing-together`, `typing
 - `writing-together` : neuf sur neuf sous les trois moteurs, après ces corrections.
 - Après fusion de la branche : 19 fichiers de parcours sous Chromium (204 verts, un essai de l’ancien comportement, adapté) ; 134 fichiers produit, un échec corrigé (`template-reading`), puis les fichiers touchés rejoués, verts.
 - `canvas-sticky-text-scale:57`, WebKit : un échec dans une passe chargée ; ensuite vingt sur vingt avec le lot, vingt sur vingt sur `6251081a`. Cause non établie.
+- Fusion de la 1.0.4 : les textes rendus passent tous par `returnText`, la mécanique du lot 123. Firefox a montré un défaut du lot, corrigé : une lettre composée effaçait la saisie d’une carte, d’une flèche ou d’un titre (`unsaved-writing`). Ensuite, vingt et un fichiers voisins sous Firefox et WebKit, tous verts.
 - Huit étiquettes longues sur des post-it de 72 à 180 unités, à 1440 et 390 px, avant et après : même taille et même place du texte, première étiquette raccourcie puis « +7 », comme avant.
 - Post-it, étiquettes et formes regardés à 1440 et 390 px. Ce regard a trouvé un « « » resté seul en fin de ligne ; corrigé, avec son essai.
 
