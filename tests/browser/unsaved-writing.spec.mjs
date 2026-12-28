@@ -301,6 +301,22 @@ test('déconnexion voulue dans un autre onglet : rien de ce qui était écrit ic
   await expect(returned(page)).toHaveCount(0);
 });
 
+test('déconnexion puis reconnexion dans un autre onglet : la saisie d’ici compte de nouveau', async ({ page }) => {
+  const [email, password] = [`${randomUUID()}@example.test`, `Qa-${randomUUID()}`];
+  expect((await page.request.post('/api/auth/register', { data: { name: 'Anne Revenue', email, password } })).status()).toBe(201);
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Revenue', objects: [] } })).json();
+  // Cet onglet n’apprend le départ que par l’annonce, après le retour de la personne.
+  await openAtStartView(page, id);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.evaluate(account => { const channel = new BroadcastChannel('canevif-typing'); channel.postMessage(account); channel.close(); }, user.id);
+  await page.waitForTimeout(500);
+  await choosePaletteCommand(page, 'Informations du tableau');
+  await dialog(page, 'Informations du tableau').getByRole('textbox', { name: 'Description' }).fill('Encore à moi');
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
+  await expect(returnedText(page)).toHaveValue('Encore à moi');
+});
+
 test('session renouvelée pendant la saisie : la grille du volet et le texte alternatif attendent, puis s’enregistrent', async ({ page }) => {
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   await registerByApi(page, 'Anne Renouvelée');
