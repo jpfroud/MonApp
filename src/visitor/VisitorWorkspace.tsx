@@ -755,6 +755,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} linkedObjects={canEdit ? gestures.linkedObjects : undefined} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
+          writingEnded={paused}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}

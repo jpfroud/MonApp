@@ -22563,6 +22563,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onNudge={press => { nudgePress.current = press; }} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
+          writingEnded={!editorRole}
           turnsSelection={canTurnSelection && !dialog && !turning && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking}
           shapeRotationDrag={selectedIds.length === 1 && supportsRotation(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking

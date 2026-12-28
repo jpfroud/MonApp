@@ -844,6 +844,8 @@ export type CanvasPlacementSurface = {
 };
 
 export interface CanvasProps {
+  /** Droit retiré ou contribution suspendue. Une coupure n’en est pas une : le tracé attend alors son retour. */
+  writingEnded?: boolean;
   /** Cellules ouvertes à la saisie dans un tableau. */
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
   /** Le serveur garde la cellule visée par une liaison. */

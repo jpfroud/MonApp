@@ -417,7 +417,9 @@ export async function inBarMenu(page, check) {
 
 export async function leaveFullscreen(page, input) {
   // Le bouton de la barre ne change de nom qu’une fois le plein écran ouvert.
+  const region = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
   await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  await expect(region.getByRole('button', { name: 'Plein écran', exact: true })).toHaveCount(0);
   await chooseBarCommand(page, 'Quitter le plein écran', input);
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
 }

@@ -1,4 +1,5 @@
 {
+  "0 réponse": "0 responses",
   "1 000 points par bonne réponse.": "1,000 points per correct answer.",
   "1 copie | {count} copies": {
     "one": "1 copy",
@@ -23,6 +24,10 @@
   "1 réaction | {count} réactions": {
     "one": "1 reaction",
     "other": "{count} reactions"
+  },
+  "1 réponse | {count} réponses": {
+    "one": "1 response",
+    "other": "{count} responses"
   },
   "1 voix exprimée | {count} voix exprimées": {
     "one": "1 vote cast",

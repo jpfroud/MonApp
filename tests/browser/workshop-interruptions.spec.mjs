@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { acknowledgePrivateMode, armTool, chooseContextCommand, createBoardByApi, facilitateByApi, grantByApi, openAtStartView, openFacilitation, presentInWindow, presentTogether, privateModeRead, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, armTool, chooseContextCommand, copyText, createBoardByApi, facilitateByApi, grantByApi, openAtStartView, openFacilitation, presentInWindow, presentTogether, privateModeRead, registerByApi } from './support.mjs';
 
 // Ce qui arrive aux autres quand une présentation, un vote, un minuteur ou une manche privée s’interrompt.
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -133,11 +133,8 @@ test('en privé, un collage trop long se dit et la bande se termine à droite', 
     await member.mouse.click(700, 450);
     const field = member.getByRole('textbox', { name: 'Texte du post-it privé', exact: true });
     await expect(field).toBeFocused();
-    await field.evaluate(element => {
-      const data = new DataTransfer();
-      data.setData('text/plain', 'a'.repeat(1_047));
-      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-    });
+    await copyText(member, 'a'.repeat(1_047));
+    await field.press('ControlOrMeta+v');
     await expect(member.getByText(/^Collage coupé : 47 caractères/u)).toBeVisible();
     await field.fill('Mon idée');
     await member.waitForTimeout(900);
@@ -186,5 +183,19 @@ test('le rôle d’animation retiré garde le vote en préparation, et rend le c
     await expect(member.getByText(/^Vous n’animez plus ce tableau/u)).toBeVisible();
     await facilitateByApi(host, board, member);
     await expect(setup.getByRole('textbox', { name: 'Nom du vote' })).toHaveValue('Priorités');
+  } finally { await close(); }
+});
+
+test('un tracé commencé quand le droit d’écrire est retiré ne se pose pas, et cela se dit', async ({ browser, baseURL }) => {
+  const { host, member, board, email, close } = await room(browser, baseURL, []);
+  try {
+    await armTool(member, 'r');
+    await member.mouse.move(500, 350);
+    await member.mouse.down();
+    await member.mouse.move(700, 500, { steps: 5 });
+    await grantByApi(host, board, email, 'viewer');
+    await expect(member.getByText(/^Votre tracé n’a pas été gardé/u)).toBeVisible();
+    await member.mouse.up();
+    expect((await (await host.request.get(`/api/boards/${board}`)).json()).objects).toEqual([]);
   } finally { await close(); }
 });

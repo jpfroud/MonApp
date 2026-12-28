@@ -32,6 +32,12 @@
 
 Deux agents neufs en lecture seule, produit et sécurité. Corrigés : texte d’une étape masquée gardé par le vote et montré une fois l’objet supprimé, limite de sept jours d’une visite, signal d’activité rejoué, quiz non signalé, vue retenue sur l’ancienne liaison, types de vote oubliés d’une portée à l’autre, motif d’échéance.
 
+## Contrôles
+
+- `pnpm build` et contrôle des textes : verts. Branche fusionnée en local (`6251081a`).
+- Produit : les 671 fichiers joués une fois avant les dernières corrections. Cinq échecs, les cinq écarts attendus de PostgreSQL, présents aussi sur la tête d’origine ; les autres sont corrigés et rejoués. Après la fusion, seuls dix fichiers touchés sont rejoués : 103 essais verts, 1 ignoré.
+- Navigateur : 21 fichiers de l’animation puis 137 autres sous Chromium, 16 sous Firefox et WebKit ; tous les échecs corrigés ou rejoués au vert.
+
 ## Décisions prises en autonomie
 
 - **Visite prolongée** : l’heure d’entrée n’est pas gardée ; la limite de sept jours se compte depuis la création du lien. Au-delà, il faut rouvrir le lien. Retour en arrière : retirer `extendSessions`.

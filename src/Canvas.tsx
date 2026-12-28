@@ -5365,11 +5365,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
   // Droit retiré, ou manche privée qui suspend un visiteur : l’objet que l’on traçait ne se posera pas, et cela se dit.
   useLayoutEffect(() => {
-    if (props.canEdit || interaction.current?.kind !== 'create') return;
+    if (!props.writingEnded || interaction.current?.kind !== 'create') return;
     if (surface.current) resetCameraGesture(surface.current);
     requestDraw();
     current.current.onInteractionError?.(t('Votre tracé n’a pas été gardé : vous ne pouvez plus écrire sur ce tableau pour le moment.'));
-  }, [props.canEdit]);
+  }, [props.writingEnded]);
 
   useEffect(() => {
     if (props.canEdit && editing.current && !keepsEditorOpen(editor.current?.ownerDocument.activeElement ?? null)) stopEditing(true);
