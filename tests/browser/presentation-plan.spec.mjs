@@ -64,7 +64,7 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await expect(plan).toBeVisible();
   await expect(bar(page)).toBeVisible();
   await chooseBarCommand(page, 'Plein écran');
-  await inBarMenu(page, command => expect(command('Quitter le plein écran')).toBeVisible());
+  await expect(button(page, 'Quitter le plein écran')).toBeVisible();
   await chooseOutlineAction(plan, 'Décision', 'Renommer');
   await plan.getByRole('textbox').fill('Choix final');
   await plan.getByRole('textbox').press('Enter');

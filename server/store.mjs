@@ -1928,6 +1928,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (recipients.length) notificationRecipients = recipients;
         }
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
+        voting.concealBeforeRemoval(boardId, object.id);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
           deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
@@ -5669,7 +5670,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
-    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain,
+    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain, covers: presentationOutline.covers,
     privateRoundActive: privateWorkshop.isActive });
   const visitorPresentation = createVisitorPresentation({ transaction: activityTransaction, authorize: visitorLinks.votingBoard, requireTurn: voting.requireVisitorTurn,
     breakoutActive: visitorBreakoutActive, outline: presentationOutline, sequences: presentationSequences });
@@ -8644,7 +8645,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         return { source, copyName, placement };
       };
-      let startedIn;
+      let startedIn, settle;
       return createFilledBoard({ check() {
         // Une réponse perdue : la même demande rend la copie déjà faite.
         const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
@@ -8654,6 +8655,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, content() {
         const { source, copyName, placement } = authorized();
         startedIn = source.organization_id;
+        // Lus avec les objets : par parts, le tableau peut changer avant que la copie ne paraisse.
+        settle = [timelineMilestones, boardSettings, startViews, boardCanvasBounds, boardCovers].map(part => part.copying(boardId));
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
@@ -8673,11 +8676,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }];
       }, after(copy) {
         presentationSequences.copy(boardId, copy.id);
-        timelineMilestones.copy(boardId, copy.id);
-        boardSettings.copy(boardId, copy.id);
-        startViews.copy(boardId, copy.id);
-        boardCanvasBounds.copy(boardId, copy.id);
-        boardCovers.copy(boardId, copy.id);
+        for (const write of settle) write(copy.id);
         requireSameOrigin(startedIn, authorized().source);
         if (requestId) statement.recordBoardImport.run(userId, requestId, digest, copy.id);
         return copy;

@@ -282,7 +282,7 @@ test('a sparse or merged Excel range always requires confirmation, and becomes a
   }
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Terminer', exact: true })).toBeVisible();
   // Des lignes de texte deviennent des post-it privés : rien ne s’en montre aux autres.
   const held = page.locator('.private-note');
   expect(await paste(canvas, 'Un\nDeux')).toBe(true);

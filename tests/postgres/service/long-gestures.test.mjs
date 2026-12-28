@@ -231,3 +231,13 @@ test('a copy stopped midway, or whose right is withdrawn midway, never appears a
   await query(f.base, "UPDATE boards SET updated_at = '1970-01-01T00:00:00.000Z' WHERE archived = 2"); // Le délai, passé.
   await until(async () => !(await query(f.base, 'SELECT id FROM boards WHERE archived = 2')).length, 45_000);
 });
+
+test('a large copy keeps the view and the settings its objects had, whatever changes meanwhile', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const id = await f.board(Array.from({ length: 700 }, (_, n) => note(n)));
+  await f.call(f.owner, `/api/boards/${id}/start-view`, 'PUT', { x: 10, y: 20, zoom: 1 });
+  const copy = await f.stalled('library_search_documents', () => f.call(f.owner, `/api/boards/${id}/duplicate`, 'POST', {}),
+    () => query(f.base, 'UPDATE board_start_views SET x = 900, y = 900 WHERE board_id = $1', [id]));
+  assert.deepEqual(await query(f.base, 'SELECT x, y, zoom FROM board_start_views WHERE board_id = $1', [copy.board.id]), [{ x: 10, y: 20, zoom: 1 }]);
+  assert.deepEqual(await query(f.base, 'SELECT x, y FROM board_start_views WHERE board_id = $1', [id]), [{ x: 900, y: 900 }]);
+});

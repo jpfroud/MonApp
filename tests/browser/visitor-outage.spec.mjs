@@ -163,7 +163,7 @@ test('a slow network while reconnecting never says the link has expired', async 
     board.liveSockets.at(-1).destroy();
     await expect(live(guest)).toHaveCount(0);
     await expect(live(guest)).toBeAttached({ timeout: 30_000 });
-    await expect(guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true })).toHaveCount(0);
+    await expect(guest.getByText(/^Votre accès a été fermé/u)).toHaveCount(0);
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
   } finally { await board.close(); }
 });
@@ -182,7 +182,7 @@ test('after a wrongly announced end, reloading brings the board back; a withdraw
     });
     await enterVisit(guest, address, { name: 'Ana' });
     await expect(live(guest)).toBeAttached();
-    const closed = guest.getByText('Ce lien a expiré ou a été retiré.', { exact: true });
+    const closed = guest.getByText(/^Votre accès a été fermé/u);
     lying = true;
     board.liveSockets.at(-1).destroy();
     await expect(closed).toBeVisible({ timeout: 20_000 });

@@ -400,8 +400,8 @@ test('the guide waits for the end of a private round, even until the next visit 
     await guest.goto('/');
 
     const reveal = async () => {
-      await button(owner, 'Tout révéler').click();
-      await button(owner.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+      await button(owner, 'Terminer').click();
+      await button(owner.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
       await expect(round(owner)).toHaveCount(0);
     };
     await reveal();

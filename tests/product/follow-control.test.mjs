@@ -389,3 +389,32 @@ test('une connexion muette rend la vue, et les curseurs reviennent quand plus pe
   assert.deepEqual(policies(60_000), [], 'une page rechargée garde le réglage');
   assert.deepEqual(policies(60_001), [['invitee', false]]);
 });
+
+test('la vue retenue suit l’onglet revenu par un autre réseau avant la fin de l’ancienne liaison', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const query = [['followControls', '1'], ['account', f.owner.id], ['tab', randomUUID()], ['page', 'canevif']];
+  const [host, viewer] = [await f.open(f.owner, query), await f.open(f.reader)];
+  await f.follow(viewer, f.owner.id, host);
+  const held = viewer.wait(of('follow-hold'));
+  host.send({ type: 'follow-hold', active: true });
+  await held;
+  const back = await f.open(f.owner, query);
+  host.socket.close();
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(received(viewer, 'follow-hold').some(({ active }) => active === false), false);
+  const released = viewer.wait(of('follow-hold', ({ active }) => active === false));
+  back.send({ type: 'follow-hold', active: false });
+  await released;
+});
+
+test('une activité rejouée n’envoie qu’un signal', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const viewer = await f.open(f.reader);
+  const start = { action: 'start', id: randomUUID(), kind: 'text', prompt: 'Un mot ?', settings: {} };
+  const signal = viewer.wait(of('activities-changed'));
+  assert.equal((await f.send(f.owner, `/api/boards/${f.boardId}/activities`, 'POST', start)).status, 200);
+  await signal;
+  assert.equal((await f.send(f.owner, `/api/boards/${f.boardId}/activities`, 'POST', start)).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(received(viewer, 'activities-changed').length, 1);
+});

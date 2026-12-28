@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { workshopLiveDeadline, type WorkshopLiveDeadline } from '../facilitation/LiveTimer';
+import { followTimer, type WorkshopLiveDeadline } from '../facilitation/LiveTimer';
 import { createLaserReveal } from '../live-playback/laser';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from '../laser-trail';
 import { useReactionSender } from '../live-reactions';
@@ -38,7 +38,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
     const stop = observe(message => {
       switch (message.type) {
         case 'visitor-self': return setBursts(message.reactionBursts === true);
-        case 'visitor-timer': return setTimer(workshopLiveDeadline(message.timer ?? undefined));
+        case 'visitor-timer': return setTimer(shown => followTimer(shown, message.timer ?? undefined));
         case 'visitor-presentation': {
           announced.current = message.presentation;
           const { id } = followed.current;

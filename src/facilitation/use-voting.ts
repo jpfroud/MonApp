@@ -34,6 +34,9 @@ const withoutLast = (votes: string[], objectId: string) => {
  * Vote du tableau, pour un membre comme pour un visiteur. `available` reste faux tant que le serveur ne connaît pas
  * le vote : une route absente répond 404 et la commande est masquée.
  */
+const limitReached = () => t('Vous avez utilisé tous vos votes. Retirez-en un pour changer d’avis.');
+const launchLost = () => t('Action interrompue. Réessayez.');
+
 export function useVoting(access: VotingAccess | null) {
   const path = access?.path;
   const key = access ? JSON.stringify([access.path, access.headers]) : '';
@@ -57,6 +60,7 @@ export function useVoting(access: VotingAccess | null) {
   const votedAt = useRef(0);
   /** Dernier vote lancé d’ici. */
   const [startedId, setStartedId] = useState<string>();
+  const launching = useRef<string>(undefined);
   const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
 
   /** Une relecture sans changement ne redessine pas le tableau. */
@@ -68,13 +72,17 @@ export function useVoting(access: VotingAccess | null) {
     if (previous && previous.id !== active?.id) {
       // Une session supprimée ou d’un autre tableau n’a pas de résultat à montrer.
       if (next.last?.id === previous.id || next.closed?.id === previous.id) setEnded({ ...previous, unconfirmed: Boolean(draft.current?.unanswered || draft.current?.sending) });
-      if (draft.current?.unanswered) setError('');
+      // Une voix de trop ou un objet exclu ne disent plus rien après la fin.
+      setError('');
       setJoinedId(undefined);
       draft.current = null;
     }
     lastActive.current = active ? { id: active.id, name: active.name } : undefined;
     if (active) {
       followed.current = active.id;
+      // Le lancement resté sans réponse avait abouti.
+      if (active.id === launching.current) setError(shown => shown === launchLost() ? '' : shown);
+      if (active.mine.votes.length < active.votes && !draft.current?.sending) setError(shown => shown === limitReached() ? '' : shown);
       setEnded(undefined);
       showClosed(null);
       const current = draft.current;
@@ -252,7 +260,7 @@ export function useVoting(access: VotingAccess | null) {
     if (!round || joinedId !== round.id) return;
     const ballot = draft.current ??= { roundId: round.id, votes: round.mine.votes, version: round.mine.version, sending: false };
     if (!remove && ballot.votes.length >= round.votes) {
-      setError(t('Vous avez utilisé tous vos votes. Retirez-en un pour changer d’avis.'));
+      setError(limitReached());
       return;
     }
     const votes = remove ? withoutLast(ballot.votes, objectId) : [...ballot.votes, objectId];
@@ -280,7 +288,7 @@ export function useVoting(access: VotingAccess | null) {
     setBusy(true);
     setError('');
     const starting = action.action === 'start';
-    if (starting) setStartedId(action.id);
+    if (starting) { setStartedId(action.id); launching.current = action.id; }
     // Une lecture déjà partie peut montrer le vote avant la réponse du lancement.
     const visible = () => lastActive.current?.id === action.id;
     try {
@@ -290,7 +298,7 @@ export function useVoting(access: VotingAccess | null) {
       if (!starting || !visible()) receive(result);
       return true;
     } catch (failure) {
-      setError(failure instanceof VotingRequestError ? failure.message : t('Action interrompue. Réessayez.'));
+      setError(failure instanceof VotingRequestError ? failure.message : launchLost());
       return false;
     } finally { setBusy(false); }
   }

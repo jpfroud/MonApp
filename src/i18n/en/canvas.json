@@ -1000,6 +1000,7 @@
   "Votre réaction a été ajoutée. Les membres du tableau peuvent voir qui a réagi.": "Your reaction has been added. Board members can see who reacted.",
   "Votre réaction a été retirée.": "Your reaction has been removed.",
   "Votre saisie a été retrouvée.": "We recovered what you were typing.",
+  "Votre tracé n’a pas été gardé : vous ne pouvez plus écrire sur ce tableau pour le moment.": "Your drawing was not kept: you can no longer write on this board for now.",
   "Vue actuelle": "Current view",
   "Vue partagée avec les participants présents.": "View shared with everyone here.",
   "Vue partagée avec {name}.": "View shared with {name}.",

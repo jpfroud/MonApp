@@ -3542,6 +3542,8 @@ export function createCanevifServer({
           requirePrincipalSession(request, principal);
           return store.presentationQuizzes.change(boardId, user.id, principal, context, action);
         });
+        // Un quiz est une activité : qui ne suit pas la présentation apprend aussi son ouverture.
+        if (action.action === 'open') live.activitiesChanged(boardId);
         if (action.action === 'abandon') quizPublisher?.warm();
         return json(response, 200, snapshot);
       }
@@ -3612,10 +3614,12 @@ export function createCanevifServer({
         }
         await signedIn(limitActivity('member', user.id));
         const input = activityAction(await readJson(request, false, 12 * 1024));
+        let activityChanged = false;
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
-          return store.activities.change(boardId, user.id, input, principal);
+          return store.activities.change(boardId, user.id, input, principal, () => { activityChanged = true; });
         });
+        if (activityChanged) live.activitiesChanged(boardId);
         return json(response, 200, snapshot);
       }
       case 'attachments': {
