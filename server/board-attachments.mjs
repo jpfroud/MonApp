@@ -4,12 +4,13 @@ import { inspectAttachment } from './attachment-signatures.mjs';
 import { blockedFile } from './organization-file-policy.mjs';
 import { attachmentId, invalid, RequestError } from './validation.mjs';
 import { phrase } from './phrase.mjs';
+import { largestFile } from './transfer-pace.mjs';
 
 export { attachmentId } from './validation.mjs';
 
 const mebibyte = 1024 * 1024;
 export const attachmentLimits = Object.freeze({
-  fileBytes: 8 * 1024 * 1024, boardBytes: 40 * 1024 * 1024, serviceBytes: 512 * 1024 * 1024,
+  fileBytes: largestFile, boardBytes: 40 * 1024 * 1024, serviceBytes: 512 * 1024 * 1024,
   boardFiles: 50, boardReceipts: 2000, serviceReceipts: 100_000, undoMs: 15 * 60 * 1000,
 });
 

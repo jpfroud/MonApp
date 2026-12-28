@@ -34,6 +34,8 @@ Un agent neuf, page et scripts réunis. **Aucun bloquant** : un important et un 
 |---|---|---|
 | Accent ou texte composé commencé avant la réponse du serveur, puis clic sur le tableau : le texte composé disparaissait sans message | Non | `composed-typing` |
 | Étiquette renommée ou supprimée, premier post-it retiré par quelqu’un, « Annuler » : l’étiquette revenait sans sa couleur | Pas sous cette forme | `undo-left-alone` |
+| Fichiers : la page renonçait à 120 ou 150 s selon la fenêtre, parfois avant le serveur. Une seule source, `server/transfer-pace.mjs` : 150 s pour un envoi, 278 s pour un téléchargement, deux pouvant se partager la liaison | Non | `fichier-lent`, à la main : 8 Mio à 1 Mbit/s, 68 s dans chaque sens |
+| Firefox : dans un titre de zone, un texte composé qui contient un saut de ligne envoyait le curseur à la fin | Non | `area-title:78` |
 
 Les deux corrections du lot 126 sans essai en ont un : style collé et verrou d’animation (`undo-left-alone`), rouges sans elles, sous les trois moteurs.
 
