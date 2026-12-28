@@ -49,7 +49,9 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs.
 | CSV sans titres, à virgules, avec un point-virgule par ligne : colonnes mal coupées | Non | `table-csv` |
 | Grande copie pendant que la vue ou les limites changent : objets d’avant, cadre d’après | Pas pour la vue ni les limites, que la 1.0.4 ne copiait pas | `long-gestures` |
 
-Laissé : une photo JPEG entière, mais sans sa marque de fin, est refusée comme incomplète. La 1.0.4 l’acceptait. La fenêtre dit pourquoi.
+**Photo JPEG sans marque de fin** : le lot 120 la refusait, la 1.0.4 l’acceptait. Elle s’ajoute de nouveau si elle est entière, y compris sous WebKit ; une photo coupée reste refusée. La page lui rend sa marque, puis lui ajoute des points quelconques : s’il en manquait, l’image change. Essayé sur douze photos, coupées à près de soixante endroits, sous les trois moteurs : la seule acceptée n’avait perdu que son dernier octet. Essai : `faithful-files`.
+
+**Réglages d’une version plus récente** (lot 134, relu ici) : un tableau dynamique garde ce que la 1.0.6 y range, au lieu de l’effacer quand son style change. Déplacer ou insérer une colonne les fait encore partir. Essai : `table-later-settings`.
 
 ## Rouges de CI, causes établies
 
