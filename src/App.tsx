@@ -11141,7 +11141,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(entry.richSelection?.scene.objects ?? []).map(({ id }) => id), ...(entry.strokeCut ? touches(entry, readHeld) : [])];
     if (!ids.some(id => id && readHeld(id)?.locked)) return false;
     settleRefused(entry, direction, 'object_locked');
-    setNotice(t('Cet objet est verrouillé : il reste tel quel. Déverrouillez-le pour reprendre cette étape.'));
+    setNotice(entry.richCell ? t('L’historique de la cellule sera disponible quand la grille pourra être modifiée.')
+      : t('Cet objet est verrouillé : il reste tel quel. Déverrouillez-le pour reprendre cette étape.'));
     return true;
   }, [readHeld, settleRefused]);
   const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
