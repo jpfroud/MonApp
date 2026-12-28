@@ -77,8 +77,8 @@ test('supprimer un objet relié et déplacé laisse la flèche en place, et l’
   expect(Math.abs(end.x - moved.x)).toBeLessThan(60);
   expect(Math.abs(end.y - moved.y)).toBeLessThan(60);
   await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await read(line.id)).toId).toBe(b.id);
-  expect((await read(b.id)).x).toBe(moved.x);
+  expect((await read(line.id)).toId).toBe(b.id);
+  await expect.poll(async () => (await read(b.id))?.x).toBe(moved.x);
   await expect.poll(async () => (await read(line.id)).points, 'ses points d’avant aussi').toEqual(line.points);
 });
 

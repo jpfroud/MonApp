@@ -15,6 +15,8 @@ export function reshapedSince(left: readonly Step[], objectOf: (id: string) => B
   return left.some(({ kind, objectId, patch }) => {
     const { handRoute, points } = (patch ?? {}) as { handRoute?: HandRoute | null; points?: Point[] };
     const line = kind === 'update' && objectId && handRoute !== undefined ? objectOf(objectId) : undefined;
-    return Boolean(line) && (shapeOf(line!.handRoute) !== shapeOf(handRoute) || points !== undefined && placesOf(pointsOf(line!)) !== placesOf(points));
+    // Un bout sans son objet reste où on le voyait : ses points ont changé, pas le tracé choisi.
+    const loose = [line?.fromId, line?.toId].some(id => id && !objectOf(id));
+    return Boolean(line) && (shapeOf(line!.handRoute) !== shapeOf(handRoute) || points !== undefined && !loose && placesOf(pointsOf(line!)) !== placesOf(points));
   });
 }

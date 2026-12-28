@@ -97,3 +97,35 @@ test('rétablir puis annuler rend l’objet là où une autre personne l’a lai
     await expect.poll(async () => { const a = await f.one(f.a); return a && [a.x, a.y]; }).toEqual([-340, 60]);
   } finally { await f.close(); }
 });
+
+test('une suppression n’empêche pas une autre personne d’annuler ce qu’elle a fait de la liaison', async ({ page, browser, baseURL }) => {
+  const f = await linked({ page, browser, baseURL });
+  try {
+    // Anne copie la liaison avec ses deux objets, puis Bruno déplace et supprime l’un d’eux : la page de Bruno pose alors la copie où il la voyait.
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+d');
+    await expect.poll(async () => (await f.read()).length).toBe(6);
+    const copy = (await f.read()).find(({ id, type }) => type === 'connector' && id !== f.link.id);
+    const { x, y, w, h, points } = copy;
+    await f.write({ kind: 'delete', objectId: copy.fromId });
+    await f.write({ kind: 'update', objectId: copy.id, patch: { x: x - 15, y: y + 20, w: w + 15, h, points: points.map((point, index) => index === 1 ? { ...point, x: point.x + 15 } : point) } });
+    await f.undo();
+    await expect.poll(async () => (await f.read()).map(({ id }) => id).sort()).toEqual([f.a, f.b, f.link].map(({ id }) => id).sort());
+  } finally { await f.close(); }
+});
+
+test('hors ligne, la liaison changée par quelqu’un garde son tracé, sans message à son sujet', async ({ page, browser, baseURL }) => {
+  const f = await linked({ page, browser, baseURL });
+  try {
+    await f.network.down();
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    await f.remove();
+    const mine = { x: -40, y: 210, w: 200, h: 0, points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] };
+    await f.write({ kind: 'update', objectId: f.link.id, patch: { ...mine, toId: null } });
+    f.network.up();
+    await expect.poll(() => f.one(f.a), { timeout: 20_000 }).toBeUndefined();
+    await page.waitForTimeout(400);
+    expect(place(await f.one(f.link))).toEqual(mine);
+    await expect(page.getByText('Cet objet a changé depuis votre geste', { exact: false })).toHaveCount(0);
+  } finally { await f.close(); }
+});

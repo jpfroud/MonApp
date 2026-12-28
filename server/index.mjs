@@ -38,7 +38,7 @@ import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
 import { attachmentId } from './board-attachments.mjs';
-import { createTransferPlaces, sendSteadily } from './steady-transfers.mjs';
+import { createTransferPlaces, sendSteadily, transferPace as defaultTransferPace } from './steady-transfers.mjs';
 import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, readAttachmentBytes, sendAttachment,
   attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
@@ -576,8 +576,8 @@ export function createCanevifServer({
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
   const creationBodies = createTransferPlaces({ account: 4, total: Infinity,
-    busy: () => new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), ...(transferPace && { pace: transferPace }) });
-  /** La taille annoncée réserve la mémoire de tous : un envoi arrêté, ou presque, rend sa place. */
+    busy: () => new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), pace: { ...defaultTransferPace, bytesPerSecond: 16 * 1024, ...transferPace } });
+  /** La taille annoncée réserve la mémoire de tous : un envoi arrêté, ou presque, rend sa place. Un gros import par une liaison lente aboutit. */
   async function readCreation(request, userId, maximum) {
     const place = creationBodies(userId);
     place.cutWith(() => request.destroy());

@@ -3177,6 +3177,8 @@ interface SyncState {
   withdrawn: Map<string, Extract<OperationBody, { kind: 'create' }>>;
   /** Par objet supprimé, les liaisons posées où on les voyait : leurs points reviennent avec lui. */
   settledLines: Map<string, readonly SettledLine[]>;
+  /** Les écritures qui les posent, en attente : la personne n’a rien demandé à ces liaisons, un refus se tait. */
+  settling: Set<string>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
   recovered: Set<string>;
@@ -5538,7 +5540,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
-    sent: new Set(), departed: new Set(), withdrawn: new Map(), settledLines: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), departed: new Set(), withdrawn: new Map(), settledLines: new Map(), settling: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -8650,6 +8652,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
+            if (refused && state.settling.delete(refused.id)) {
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              refresh();
+              break;
+            }
             if (data.opId && data.objectIds?.length) {
               finishPending(state, data.opId, undefined, data.message, data.code);
               tellKept(data.objectIds, data.code);
@@ -13023,7 +13030,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const settleLines = useCallback((removed: readonly string[]) => {
     const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
     for (const id of removed) sync.settledLines.delete(id);
-    if (!lines.length || !enqueueOperations(lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after })), false)) return;
+    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
+    if (!lines.length || !enqueueOperations(operations, false)) return;
+    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
+    for (const { id } of operations) sync.settling.add(id);
     for (const id of removed) sync.settledLines.set(id, lines);
   }, [enqueueOperations, sync]);
   /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */

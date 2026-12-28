@@ -2,12 +2,11 @@
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
-import { transferPace } from '../../server/steady-transfers.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 test('des imports annoncés puis arrêtés ne ferment pas les imports des autres', { timeout: 40_000 }, async t => {
   const { path, close } = await temporaryDatabase();
-  const app = await startServer(path, { transferPace: { ...transferPace, silentMs: 1_500 } });
+  const app = await startServer(path, { transferPace: { silentMs: 1_500 } });
   t.after(async () => { await app.close(); await close(); });
   const people = await Promise.all(['Ana', 'Ben', 'Chloé', 'Dina', 'Élie', 'Zoé'].map(name => account(app.url, name)));
   const zoe = people.pop();
