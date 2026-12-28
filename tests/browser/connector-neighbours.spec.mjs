@@ -73,13 +73,13 @@ test('supprimer un objet relié et déplacé laisse la flèche en place, et l’
   await page.keyboard.press('Delete');
   await expect.poll(() => read(b.id)).toBeUndefined();
   const free = await read(line.id);
-  expect(free.toId ?? null).toBeNull();
   const end = { x: free.x + free.points[1].x, y: free.y + free.points[1].y };
   expect(Math.abs(end.x - moved.x)).toBeLessThan(60);
   expect(Math.abs(end.y - moved.y)).toBeLessThan(60);
   await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await read(line.id)).toId).toBe(b.id);
-  expect((await read(b.id)).x).toBe(moved.x);
+  expect((await read(line.id)).toId).toBe(b.id);
+  await expect.poll(async () => (await read(b.id))?.x).toBe(moved.x);
+  await expect.poll(async () => (await read(line.id)).points, 'ses points d’avant aussi').toEqual(line.points);
 });
 
 test('deux clics sur le même point de connexion rangent les objets l’un à côté de l’autre', async ({ page }) => {

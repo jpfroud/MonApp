@@ -71,7 +71,10 @@ export function boardTagChoices(tags: readonly BoardTag[], objects: Iterable<Boa
  */
 export function registersTag(tags: readonly BoardTag[], tag: BoardTag, created: boolean): BoardTagsChange | undefined {
   const key = stickyTagKey(tag.label);
-  if (tags.some(({ label }) => stickyTagKey(label) === key) || !created && tags.length >= boardTagLimit) return;
+  const held = tags.find(({ label }) => stickyTagKey(label) === key);
+  // La couleur choisie en retapant un nom connu vaut pour l’étiquette du tableau.
+  if (held) return tag.color && tag.color !== held.color ? { expected: [held], next: [{ ...held, color: tag.color }] } : undefined;
+  if (!created && tags.length >= boardTagLimit) return;
   return { expected: [], next: [tag] };
 }
 

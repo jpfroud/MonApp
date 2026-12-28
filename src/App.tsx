@@ -386,7 +386,7 @@ import { rankChange, relinkedStep, type RankChange } from './connector-history';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { relinkedLineArea } from './line-area';
 import { sideMiddle } from './connector-route';
-import { releasedLines } from './released-lines';
+import { samePlace, settledLines, type SettledLine } from './released-lines';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
@@ -3175,6 +3175,10 @@ interface SyncState {
   operationLists: boolean;
   /** Objets dont la suppression a été retirée de la file pendant une coupure, tels qu’ils étaient. */
   withdrawn: Map<string, Extract<OperationBody, { kind: 'create' }>>;
+  /** Par objet supprimé, les liaisons posées où on les voyait : leurs points reviennent avec lui. */
+  settledLines: Map<string, readonly SettledLine[]>;
+  /** Les écritures qui les posent, en attente : la personne n’a rien demandé à ces liaisons, un refus se tait. */
+  settling: Set<string>;
   retryAt: Map<string, number>;
   draftStatus: Map<string, 'writing' | 'saved'>;
   recovered: Set<string>;
@@ -5555,7 +5559,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
-    sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), departed: new Set(), withdrawn: new Map(), settledLines: new Map(), settling: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -8667,6 +8671,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
+            if (refused && state.settling.delete(refused.id)) {
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              refresh();
+              break;
+            }
             if (data.opId && data.objectIds?.length) {
               finishPending(state, data.opId, undefined, data.message, data.code);
               tellKept(data.objectIds, data.code);
@@ -13060,6 +13069,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [sync]);
 
+  /** Avant de supprimer ces objets, pose leurs liaisons où on les voit. Hors de l’étape : elle reste une suppression, que rien d’autre n’arrête. */
+  const settleLines = useCallback((removed: readonly string[]) => {
+    const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
+    for (const id of removed) sync.settledLines.delete(id);
+    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
+    if (!lines.length || !enqueueOperations(operations, false)) return;
+    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
+    for (const { id } of operations) sync.settling.add(id);
+    for (const id of removed) sync.settledLines.set(id, lines);
+  }, [enqueueOperations, sync]);
+  /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */
+  const unsettleLines = useCallback((bodies: readonly OperationBody[]) => {
+    const lines = new Map(bodies.flatMap(body => body.kind === 'create' ? sync.settledLines.get(body.object.id) ?? [] : []).map(line => [line.id, line]));
+    for (const body of bodies) if (body.kind === 'create') sync.settledLines.delete(body.object.id);
+    const back = [...lines.values()].filter(({ id, after }) => { const line = getProjectedObject(sync, id); return line && !line.locked && samePlace(line, after) && !awaitsBatch(sync, id); });
+    if (back.length) enqueueOperations(back.map(({ id, before }) => newOperation({ kind: 'update', objectId: id, patch: before })), false);
+  }, [enqueueOperations, sync]);
+
   /** Reprises d’une même étape refusée parce que le tableau venait de changer. */
   const cellReplays = useRef(new WeakMap<HistoryEntry, number>());
   /** Rejoue une saisie refusée dès que les écritures en cours sont passées ; sinon, le dit. */
@@ -13082,6 +13109,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!canSendNow()) for (const body of aimed.undo) if (body.kind === 'create') sync.withdrawn.set(body.object.id, body);
       if (withheld.batchId) rejectBatch(sync, withheld.batchId);
       else for (const id of withheld.removals) finishPending(sync, id);
+      unsettleLines(aimed.undo);
       setUndoHistory(history => history.filter(candidate => candidate !== aimed));
       setRedoHistory(history => [...history, aimed]);
       refresh();
@@ -13144,6 +13172,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Un rang changé depuis reste celui que quelqu’un a choisi.
       const lifted = (entry.lifted ?? []).filter(([id, layer]) => { const object = getProjectedObject(sync, id); return object && !object.locked && (object.layer ?? 0) < layer; });
       if (lifted.length) enqueueOperations(lifted.map(([objectId, layer]) => newOperation({ kind: 'update', objectId, patch: { layer } })), false);
+      unsettleLines(entry.undo);
     };
     if (cursorChatPrivate.current && entry.undo.some(writesText)) { setNotice(t('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.')); return; }
     if (cutUnavailable(entry, 'undo')) return;
@@ -13241,7 +13270,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!queued && isDiagramMove(operations[0])) setNotice(t('Rouvrez le tableau en édition pour annuler ce déplacement.'));
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, sendTableCopy,
-    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory, besideLockedArea, settleRefused, stoppedByLock, withoutRemoved]);
+    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory, besideLockedArea, settleRefused, stoppedByLock, unsettleLines, withoutRemoved]);
 
   const redoStep = useCallback(() => {
     const aimed = freeSteps(redoHistory, sync.lockedSteps.redo, sync.revision, readHeld).at(-1);
@@ -13430,13 +13459,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept();
       return true;
     };
+    if (!together && operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
     const queued = enqueueOperations(operations, false, together ? completion : undefined, guarded ? completion : undefined);
     if (queued && !together && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !together && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice(t('Rouvrez le tableau en édition pour rétablir ce déplacement.'));
   }, [canEdit, cutUnavailable, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
-    canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync, besideLockedArea, readHeld, settleRefused, stoppedByLock, withoutRemoved]);
+    canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync, besideLockedArea, readHeld, settleLines, settleRefused, stoppedByLock, withoutRemoved]);
 
   /** Un déplacement simple se défait tout de suite, même hors ligne ; une étape gardée se rejoue sur l’état confirmé. */
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
@@ -15365,13 +15395,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
-    // Une liaison qui reste garde la place où on la voit : ses points enregistrés datent d’avant les déplacements de l’objet.
-    const released = !sync.lineEndRelease ? [] : releasedLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id)).map(({ id, patch }) => newOperation({ kind: 'update', objectId: id, patch }));
-    if (enqueueOperations([...released, ...removed.map(object => newOperation({ kind: 'delete', objectId: object.id }))])) {
+    settleLines(removed.map(({ id }) => id));
+    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) {
       replaceSelection([]);
       tellKept();
     }
-  }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches, withTables]);
+  }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, settleLines, sync, withMindMapBranches, withTables]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove', _locked?: boolean) => {
     const waiting = `supprimer ${content}`; // hors traduction : clé de file d’attente
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
@@ -15981,7 +16010,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     function paste(event: ClipboardEvent) {
       const data = event.clipboardData;
-      if (!canEdit || outsideClipboardContext(event) || editingField(event) || !data) return;
+      // Un texte ouvert ne sait pas recevoir une image : elle se pose à côté, sur le tableau.
+      const beside = data && !data.getData('text/plain') && event.target instanceof Element && event.target.matches('.canevif-canvas__editor') && clipboardImages(data).length > 0;
+      if (!canEdit || !data || !beside && (outsideClipboardContext(event) || editingField(event))) return;
       if (pasteBoardContent(data, getPastePoint())) event.preventDefault();
       else if (workshopClipboard.current?.written && !workshopToolAllowed('shapes')) {
         setNotice(t('Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.'));
@@ -19803,7 +19834,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       setNotice(t('Sélection copiée.'));
     } catch (error) {
-      setNotice(errorText(error));
+      setNotice(error instanceof DOMException ? t('Le navigateur a refusé la copie. Utilisez Ctrl+C ou ⌘C.') : errorText(error));
     }
   }
 
@@ -20037,7 +20068,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } });
     });
     if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)) return false;
-    if (operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
+    if (!listed && operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
     return enqueueOperations(operations, true, { reject: error => { setError(error || t('Les étiquettes n’ont pas pu être enregistrées.')); refused?.(); } });
@@ -20056,8 +20087,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
     // Le panneau peut s’être fermé pendant l’attente.
     const refuse = (message: string) => { setError(message); setNotice(message); return false; };
-    const outcome: PendingCompletion = { accept: done, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
+    const accepted = () => {
+      // La recherche filtrée par cette étiquette suit son nouveau nom.
+      if (label) setBoardSearch(current => current.tag && stickyTagKey(current.tag) === key ? { ...current, tag: label } : current);
+      done();
+    };
+    const outcome: PendingCompletion = { accept: accepted, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
     setError();
+    if (next && boardTags && !boardTagChoices(boardTags, projectObjects(sync)).some(({ label }) => stickyTagKey(label) === key)) {
+      return refuse(t('Cette étiquette vient d’être renommée ou supprimée par une autre personne.'));
+    }
     if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse(t('Attendez l’enregistrement en cours, puis réessayez.'));
     if (!notes.length || label === tag.label) {
       const note = sync.objects.get(open);

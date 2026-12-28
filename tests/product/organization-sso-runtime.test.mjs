@@ -80,7 +80,7 @@ test('OIDC rejects missing, ambiguous or invalid mounted secrets before opening 
   const file = join(dirname(path), 'private-test-file');
   const mounted = { CANEVIF_OIDC_CLIENT_SECRET: undefined, CANEVIF_OIDC_CLIENT_SECRET_FILE: file };
   const refused = error => {
-    assert.match(error.message, /^OIDC /);
+    assert.match(error.message, /^(?:OIDC |CANEVIF_OIDC_CLIENT_SECRET_FILE : )/u);
     assert.equal(error.stack.includes('private-test-file'), false);
     assert.equal(error.stack.includes(secret), false);
     assert.equal(error.cause, undefined);

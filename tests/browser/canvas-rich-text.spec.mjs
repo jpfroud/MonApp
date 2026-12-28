@@ -718,7 +718,7 @@ test('typed and pasted bullet markers become editable list structure on a free t
     input.dispatchEvent(event);
     return event.defaultPrevented;
   }, text);
-  expect(await paste('- Niveau un\n      - Trop profond')).toBe(true);
+  expect(await paste('- Un\n  - Deux\n    - Trois\n      - Trop profond')).toBe(true);
   await expect(field).toHaveValue('');
   expect(await paste('- **Première**\n- _Seconde_')).toBe(true);
   const text = 'Première\nSeconde';
