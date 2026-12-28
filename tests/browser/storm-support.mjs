@@ -41,17 +41,18 @@ async function freePort() {
   return port;
 }
 
-export async function cluster(t, count, env = {}) {
+/** `codes` : le dossier du Canevif de chaque pod, pour en mêler deux versions ; sans lui, celui-ci partout. */
+export async function cluster(t, count, env = {}, codes = [root]) {
   const base = await serviceBase(t);
   // Personne n’écoute à cette adresse : seuls les relais y mènent, chacun au pod de son choix.
   const origin = `https://localhost:${await freePort()}`;
   const keys = keyFolder(randomBytes(32).toString('hex'));
   const pods = [];
   let names = 0;
-  async function start(index) {
+  async function start(index, code = codes[index % codes.length]) {
     const [port, door] = [await freePort(), await freePort()];
     const { NODE_OPTIONS: _, ...inherited } = process.env;
-    const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, ['server/index.mjs'], { cwd: code, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...inherited, NODE_NO_WARNINGS: '1', NODE_ENV: 'test', CANEVIF_DB: base.address(), PORT: String(port), CANEVIF_BOARD_DESKS: '2',
         CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_SECURE_COOKIES: '1', CANEVIF_VISITOR_LINKS: '1', CANEVIF_VISITOR_CONTRIBUTION: '1',
         CANEVIF_HTTPS: '1', CANEVIF_HTTPS_CERT_FILE: join(certificates, 'server.pem'), CANEVIF_HTTPS_KEY_FILE: join(certificates, 'server.key'),
