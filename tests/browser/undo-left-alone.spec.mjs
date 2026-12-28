@@ -119,3 +119,52 @@ for (const [name, change] of [['déplacé', id => ({ kind: 'update', objectId: i
     });
   });
 }
+
+test('deux post-it agrandis ensemble, un supprimé par quelqu’un : l’autre reprend sa taille', async ({ page, browser, baseURL }) => {
+  const [a, b] = [note(-200, -200, 'a'), note(0, -200, 'b')];
+  await scene({ page, browser, baseURL }, [a, b], async f => {
+    const size = async () => { const { x, y, w, h } = await f.find(a.id); return [x, y, w, h].map(Math.round); };
+    await page.mouse.click(...f.at(-140, -140));
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.at(60, -140)); await page.keyboard.up('Shift');
+    await drag(page, f.at(120, -80), f.at(280, 0));
+    await expect.poll(size).not.toEqual([-200, -200, 120, 120]);
+    const grown = await size();
+    await page.keyboard.press('Escape');
+    await f.remove(b.id);
+    await f.undo();
+    await expect.poll(size).toEqual([-200, -200, 120, 120]);
+    await f.redo();
+    await expect.poll(size).toEqual(grown);
+    await f.undo();
+    await expect.poll(size).toEqual([-200, -200, 120, 120]);
+    await f.witnessReturns();
+  });
+});
+
+for (const [name, gone] of [['une image changée', 3], ['l’image de référence', 0], ['l’image qui porte la garde', 1]]) {
+  test(`quatre images mises à la même largeur, ${name} supprimée : les autres reprennent leur taille`, async ({ page, browser, baseURL }) => {
+    const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const images = [160, 100, 80, 60].map((side, index) => item('image', -400 + index * 180, -200, side, side, { url }));
+    await scene({ page, browser, baseURL }, images, async f => {
+      const left = images.filter((_, index) => index && index !== gone);
+      const widths = async () => { const objects = await f.read(); return left.map(({ id }) => Math.round(objects.find(object => object.id === id).w)); };
+      const before = await widths(), wide = left.map(() => 160);
+      await page.mouse.click(...f.at(-320, -120));
+      await page.keyboard.down('Shift');
+      for (const { x, w } of images.slice(1)) await page.mouse.click(...f.at(x + w / 2, -200 + w / 2));
+      await page.keyboard.up('Shift');
+      await button(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), 'Redimensionner').click();
+      await page.getByRole('menu', { name: 'Redimensionner', exact: true }).getByRole('menuitem', { name: /^Même largeur/u }).click();
+      await expect.poll(widths).toEqual(wide);
+      await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+      await f.remove(images[gone].id);
+      await f.undo();
+      await expect.poll(widths).toEqual(before);
+      await f.redo();
+      await expect.poll(widths).toEqual(wide);
+      await f.undo();
+      await expect.poll(widths).toEqual(before);
+      await f.witnessReturns();
+    });
+  });
+}

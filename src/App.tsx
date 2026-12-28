@@ -4228,19 +4228,35 @@ const lotOnly = ['stickyFill', 'stickyTextSize', 'stickyTypography', 'stickyTags
  * quelle boucherait l’historique. Ce que le lot remettait par défaut s’écrit alors en clair.
  */
 function loneStep(entry: HistoryEntry, read: (id: string) => BoardObject | undefined, background: BoardBackground): HistoryEntry {
-  if (!entry.atomic && !entry.area || entry.undo.length !== 1 || entry.redo.length !== 1) return entry;
+  // Sous un verrou d’animation, le serveur accepte un lot d’un seul objet, et lui seul.
+  if (entry.held || !entry.atomic && !entry.area || entry.undo.length !== 1 || entry.redo.length !== 1) return entry;
   const alone = (body: OperationBody): OperationBody => {
     if (body.kind !== 'update') return body;
     const { expectedFrameLayout: guard, expectedStickyStyle, expectedConnectionStyle, expectedImageSizing, ...plain } = body;
     const resized = guard?.stickyResize || guard?.drop || guard && Object.keys(guard).length === 3;
     if (guard && !resized && !lotOnly.some(key => guard[key])) return body;
     const object = read(body.objectId);
-    const patch = Object.fromEntries(Object.entries(body.patch).map(([field, value]) => [field, value === null && object && !(field === 'fontSize' && object.type === 'sticky') && field !== 'frameParentId'
-      ? undoneValue({ ...object, [field]: undefined }, field, background) ?? null : value])) as typeof body.patch;
-    return { ...plain, patch, ...(resized && guard && { expectedFrameLayout: { x: guard.x, y: guard.y, parentId: guard.parentId } }) };
+    // Une valeur par défaut dépend des autres : la couleur d’une bordure, de son épaisseur.
+    const bare = object && { ...object, ...Object.fromEntries(Object.entries(body.patch).map(([field, value]) => [field, value ?? undefined])) } as BoardObject;
+    const patch = Object.fromEntries(Object.entries(body.patch).map(([field, value]) => [field, value === null && bare && !(field === 'fontSize' && bare.type === 'sticky') && field !== 'frameParentId'
+      ? undoneValue(bare, field, background) ?? null : value])) as typeof body.patch;
+    return { ...plain, patch, ...(resized && guard && ['x', 'y', 'frameParentId'].some(field => Object.hasOwn(patch, field)) && { expectedFrameLayout: { x: guard.x, y: guard.y, parentId: guard.parentId } }) };
   };
   const { area: _area, ...rest } = entry;
   return { ...rest, atomic: false, undo: entry.undo.map(alone), redo: entry.redo.map(alone) };
+}
+
+/** Une image supprimée depuis ne sert plus de témoin aux autres : le serveur refuserait tout le lot. */
+function withPresentImages(entry: HistoryEntry, read: (id: string) => BoardObject | undefined): HistoryEntry {
+  const missing = (body: OperationBody) => body.kind === 'update' && body.expectedImageSizing?.images.some(({ id }) => !read(id));
+  if (![...entry.undo, ...entry.redo].some(missing)) return entry;
+  const present = (body: OperationBody): OperationBody => {
+    if (body.kind !== 'update' || !body.expectedImageSizing) return body;
+    const { expectedImageSizing: { images, ...guard }, ...plain } = body;
+    const kept = images.filter(({ id }) => read(id));
+    return kept.length > 1 ? { ...plain, expectedImageSizing: { ...guard, images: kept } } : plain;
+  };
+  return { ...entry, undo: entry.undo.map(present), redo: entry.redo.map(present) };
 }
 
 function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground, paragraphInk?: string): OperationBody | null {
@@ -11211,10 +11227,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richSelection || entry.gridArea || entry.ranks || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
     const arriving = new Set(entry[direction].flatMap(body => body.kind === 'create' ? [body.object.id] : []));
     const gone = new Set(entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : []));
-    if (!gone.size) return entry;
-    const [kept] = historyWithout(gone)([entry]);
+    const replace = (next?: HistoryEntry) => (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
+    const sized = withPresentImages(entry, readHeld);
+    if (!gone.size) { if (sized !== entry) replace(sized); return sized; }
+    const [kept] = historyWithout(gone)([sized]);
     const next = kept?.[direction].length ? loneStep(kept, readHeld, background) : undefined;
-    (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
+    replace(next);
     setNotice(!next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
       : plural(gone.size, 'Un objet supprimé depuis n’a pas pu changer ; les autres suivent.', '{gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.', { gone: gone.size }));
     return next;
@@ -11860,7 +11878,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           });
           if (direction === 'redo' || sync.historyOrder === order) {
             // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
-            const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
+            // Son numéro reste celui que sa suite automatique connaît.
+            const confirmed = { ...entry, order: direction === 'redo' ? order : entry.order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
             to(history => withReplayed(history, nextEntry, direction));
           }
