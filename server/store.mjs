@@ -140,7 +140,7 @@ import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameComme
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
 import { createBoardTemplates } from './board-templates.mjs';
-import { templateScene } from './template-scene.mjs';
+import { templateScene, withoutObjects } from './template-scene.mjs';
 import { portableScene } from './portable-scene.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema, describedObject, historyPage } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
@@ -3556,7 +3556,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   /** `prepared` : ce que `boardContent` a rendu, déjà enregistré dans le tableau caché `id`. */
   function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], allowMissingBranches = true, prepared } = {}) {
+    gridAreas: importedGridAreas, stickyTags = [], textBackgrounds = [], hiddenSteps = [], allowMissingBranches = true, prepared } = {}) {
     const content = prepared ?? boardContent(payloads, { columnLayouts, richTextFormats, richCellFormats, gridAreas: importedGridAreas, textBackgrounds, allowMissingBranches });
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
@@ -3569,6 +3569,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (!prepared) writeBoardContent(board.id, content, 0, content.rows.length, attachmentIds);
     boardTags.fill(board.id, stickyTags);
+    // Dans la même transaction : la copie n’est jamais lisible à découvert.
+    if (hiddenSteps.length) presentationOutline.cover(board.id, hiddenSteps);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
     return boardSummary(board);
@@ -5102,16 +5104,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const currentTextBackgrounds = board => statement.visibleTextBackgrounds.all(board.id, board.revision).flatMap(({ objectId, color }) =>
     JSON.parse(statement.objectById.get(board.id, objectId).payload).type === 'text' ? [{ objectId, color }] : []);
 
-  function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
+  /**
+   * Ce qu’une archive emporte des étapes masquées : tout, avec leur masque, pour qui peut les révéler ; rien, et leur nombre, pour les autres.
+   */
+  function archivedCovers(boardId, userId) {
+    const steps = presentationOutline.covers(boardId).map(({ id }) => id);
+    if (!steps.length) return {};
+    return facilitates(boardId, userId) ? { hiddenSteps: steps } : { omittedSteps: steps.length, curtain: presentationOutline.curtain(boardId) };
+  }
+
+  /** Une grille à laquelle il manque un post-it devient une zone libre. */
+  function wholeGrids(objects) {
+    const known = new Set(objects.map(({ id }) => id));
+    return objects.map(object => object.gridArea?.noteIds?.some(id => id !== null && !known.has(id)) ? withoutGridArea(object) : object);
+  }
+
+  function readNativeArchiveScene(board, userId, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
+    const { hiddenSteps, omittedSteps, curtain } = archivedCovers(boardId, userId);
     if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
       throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.');
     }
-    const scene = snapshotObjects(board);
+    const whole = snapshotObjects(board);
+    const all = curtain && new Map(whole.map(object => [object.id, object]));
+    const scene = curtain ? wholeGrids(withoutObjects(whole, ({ id }) => curtain(id, other => all.get(other)))) : whole;
     const byId = scene.some(object => object.prototypeBranch != null) ? new Map(scene.map(object => [object.id, object])) : undefined;
     const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
       ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
-    const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout }));
+    const kept = curtain && new Set(scene.map(({ id }) => id));
+    const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout })).filter(({ objectId }) => !kept || kept.has(objectId));
     const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true, highlights }) : undefined;
     if (!shapeLabels && formats?.length) {
       const formatted = new Set(formats.map(({ objectId }) => objectId));
@@ -5119,13 +5140,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'native_archive_shape_labels_required', 'Ouvrez une version de Canevif qui exporte les libellés enrichis des formes.');
       }
     }
-    const richCells = version >= 2 && cellFormats ? normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects, layouts) : undefined;
+    const richCells = version >= 2 && cellFormats ? normalizeNativeTableTextFormats(boardRichCells.active(boardId).filter(({ objectId }) => !kept || kept.has(objectId)), objects, layouts) : undefined;
     if (!links && (formats?.some(({ format }) => hasRichTextLinks(format))
       || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
     const { tags } = boardTags.read(boardId);
     return { revision: board.revision, objects,
+      ...(hiddenSteps && { hiddenSteps }), ...(omittedSteps && { omittedSteps }),
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
@@ -5158,17 +5180,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  function readNativeArchiveFile(board) {
+  function readNativeArchiveFile(board, userId) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
-      readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
-    const presentationSequence = presentationSequences.captureNativeOrder(board.id);
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas, hiddenSteps, omittedSteps } =
+      readNativeArchiveScene(board, userId, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
+    const present = omittedSteps && new Set(objects.map(({ id }) => id));
+    const presentationSequence = presentationSequences.captureNativeOrder(board.id)?.filter(({ id }) => !present || present.has(id));
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
     return { format: 'canevif-board', version: 3, name, scene: {
       revision, objects, textFormats, gridAreas,
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
-      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
+      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }), ...(hiddenSteps && { hiddenSteps }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -7456,7 +7479,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), createFilledBoard, requireSameOrigin, earlierBoard, recordBoard: (...receipt) => statement.recordBoardImport.run(...receipt),
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
-      readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
+      readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags, hiddenSteps: boardId => presentationOutline.covers(boardId).map(({ id }) => id),
       readPresentation(boardId, snapshot) {
         const ordered = presentationSequences.captureFrameOrder(boardId);
         if (!ordered.length) return null;
@@ -8017,7 +8040,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
-        return readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights });
+        return readNativeArchiveScene(board, userId, version, { links, shapeLabels, cellFormats, highlights });
       }, 'DEFERRED');
     },
     /** Relu juste avant l’envoi quand un poste a préparé le fichier. */
@@ -8038,7 +8061,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
         }
         const zip = packNativeArchiveBatch((function* () {
-          for (const board of boards) yield readNativeArchiveFile(board);
+          for (const board of boards) yield readNativeArchiveFile(board, principal.accountId);
         })());
         authorized();
         return zip;
@@ -8707,6 +8730,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
+          hiddenSteps: presentationOutline.covers(boardId).map(({ id }) => id),
         }];
       }, after(copy) {
         presentationSequences.copy(boardId, copy.id);

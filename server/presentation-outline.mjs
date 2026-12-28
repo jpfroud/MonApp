@@ -200,6 +200,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   const withoutLinkedCopies = (boardId, steps) => hasLinkedCopies(boardId)
     ? steps.filter(({ id, generation }) => !linkedCopy(boardId, id, generation)) : steps;
 
+  const copiedSteps = db.prepare(`SELECT ${stepColumns} FROM board_objects item WHERE item.board_id = ? AND item.deleted = 0
+    AND item.id IN (SELECT value FROM json_each(?))`);
+
   function liveSteps(boardId) {
     return sketches.settle(boardId, withoutLinkedCopies(boardId, currentSteps.all(boardId)));
   }
@@ -304,6 +307,12 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       return currentOutline(boardId, everyStep).steps.map(({ id }) => ({ id }));
     },
     covers: covers.list,
+    /** Dans un tableau neuf, masque ces objets comme ils l’étaient dans leur origine. Le reste du plan ne suit pas une copie. */
+    cover(boardId, ids) {
+      const wanted = new Set(ids);
+      const steps = copiedSteps.all(boardId, JSON.stringify(ids)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      if (steps.length) writeSteps(boardId, steps.filter(({ id }) => wanted.has(id)).slice(0, stepLimit).map(step => storedStep({ ...step, kind: step.kind ?? undefined, hidden: true })));
+    },
     hides: covers.hides,
     curtain: covers.curtain,
     placeCurtain: covers.placeCurtain,

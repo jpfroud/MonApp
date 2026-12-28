@@ -175,7 +175,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, hiddenSteps = () => [], readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -466,6 +466,8 @@ export function createVersions(db, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId),
+          // Ce qui est masqué aujourd’hui le reste dans la copie, même si la version date d’avant.
+          hiddenSteps: hiddenSteps(boardId),
         }];
       }, after(board) {
         const { source, version } = authorized();

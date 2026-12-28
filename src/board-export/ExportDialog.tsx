@@ -15,9 +15,11 @@ const sizeNames: Record<ImageSize, string> = { normal: t('Normale'), high: t('Ha
 const count = new Intl.NumberFormat(locale);
 
 /** Fenêtre unique d’export : un format, ce qu’il contient, puis le téléchargement. Rien ne part avant la dernière commande. */
-export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, area, boardColor, measure, opening, restoreFocus, pickArea, run, close }: {
+export default function ExportDialog({ refusal, hiddenSteps, offer, framesOnly, gaps, busy, area, boardColor, measure, opening, restoreFocus, pickArea, run, close }: {
   /** Raison pour laquelle aucun export n’est possible, à la place des choix. */
   refusal?: string;
+  /** Étapes masquées que cette personne ne peut pas révéler : une sauvegarde ne les emporte pas. */
+  hiddenSteps: number;
   offer: ExportOffer;
   /** La sélection ne contient que des zones : le PDF leur donne une page chacune. */
   framesOnly: boolean;
@@ -79,7 +81,7 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
         <legend>{t('Format')}</legend>
         {offeredFormats(offer).map(name => <label key={name}><input ref={name === format ? first : undefined} type="radio" name="export-format" value={name}
           checked={name === format} onChange={() => change({ format: name })}/><span>{formatLabel(name)}</span></label>)}
-        <p className="field-hint" aria-live="polite">{formatHint(format)}</p>
+        <p className="field-hint" aria-live="polite">{formatHint(format)}{format === 'json' && hiddenSteps > 0 && <> <strong>{plural(hiddenSteps, 'Une étape masquée ne sera pas copiée.', '{count} étapes masquées ne seront pas copiées.', { count: hiddenSteps })}</strong></>}</p>
       </fieldset>
       {contents.length > 1 && <fieldset className="export-choices">
         <legend>{t('Contenu')}</legend>

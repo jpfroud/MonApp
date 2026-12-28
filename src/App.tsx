@@ -2555,7 +2555,7 @@ function readBoardImport(input: unknown) {
   const tableFields = normalizeTableFieldArchive(scene.tableFields, objects, scene.tableFormulas, scene.tableRowLayouts);
   const contents = { objects, ...(tableFields && portableTableFields(tableFields)), ...(description !== undefined ? { description } : {}), ...(background !== undefined ? { background } : {}),
     ...(boardStatus !== undefined ? { status: boardStatus } : {}), ...(presentationSequence !== undefined ? { presentationSequence } : {}),
-    ...(timelineMilestones !== undefined ? { timelineMilestones } : {}), ...(stickyTags.length && { stickyTags }) };
+    ...(timelineMilestones !== undefined ? { timelineMilestones } : {}), ...(stickyTags.length && { stickyTags }), ...(Array.isArray(richScene?.hiddenSteps) && { hiddenSteps: richScene.hiddenSteps as string[] }) };
   if (!richScene) return { name, ...contents };
   const textFormats = normalizeNativeRichTextFormats(richScene.textFormats, objects, { shapeLabels: true });
   const tableTextFormats = Object.hasOwn(richScene, 'tableTextFormats')
@@ -16676,6 +16676,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const knownCellFormats = Boolean(sync.tableTextFormats.size || scene.tableTextFormats?.size || sync.richCellWrite);
       const cellFormatsUnavailable = t('Reconnectez-vous pour exporter la mise en forme confirmée des cellules.');
       if (knownCellFormats && !cellFormats) throw new Error(cellFormatsUnavailable);
+      if (!online && outlineCovers?.length) throw new Error(t('Reconnectez-vous pour exporter un tableau qui a des étapes masquées.'));
       const richArchive = online && (sync.richTextTypes.length > 0 || knownRichText || cellFormats);
       const gridArchive = online && sync.nativeGridAreaArchive;
       const shapeLabels = online && supportsShapeLabels(sync);
@@ -16697,7 +16698,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         online ? readMilestones(signal) : knownMilestones.current,
         online && (version || sync.nativeTableFieldArchive)
           ? request<{ revision: number; objects: BoardObject[]; archiveVersion?: unknown; textFormats?: unknown;
-            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown } & PortableTableFieldArchive>(
+            gridAreas?: unknown; tableTextFormats?: unknown; stickyTags?: unknown; hiddenSteps?: string[]; omittedSteps?: number } & PortableTableFieldArchive>(
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
             { 'X-Canevif-Account': user.id, ...(version && { 'X-Canevif-Native-Archive-Version': String(version) }),
               ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-Canevif-Native-Archive-Links': '1' }),
@@ -16745,10 +16746,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         revision: archiveScene?.revision ?? revision, objects: archiveObjects,
         ...(archiveScene?.tableFields?.length && { tableFields: archiveScene.tableFields }), ...(archiveScene?.tableFormulas?.length && { tableFormulas: archiveScene.tableFormulas }),
         ...(archiveScene?.tableRowLayouts?.length && { tableRowLayouts: archiveScene.tableRowLayouts }), ...(customized && { presentationSequence: order }),
-        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }) };
+        ...(calendar?.milestones.length && { timelineMilestones: calendar.milestones }), ...(stickyTags.length && { stickyTags }), ...(archiveScene?.hiddenSteps?.length && { hiddenSteps: archiveScene.hiddenSteps }) };
       const richContents = { ...archiveContents, textFormats, ...(tableTextFormats.length && { tableTextFormats }) };
-      // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes.
-      const rich = Boolean(gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length);
+      // Une version plus ancienne refuse cette enveloppe, au lieu d’importer le tableau sans ses étiquettes, ou ses étapes masquées à découvert.
+      const rich = Boolean(archiveScene?.hiddenSteps?.length || gridAreas.length || textFormats.length || tableTextFormats.length || stickyTags.length);
       const archive = gridAreas.length
         ? { format: nativeBoardFormat, version: 3, name: board.name, scene: { ...richContents, gridAreas } }
         : rich ? { format: nativeBoardFormat, version: 2, name: board.name, scene: richContents }
@@ -16758,6 +16759,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       downloadBoardContent(epoch, data, `${board.name}.canevif.json`);
       const files = new Set(objects.flatMap(({ attachmentId }) => attachmentId ? [attachmentId] : [])).size;
       const warnings = [
+        archiveScene?.omittedSteps && plural(archiveScene.omittedSteps, 'Une étape masquée n’a pas été copiée : une personne qui anime peut l’emporter.', '{count} étapes masquées n’ont pas été copiées : une personne qui anime peut les emporter.', { count: archiveScene.omittedSteps }),
         data.size > nativeBoardFileLimit && t('Ce fichier fait {size} Mo : Canevif n’importe que 15 Mo au plus. Gardez aussi une version de ce tableau, ou allégez ses images avant de l’exporter.',
           { size: (Math.ceil(data.size / 1024 / 1024 * 10) / 10).toLocaleString(locale) }),
         files > 0 && plural(files, 'Le fichier joint du tableau n’est pas dans cet export : téléchargez-le à part.',
@@ -22347,7 +22349,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return area ?? canvasModule.boardExportArea(selection, objects, canvasPlacement.current?.shownLanes());
       } catch { return undefined; }
     };
-    return <ExportDialog refusal={canReplicateContent ? undefined : exportRefusal}
+    return <ExportDialog hiddenSteps={facilitating ? 0 : outlineCovers?.length ?? 0} refusal={canReplicateContent ? undefined : exportRefusal}
       offer={{ selection: selectedIds.length, drawnSelection: canExportCanvasSelection, zones: slideFrames.length, slides: contentReady,
         editable: canExportEditablePowerPoint, diagram: canExportDiagramSelection }}
       framesOnly={exportableFrames.length > 0} busy={exporting} area={exportArea} measure={measured}

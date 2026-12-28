@@ -7,6 +7,7 @@ import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { presentationFramesInput } from './presentation-sequence.mjs';
 import { timelineMilestoneList } from './timeline-milestones.mjs';
+import { hiddenStepLimit } from './outline-covers.mjs';
 import { identifier, invalid, nameText, requireRecord, RequestError } from './validation.mjs';
 
 export function requireImportAccount(pins, userId) {
@@ -21,6 +22,15 @@ function declared(support, richArchive, refusal) {
 }
 export const nativeArchiveShapeLabels = (support, richArchive) => declared(support, richArchive, 'Les libellés de forme enrichis exigent une archive native de version 2 ou 3.');
 export const nativeArchiveCellFormats = (support, richArchive) => declared(support, richArchive, 'Les formats enrichis des cellules exigent une archive native de version 2 ou 3.');
+
+/** Étapes masquées de l’archive : chacune désigne un objet qu’elle contient. */
+export function hiddenStepList(value, objects) {
+  const known = new Set(objects.map(({ id }) => id));
+  if (!Array.isArray(value) || value.length > hiddenStepLimit || new Set(value).size !== value.length || !value.every(id => known.has(id))) {
+    throw invalid('Les étapes masquées de l’archive sont invalides.');
+  }
+  return value;
+}
 
 /** `headers` : ce que la page déclare — compte (`account`), libellés de forme (`shapeLabels`), formats de cellules (`cellFormats`). */
 export function boardImportInput(bytes, userId, headers) {
@@ -52,6 +62,7 @@ export function boardImportInput(bytes, userId, headers) {
     ...(richScene && Object.hasOwn(richScene, 'tableTextFormats') && { tableTextFormats: richScene.tableTextFormats }),
     ...(shapeLabels && { shapeLabels }),
     ...(input.version === 3 && { gridAreas: scene.gridAreas }),
+    ...(richScene?.hiddenSteps !== undefined && { hiddenSteps: hiddenStepList(richScene.hiddenSteps, normalized) }),
     ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
   } };
 }

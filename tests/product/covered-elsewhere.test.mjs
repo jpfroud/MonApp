@@ -108,3 +108,43 @@ test('the inbox names a hidden step without its card or comment', async t => {
   await f.cover('reveal', card);
   assert.deepEqual(await inbox(), open);
 });
+
+test('a copy keeps hidden steps hidden, and an archive leaves them behind for who cannot show them', async t => {
+  const zone = object('frame', 'Zone', { x: 2000, w: 900, h: 700 });
+  const inside = object('sticky', 'Réponse rangée', { x: 2050, y: 100, frameParentId: zone.id });
+  const step = object('sticky', 'Réponse attendue', { groupId: null });
+  const shown = object('sticky', 'Énoncé', { x: 600 });
+  const link = { id: randomUUID(), type: 'connector', x: 220, y: 100, w: 380, h: 0, fromId: step.id, toId: shown.id, text: 'mène à la réponse' };
+  delete step.groupId;
+  const f = await fixture(t, [step, shown, link, zone, inside]);
+  for (const item of [step, zone]) { await f.pin(item); await f.cover('hide', item); }
+  const version = await f.call(f.owner, `${f.path}/versions`, { method: 'POST', body: { name: 'Avant' }, status: 201 });
+  const covered = async (actor, id) => (await f.call(actor, `/api/boards/${id}`)).outlineCovers?.map(cover => cover.id).sort() ?? [];
+  const hidden = [step.id, zone.id].sort();
+  assert.deepEqual(await covered(f.owner, f.source), hidden);
+
+  // Dupliquer et rouvrir une version reviennent au propriétaire, qui voit ces étapes : elles suivent, masquées.
+  const { board: copy } = await f.call(f.owner, `${f.path}/duplicate`, { method: 'POST', body: { name: 'Copie' }, status: 201 });
+  const { board: reopened } = await f.call(f.owner, `${f.path}/versions/${version.version.id}`, { method: 'POST', body: { name: 'Rouverte' }, status: 201 });
+  for (const { id } of [copy, reopened]) {
+    await f.call(f.owner, `/api/boards/${id}/share`, { method: 'POST', body: { email: f.editor.email, role: 'editor' } });
+    assert.deepEqual(await covered(f.editor, id), hidden);
+  }
+  await f.call(f.editor, `${f.path}/duplicate`, { method: 'POST', body: { name: 'Non' }, status: 403 });
+
+  const headers = { 'X-Canevif-Native-Archive-Version': '3', 'X-Canevif-Native-Archive-Links': '1', 'X-Canevif-Text-Highlights': '1',
+    'X-Canevif-Native-Archive-Shape-Labels': '1', 'X-Canevif-Native-Archive-Cell-Formats': '1' };
+  const archive = actor => f.call(actor, `${f.path}/native-archive`, { headers });
+  const mine = await archive(f.owner);
+  assert.deepEqual([mine.hiddenSteps.toSorted(), mine.omittedSteps, mine.objects.length], [hidden, undefined, 5]);
+  const theirs = await archive(f.editor);
+  assert.deepEqual([theirs.hiddenSteps, theirs.omittedSteps, theirs.objects.map(({ id }) => id)], [undefined, 2, [shown.id]]);
+  for (const secret of ['Réponse', 'mène', step.id, zone.id, inside.id]) assert.equal(JSON.stringify(theirs).includes(secret), false, secret);
+
+  const scene = { objects: mine.objects, textFormats: mine.textFormats, gridAreas: mine.gridAreas, hiddenSteps: mine.hiddenSteps };
+  const importing = (hiddenSteps, status) => f.call(f.owner, '/api/boards/import', { method: 'POST', status,
+    body: { format: 'canevif-board', version: 3, name: 'Importée', scene: { ...scene, hiddenSteps } } });
+  const { board: imported } = await importing(mine.hiddenSteps, 201);
+  assert.deepEqual(await covered(f.owner, imported.id), hidden);
+  for (const wrong of [['inconnu'], [step.id, step.id], 'tout']) await importing(wrong, 400);
+});
