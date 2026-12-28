@@ -467,8 +467,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
- // hors traduction : mesure de la police
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
@@ -1108,8 +1107,7 @@ function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, 
 function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj'));
- // hors traduction : mesure de la police
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
   return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
     let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
@@ -11104,8 +11102,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!event.repeat) lockAction();
       return;
     }
-    const increase = key === '+' || event.code === 'NumpadAdd';
-    const decrease = key === '-' || key === '−' || event.code === 'NumpadSubtract' || (key === '_' && event.code === 'Minus');
+    // « ± » et « — » : + et - sur Mac avec Option. « _ » et « 6 » : Maj et la touche - d’un clavier suisse ou français.
+    const increase = key === '+' || key === '±' || event.code === 'NumpadAdd';
+    const decrease = key === '-' || key === '−' || key === '—' || key === '_' || event.code === 'NumpadSubtract' || key === '6' && event.shiftKey && event.code === 'Digit6';
     if ((increase || decrease) && event.altKey && event.shiftKey && event.ctrlKey !== event.metaKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       const { linkedCopyIds, notePermissions, tool } = current.current;
@@ -11505,7 +11504,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Le tableau a déjà repris le curseur : un texte qui finit de s’enregistrer ne retient pas la sélection.
     if (activePointer.current === null && !touchGesture.current.navigating && (!editing.current || editing.current.rich?.saving)
       && (!withLocked || current.current.selectAllIncludesLocked)) {
-      current.current.onSelection(selectableCanvasObjects(current.current.objects, withLocked, true).map(object => object.id));
+      const selection = selectableCanvasObjects(current.current.objects, withLocked, true);
+      current.current.onSelection(selection.map(object => object.id));
+      speakObject(selection.length === 1 ? selection[0] : undefined, { ...(selection.length > 1 && { selection }) });
     }
   }
 
@@ -11665,6 +11666,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         onDrop={onLocalFileDrop}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
+        onPointerOver={event => {
+          // Firefox fait sortir la souris immobile quand un champ s’ouvre un instant sous elle, sans geste ensuite : X tenu n’agrandirait plus rien.
+          if (event.pointerType !== 'mouse' || inspectKey.current === null || hoverResize.current) return;
+          hoverResize.current = { screen: localPoint(event, event.currentTarget), shift: event.shiftKey };
+          requestObjectPreview();
+        }}
         onPointerUp={(event) => finishPointer(event, true)}
         onPointerCancel={event => {
           if (laserKey.current?.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;

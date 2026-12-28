@@ -483,6 +483,7 @@ import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats, normalizeNativeTextBackgrounds } from '../server/board-native-rich-text.mjs';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
 import { touchHint } from './board-shell/touch-hint';
+import { useSpokenConnection, useSpokenHistory } from './keyboard/say-history';
 import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
@@ -6005,6 +6006,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
   const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
     ? `${noteEditorScope}/${everyEditor ? 'every' : nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
+  /** Ajoute le dernier éditeur à la description qui vient d’être lue, sauf si autre chose a été dit depuis. Rien en mode privé. */
+  function sayLastEditor(object: BoardObject, described: string) {
+    if (!noteEditorScope || !authorizeNoteEditor()) return;
+    void loadSearchEditors(AbortSignal.timeout(8_000)).then(snapshot => {
+      const editor = readObjectEditors(snapshot, [object], { linkedCopyIds, bounds: declaredCanvasBounds }).get(object.id);
+      if (!editor || editor.key === 'unknown' || !surfaceShown.current) return;
+      const text = t('Dernier éditeur\u00a0: {name}', { name: editor.name });
+      setCanvasObjectAnnouncement(previous => previous?.text === described ? { attempt: previous.attempt + 1, text: `${text}.` } : previous);
+    }).catch(() => undefined);
+  }
+  const surfaceShown = useRef(false);
+  useLayoutEffect(() => { surfaceShown.current = Boolean(noteEditorScope); });
   const noteEditorChange = useCallback((changed?: number) => {
     noteEditorBadgeChange.current?.(changed);
     searchEditorChange.current?.(changed);
@@ -13762,6 +13775,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken, sync]);
   const performRedo = useCallback(() => requestRedo(), [requestRedo]);
+  const spokenSteps = (history: HistoryEntry[]) => history.map(({ order, follows, undo, redo, scenePlacement, workshopShapeCopy }) =>
+    ({ order, follows, undo, redo, placed: scenePlacement?.scene.objects, copies: workshopShapeCopy?.sourceIds.length }));
+  useSpokenHistory(useMemo(() => spokenSteps(undoHistory), [undoHistory]), useMemo(() => spokenSteps(redoHistory), [redoHistory]), id => getProjectedObject(sync, id),
+    text => setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text })));
   useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
 
   async function recoverHistoryObject(entry: ActivityEntry, operationId: string, together?: RecoveryBatch) {
@@ -16407,7 +16424,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const canvasFocused = isBoardCanvasSurface(event.target) || event.target === document.body;
       if (canvasFocused && event.ctrlKey !== event.metaKey && event.altKey && !event.shiftKey && !event.isComposing
         && !event.getModifierState('AltGraph')) {
-        if (event.code === 'Digit0') {
+        if (event.code === 'Digit0' || event.code === 'Numpad0') {
           event.preventDefault();
           if (!event.repeat) command('reset');
           return;
@@ -18098,6 +18115,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing;
   const canUndo = undoHistory.length > 0 || commands.acting;
   const canRedo = redoHistory.length > 0 || commands.undoing;
+  const connectionSpoken = useSpokenConnection(status, t('Hors ligne'));
   const statusLabel = status === 'live' ? recoveringDrafts ? t('Récupération des brouillons…') : pendingCount || processingFiles ? t('Synchronisation') : t('En direct') : status === 'offline' ? t('Hors ligne') : t('Connexion…');
   const panelTitles: Record<Panel, string> = { outline: t('Rechercher'), 'presentation-outline': t('Plan de présentation'),
     properties: t('Propriétés'), people: t('Personnes'), comments: t('Commentaires'), discussion: t('Discussion du tableau'), history: t('Journal d’activité'), 'object-history': t('Activité de l’objet'), workshop: workshopTitles[workshopSection], shortcuts: t('Raccourcis clavier'), ai: t('IA') };
@@ -22996,7 +23014,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
         {!presenting && board.classification && (board.organizationId ? <button type="button" className="board-classification-button" aria-haspopup="dialog" title={t('Voir ou changer la classification')}
           onClick={() => setDialog('classification')}><ClassificationBadge label={board.classification} inHeader/></button> : <ClassificationBadge label={board.classification} inHeader/>)}
-        <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
+        <div id="connection-status" className={`connection-status connection-${status}`}><span/>{statusLabel}</div>
+        <span className="sr-only" role="status" data-testid="connection-announcement">{connectionSpoken}</span>
         <span className="board-bar__divider"/>
         {canEdit && <>
           <BarButton label={t('Annuler (Ctrl+Z)')} icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} awaited={historyAwaited && !(privateRoundActive && privateMode.canUndo)}
@@ -23254,8 +23273,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const shown = objectRowLabel(displayed);
               // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
               const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
-              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? t('Copie liée. Contenu indisponible.')
-                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { type: kind, label, ...spoken });
+              const unavailable = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id);
+              const end = (id?: string) => {
+                const linked = id ? getProjectedObject(sync, id) : undefined;
+                return linked && (linkedCopyIds.has(linked.id) && !syncedCopies?.has(linked.id) ? t('Copie liée') : objectRowLabel(resolveCardMirror(linked, shownCards)));
+              };
+              const ends = object.type === 'connector' ? { from: end(object.fromId), to: end(object.toId) } : undefined;
+              text = unavailable ? t('Copie liée. Contenu indisponible.')
+                : spoken?.whole ? readWhole(displayed, kind, label) : describeObject(displayed, { type: kind, label, ends, ...spoken });
+              // Demandée exprès, la description finit par le dernier éditeur, dès que le serveur le dit.
+              if (!unavailable && spoken?.whole === false) sayLastEditor(object, text);
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}/>

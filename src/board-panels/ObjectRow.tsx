@@ -8,6 +8,7 @@ import { fileFormat, isFileTile } from '../files/file-tiles';
 import { isMindMapNode } from '../mind-map';
 import { objectBodyFill } from '../canvas-object-style';
 import type { BoardObject, DrawnShape } from '../model';
+import { dynamicStyleOf, shownTableName } from '../dynamic-table/dynamic-table.ts';
 import { shapeOptions } from '../shape-options';
 import { Icon, type IconName } from '../ui';
 import { t, tc } from '../i18n/text.ts';
@@ -34,12 +35,18 @@ export function objectLabel(object: BoardObject) {
   return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? t('Fichier {label}', { label: fileFormat(object).label }) : objectLabels[object.type];
 }
 
+/** Titre d’un tableau dynamique ; un tableau simple n’en a pas. */
+function tableName(object: BoardObject) {
+  const dynamic = dynamicStyleOf(object);
+  return dynamic && shownTableName(dynamic);
+}
+
 export function objectRowLabel(object: BoardObject) {
   const type = objectLabel(object);
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || t('Image décorative')
     : object.type === 'document' ? boardDocumentPreview(object).title
     : object.type === 'chart' ? readBoardChart(object)?.title.trim() || type
-    : object.type === 'table' ? type : object.text?.trim() || type;
+    : object.type === 'table' ? tableName(object) ?? type : object.text?.trim() || type;
 }
 
 /** Un objet trouvé : le choisir, ou le montrer sur le canevas. */
