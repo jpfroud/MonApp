@@ -289,3 +289,33 @@ test('agrandis ensemble, un seul objet sort d’une zone verrouillée depuis : t
     expect(await shapes()).toEqual(before);
   } finally { await f.close(); }
 });
+
+test('le changement de forme d’un collage, dans une zone verrouillée depuis, s’annule une fois et ne bouche rien', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -500, -300, 1000, 600, { text: 'Zone' });
+  const f = await pair({ page, browser, baseURL }, [zone]);
+  const pasted = async () => (await f.read()).filter(({ type }) => type !== 'frame').map(({ type }) => type);
+  try {
+    const canvas = page.getByTestId('board-canvas');
+    await page.mouse.move(...f.at(0));
+    await canvas.focus();
+    await canvas.evaluate(element => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'Un\nDeux\nTrois');
+      const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      element.dispatchEvent(event);
+    });
+    await page.getByRole('button', { name: 'Coller en post-it', exact: true }).click();
+    await expect.poll(pasted).toEqual(['sticky', 'sticky', 'sticky']);
+    expect((await f.read()).filter(({ frameParentId }) => frameParentId === zone.id)).toHaveLength(3);
+    await page.getByRole('button', { name: 'Changer le collage', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Plusieurs paragraphes', exact: true }).click();
+    await expect.poll(pasted).toEqual(['text', 'text', 'text']);
+    await f.write({ kind: 'update', objectId: zone.id, patch: { locked: true } });
+    await f.undo();
+    await expect.poll(pasted).toEqual(['sticky', 'sticky', 'sticky']);
+    await expect(page.getByText(/zone est verrouillée/u)).toBeVisible();
+    await f.undo();
+    await expect.poll(pasted).toEqual([]);
+  } finally { await f.close(); }
+});
