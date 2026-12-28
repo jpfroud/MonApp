@@ -500,8 +500,8 @@ test.describe('verrou du post-it à 390 pixels', () => {
       await button(toolbar(editor, true), 'Déverrouiller le post-it').click();
       await expect(editor.getByText('Seules les personnes qui animent le tableau peuvent lever ce verrou.', { exact: true })).toBeVisible();
       expect((await state()).revision).toBe(revision + 3);
-      // Sur téléphone, ce volet couvre le tableau : le refermer rend la barre.
-      await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
+      // Les Propriétés ne lui apprendraient rien : elles restent fermées.
+      await expect(editor.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
       await button(toolbar(page, true), 'Déverrouiller le post-it').tap();
       await expect(toolbar(editor)).toBeVisible();
       expect((await state()).revision).toBe(revision + 4);
