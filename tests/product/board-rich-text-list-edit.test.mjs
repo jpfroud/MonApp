@@ -91,7 +91,7 @@ test('moving an item also moves its subtree and rejects changes that would excee
 test('paste strips only list markers, rebases remaining text and styles, and refuses broken indentation atomically', () => {
   const text = 'Avant\nAprès';
   const previous = format(text, lines([6]), { runs: [{ start: 6, end: 11, bold: true }] });
-  const changed = pasteBoardRichTextList(text, previous, at(0, 6), '- e\u0301\r\n  * 👩‍💻\r\n3. Fin');
+  const changed = pasteBoardRichTextList(text, previous, at(0, 6), '- e\u0301\r\n  * 👩‍💻\r\n1. Fin');
   const inserted = 'e\u0301\n👩‍💻\nFin\n';
   assert.deepEqual(changed, { ok: true, value: inserted + 'Après', selection: at(inserted.length), format: format(inserted + 'Après', [
     ...lines([0]), { start: 3, kind: 'bullet', depth: 2 }, ...lines([9], 'ordered'), ...lines([13]),

@@ -2,7 +2,7 @@
 
 **But.** Corriger les pertes de contenu relevées par les enquêtes sur `7ae1d12c` : cellules, zones et sélection, dessin et clavier, mode privé.
 
-**État.** Fusionné avec les lots 101, 102, 103 et 106 après le « DÉGEL » du 28 décembre 2026.
+**État.** Fusionné avec les lots 101 à 106 après le « DÉGEL » du 28 décembre 2026.
 
 ## Résultat
 

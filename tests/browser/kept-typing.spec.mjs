@@ -277,3 +277,37 @@ test('la saisie d’une cellule interrompue revient à copier', async ({ page })
   await page.reload();
   await expect(returned(page).getByLabel('Votre texte')).toHaveValue(/en cours$/u);
 });
+
+test('recharger pendant une saisie garde la mise en forme : celle d’avant, et celle posée en écrivant', async ({ page }) => {
+  page.on('dialog', dialog => dialog.accept());
+  await page.setViewportSize(viewport);
+  await registerByApi(page, 'Anne Gras');
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const text = 'Une idee claire';
+  const item = { id: randomUUID(), type: 'sticky', text, x: -100, y: -100, w: 200, h: 200 };
+  const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: { format: 'canevif-board', version: 2, name: 'Gras gardé',
+    scene: { objects: [item], textFormats: [{ objectId: item.id, format: { version: 1, label: { basis: text, runs: [{ start: 4, end: 8, bold: true }] } } }] } } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  await openAtStartView(page, id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(field(page)).toBeFocused();
+  // Écrire au début puis à la fin : tout ce qui est entre les deux n’a pourtant pas changé.
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.type('Oui. ');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('ControlOrMeta+i');
+  await page.keyboard.type(' ici');
+  await settled(page);
+  await page.reload();
+  await expect(field(page)).toHaveValue('Oui. Une idee claire ici');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(field(page)).toHaveCount(0);
+  const format = async () => {
+    const archive = await page.request.get(`/api/boards/${id}/native-archive`, { headers: { 'X-Canevif-Account': user.id, 'X-Canevif-Native-Archive-Version': '2' } });
+    return JSON.stringify((await archive.json()).textFormats[0]?.format);
+  };
+  await expect.poll(format).toContain('"basis":"Oui. Une idee claire ici"');
+  expect(await format()).toContain('"runs":[{"start":9,"end":13,"bold":true},{"start":20,"end":24,"italic":true}]');
+});

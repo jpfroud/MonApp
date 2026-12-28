@@ -5,7 +5,7 @@ import { portableTableFields, type PortableTableFieldArchive, type TableFieldSta
 import { parseTableText } from '../../server/table-text.mjs';
 import { copySceneWithIds, detachExternalLinks, portableClipboardScene, type ClipboardScene } from '../clipboard.ts';
 import { isConnectionLine } from '../connection-line.ts';
-import { frameContentSelection } from '../frame-layout.ts';
+import { areaContentSelection } from '../frame-layout.ts';
 import { isMindMapNode } from '../mind-map.ts';
 import type { BoardObject, Point } from '../model';
 import { t } from '../i18n/text.ts';
@@ -34,7 +34,7 @@ export function librarySelection(objects: BoardObject[], ids: readonly string[],
     const line = byId.get(id);
     if (line && isConnectionLine(line) && [line.fromId, line.toId].every(end => !end || whole.has(end))) folded.add(id);
   }
-  return frameContentSelection(objects, [...chosen, ...folded]);
+  return areaContentSelection(objects, [...chosen, ...folded]);
 }
 
 function readableText(object: BoardObject) {

@@ -47,6 +47,7 @@ import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits, isVisitorEditable } from './visitor-board-edits.mjs';
+import { createSeenWrites } from './seen-writes.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
 import { coordinateLimit, createGridAreaWrites, fitsGrid, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
 import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance, shownFrame } from './frame-appearance.mjs';
@@ -4239,6 +4240,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const competingObjectChanges = prepareCompetingWrites(db);
+  const requireSeen = createSeenWrites(db);
+  /** Ce que voyait l’auteur de l’écriture en cours (seen-writes.mjs). */
+  let seenWrites;
   const activeManagedNote = prepareActiveManagedNote(db, boardNoteGrantNow);
   const visitorConnectorAnchorInUse = db.prepare(`SELECT 1 FROM board_objects connector
     JOIN board_visitor_operations creation ON creation.board_id = connector.board_id AND creation.revision = connector.created_revision
@@ -5630,6 +5634,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return fields.length > 0 && fields.every(key => groupedPatchFields.has(key));
   }
 
+  const listedPatchFields = new Set(['x', 'y', 'w', 'h', 'text', 'fill', 'color', 'stroke', 'strokeWidth', 'textColor', 'opacity', 'locked']);
+  /** Un grand geste arrive en listes : seules les écritures qui n’en entraînent pas d’autres y passent. */
+  function canListOperation(boardId, operation) {
+    if (operation.kind !== 'update' || Object.keys(operation).some(key => !groupedOperationFields.has(key))
+      || Object.keys(operation.patch).some(key => !listedPatchFields.has(key))) return false;
+    const row = statement.objectById.get(boardId, operation.objectId);
+    // Retiré entre-temps : l’écriture se refuse sans rien entraîner.
+    return !row || Boolean(row.deleted) || JSON.parse(row.payload).type !== 'frame'
+      && !gridAreaWrites.observe(boardId, [operation]) && !plannerWrites.concerns(boardId, operation);
+  }
+
   function canGroupCanvasOperation(boardId, operation) {
     if (!mayGroupCanvasOperation(operation)) return false;
     const row = statement.objectById.get(boardId, operation.objectId);
@@ -5715,6 +5730,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const boardId = board.id;
     const { payload, previous } = operationEntry(boardId, userId, operation, scope);
     if (previous) return { duplicate: true, revision: previous.revision };
+    if (seenWrites) requireSeen(board, userId, [operation], seenWrites);
     const revision = board.revision + 1;
     const time = revisionTime();
     let changes;
@@ -6486,6 +6502,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previousEntries.length) {
         throw new RequestError(409, 'operation_id_conflict', 'Cette action mêle des opérations déjà enregistrées et de nouvelles opérations.');
       }
+      if (seenWrites) requireSeen(board, userId, operations, seenWrites);
       // A workshop can start after commit but before the author receives the receipt.
       if (stickyClearBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) throw stickyClearUnavailable();
       if (mindMapRichFontBatch && (liveWorkshop || privateWorkshop.isActive(boardId))) {
@@ -7259,6 +7276,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     writtenInPrivate(run) {
       fromPrivateRound = true;
       try { return run(); } finally { fromPrivateRound = false; }
+    },
+    /** Une écriture qui a attendu, avec ce que voyait son auteur. */
+    withSeen(seen, run) {
+      const outer = seenWrites;
+      seenWrites = seen;
+      try { return run(); } finally { seenWrites = outer; }
     },
     writingVisibility,
     versionEmbeds,
@@ -8638,16 +8661,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // Chaque geste vérifie toujours sa session, son accès et son étendue. L’heure et la révision, communes à l’envoi, ne se relisent pas.
         const time = Date.now();
         const revisions = new Map();
+        const settled = new Map();
         const touched = new Map();
         // Un objet qui n’accepte pas l’envoi groupé l’arrête : ce geste et les suivants reviennent sans avoir rien écrit.
         let stopped = false;
         const find = (boardId, userId) => {
           const board = statement.boardRightsByUser.get(boardId, userId);
           if (!board) return null;
-          if (!revisions.has(boardId)) revisions.set(boardId, statement.boardRevision.get(boardId).revision);
-          return { ...board, revision: revisions.get(boardId) };
+          if (!revisions.has(boardId)) {
+            revisions.set(boardId, statement.boardRevision.get(boardId).revision);
+            settled.set(boardId, revisions.get(boardId));
+          }
+          return { ...board, revision: revisions.get(boardId), settled: settled.get(boardId) };
         };
-        const outcomes = independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal }) => () => {
+        const outcomes = independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal, listed, seen }) => () => {
           if (stopped) return { alone: true };
           requireCurrentSession(userId, sessionHash, time);
           if (organizationSsoGate && (principal?.accountId !== userId || principal?.sessionHash !== sessionHash)) {
@@ -8655,11 +8682,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
           }
           const board = requireWriteBoardWithSso(boardId, userId, scope, principal, find);
-          if (!canGroupCanvasOperation(boardId, operation)) {
+          if (listed ? !canListOperation(boardId, operation) : !canGroupCanvasOperation(boardId, operation)) {
             stopped = true;
             return { alone: true };
           }
-          const result = applyOperationWithinTransaction(board, userId, operation, scope, touched);
+          const outer = seenWrites; // Cet envoi peut partir au milieu d’une autre écriture, qui garde la sienne.
+          seenWrites = seen;
+          let result;
+          try { result = applyOperationWithinTransaction(board, userId, operation, scope, touched); } finally { seenWrites = outer; }
           if (!result.duplicate && !result.rejection) revisions.set(boardId, result.settled?.at(-1)?.revision ?? result.revision);
           return result;
         }));

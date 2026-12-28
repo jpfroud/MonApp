@@ -11,7 +11,9 @@ import { editedObject, projectVisitorEdits, visitorEditLimit, visitorEditOperati
   type VisitorEditReceipt, type VisitorHistoryHeads, type VisitorScene } from './edits';
 import { highlightedFormats } from './highlighted-formats';
 import { visitorView } from './scene';
-import { t } from '../i18n/text.ts';
+import { arrangedFields } from '../../server/arranged-fields.mjs';
+import { changedObject } from '../overtaken-step';
+import { plural, t } from '../i18n/text.ts';
 
 type EntryKind = 'edit' | 'undo' | 'redo';
 interface Entry {
@@ -27,6 +29,12 @@ interface Entry {
   draft?: string;
   /** Figée au premier envoi : une reprise après une réponse perdue renvoie exactement la même demande. */
   request?: object;
+  /** Ce que l’invité avait sous les yeux, pour un geste qui a dû attendre. */
+  seen?: ReadonlyMap<string, { object: BoardObject; format?: BoardLabelTextFormat }>;
+  /** Le geste se fait en entier ou pas du tout. */
+  whole?: boolean;
+  /** Le tableau a été relu depuis l’attente. */
+  reread?: true;
   receipt?: VisitorEditReceipt;
   /** Appelée quand le serveur a enregistré le geste. */
   accept?: () => void;
@@ -49,11 +57,24 @@ const timeoutMs = 8_000;
 /** Une image lourde garde le temps de partir sur un réseau lent, à partir de 16 Ko par seconde. */
 const charactersPerMs = 16;
 const automaticRetries = 3;
+/** Au-delà, le geste a attendu : le tableau se relit avant qu’il parte. */
+const heldAfterMs = 1_500;
 /** Au-delà, une annulation qui n’a pas répondu n’en laisse plus partir d’autre. */
 const quickStepsMs = 1_000;
 const noFormats: ReadonlyMap<string, BoardLabelTextFormat> = new Map();
 const emptyScene: VisitorScene = { objects: [], formats: noFormats };
 const accessCodes = new Set(['visitor_access_unavailable', 'visitor_read_only']);
+
+/** Vrai si ce geste effacerait ce qu’une autre personne a fait depuis ; place, taille et style reviennent au dernier geste, comme pour un membre. Un texte, comparé par le serveur, revient à son auteur. */
+function overtaken(edit: Exclude<VisitorEdit, { kind: 'create' }>, seen: { object: BoardObject; format?: BoardLabelTextFormat } | undefined, now: BoardObject | undefined, format: BoardLabelTextFormat | undefined, grid: (id: string) => boolean) {
+  if (!seen || !now || edit.kind === 'text') return false;
+  // Resté dans sa grille, un post-it change de place quand un voisin part ou arrive : personne ne l’a touché.
+  const inGrid = Boolean(now.frameParentId && now.frameParentId === seen.object.frameParentId && grid(now.frameParentId));
+  if (edit.kind === 'delete') return changedObject(seen.object, now, inGrid) || JSON.stringify(seen.format ?? null) !== JSON.stringify(format ?? null);
+  const fields = Object.keys(edit.patch).filter(field => !arrangedFields.has(field) && !(field === 'text' && edit.expectedText !== undefined));
+  const only = (object: BoardObject) => Object.fromEntries([['id', object.id], ...fields.map(field => [field, object[field as keyof BoardObject]])]) as unknown as BoardObject;
+  return changedObject(only(seen.object), only(now));
+}
 
 /** Annulations et rétablissements qui perdent leur objet si `removed` quitte la file, rejouée dans l’ordre. */
 function stepsWithout(entries: readonly Entry[], removed: Entry) {
@@ -192,6 +213,15 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     // Le résultat d’une annulation n’est connu qu’à la lecture suivante.
     if (!entry || state.entries.some(({ kind, receipt }) => kind !== 'edit' && receipt && receipt.revision > board.revision)) return;
     if (entry.scope !== peer.scope) return discard(entry, 'conflict');
+    // Le serveur compare chaque changement à ce que l’invité voyait, pas une suppression : elle attend une lecture récente.
+    if (entry.seen && !entry.reread && performance.now() - entry.since > heldAfterMs && entry.edits.some(({ kind }) => kind === 'delete')) {
+      entry.reread = true;
+      state.waitForRead = live.current.reads + 1;
+      live.current.refresh(true);
+      return;
+    }
+    // L’objet est toujours là : la demande restée sans réponse n’a rien fait, elle se refait sur le tableau relu.
+    if (entry.request && entry.reread && known().base.objects.some(({ id }) => entry.edits.some(edit => edit.kind === 'delete' && edit.objectId === id))) entry.request = undefined;
     if (!entry.request) {
       if (entry.kind === 'edit') {
         const { base, ids } = known();
@@ -205,6 +235,30 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
           // Quelqu’un a déjà obtenu le résultat demandé : il n’y a rien à enregistrer.
           discard(entry, true);
           return drainRef.current();
+        }
+        // Resté en attente : ce qu’une autre personne a changé depuis est gardé, comme pour un membre.
+        if (entry.seen && performance.now() - entry.since > heldAfterMs) {
+          const { seen } = entry;
+          const now = new Map(base.objects.map(object => [object.id, object]));
+          const kept = rebased.filter(edit => edit.kind !== 'create' && overtaken(edit, seen.get(edit.objectId), now.get(edit.objectId), board.textFormats?.find(({ objectId }) => objectId === edit.objectId)?.format,
+            id => isGridArea(now.get(id))));
+          // Un geste entier, ou qui se recalcule : en retirer un objet laisserait partir ce qu’il entraînait.
+          if (kept.length && (entry.rebase || entry.whole) && kept.length < rebased.length) {
+            setNotice({ text: t('Rien n’a été modifié : une partie de la sélection a changé ou a été verrouillée depuis votre geste.') });
+            discard(entry, 'conflict');
+            return drainRef.current();
+          }
+          if (kept.length) {
+            entry.edits = rebased.filter(edit => !kept.includes(edit));
+            entry.plain = undefined;
+            setNotice({ text: plural(kept.length, 'Cet objet a changé depuis votre geste : il reste tel quel.', '{count} objets ont changé depuis votre geste : ils restent tels quels.', { count: kept.length }) });
+            if (!entry.edits.length) {
+              discard(entry, 'conflict');
+              return drainRef.current();
+            }
+            publish();
+            return drainRef.current();
+          }
         }
         entry.edits = rebased;
         let built = visitorEditOperations(entry.edits, base, ids);
@@ -246,6 +300,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       if (!state.entries.includes(entry)) return;
       if (temporary(error)) {
         entry.attempts++;
+        entry.reread = undefined;
         const wait = error instanceof VisitorRequestError && error.retryAt ? Math.max(0, error.retryAt - Date.now()) : 1000 * 2 ** (entry.attempts - 1);
         const resume = () => { state.retryTimer = undefined; drainRef.current(); };
         // Après quelques essais, la reprise attend le bouton, le réseau ou une nouvelle liaison en direct.
@@ -362,7 +417,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const sceneRef = useRef(scene);
   const editableRef = useRef(editable);
   useLayoutEffect(() => { sceneRef.current = scene; editableRef.current = editable; });
-  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept'> = {}) => {
+  const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept' | 'whole'> = {}) => {
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
     const { objects, formats } = sceneRef.current;
@@ -373,7 +428,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       leaving.current = new Set([...underWay ? leaving.current : [], ...born.current]);
     }
     born.current = kind === 'edit' ? fitted.flatMap(edit => edit.kind === 'create' ? [edit.object.id] : []) : [];
-    runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
+    const shown = new Map(kind === 'edit' ? objects.map(object => [object.id, object]) : []);
+    const seen = new Map(fitted.flatMap(edit => {
+      const object = edit.kind === 'create' ? undefined : shown.get(edit.objectId);
+      return object ? [[object.id, { object, format: formats.get(object.id) }] as const] : [];
+    }));
+    runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope, ...(seen.size && { seen }),
       edits: fitted, ...(fitted.length && resizesText(fitted[0]) && !resizesText(edits[0]) && { plain: edits }), since: performance.now(), attempts: 0, rereads: 0, ...extra });
     setNotice(undefined);
     publish();
@@ -396,7 +456,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       return false;
     }
     for (let index = 0; index < list.length; index += visitorEditLimit) {
-      if (!enqueue('edit', list.slice(index, index + visitorEditLimit), extra)) return false;
+      if (!enqueue('edit', list.slice(index, index + visitorEditLimit), { ...extra, whole })) return false;
     }
     return true;
   }, [enqueue]);

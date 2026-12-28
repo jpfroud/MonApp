@@ -532,13 +532,13 @@ export const liveMessages = {
   ...Object.fromEntries(Object.entries(presented).map(([name, fields]) => [`shared-presentation-${name}`, { least: 'editor', body: step('id', 'step', ...fields) }])),
   ...Object.fromEntries(['table-independent-copy', 'table-independent-copy-group'].map(type => [type, { least: 'editor', body: () => ({ command: { id: fresh() } }) }])),
   // Toute écriture sur le tableau : le droit se lit avant la forme du lot.
-  ...Object.fromEntries(['op', 'op-batch', 'op-diagram-move', 'op-document-merge', 'op-rich-text', 'op-rich-cell', 'op-text-background', 'op-batch-create', 'op-batch-delete',
+  ...Object.fromEntries(['op', 'op-list', 'op-batch', 'op-diagram-move', 'op-document-merge', 'op-rich-text', 'op-rich-cell', 'op-text-background', 'op-batch-create', 'op-batch-delete',
     'op-batch-create-rich-text', 'op-batch-delete-rich-text', 'op-batch-remove-with-text-formats', 'op-batch-restore-removed-with-text-formats', 'op-batch-cut-with-sketches',
     'op-batch-restore-cut-with-sketches', 'op-batch-cut-grid-areas', 'op-batch-create-grid-areas', 'op-batch-delete-grid-areas', 'op-batch-sticky-style', 'op-batch-connection-style',
     'op-batch-area', 'op-batch-connected-shape', 'op-batch-image-size', 'op-batch-layer-step', 'op-batch-mind-map-rich-font', 'op-batch-sticky-rich-font',
     'op-batch-object-rich-font', 'op-batch-duplicate-notes', 'op-batch-paste-change', 'op-batch-sticky-clear', 'op-batch-stroke-cut', 'op-batch-colors', 'op-batch-frame-drop']
     .map(type => [type, { least: 'editor', body: ({ scope, text }) => {
       const operation = { id: fresh(), kind: 'create', object: { id: fresh(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text } };
-      return { draftScope: scope, ...(type.startsWith('op-batch') ? { id: fresh(), operations: [operation] } : { op: operation }) };
+      return { draftScope: scope, ...(type.startsWith('op-batch') ? { id: fresh(), operations: [operation] } : type === 'op-list' ? { ops: [operation] } : { op: operation }) };
     } }])),
 };

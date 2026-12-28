@@ -25,6 +25,11 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Zones** : `Ctrl+X` coupe un planificateur ; un texte s’y agrandit, une icône y change de couleur ; ce qu’on aligne ou relie hors d’une zone ne part plus avec elle.
 - **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
 - **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
+- **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
+- **Page fermée avec des modifications en attente** : un autre de vos onglets sur ce tableau les enregistre aussitôt, sans passer sur un travail plus récent.
+- **Droit de modifier retiré pendant l’envoi** : toute modification perdue se dit, même un simple déplacement.
+- **Grandes sélections** : déplacer 1 000 objets s’enregistre en 3 secondes environ, au lieu de 15. Au-delà de 600 objets avec une zone, la page dit pourquoi rien ne bouge.
+- **`Tab` sans liaison** : il ouvre le post-it suivant, comme en ligne.
 
 ### Changé
 

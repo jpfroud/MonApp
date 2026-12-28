@@ -1,5 +1,5 @@
 import { isConnectionLine } from './connection-line.ts';
-import { frameContentSelection } from './frame-layout.ts';
+import { areaContentSelection } from './frame-layout.ts';
 import type { BoardObject } from './model';
 
 export interface DiagramFrameProjection {
@@ -24,7 +24,7 @@ export function projectDiagramFrame(
   const frame = objects.find(object => object.id === frameId);
   if (frame?.type !== 'frame') return null;
 
-  const branch = frameContentSelection(objects, [frame.id]);
+  const branch = areaContentSelection(objects, [frame.id]);
   const members = new Set(branch.map(object => object.id));
   const anchors = new Set(branch.filter(object => !isConnectionLine(object)).map(object => object.id));
   const visible = objects.filter(object => {

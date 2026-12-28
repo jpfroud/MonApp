@@ -1,6 +1,7 @@
 import { serverText } from './i18n/text.ts';
 import type { MotionFrame } from './motions/object-motions';
 import type { MotionControl } from './motions/use-object-motions';
+import type { KeptText } from './typing/kept-typing';
 import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
@@ -627,7 +628,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; privateWrites?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; breakoutIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; privateWrites?: true; seenWrites?: true; operationLists?: true; stickyReactionCounts?: true; stickyReactionCountsLimit?: number; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; templates?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true; colorBatches?: true;
     stickyLockBatches?: true;
@@ -704,8 +705,8 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'laser-clear'; ids: string[] }
   | { type: 'access-requests-changed' }
   | { type: 'organizations-changed' }
-  | { type: 'batch-error'; id: string; code: string; message: string }
-  | { type: 'error'; code: string; message: string; opId?: string };
+  | { type: 'batch-error'; id: string; code: string; message: string; objectIds?: string[] }
+  | { type: 'error'; code: string; message: string; opId?: string; objectIds?: string[] };
 
 export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'zoom' | 'focus' | 'center' | 'follow' | 'start';
@@ -816,7 +817,7 @@ export type CanvasPlacementSurface = {
   /**
    * Rouvre cet objet à la saisie avec un texte gardé d’une page fermée. Faux s’il ne peut pas s’y écrire ; rien tant que le tableau n’est pas prêt.
    */
-  resumeText: (id: string, text: string) => boolean | undefined;
+  resumeText: (id: string, text: string, kept?: Pick<KeptText, 'format' | 'savedFormat'>) => boolean | undefined;
   /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
   moving: () => ReadonlySet<string>;
   /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
@@ -888,6 +889,8 @@ export interface CanvasProps {
   submitRichText?: (objectId: string, expectedText: string | null, expectedFormat: BoardLabelTextFormat | null,
     text: string, format: BoardLabelTextFormat | null, waitForCreation?: AbortSignal) => Promise<CanvasRichTextResult>;
   beginRichText?: (objectId: string) => NonNullable<CanvasProps['submitRichText']>;
+  /** Sans liaison : le suivant se pose sur l’appareil. */
+  appendStickyOffline?: (sourceId: string) => BoardObject | undefined;
   appendSticky?: (sourceId: string, savedText: string, signal: AbortSignal, observed?: StickyContinuationSource) =>
     BoardObject | undefined | Promise<BoardObject | undefined>;
   /** Tab a ouvert un post-it vide déjà là : une création restée sans réponse depuis cette note n’est plus à retrouver. */
