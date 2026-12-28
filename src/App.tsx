@@ -12025,6 +12025,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : outside ? t('La zone ne peut pas reprendre ce contenu : il est revenu à côté.') : t('Contenu rétabli.'));
   }, [board.id, enqueueOperations, members, sync]);
 
+  /** Avant de supprimer ces objets, pose leurs liaisons où on les voit. Hors de l’étape : elle reste une suppression, que rien d’autre n’arrête. */
+  const settleLines = useCallback((removed: readonly string[]) => {
+    const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
+    for (const id of removed) sync.settledLines.delete(id);
+    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
+    if (!lines.length || !enqueueOperations(operations, false)) return;
+    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
+    for (const { id } of operations) sync.settling.add(id);
+    for (const id of removed) sync.settledLines.set(id, lines);
+  }, [enqueueOperations, sync]);
+  /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */
+  const unsettleLines = useCallback((bodies: readonly OperationBody[]) => {
+    const lines = new Map(bodies.flatMap(body => body.kind === 'create' ? sync.settledLines.get(body.object.id) ?? [] : []).map(line => [line.id, line]));
+    for (const body of bodies) if (body.kind === 'create') sync.settledLines.delete(body.object.id);
+    const back = [...lines.values()].filter(({ id, after }) => { const line = getProjectedObject(sync, id); return line && !line.locked && samePlace(line, after) && !awaitsBatch(sync, id); });
+    if (back.length) enqueueOperations(back.map(({ id, before }) => newOperation({ kind: 'update', objectId: id, patch: before })), false);
+  }, [enqueueOperations, sync]);
+
   const changeRichSelectionHistory = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const selection = entry.richSelection;
     const observedRevision = entry.afterRevision;
@@ -12061,6 +12079,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
+      if (selection.kind === 'delete' && direction === 'redo') settleLines(scene.objects.map(({ id }) => id));
       enqueueOperations(operations, false, {
         richSelection,
         accept: afterRevision => {
@@ -12077,6 +12096,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
             to(history => withReplayed(history, nextEntry, direction));
           }
+          if (selection.kind === 'delete' && direction === 'undo') unsettleLines(scene.objects.map(object => ({ kind: 'create', object })));
         },
         reject: (_message, code) => {
           if (code && expectedDeletions && !gridSelection && recoverableCodes.has(code)) {
@@ -12089,7 +12109,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         },
       });
     } catch (error) { setNotice(errorText(error)); }
-  }, [enqueueOperations, recoverRemoved, sync]);
+  }, [enqueueOperations, recoverRemoved, settleLines, sync, unsettleLines]);
 
   type WorkshopCopyAttempt = {
     input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number; origin: Origin;
@@ -13263,6 +13283,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (direction === 'redo' || sync.historyOrder === order) {
             to(history => withReplayed(history, { ...entry, order }, direction));
           }
+          if (direction === 'undo') unsettleLines(changes);
           if (direction === 'undo' && left) {
             setNotice(plural(left, 'Un objet changé depuis est resté hors de la zone.', '{left} objets changés depuis sont restés hors de la zone.', { left }));
           }
@@ -13278,8 +13299,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return operations.length > 1 ? enqueueOperations(operations, false, { ...completion, area: true })
         : enqueueOperations(operations, false, undefined, completion);
     };
+    if (direction === 'redo') settleLines(changes.flatMap(body => body.kind === 'delete' ? [body.objectId] : []));
     send(1);
-  }, [enqueueOperations, members, sync]);
+  }, [enqueueOperations, members, settleLines, sync, unsettleLines]);
 
   /** Un passage de gomme ne se rejoue que sur le dessin qu’il a laissé, et sur un serveur qui le connaît ; sinon l’étape s’en va. */
   const cutUnavailable = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
@@ -13291,24 +13313,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : t('Cette version du serveur ne reprend pas un passage de gomme.'));
     return true;
   }, [sync]);
-
-  /** Avant de supprimer ces objets, pose leurs liaisons où on les voit. Hors de l’étape : elle reste une suppression, que rien d’autre n’arrête. */
-  const settleLines = useCallback((removed: readonly string[]) => {
-    const lines = settledLines(removed, projectObjects(sync)).filter(({ id }) => !awaitsBatch(sync, id));
-    for (const id of removed) sync.settledLines.delete(id);
-    const operations = lines.map(({ id, after }) => newOperation({ kind: 'update', objectId: id, patch: after }));
-    if (!lines.length || !enqueueOperations(operations, false)) return;
-    for (const id of sync.settling) if (!sync.pending.has(id)) sync.settling.delete(id);
-    for (const { id } of operations) sync.settling.add(id);
-    for (const id of removed) sync.settledLines.set(id, lines);
-  }, [enqueueOperations, sync]);
-  /** L’objet revient : ses liaisons reprennent leurs points d’avant, sauf celles que quelqu’un a changées ou verrouillées depuis. */
-  const unsettleLines = useCallback((bodies: readonly OperationBody[]) => {
-    const lines = new Map(bodies.flatMap(body => body.kind === 'create' ? sync.settledLines.get(body.object.id) ?? [] : []).map(line => [line.id, line]));
-    for (const body of bodies) if (body.kind === 'create') sync.settledLines.delete(body.object.id);
-    const back = [...lines.values()].filter(({ id, after }) => { const line = getProjectedObject(sync, id); return line && !line.locked && samePlace(line, after) && !awaitsBatch(sync, id); });
-    if (back.length) enqueueOperations(back.map(({ id, before }) => newOperation({ kind: 'update', objectId: id, patch: before })), false);
-  }, [enqueueOperations, sync]);
 
   /** Reprises d’une même étape refusée parce que le tableau venait de changer. */
   const cellReplays = useRef(new WeakMap<HistoryEntry, number>());
@@ -13682,7 +13686,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept();
       return true;
     };
-    if (!together && operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
+    if (operations.every(({ kind }) => kind === 'delete')) settleLines(operations.map(operationObjectId));
     const queued = enqueueOperations(operations, false, together ? completion : undefined, guarded ? completion : undefined);
     if (queued && !together && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !together && !guarded) accept();
@@ -15507,6 +15511,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (locked) {
       const held = heldRemoval(getSelection());
       if (held) {
+        settleLines(held.map(({ id }) => id));
         if (enqueueOperations(held.map(object => newOperation({ kind: 'delete', objectId: object.id })), true, { held: true })) replaceSelection([]);
         return;
       }
@@ -15553,7 +15558,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(t('Sortez le contenu de la zone avant de la supprimer.'));
         return;
       }
-      if (content === 'keep') { if (removeAreasAlone(areas)) replaceSelection([]); return; }
+      if (content === 'keep') { settleLines([...areas]); if (removeAreasAlone(areas)) replaceSelection([]); return; }
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
           mixed: removed.some(object => !areas.has(object.id)), known: removalReach(removed),
@@ -15630,6 +15635,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const ordered = orderGridCutObjects(removed, { allowExternalFrames: true });
         const scene = selectionWithTextFormats(ordered, sync);
+        settleLines(removed.map(({ id }) => id));
         enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
           accept: () => { leaveSelection(new Set(removed.map(object => object.id)), origin); tellKept(); },
@@ -15647,6 +15653,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Une branche dont une étape masquée retient des nœuds aussi : séparées, les suppressions laisseraient ceux-ci sans parent.
     const heldBranch = removed.length > 1 && Boolean(outlineCovers?.length) && removed.some(isMindMapNode);
     if ((withContent || tableContent || heldBranch || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
+      settleLines(removed.map(({ id }) => id));
       if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) { replaceSelection([]); tellKept(); }
       return;
     }
