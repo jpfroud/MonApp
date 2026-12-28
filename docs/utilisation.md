@@ -773,7 +773,7 @@ Chacun pose post-it, textes, formes, traits, images et tableaux sans voir ceux d
 
 **Révéler**
 
-- Une personne qui anime clique « Tout révéler » : tous les objets apparaissent en même temps.
+- Une personne qui anime clique « Terminer », puis « Révéler » : tous les objets apparaissent en même temps.
 - « Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.
 
 *Qui peut le faire : Le mode privé se lance quand on anime. Pour y écrire, il faut pouvoir modifier le tableau.*

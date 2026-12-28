@@ -493,6 +493,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const longSession = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE expires_at > ? LIMIT 1');
   const sessionSeat = db.prepare('SELECT l.board_id FROM board_visitor_sessions s JOIN board_visitor_links l ON l.id = s.link_id WHERE s.token_hash = ?');
   const sessionExists = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE token_hash = ?');
+  const extendSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE link_id = :link AND expires_at >= :former AND expires_at < :end');
   const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT ${expiredLinkBatch})`);
@@ -1025,6 +1026,9 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const row = ownedLink(boardId, actorId, linkId, principal);
         const expiresAt = end === undefined ? row.expires_at : expiryOf(boardId, end, now(), row.created_at);
         if (end !== undefined) setExpiry.run(expiresAt, linkId);
+        // Les visites qui s’arrêtaient avec le lien durent avec lui. Leur entrée n’est pas datée : comptée depuis la création du lien, la limite
+        // d’une session tient toujours, même prolongée plusieurs fois.
+        if (expiresAt > row.expires_at) extendSessions.run({ end: Math.min(expiresAt, row.created_at + longestSession), link: linkId, former: row.expires_at });
         // L’empreinte de l’adresse dit si le lien est né protégé, et l’adresse n’est pas connue ici.
         if (secret === null) throw new RequestError(409, 'visitor_link_replacement_required', 'Pour retirer la phrase secrète, créez un nouveau lien.');
         if (secret) {
@@ -1093,8 +1097,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const time = now();
         const link = linkForToken(token, time);
         const sessionEnd = Math.min(link.expires_at, time + longestSession);
-        const maxAgeSeconds = Math.floor((sessionEnd - time) / 1000);
-        if (maxAgeSeconds < 1) throw notAvailable();
+        if (sessionEnd - time < 1000) throw notAvailable();
         const previous = activeSession(previousHash, null, time);
         const admission = { linkId: link.id, expiresAt: isoDate(sessionEnd), ...contributionRole(link) };
         if (previous?.link_id === link.id) return { ...admission, expiresAt: isoDate(previous.expires_at), token: null, maxAgeSeconds: 0 };
@@ -1112,7 +1115,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const sessionHash = link.organization_id ? organizationSessionHash(prefix, session)
           : link.contribution ? contributionSessionHash(session) : hash(link.salt ? 'protected-session' : 'session', session);
         insertSession.run(sessionHash, link.id, sessionEnd);
-        return { ...admission, token: `${prefix}${session}`, maxAgeSeconds };
+        // La base décide de la fin : le cookie lui survit, pour qu’un lien prolongé garde ses visites ouvertes.
+        return { ...admission, token: `${prefix}${session}`, maxAgeSeconds: longestSession / 1000 };
       });
     },
     snapshot(sessionHash, cachedVersion, linkPin = null, supportsFreeText = false, supportsBasicShapes = false, supportsShapeColors = false,

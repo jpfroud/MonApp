@@ -20,6 +20,11 @@ function pinVisit(current: { current: string | undefined }, linkId: string) {
 /** Capacités négociées : seule une lecture faite par la liaison en cours peut en retirer une. */
 const capabilities = ({ contribution }: VisitorSnapshot) => (['edits', 'noteComments'] as const).filter(name => contribution?.[name]);
 
+/** Pourquoi la visite s’est fermée. `refused` : le serveur ne la reconnaît plus, sans dire pourquoi. */
+export type VisitClosure = 'left' | 'expired' | 'replaced' | 'refused' | 'invalid';
+/** Ce navigateur ne garde qu’une visite : ouvrir un autre lien ferme la précédente. */
+const openedLinks = 'canevif-visite';
+
 /** Ouvre le lien, relit le tableau et ferme la visite. Ne connaît ni les outils ni les gestes. */
 export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: string | null; invalidLink: boolean }) {
   const [token, setToken] = useState(initialToken);
@@ -46,7 +51,18 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
   const hurry = useRef<(revision: number) => void>(() => {});
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
-  const closeVisit = useCallback(() => {
+  const [closure, setClosure] = useState<VisitClosure>('invalid');
+  const replaced = useRef(false);
+  useEffect(() => {
+    const channel = new BroadcastChannel(openedLinks);
+    channel.onmessage = ({ data }) => { if (visit.current) replaced.current = data !== visit.current; };
+    return () => channel.close();
+  }, []);
+  const close = useCallback((reason: VisitClosure) => {
+    const end = currentSnapshot.current?.expiresAt;
+    // Le serveur ferme aussi à l’échéance, souvent avant la page.
+    const over = end !== undefined && Date.parse(end) <= Date.now() + 2_000;
+    setClosure(reason !== 'refused' ? reason : replaced.current ? 'replaced' : over ? 'expired' : reason);
     forgetLastViews(visitorViews);
     sessionEpoch.current++;
     setActive(false);
@@ -58,6 +74,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     setState('closed');
     setFailure('');
   }, []);
+  const closeVisit = useCallback(() => close('refused'), [close]);
   const applyProjection = useCallback((delta: VisitorProjectionDelta, peer: VisitorLiveConnection) => {
     const base = currentSnapshot.current;
     if (!base || base.linkId !== peer.linkId) return false;
@@ -251,9 +268,19 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const expiresAt = snapshot?.expiresAt;
   useEffect(() => {
     if (!expiresAt) return;
-    const timer = window.setTimeout(closeVisit, Math.max(0, Date.parse(expiresAt) - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [expiresAt, closeVisit]);
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      // Le lien a pu être prolongé : seul le serveur le sait. Sans réponse, la visite se ferme à l’heure dite.
+      try {
+        const data = await request<VisitorSnapshot | UnchangedVisitorSnapshot>('/board', 'GET', undefined,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]), visit.current);
+        if (controller.signal.aborted) return;
+        if ('expiresAt' in data && Date.parse(data.expiresAt) > Date.now()) return void refresh(true);
+      } catch { if (controller.signal.aborted) return; }
+      close('expired');
+    }, Math.min(2147483647, Math.max(0, Date.parse(expiresAt) - Date.now())));
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [close, expiresAt, refresh]);
 
   const hasBoard = snapshot !== null;
   useEffect(() => {
@@ -284,6 +311,10 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
         AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
       if (controller.signal.aborted) return;
       pinVisit(visit, result.linkId);
+      replaced.current = false;
+      const channel = new BroadcastChannel(openedLinks);
+      channel.postMessage(result.linkId);
+      channel.close();
       sessionEpoch.current++;
       setToken(null);
       setNeedsPassphrase(false);
@@ -317,9 +348,9 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     setBusy(true);
     try {
       await request('/session', 'DELETE', undefined, AbortSignal.timeout(8000), visit.current);
-      closeVisit();
+      close('left');
     } catch (error) {
-      if (error instanceof VisitorRequestError && error.status === 401) closeVisit();
+      if (error instanceof VisitorRequestError && error.status === 401) close('left');
       else setFailure(t('La session de visite n’a pas pu être fermée.'));
     } finally {
       submitting.current = false;
@@ -333,7 +364,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     setActive(true);
   }
 
-  return { token, state, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
+  return { token, state, closure, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
     cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh: refreshNow, confirmed, closeVisit, redeem, leave, retry };
 }
 export type VisitorVisit = ReturnType<typeof useVisitorVisit>;

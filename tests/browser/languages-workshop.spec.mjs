@@ -64,10 +64,10 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await expect(page.getByRole('group', { name: 'My private sticky note: Gamma', exact: true })).toBeVisible();
     await expect(round).toContainText('1 object of yours');
     await seen('prive-objet');
-    await button(round, 'Reveal all').click();
-    await expect(page.getByRole('dialog', { name: 'Reveal everything?' })).toContainText('1 object: everyone will be able to see it and private mode will end.');
+    await button(round, 'End').click();
+    await expect(page.getByRole('dialog', { name: 'End private mode?' })).toContainText('1 object: everyone will be able to see it and private mode will end.');
     await seen('prive-fin');
-    await button(page.getByRole('dialog', { name: 'Reveal everything?' }), 'Reveal').click();
+    await button(page.getByRole('dialog', { name: 'End private mode?' }), 'Reveal').click();
     await expect(round).toHaveCount(0);
 
     await run(page, 'Start a voting session');

@@ -222,6 +222,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper, foll
       save={text => mode.change(note.id, { object: { ...note.object!, text, content: undefined } })}/>
       : editing ? <textarea ref={field} aria-label={!note.object ? t('Texte du post-it privé') : note.object.type === 'text' ? t('Texte privé') : t('Texte de la forme privée')} value={note.text} maxLength={privateNoteLimits.text} spellCheck
       style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      onPaste={event => mode.pasted(event.currentTarget, event.clipboardData.getData('text/plain'))}
       onChange={event => mode.change(note.id, { text: event.target.value }, true)}
       onBlur={event => { if (event.relatedTarget !== root.current && document.hasFocus()) endEditing(false); }}/>
       : !note.object && <p aria-hidden="true" style={type}>{layout.lines.join('\n')}</p>}

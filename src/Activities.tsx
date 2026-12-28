@@ -642,7 +642,7 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
   return <section className="activity-results" aria-labelledby={title}>
     <h4 id={title}>{t('Résultats de l’activité')}</h4>
     <p className="activity-question">{activity.prompt}</p>
-    <p className="workshop-muted">{plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount })}</p>
+    <p className="workshop-muted">{(results.responseCount ? plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount }) : t('0 réponse'))}</p>
     {kind === 'poll' && <p className="workshop-muted">{t('Total des sélections · {value}. Les pourcentages portent sur les répondants.', { value: numberFormat.format(results.selectionCount ?? 0) })}</p>}
     {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
     {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">{t('Moyenne · {average} / {steps}', { average: numberFormat.format(results.average), steps: activity.settings.steps })}</p>}
@@ -652,10 +652,10 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
     </p>}
     {!!results.entries.length && <ul className={kind === 'words' ? 'activity-cloud' : 'activity-results-list'}>
       {results.entries.map(({ label, count }) => {
-        const countLabel = kind === 'poll' ? `${count} · ${percentFormat.format(count / max)}` : kind === 'rank' ? plural(count, '1 point', '{count} points', { count })
-          : kind === 'scale' ? plural(count, '1 note', '{count} notes', { count })
-            : kind === 'quiz' ? plural(count, '1 réponse', '{count} réponses', { count })
-              : plural(count, '1 occurrence', '{count} occurrences', { count });
+        const countLabel = kind === 'poll' ? `${count} · ${percentFormat.format(count / max)}` : kind === 'rank' ? plural(count, '{count} point', '{count} points', { count })
+          : kind === 'scale' ? plural(count, '{count} note', '{count} notes', { count })
+            : kind === 'quiz' ? (count ? plural(count, '1 réponse', '{count} réponses', { count: count }) : t('0 réponse'))
+              : plural(count, '{count} occurrence', '{count} occurrences', { count });
         return <li key={label}>
           <div className="activity-result-value"><span style={kind === 'words' ? { fontSize: `${0.8 + count / max * 0.45}rem` } : undefined}>{label}</span>
             <strong>{countLabel}</strong></div>
