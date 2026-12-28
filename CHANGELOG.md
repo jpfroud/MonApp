@@ -100,6 +100,16 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
 - **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
 
+**Présenter, voter et animer**
+
+- **Présentation** : une coupure brève ne l’arrête plus pour tout le monde, la place attend trente secondes. Échap ferme d’abord les notes. Sa fin se dit aux membres, et chacun retrouve sa vue d’avant. Qui ne l’a pas rejointe range et supprime de nouveau dans les zones. La bande d’un vote ne cache plus le titre présenté.
+- **Vote** : une voix posée sur un objet masqué ensuite se reprend. Un texte privé à reprendre ne cache plus le vote suivant. Le réglage en cours reste si le rôle d’animation est retiré. Le texte d’une étape masquée ou d’une copie liée n’apparaît jamais dans les résultats, même une fois l’objet supprimé.
+- **Activités** : les choix d’un sondage à plusieurs réponses se lisent, et les longues réponses posées en grille ne sont plus coupées.
+- **Minuteur** : il continue pendant une coupure, et changer le son n’efface plus « Temps écoulé ».
+- **Mode privé** : un collage trop long dit ce qui a été coupé. Supprimer une note depuis un autre onglet, ou révéler pendant une saisie, rend le texte commencé. Un tracé interrompu par un droit retiré se dit.
+- **Liens visiteurs** : prolonger un lien prolonge les visites ouvertes, sept jours au plus après sa création. Une visite fermée dit pourquoi. Le minuteur ne passe plus sous la bande du vote.
+- **`H` maintenu** donne le laser même depuis un bouton de la barre.
+
 ### Amélioré
 
 - **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
@@ -108,6 +118,13 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Pour qui anime** : `Ctrl+Maj+clic` sur un objet verrouillé permet de le déplacer, et `Ctrl+X` le coupe. Les autres restent devant le verrou.
 - **Post-it dessiné** : sa barre ouvre le croquis, avec le crayon et la gomme.
 - **Plan de présentation** : une étape se glisse à la souris par toute sa ligne ou sa tuile.
+
+### Changé
+
+- **Activité ouverte** : un bandeau « Répondre » l’annonce à chacun.
+- **Mode privé** : « Tout révéler » devient « Terminer », à droite, comme pour un vote. Qui le lance en lit aussi l’explication.
+- **Vote** : les types d’objets se choisissent aussi pour une sélection ou une partie du tableau. Supprimer un vote demande une confirmation claire.
+- **Présentation** : le plein écran revient dans la barre.
 
 ## 1.0.4 · 28 décembre 2026
 

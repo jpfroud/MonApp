@@ -461,3 +461,20 @@ test('a vote accepts exactly two hundred chosen objects, one of them locked duri
   assert.notEqual((await f.voting(owner, board, ballot(session.id, ['note-200']))).status, 200, 'an object left out');
   assert.equal((await f.voting(owner, board, ballot(session.id, ['note-199']))).status, 200);
 });
+
+test('le texte d’une étape masquée n’entre pas dans les résultats, même une fois l’objet supprimé', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner);
+  f.object(board, 'secret', { text: 'Le nom du lauréat' });
+  f.object(board, 'connu', { text: 'Budget', x: 5_000 });
+  const round = opening();
+  assert.equal((await f.voting(owner, board, round)).status, 200);
+  assert.equal((await f.voting(owner, board, ballot(round.id, ['secret', 'connu']))).status, 200);
+  f.db.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(board, JSON.stringify([{ id: 'secret', generation: 1, hidden: true }]));
+  assert.equal((await f.voting(owner, board, { action: 'close', id: round.id })).status, 200);
+  f.remove(board, 'secret');
+  const { data } = await f.voting(owner, board, undefined, `/${round.id}`);
+  assert.doesNotMatch(JSON.stringify(data), /lauréat/u);
+  assert.deepEqual(data.session.entries.map(({ label }) => label).sort(), ['Budget', 'Contenu masqué']);
+});

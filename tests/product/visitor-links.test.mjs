@@ -1244,7 +1244,9 @@ test('the owner changes the duration or the passphrase without a new address', {
   assert.equal(longer.status, 200);
   assert.equal(longer.data.link.id, link.id);
   assert.ok(Date.parse(longer.data.link.expiresAt) - Date.now() > 167 * 3_600_000);
-  assert.equal((await visit(guest.cookie)).status, 200, 'prolonger ne coupe personne');
+  const prolonged = await visit(guest.cookie);
+  assert.equal(prolonged.status, 200, 'prolonger ne coupe personne');
+  assert.ok(Date.parse(prolonged.data.expiresAt) - Date.now() > 160 * 3_600_000, 'une visite ouverte dure avec son lien');
 
   // Une phrase ajoutée vaut aussi pour les visites déjà ouvertes et pour l’adresse déjà diffusée.
   const [first, second] = ['Une première phrase secrète', 'Une deuxième phrase secrète'];
@@ -1303,4 +1305,18 @@ test('only a contribution link learns the avatar theme, and no link may change i
   assert.equal((await f.call(`${linkPath(board.id)}/${contributor.id}`, { ...identity, method: 'DELETE' })).status, 200);
   const reader = await visitWith();
   assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
+});
+
+test('prolonger un lien plusieurs fois ne porte jamais une visite au-delà de sept jours', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 100)).data;
+  const guest = await redeem(f, token);
+  for (const durationHours of [150, 200, 300]) {
+    assert.equal((await f.call(`${linkPath(board.id)}/${link.id}`, { cookie: owner.cookie, account: owner.id, method: 'PATCH', body: { durationHours } })).status, 200);
+    const { data } = await f.call(visitorBoard, { cookie: guest.cookie, visit: link.id });
+    const left = Date.parse(data.expiresAt) - Date.now();
+    assert.ok(left > 99 * 3_600_000 && left <= 168 * 3_600_000, `${durationHours} h : ${left / 3_600_000}`);
+  }
 });

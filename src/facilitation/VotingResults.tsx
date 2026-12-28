@@ -30,7 +30,7 @@ function Picture({ id, draw }: { id: string; draw: (objectId: string) => Promise
 }
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, changes, initialId, canManage, canExport = true, textOf, voteOpen, exists, covered, picture, removing, close, show, locate, remove }: {
+export default function VotingResults({ access, changes, initialId, canManage, canExport = true, textOf, voteOpen, exists, covered: coveredNow, linked, shownText, picture, removing, close, show, locate, remove }: {
   access: VotingAccess;
   /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
   changes: number;
@@ -50,8 +50,13 @@ export default function VotingResults({ access, changes, initialId, canManage, c
   removing?: boolean;
   close: () => void; show: (results: Results) => void; locate: (objectId: string) => void;
   remove?: (id: string) => Promise<boolean>;
+  /** Copie liée : son contenu vient d’un autre tableau, et le vote ne l’a pas gardé. */
+  linked?: (id: string) => boolean;
+  /** Texte actuel d’un objet : une étape masquée pendant le vote, puis montrée, retrouve le sien. */
+  shownText?: (id: string) => string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const veiled = useRef(new Set<string>());
   const [sessions, setSessions] = useState<VotingSummary[]>();
   const [selected, setSelected] = useState(initialId);
   const [results, setResults] = useState<Results>();
@@ -107,13 +112,18 @@ export default function VotingResults({ access, changes, initialId, canManage, c
   const boxes = canManage && (removing || (sessions?.length ?? 0) > 1);
   const removeLabel = several ? t('Supprimer {count} votes', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché') : t('Supprimer ce vote');
   const removeQuestion = several ? t('Supprimer {count} votes ?', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché ?') : t('Supprimer ce vote ?');
-  const confirmation = <span className="voting-results__confirm" role="group" aria-label={removeQuestion}>
+  const confirmation = <div className="voting-results__confirm" role="group" aria-label={removeQuestion}>
+    <p id="voting-results-final">{t('{question} Ses résultats seront perdus pour tout le monde.', { question: removeQuestion })}</p>
     <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>{t('Annuler')}</button>
-    <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>{removeLabel}</button></span>;
+    <button type="button" className="button button-danger" aria-describedby="voting-results-final" disabled={busy} autoFocus onClick={() => void removeSelected()}>{t('Supprimer définitivement')}</button></div>;
 
   const entries = results?.entries ? ranked(results.entries).map(entry => textOf ? { ...entry, label: exists(entry.objectId) ? textOf(entry.objectId) || t('Objet sans texte') : '' } : entry) : [];
   // Une étape masquée garde son secret ici comme sur le tableau, et dans l’export.
-  const shownEntries = entries.map(entry => covered?.(entry.objectId) ? { ...entry, label: t('Contenu masqué') } : entry);
+  // Vu masqué pendant que cette page est ouverte puis supprimé, un objet n’a plus d’étape : son texte, déjà reçu, reste caché.
+  for (const { objectId } of entries) if (coveredNow?.(objectId)) veiled.current.add(objectId); else if (exists(objectId)) veiled.current.delete(objectId);
+  const covered = coveredNow && ((id: string) => veiled.current.has(id));
+  const shownEntries = entries.map(entry => covered?.(entry.objectId) ? { ...entry, label: t('Contenu masqué') } : linked?.(entry.objectId) ? { ...entry, label: t('Contenu d’un autre tableau, non gardé par le vote') }
+    : entry.label === 'Contenu masqué' && shownText && exists(entry.objectId) ? { ...entry, label: shownText(entry.objectId) || t('Objet sans texte') } : entry); // hors traduction : valeur enregistrée
   const highest = entries[0]?.count ?? 1;
   // Un bloc par nombre de voix : les ex æquo se lisent ensemble.
   const groups = [...new Set(entries.map(({ count }) => count))].map(count => shownEntries.filter(entry => entry.count === count));
@@ -153,7 +163,7 @@ export default function VotingResults({ access, changes, initialId, canManage, c
               : <>{results.omitted > 0 && <p className="field-hint">{omittedVotes(results.omitted)}</p>}<table><thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Objet')}</th><th scope="col">{t('Votes')}</th><th scope="col">{t('Votants uniques')}</th></tr></thead>
                 {groups.map(group => <tbody key={group[0].count}>{group.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>
                   <td><div className="voting-results__entry">{exists(entry.objectId) && !covered?.(entry.objectId) && <Picture id={entry.objectId} draw={picture}/>}
-                    <span className="voting-results__words"><span className="voting-results__kind">{voteKindLabels[entry.kind]}</span>
+                    <span className="voting-results__words"><span className="voting-results__kind">{linked?.(entry.objectId) && !covered?.(entry.objectId) ? t('Copie liée') : voteKindLabels[entry.kind]}</span>
                     {covered?.(entry.objectId) ? <span className="voting-results__object">{entry.label}</span> : exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{shownLabel(entry.label)}</button>
                       : <span className="voting-results__object">{shownLabel(entry.label)}<em>{t('Objet supprimé')}</em></span>}
                     <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></span></div></td>

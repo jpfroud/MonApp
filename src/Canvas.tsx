@@ -2142,6 +2142,18 @@ function fieldText(object: BoardObject, text = object.text ?? '') {
   return object.type === 'frame' ? frameTitleText(text) : text;
 }
 
+/** Le texte de ce champ, tel qu’il se montre. Les lignes collées dans un titre se suivent ; le curseur reste derrière elles. */
+function shownText(field: HTMLTextAreaElement, object: BoardObject) {
+  const { value } = field;
+  const text = fieldText(object, value);
+  if (text !== value) {
+    const caret = text.length - fieldText(object, value.slice(field.selectionEnd)).length;
+    field.value = text;
+    field.setSelectionRange(caret, caret);
+  }
+  return text;
+}
+
 function richDraftChanged(edit: Edit, rich: RichEdit) {
   return (edit.object.text ?? '') !== edit.value || (rich.format !== rich.session.expectedFormat
     && JSON.stringify(rich.format) !== JSON.stringify(rich.session.expectedFormat));
@@ -5425,6 +5437,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (editing.current && !editing.current.rich && heldByCut(editing.current)) notifyRichDraftDirty(true);
   }, [props.tool, props.canEdit, props.writingReturns]);
   // La personne a quitté le champ pendant que l’écriture était fermée : son texte s’enregistre maintenant.
+  // Droit retiré, ou manche privée qui suspend un visiteur : l’objet que l’on traçait ne se posera pas, et cela se dit.
+  useLayoutEffect(() => {
+    if (!props.writingEnded || interaction.current?.kind !== 'create') return;
+    if (surface.current) resetCameraGesture(surface.current);
+    requestDraw();
+    current.current.onInteractionError?.(t('Votre tracé n’a pas été gardé : vous ne pouvez plus écrire sur ce tableau pour le moment.'));
+  }, [props.writingEnded]);
+
   useEffect(() => {
     if (props.canEdit && editing.current && !keepsEditorOpen(editor.current?.ownerDocument.activeElement ?? null)) stopEditing(true);
   }, [props.canEdit]);
@@ -5567,7 +5587,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (!h || event.defaultPrevented || !keyboardLaser || !canLaser) return;
       const target = event.target;
-      if (target !== canvas && target !== document.body && !(target instanceof HTMLElement
+      // Un bouton qui garde le focus après son clic n’écrit rien : la touche reste au laser, sauf dans une fenêtre ou un menu.
+      const onButton = keyboardLaser === 'board' && target instanceof HTMLElement && target.matches('button, .side-panel')
+        && !target.closest('dialog, [role="dialog"], [role="menu"], .board-popover');
+      if (target !== canvas && target !== document.body && !onButton && !(target instanceof HTMLElement
         && target.closest('.canvas-area') === canvas.closest('.canvas-area')
         && target.matches(keyboardLaser === 'presentation' ? '.presentation, .presentation__controls > button' : '.board-toolbar button[aria-pressed]'))) return;
       event.preventDefault();
@@ -11940,8 +11963,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (plainComposition.current) {
               plainComposition.current = false;
               // Firefox finit la composition avant de signaler le texte écrit : la valeur se lit dans le champ, sinon l’ancienne y reviendrait.
-              const { value } = event.currentTarget;
-              if (editing.current) updateEdit({ ...editing.current, value: fieldText(editing.current.object, value) });
+              if (editing.current) updateEdit({ ...editing.current, value: shownText(event.currentTarget, editing.current.object) });
               return;
             }
             const composition = richComposition.current;
@@ -11995,14 +12017,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 format: typed ? typedFormat(value, rebased.format, typed, typing) : rebased.format } });
               requestDraw();
             } else {
-              const text = fieldText(active.object, value);
-              if (text !== value) {
-                // Les lignes collées dans un titre se suivent ; le curseur reste derrière elles.
-                const caret = text.length - fieldText(active.object, value.slice(event.currentTarget.selectionEnd)).length;
-                event.currentTarget.value = text;
-                event.currentTarget.setSelectionRange(caret, caret);
-              }
-              updateEdit({ ...active, value: text });
+              updateEdit({ ...active, value: shownText(event.currentTarget, active.object) });
             }
           }}
           onKeyDown={(event) => {

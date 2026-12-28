@@ -92,8 +92,9 @@ export function createTimelineMilestones(db, { transaction, requireBoard, requir
     },
     capture,
     restoreSnapshot,
-    copy(sourceBoardId, targetBoardId) {
-      restoreSnapshot(targetBoardId, capture(sourceBoardId));
+    copying(sourceBoardId) {
+      const milestones = capture(sourceBoardId);
+      return targetBoardId => restoreSnapshot(targetBoardId, milestones);
     },
   };
 }

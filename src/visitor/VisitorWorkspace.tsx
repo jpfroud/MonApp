@@ -6,7 +6,8 @@ import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellip
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
-import { acceptsVote, voteText } from '../../server/voting-objects.mjs';
+import { acceptsVote, cutText, voteText } from '../../server/voting-objects.mjs';
+import { linkedPlaceholder } from '../board-accessibility';
 import BoardContextMenu, { blocksCanvasShortcuts, selectsWholeBoard, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
@@ -161,6 +162,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setSurface(element);
   }, []);
   const header = useRef<HTMLElement>(null);
+  const [voteBand, setVoteBand] = useState<HTMLElement | null>(null);
+  const voteBoundary = useMemo(() => voteBand && { current: voteBand }, [voteBand]);
   const toolbar = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const panelHost = useRef<HTMLDivElement>(null);
@@ -211,10 +214,18 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   const showView = useCallback<ShowFollowedView>((view, canApply) => moveCamera('follow', { view, canApply }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
+  /** Vue d’avant la présentation, rendue à sa fin. */
+  const viewBeforePresenting = useRef<BoardView>(undefined);
+  const returnToView = useCallback(() => {
+    const view = viewBeforePresenting.current;
+    viewBeforePresenting.current = undefined;
+    if (view) moveCamera('start', { view });
+    else moveCamera('fit');
+  }, [moveCamera]);
   const stage = useVisitorStage({ connection, ended: useCallback(() => {
     say(t('La présentation est terminée.'));
-    moveCamera('fit');
-  }, [moveCamera, say]) });
+    returnToView();
+  }, [returnToView, say]) });
   const contributes = tools !== undefined;
   const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : readHiddenSteps(editing.objects), [contributes, editing.editable, editing.objects]);
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
@@ -572,6 +583,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const focused = focusMode && !paused && !presenting;
   /** Le tableau se range avant une présentation, la sienne ou celle que l’on rejoint. */
   const clearForPresentation = () => {
+    if (!presenting) viewBeforePresenting.current = shownView.current && { ...shownView.current };
     follow(null);
     setMenu(false);
     setBarMenu(undefined);
@@ -603,7 +615,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   };
   const leavePresentation = () => {
     flushSync(() => { if (own.shown) own.stop(); else stage.leave(); });
-    moveCamera('fit');
+    returnToView();
     focusCanvas();
   };
   const canPresent = Boolean(contributionLink) && contributes;
@@ -729,7 +741,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
               <BarGroup><button type="button" className="object-bar__button object-bar__button--text" onClick={event => read(selected, event.currentTarget)}>
                 <BookOpen size={17} aria-hidden="true"/>{readingLabels[selected.type].open}</button></BarGroup></ObjectBar> : undefined}
           selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
-          selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={dockBoundary ?? (compact ? toolbar : bottom)} selectionToolbarSideBoundary={compact ? undefined : toolbar}
+          selectionToolbarTopBoundary={presenting && voteBoundary || header} selectionToolbarBottomBoundary={dockBoundary ?? (compact ? toolbar : bottom)} selectionToolbarSideBoundary={compact ? undefined : toolbar}
           selectionToolbarRightBoundary={compact ? undefined : sideColumn}
           wheelMode="auto" touchPans={compact} tapToggles={tapSelection.active} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
@@ -743,6 +755,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} linkedObjects={canEdit ? gestures.linkedObjects : undefined} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
+          writingEnded={paused}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
@@ -804,10 +817,10 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {searching.open && <VisitorSearch searching={searching} selectedIds={selectedIds}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
-        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} touch={touch || compact}
+        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={withoutCovered(editing.objects, covered.hidden)} covered={covered.hidden} onBand={setVoteBand} touch={touch || compact}
           votes={votes} openResults={votes.available ? votes.openPage : undefined}/>}
       {votes.page && votes.access && !paused && <VotingResults key={votes.page.id ?? ''} access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
-        textOf={id => voteText(objects.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}
+        textOf={id => cutText(voteText(objects.find(object => object.id === id)!), 500)} linked={id => objects.some(object => object.id === id && linkedPlaceholder(object))} exists={id => objects.some(object => object.id === id)}
         close={votes.closePage} picture={id => votedPicture(module, objects, id)}
         show={results => { votes.choose(results); votes.closePage(); command('fit'); }}
         locate={id => { votes.closePage(); chooseTool('select'); setSelectedIds([id]); command('selection', { selectionIds: [id] }); }}/>}

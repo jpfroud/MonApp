@@ -82,8 +82,13 @@ function packTables(summary, header, rows) {
   let page = [...prefix];
   let units = prefixLength;
 
+  // Des réponses libres sont longues : la grille s’élargit, et ses lignes suivent la plus haute, au lieu de couper le texte.
+  const w = rows.some(row => row[0].length > 60) ? 960 : Math.max(640, 170 * columns);
+  const rowHeight = cells => cells.reduce((height, cell) => Math.max(height,
+    18 + 22 * Math.min(14, cell.split('\n').reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / (w / columns / 10))), 0))), 62);
+
   function finishPage() {
-    tables.push({ type: 'table', w: Math.max(640, 170 * columns), h: page.length * 62, text: serializeTableText(page) });
+    tables.push({ type: 'table', w, h: page.length * Math.max(...page.map(rowHeight)), text: serializeTableText(page) });
     page = [...prefix];
     units = prefixLength;
   }

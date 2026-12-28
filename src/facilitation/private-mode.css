@@ -1,3 +1,8 @@
+/* Sur ordinateur, l’explication tient sur la ligne : la bande ne prend pas plus de place que celle d’un vote. */
+@media (min-width: 1101px) {
+  .private-band > .voting-bar__hint { width: auto; min-width: 0; flex: 1 1 0; order: 1; padding: 0; border: 0; }
+  .private-band > div { order: 2; }
+}
 /* Texte à copier à la main quand le navigateur refuse la copie. */
 .private-bar textarea { width: 0; min-width: 100%; max-height: 30vh; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 9px; background: #f0fafb; color: var(--graphite, #263440); font: inherit; resize: vertical; }
 .private-notes { position: absolute; top: 0; left: 0; }
