@@ -376,6 +376,7 @@ a { color: inherit; }
 .card-metadata label { display: grid; gap: 3px; }
 .card-metadata input, .card-metadata select { min-width: 0; width: 100%; padding: 3px; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
 .card-metadata-compact { border: 0; padding: 0; }
+@media (max-width: 480px) { .card-metadata-compact { grid-template-columns: minmax(0, 1fr); } }
 .card-property-details { display: grid; gap: 6px; color: var(--muted); }
 .card-property-details p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .card-assignee-picker { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: .74rem; }

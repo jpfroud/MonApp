@@ -321,7 +321,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('La réorganiser'), lines: [
           t('Déplacez une idée où vous voulez : ses sous-idées la suivent. `Maj` + une flèche la déplace au clavier.'),
           t('Sur l’idée centrale, « Disposition horizontale » et « Disposition verticale » rangent toute la carte.'),
-          t('Le « − » sous une idée replie sa branche, pour vous seul et jusqu’à votre prochaine visite. Cliquez le nombre pour la rouvrir.'),
+          t('Le « − » sous une idée replie sa branche, pour vous seul ; elle le reste à votre prochaine visite. Cliquez le nombre pour la rouvrir.'),
           t('Supprimer une idée supprime aussi ses sous-idées. Une seule annulation les rend.'),
         ] },
       ],
