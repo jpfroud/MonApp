@@ -140,5 +140,5 @@ for (const name of names) copyFileSync(join(built, name), join(out, name));
 const publication = JSON.stringify({ commit: exact ? commit : null, prepared: new Date().toISOString(), tag, title: `Canevif ${number}`, body: page, code, elsewhere,
   files: Object.fromEntries(names.map(name => [name, sha256(readFileSync(join(out, name)))])) }, null, 2);
 writeFileSync(join(out, 'publication.json'), publication);
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `outils=${head}\nempreinte=${sha256(publication)}\n`);
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `outils=${head}\nempreinte=${sha256(publication)}\nnumero=${number}\n`);
 console.log(`${tag} prête.`);
