@@ -103,6 +103,7 @@ import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './boar
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import { shapeSections } from './shape-options';
 import PlannerControls from './object-bar/PlannerControls';
+import PlannerPanel, { type PlannerCommands } from './planner-panel/PlannerPanel';
 import { readName } from './visitor/visitor-names';
 import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -18269,6 +18270,39 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } : undefined };
   }
 
+  /** Volet du planificateur choisi, par sa zone, une colonne ou une carte. */
+  function plannerPanel() {
+    if (!sync.planners) return null;
+    const objects = projectObjects(sync), held = selectedIds.flatMap(id => getProjectedObject(sync, id) ?? []);
+    const zones = new Set(held.flatMap(object => {
+      const near = object.type === 'sticky' && object.frameParentId ? getProjectedObject(sync, object.frameParentId) : object;
+      const place = plannerAround(objects, near);
+      return place && !coveredSteps.hidden.has(place.zone.id) ? [place.zone.id] : [];
+    }));
+    const place = zones.size === 1 ? plannerAround(objects, getProjectedObject(sync, [...zones][0])) : undefined;
+    if (!place) return null;
+    const writable = canEdit && gridAreaAvailable && !place.zone.locked && !linkedCopyIds.has(place.zone.id);
+    const commands: PlannerCommands | undefined = !writable ? undefined : {
+      rename: privateRoundActive ? undefined : (zone, text) => {
+        const now = getProjectedObject(sync, zone.id);
+        if (!now || now.locked) { setNotice(t('Cette colonne n’est plus disponible.')); return; }
+        // Le nom écrit entre-temps par une autre personne n’est pas écrasé : le serveur refuse, et la page le dit.
+        enqueueOperations([newOperation({ kind: 'update', objectId: zone.id, patch: { text }, expectedText: zone.text ?? null })]);
+      },
+      step: (column, by) => {
+        const now = plannerAround(projectObjects(sync), sync.objects.get(column.id));
+        const x = now && steppedColumn(now, by), source = now?.columns[now.index];
+        if (source && x !== undefined) editGridArea({ kind: 'geometry', source, geometry: { x, y: source.y, w: source.w } });
+      },
+      add: offered('tables') ? () => {
+        const now = plannerAround(projectObjects(sync), getProjectedObject(sync, place.zone.id)), column = now && addedColumn(now);
+        if (now && !column) setNotice(t('Ce planificateur a déjà toutes ses colonnes.'));
+        return column && enqueueOperations([newOperation({ kind: 'create', object: column })]) ? column.id : undefined;
+      } : undefined,
+    };
+    return <PlannerPanel zone={place.zone} columns={place.columns} busy={gridAreaSettling || place.columns.some(({ id }) => sync.pendingByObject.has(id))} commands={commands}/>;
+  }
+
   function moveGridNote(direction: -1 | 1 | 'outside') {
     if (!gridAreaAvailable || gridAreaSettling || !selected || selected.locked || !selectedGridParent || selectedGridParent.locked) return;
     const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
@@ -19899,6 +19933,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) {
           setToolPanel(null);
           focusBoardSurface();
+          // Son titre et ses colonnes se règlent à côté. Sur un petit écran, le volet couvrirait le planificateur.
+          if (!isCompactBoard()) setPanel('properties');
         }
         return started;
       } }, position, commit);
@@ -23502,6 +23538,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              <ObjectRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                found={isSearching(activeSearch) && activeSearch.text.trim() ? foundText : undefined} editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
+        {panel === 'properties' && plannerPanel()}
         {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} paused={editingPauses} updateText={updateObjectText} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
