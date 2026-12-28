@@ -13,6 +13,16 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Corrigé
 
+**Tableaux et cellules**
+
+- **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
+- **À deux dans un tableau** : plus d’erreur quand tout est enregistré, et chacun annule sa saisie sans toucher aux cellules de l’autre.
+- **Colonne d’un tableau dynamique** : un clic sur son nom montre ses commandes. Un type que ses valeurs ne permettent pas est grisé.
+- **Coller des cellules** : le tableau montre tout le texte, et peut arriver en tableau dynamique. Une colonne copiée se recolle en colonne.
+- **Case décochée, puis texte tapé aussitôt** : le texte s’enregistre.
+- **Double-clic près d’un trait** : la cellule voisine s’ouvre. La barre d’objet ne cache plus les poignées des colonnes.
+- **Très grands tableaux** : le zoom saccade moins.
+
 **Grands tableaux et travaux longs**
 
 - **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.

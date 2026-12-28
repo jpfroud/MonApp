@@ -5,6 +5,7 @@ import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
 import type { BoardObject, Point } from './model';
 import { cellOrder } from './cell-order.ts';
+import { fittedTable } from './table-size.ts';
 import { locale, t } from './i18n/text.ts';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
@@ -372,5 +373,5 @@ export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'
 function gridObject(rows: TableRows, text: string, center: Point): BoardObject {
   const w = Math.max(280, rows[0].length * 112);
   const h = Math.max(185, rows.length * 36);
-  return { id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text };
+  return fittedTable({ id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text });
 }

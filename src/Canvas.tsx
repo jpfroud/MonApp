@@ -439,8 +439,19 @@ type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baselin
 const wrappedLabels = new Map<string, WrappedLabel>();
 /** Les longs, à part et moins nombreux : ils pèsent lourd. */
 const longLabels = new Map<string, WrappedLabel>();
+/**
+ * Découpe du texte d’une cellule, gardée avec elle : un grand tableau a plus de textes que ces réserves n’en retiennent, et les
+ * redécouperait à chaque image. La cellule change dès que son tableau change.
+ */
+let cellDrawings = new WeakMap<TableCellBox, { links: readonly CellLink[]; label?: WrappedLabel; parts?: ReturnType<typeof placedCellParts> }>();
+function cellDrawing(cell: TableCellBox) {
+  let known = cellDrawings.get(cell);
+  if (!known) cellDrawings.set(cell, known = { links: cellLinks(cell.text) });
+  return known;
+}
 /** Une police arrivée après coup change les largeurs. */
 function forgetMeasures() {
+  cellDrawings = new WeakMap();
   wrappedLabels.clear();
   longLabels.clear();
   forgetLineWidths();
@@ -459,10 +470,13 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
-  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook) {
+  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook, cell?: TableCellBox) {
   if (!text || box.width <= 0 || box.height <= 0) return;
   const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
-  const { lines, widths, baseline: first } = wrappedLabel(context, font, text, box, size, leading);
+  const kept = cell && cellDrawing(cell);
+  const label = kept?.label ?? wrappedLabel(context, font, text, box, size, leading);
+  if (kept) kept.label = label;
+  const { lines, widths, baseline: first } = label;
   const baseline = box.y + first + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
   if (!writesText(size, zoom)) {
     drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
@@ -1077,14 +1091,18 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
         ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
       }, text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
     }
-    const links = cellLinks(text);
+    const { links } = cellDrawing(cell);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
-    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look);
+    else drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look, cell);
   }
 }
 
 /** Morceaux de texte d’une cellule qui porte des liens, à leur place sur le tableau. */
-function linkedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
+function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, links: readonly CellLink[], box: Box) {
+  return cellDrawing(cell).parts ??= placedCellParts(context, cell, links, box);
+}
+
+function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
   const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
@@ -1132,7 +1150,7 @@ function plainCellLinkAt(context: CanvasRenderingContext2D, object: BoardObject,
   const box = bounds(object);
   const { cells, maxFont, inner } = layoutTable(object, box);
   const cell = maxFont * zoom < 7 ? undefined : cells.find(entry => contains(entry, local));
-  const links = cell && cellLinks(cell.text);
+  const links = cell && cellDrawing(cell).links;
   if (!cell || !links?.length) return;
   context.save();
   context.font = cellFont(cell.look, cell.font);
@@ -2802,7 +2820,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const tableTools = useRef<TableToolsHandle>(null);
   const dynamicLayer = useRef<HTMLDivElement>(null);
   /** Dernière case cochée ou décochée ici, et le tableau alors affiché. */
-  const lastCheck = useRef<{ id: string; base: string | undefined; row: number; column: number; text: string; at: number }>(undefined);
+  const lastCheck = useRef<{ id: string; base: string | undefined; row: number; column: number; text: string; before: string; at: number; done?: void | Promise<void> }>(undefined);
   /** Tableaux dynamiques que cette personne regarde en colonnes. */
   const [laneViews, setLaneViews] = useState<ReadonlySet<string>>(new Set());
   const lanesOf = useRef(laneViews);
@@ -3834,7 +3852,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Le nom et les vues d’un tableau dynamique tiennent entre lui et la barre.
     const named = toolbarAnchor && selected.size === 1 && dynamicStyleOf(objects.get([...selected][0])) ? { ...toolbarAnchor, y: toolbarAnchor.y - 38, height: toolbarAnchor.height + 38 } : toolbarAnchor;
     positionSelectionToolbar(named ?? undefined, parentTop, mindMapObstacles(selected, objects, camera) ?? plannerObstacles(selected, objects)?.map(({ x, y, w, h }) =>
-      ({ ...toScreen({ x, y }, camera), width: w * camera.zoom, height: h * camera.zoom })), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined);
+      ({ ...toScreen({ x, y }, camera), width: w * camera.zoom, height: h * camera.zoom })), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined,
+      selected.size === 1 ? handlesOf([...selected][0], objects, camera) : undefined);
     const cornerShown = (!action || action.kind === 'move' || action.kind === 'spacing') && !editing.current && !touchGesture.current.navigating;
     // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
     if (!cornerShown || whole) positionSelectionCorner(cornerShown ? whole : null, camera);
@@ -4430,7 +4449,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { bottom: (table.y + stuck.dy + stuck.height) * camera.zoom + camera.y, cell: under };
   }
 
-  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>) {
+  /** Place des poignées et des « + » au-dessus d’un tableau de cellules, et la cellule choisie, en pixels de l’écran. */
+  function handlesOf(id: string, objects: ReadonlyMap<string, BoardObject>, camera: Viewport) {
+    const table = objects.get(id);
+    if (!canWriteCells(table) || dynamicStyleOf(table)) return;
+    const chosen = current.current.tableCells?.selection;
+    const { ys } = layoutTable(table, bounds(table));
+    const row = chosen?.id === id && ys[chosen.focus.row + 1] !== undefined ? chosen.focus.row : undefined;
+    return { reach: 28, cell: row === undefined ? undefined : { top: ys[row] * camera.zoom + camera.y, bottom: ys[row + 1] * camera.zoom + camera.y } };
+  }
+
+  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>, tableHandles?: ReturnType<typeof handlesOf>) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
     const { width, height } = dimensions.current;
@@ -4509,6 +4538,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (up >= minTop && (down > maxTop || above - up <= down - below)) y = up;
         else if (down <= maxTop) y = down;
       }
+    }
+    // Un tableau presque aussi haut que l’écran : la barre calée en haut cacherait ses poignées et ses « + ». Elle passe en bas, sauf sur la cellule choisie.
+    const handles = tableHandles && { top: anchor.y - tableHandles.reach, bottom: anchor.y };
+    if (handles && y < handles.bottom && y + size.height > handles.top) {
+      const { cell } = tableHandles;
+      y = cell && cell.top < maxTop + size.height && cell.bottom > maxTop ? Math.min(maxTop, handles.bottom + edge) : maxTop;
     }
     // L’en-tête figé reste lisible : la barre se range dessous, ou en bas quand la cellule choisie est là.
     if (header && y < header.bottom) {
@@ -7418,19 +7453,31 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
     const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
     const before = again ? last.text : picked.text, text = before === checkedCell ? '' : checkedCell;
-    lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, at: Date.now() };
+    lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, before, at: Date.now() };
+    const check = lastCheck.current;
     const refuse = () => { lastCheck.current = undefined; return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.'); };
-    void current.current.tableCells!.edit(object.id, (_, rows, fields) => {
+    check.done = current.current.tableCells!.edit(object.id, (_, rows, fields) => {
       const change = chooseValue(rows, object.text, cell, text, before, fields);
       return change === calculatedColumn ? change : typeof change === 'string' ? refuse() : change;
     });
     return true;
   }
 
+  /** Un texte tapé juste après avoir coché ou décoché : la case part d’abord, et sa nouvelle valeur ne passe pas pour celle d’un autre. */
+  async function writeAfterCheck(id: string, edits: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
+    const check = lastCheck.current, write = current.current.tableCells!.write;
+    const mine = check?.id === id && edits.some(edit => edit.row === check.row && edit.column === check.column && edit.before === check.before);
+    if (!mine) return await write(id, edits) !== false;
+    await check.done;
+    return await write(id, edits.map(edit => edit.row === check.row && edit.column === check.column ? { ...edit, own: check.text } : edit)) !== false;
+  }
+
   function pickerKeys(event: ReactKeyboardEvent<HTMLElement>) {
     const { selection } = current.current.tableCells ?? {};
     const table = selection ? objectsById.current.get(selection.id) : undefined, dynamic = dynamicStyleOf(table);
     const cell = selection && table && dynamic && pickedCell(table, dynamic, selection);
+    const columnMenu = !cell && event.altKey && event.key === 'ArrowDown' ? dynamicLayer.current?.querySelector<HTMLElement>('[data-testid="table-column-menu"] button') : undefined;
+    if (columnMenu) { event.preventDefault(); columnMenu.focus({ preventScroll: true }); return true; }
     if (!cell || event.ctrlKey || event.metaKey) return false;
     if (cell.kind === 'check' && !isCheckValue(event.target instanceof HTMLTextAreaElement ? event.target.value : cell.text)) return false;
     if (cell.kind === 'check' ? event.key !== ' ' && event.key !== 'Enter' : !(event.altKey && event.key === 'ArrowDown')) return false;
@@ -11745,8 +11792,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const table = add ? objectsById.current.get(id) : undefined;
             props.onSelection(table ? selectTarget(table, current.current.selectedIds, true) : [id]);
             surface.current?.focus({ preventScroll: true });
-          }} menu={tableMenu} context={tableContext}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+          }} menu={tableMenu} context={tableContext} open={(id, cell) => {
+            const table = objectsById.current.get(id);
+            if (table && canWriteCells(table) && !(cell.row && dynamicStyleOf(table)?.columns[cell.column]?.kind === 'check')) openTableCell(table, cell);
+          }}/>}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={{ ...props.tableCells, write: writeAfterCheck }} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
