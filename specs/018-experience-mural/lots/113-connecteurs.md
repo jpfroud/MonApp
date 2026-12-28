@@ -52,7 +52,7 @@ L’aide de Mural (« Edit and manage connectors », 23/02/2026) nomme quatre ty
 ## Contrôles
 
 - `tsc`, compilation, textes.
-- **Suite produit entière sur PostgreSQL** : 4 075 essais, 4 010 réussis, 58 ignorés, 7 échecs, dont 5 écarts attendus du pont. Le sixième, `mermaid-state`, était une régression du lot : corrigée, puis les essais Mermaid et connecteurs rejoués, 116 réussis, 1 ignoré. Le septième est `pod-trials` : PODTRIALS
+- **Suite produit entière sur PostgreSQL** : 4 075 essais, 4 010 réussis, 58 ignorés, 7 échecs, dont 5 écarts attendus du pont. Le sixième, `mermaid-state`, était une régression du lot : corrigée, puis les essais Mermaid et connecteurs rejoués, 116 réussis, 1 ignoré. Le septième est `pod-trials`, épreuves à plusieurs pods : il réussit rejoué seul, 2 sur 2.
 - **Parcours, 11 fichiers sous les trois moteurs**, avant cette dernière correction : Chromium 112 sans échec, Firefox 110 sans échec, WebKit 109 et 1 échec, `hand-route:209`, qui réussit seul trois fois sur trois. Après elle, quatre fichiers de liaisons et de cartes sous Chromium, 26 sur 26.
 - **Quinze autres fichiers environ** (zones, grilles, recherche, plan, visiteur, export Visio) sous Chromium, avant la relecture seulement.
 - **Relecture indépendante** : un défaut bloquant (dessin impossible quand deux objets se touchent), quatre importants, quatre conseils. Huit corrigés ; le neuvième est au « Reste ».
