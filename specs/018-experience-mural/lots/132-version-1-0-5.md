@@ -38,6 +38,8 @@ Trois agents neufs en lecture seule, serveur, page et sécurité. **Aucun bloqua
 | `canvas-context-menu` | Un clic simple dans une sélection ne garde que l’objet cliqué (lot 112). L’essai gardait sans le savoir l’objet verrouillé ; un objet tourné se groupe |
 | `board-document-merge` | Message reformulé (lot 114) |
 | `board-svg` | Une couleur prise à une autre adresse est refusée à l’import (lot 111) |
+| `draft-history` | Un retrait trop grand vaut un niveau de liste (lot 116). Quatre vrais niveaux restent refusés |
+| `canvas-rich-text:837`, Firefox, une fois sur deux | L’essai, et pas depuis la 1.0.5 : 6 rouges sur 12 aussi avec la vraie 1.0.4. La saisie simulée passe par une composition, qui cache le panneau de format un instant ; l’essai le croyait fermé et envoyait un Échap de moins. Le texte n’est jamais perdu. Corrigé : 12 verts sur 12 |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
@@ -51,6 +53,14 @@ Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur 
 | Gestes au hasard, 0 et 30 objets | 13281 à 13286 | 13284, 30 objets : rouge une fois sur deux |
 
 **13284, corrigé par le [lot 126](126-annuler-fin.md)** : la hauteur d’un texte importé se corrigeait pendant son déplacement dans un groupe, et l’annulation, qui comparait l’ancienne, se faisait refuser avec toutes les étapes d’avant. Rejouée huit fois sur `18ba035e` : sans défaut.
+
+## Page d’une version, serveur de l’autre
+
+Vraie 1.0.4 (`314df6d0`) et tête du 28 décembre au soir. À rejouer sur le commit gelé.
+
+- **HTTPS, dans les deux sens** (`pages-croisees`) : déplacer, supprimer et écrire pendant l’arrêt, tout s’enregistre sur l’autre version. La session se reprend sans nouvelle connexion, contrairement au passage de la 1.0.3 à la 1.0.4.
+- Direct, annulation, puis série privée de 60 post-it, révélée et vue par l’autre personne : réussis dans les deux sens.
+- **Deux pods de versions différentes**, pages et pannes au hasard : graines 13221 à 13223, sans défaut.
 
 ## Décisions prises en autonomie
 
