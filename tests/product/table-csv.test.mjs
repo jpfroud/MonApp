@@ -68,3 +68,12 @@ test('la ligne « sep=; » d’Excel annonce le séparateur sans devenir une don
   assert.throws(() => parseTableCsv('sep=;\r\n'), /vide/);
   assert.deepEqual(parseTableCsv('sep=long;b\nc;d'), [['sep=long', 'b'], ['c', 'd']]);
 });
+
+test('an imported table is born tall enough for its longest cell', async () => {
+  const words = 'Préparer la grande salle du rez-de-chaussée '.repeat(6).trim();
+  const read = async text => tableFromCsv(new File([`Tâche,Qui\n${text},Lou\n`], 'suivi.csv'), { x: 320, y: 200 });
+  const short = await read('Accueil'), long = await read(words);
+  assert.equal(short.h, 185);
+  assert.ok(long.h > short.h);
+  assert.equal(long.y + long.h / 2, 200);
+});

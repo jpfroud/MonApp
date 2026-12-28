@@ -1092,7 +1092,7 @@
   "Le texte de la suggestion est invalide.": "The suggestion’s text isn’t valid.",
   "Le texte de référence a changé. Proposez la modification sur le document actuel.": "The original text has changed. Make your suggestion on the current document.",
   "Le texte d’un bloc": "The text of a block",
-  "Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.": "An object’s text has changed. Refresh the search before trying again.",
+  "Le texte d’un objet vient de changer. Relisez-le avant de réessayer.": "An object’s text has just changed. Read it again before trying again.",
   "Le texte d’un segment est vide ou invalide.": "The text of a segment is empty or invalid.",
   "Le texte ou sa mise en forme a changé. Relisez la version actuelle.": "The text or its formatting has changed. Check the current version.",
   "Le texte total du tableau dépasse la capacité disponible. Raccourcissez quelques cellules.": "The table has too much text. Shorten a few cells.",

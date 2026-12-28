@@ -246,7 +246,7 @@ terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
 terminalOperationErrors.add('stroke_cut_changed');
 
-const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
+const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet vient de changer. Relisez-le avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
 const imageAltChanged = () => new RequestError(409, 'image_alt_changed', 'Le texte alternatif de l’image a changé. Relisez-le avant de réessayer.');
 const tagsChanged = () => new RequestError(409, 'tags_changed', 'Les étiquettes du post-it ont changé. Vérifiez la liste avant de réessayer.');

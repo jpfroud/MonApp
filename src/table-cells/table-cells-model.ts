@@ -16,12 +16,14 @@ export interface TableCellSelection {
   axis?: TableAxis;
   /** Cellules ajoutées une à une par Ctrl+clic. */
   more?: readonly TableCell[];
+  /** Lettres tapées avant l’arrivée de cette cellule. */
+  typed?: string;
   /** Texte refusé par le serveur, rendu à la cellule pour ne pas le perdre. */
   refused?: string;
 }
 
 /** `base` est le contenu du tableau au début de la saisie : il permet de suivre une ligne déplacée entre-temps. */
-export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; steps?: readonly CellTextStep[] }
+export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; /** Valeur que cette personne vient de mettre ici d’un geste, après le début de la frappe à l’écran. */ own?: string; steps?: readonly CellTextStep[] }
 
 export interface TableCellsControl {
   selection: TableCellSelection | null;
@@ -36,6 +38,8 @@ export interface TableCellsControl {
   onDraft?: (dirty: boolean) => void;
   /** Pose un post-it au milieu de cette cellule et l’ouvre à la saisie. */
   addNote?: (id: string, cell: TableCell) => void;
+  /** Rend à la personne un texte qui n’a pas trouvé sa cellule. */
+  giveBack?: (text: string) => void;
   /** Double le tableau choisi. */
   duplicate?: () => void;
 }

@@ -4,7 +4,7 @@ import type { BoardObject, Point } from './model';
 import { plainCanvasLines } from './plain-text-lines.ts';
 import type { TableContentChange } from './table-structure';
 import { cellFont, cellLook, formatMetrics } from './table-cell-format.ts';
-import { cellKey, followSizes, layoutTable, tableCellPadding, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
+import { cellKey, followSizes, layoutTable, tableCellPadding, writeTableStyle, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
 import { hiddenRanks } from './table-view.ts';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 
@@ -148,6 +148,14 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
   const box: Partial<TableBounds> = Object.fromEntries((['x', 'y', 'w', 'h'] as const).filter(key => !same(place[key], table[key])).map(key => [key, place[key]]));
   return { ...kept, ...((change.style || before.style.sizes || next.sizes) && { style: next }),
     ...(Object.keys(box).length > 0 && { box }) };
+}
+
+/** Un tableau qui vient de se créer avec son texte : chaque cellule le montre en entier. `room` : place offerte ; trop petite, il garde sa taille. */
+export function fittedTable(table: BoardObject, room?: { w: number; h: number }): BoardObject {
+  const { box, style } = settleTable(table, { fit: true });
+  if (!box || room && ((box.w ?? table.w) > room.w || (box.h ?? table.h) > room.h)) return table;
+  const w = box.w ?? table.w, h = box.h ?? table.h;
+  return { ...table, x: table.x + (table.w - w) / 2, y: table.y + (table.h - h) / 2, w, h, ...(style && { points: writeTableStyle(style) }) };
 }
 
 /** Le tableau tel qu’il sera après un changement, pour le montrer avant de l’écrire. */

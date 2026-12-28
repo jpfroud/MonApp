@@ -1,4 +1,5 @@
 import type { BoardObject } from '../model';
+import { isCalendarDate } from '../../server/table-field-data.mjs';
 import { cellOrder } from '../cell-order.ts';
 import { parseTableText, serializeTableText, type TableRows } from '../table.ts';
 import { tableCapacity } from '../table-capacity.ts';
@@ -50,6 +51,9 @@ export function newDynamicTable(): Pick<BoardObject, 'text' | 'points' | 'stroke
     points: writeTableStyle({ ...emptyTableStyle, dynamic: { name: bornName, asking: true, columns: [] } }), stroke: '#c9ccd8', strokeWidth: 1 };
 }
 
+/** Réglages d’un tableau dynamique fait de cellules collées : leur première ligne nomme ses colonnes. */
+export const pastedDynamicPoints = () => writeTableStyle({ ...emptyTableStyle, dynamic: { name: bornName, columns: [] } });
+
 export function startDynamicTable(table: BoardObject, rows: TableRows, start: TableStart): TableContentChange | string {
   const style = readTableStyle(table.points);
   if (!style.dynamic?.asking) return t('Quelqu’un vient de commencer ce tableau.');
@@ -70,9 +74,17 @@ function changeDynamic(table: BoardObject, next: (dynamic: DynamicStyle) => Dyna
 
 export const renameTable = (table: BoardObject, name: string) => changeDynamic(table, dynamic => ({ ...dynamic, name }));
 
+/** Valeurs de cette colonne que ce type ne saurait pas lire : le changement est refusé, aucune ne se perd. */
+export function misfits(rows: TableRows, column: number, kind: ColumnKind) {
+  const reads = kind === 'date' ? isCalendarDate : kind === 'check' ? isCheckValue : () => true;
+  return rows.slice(1).filter(row => row[column]?.trim() && !reads(row[column].trim())).length;
+}
+
 export function setColumnKind(table: BoardObject, column: number, kind: ColumnKind): TableContentChange | string {
+  const rows = parseTableText(table.text);
+  if (misfits(rows, column, kind)) return t('Cette colonne contient des valeurs que ce type ne sait pas lire. Elle garde le sien.');
   return changeDynamic(table, dynamic => {
-    const columns = Array.from({ length: parseTableText(table.text)[0].length }, (_, index) => dynamic.columns[index]);
+    const columns = Array.from({ length: rows[0].length }, (_, index) => dynamic.columns[index]);
     columns[column] = kind === 'text' ? undefined : columns[column]?.kind === kind ? columns[column] : { kind };
     const { group, ...rest } = dynamic;
     return { ...rest, columns, ...(group !== undefined && (group !== column || kind === 'choice') && { group }) };
