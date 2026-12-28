@@ -605,7 +605,9 @@ export function connectionLabelArea(object: BoardObject, start: Point, end: Poin
   const w = Math.min(Math.max(260, size * 12), along, whole);
   if (w <= padding * 2) return;
   const room = upright ? Math.max(size * 1.5, length * 0.8) : Infinity;
-  const h = whole > w ? Math.min(room, size * (1.5 + (labelLines - 1) * labelLeading)) : size * 1.5;
+  // Lignes attendues d’après une largeur moyenne de lettre ; la place exacte se mesure au dessin.
+  const rows = Math.min(labelLines, Math.ceil(text.length * size * 0.65 / (w - padding * 2)));
+  const h = Math.min(room, size * (1.5 + (rows - 1) * labelLeading));
   const center = labelCenter ?? connectionMidpoint(start, end);
   if (!labelCenter && loopRight !== undefined) {
     center.x = loopRight + w / 2 + 5;

@@ -224,6 +224,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T123 [Lot 100](lots/100-version-1-0-3.md) : préparer la 1.0.3, relue, éprouvée, puis gelée
 - [x] T121 [Lot 98](lots/98-defauts-connus.md) : croquis jamais perdu, « Rétablir » d’une copie changée de type, « sticky note » partout, petits défauts du guide
 - [ ] T101 [Lot 86](lots/86-depot-professionnel.md) : dépôt professionnel, puis version 1.0.0
+- [ ] T134 [Lot 113](lots/113-connecteurs.md) : connecteurs, cartes mentales et entrée dans les zones. Première tranche faite, reste listé dans la fiche
 
 ## Clôture
 

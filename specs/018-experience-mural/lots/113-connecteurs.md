@@ -1,5 +1,7 @@
 # Lot 113 · Connecteurs, cartes mentales et entrée dans les zones (T134)
 
+La fiche annoncée par le pilotage n’était pas sur la branche : celle-ci a été écrite pendant le lot.
+
 Version visée : 1.0.5. Base : `17f95e76`. Première tranche faite ; le reste est listé en bas.
 Source : trois enquêtes jouées sur `7ae1d12c`, numéros K (écarts avec Mural), B (formes) et C (cartes et zones).
 
@@ -42,8 +44,16 @@ L’aide de Mural (« Edit and manage connectors », 23/02/2026) nomme quatre ty
 - Cartes mentales : C43 (verrouiller une branche repliée), C48 et C49 (nœuds sans parent, au serveur), C72 (ranger ou allonger avec une étape masquée), C40, C41, K64, C26.
 - Zones : K61 (zone emboîtée au plan, refusée aussi par le serveur), K63 (zone passée en grille pendant le glissement).
 - B7 : pas encore quand l’objet part avec une zone, un tableau garni, un texte mis en forme ou depuis une page de visiteur.
+- B7, aussi : plusieurs objets supprimés dont un post-it de grille, et une branche dont une étape masquée cache des nœuds.
+- Aligner ou ranger une branche dont des nœuds sont sous une étape masquée : les écritures d’un rangement partent encore séparément (C72).
+- `CHANGELOG.md` : à compléter à l’ouverture de la 1.0.5.
 - C36 : corrigé d’après la lecture du code, pas rejoué à deux personnes.
 
 ## Contrôles
 
-CONTROLES
+- `tsc`, compilation, textes.
+- **Suite produit entière sur PostgreSQL** : 4 075 essais, 4 010 réussis, 58 ignorés, 7 échecs, dont 5 écarts attendus du pont. Le sixième, `mermaid-state`, était une régression du lot : corrigée, puis les essais Mermaid et connecteurs rejoués, 116 réussis, 1 ignoré. Le septième est `pod-trials` : PODTRIALS
+- **Parcours, 11 fichiers sous les trois moteurs**, avant cette dernière correction : Chromium 112 sans échec, Firefox 110 sans échec, WebKit 109 et 1 échec, `hand-route:209`, qui réussit seul trois fois sur trois. Après elle, quatre fichiers de liaisons et de cartes sous Chromium, 26 sur 26.
+- **Quinze autres fichiers environ** (zones, grilles, recherche, plan, visiteur, export Visio) sous Chromium, avant la relecture seulement.
+- **Relecture indépendante** : un défaut bloquant (dessin impossible quand deux objets se touchent), quatre importants, quatre conseils. Huit corrigés ; le neuvième est au « Reste ».
+- Les quatre parcours de `connector-neighbours` échouaient sur la version d’avant.
