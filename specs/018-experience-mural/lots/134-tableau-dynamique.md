@@ -45,6 +45,8 @@
 
 - Un tableau a 100 lignes et 26 colonnes au plus, limite antérieure : « 5 000 lignes » ne s’applique pas au tableau dynamique et n’a pas été mesuré.
 - Limites : 12 vues, 40 choix réglés par colonne, environ 6 000 octets de réglages par tableau, mots mis en forme compris.
+- Une cellule aux mots mis en forme rend cliquables ses 32 premières adresses.
+- Copier le texte d’une seule cellule n’emporte pas ses mots mis en forme ; copier une plage, si.
 - Pendant la saisie, la cellule reste en texte simple. Les cartes de « Colonnes » et la ligne de titre n’ont pas de mots mis en forme.
 - La couleur d’un choix colore la cellule de « Tableau ». Une cellule à plusieurs choix n’y est pas colorée ; elle l’est dans une vue ajoutée.
 - L’export CSV et Excel donne le tableau entier, pas la vue. Une image ou un PDF montre la vue regardée. « PowerPoint modifiable » refusait déjà les tableaux.
@@ -67,6 +69,8 @@ Cinquième relecture, sécurité et données : huit constats, dont deux bloquant
 Sixième relecture : six constats, dont trois bloquants (annuler une saisie de texte seul, ou la reprendre après une coupure, effaçait le lien posé depuis ; de même pour un visiteur ; un tableau hostile pouvait occuper longtemps le serveur). Tous corrigés, avec leurs essais. Un modèle n’emporte plus de nom dans un filtre ni de lien dans une colonne « Personne », et un tableau blanc dupliqué redirige les liens de ses cellules.
 
 Septième relecture, chemin d’écriture par chemin d’écriture : six constats, dont deux bloquants (l’éditeur des propriétés effaçait un mot rangé avec le tableau ; la nouvelle garde des réglages levait la protection des écritures qui ont attendu). Tous corrigés, avec leurs essais. L’éditeur des propriétés refuse maintenant une cellule qui a déjà de tels mots, et dit où les modifier.
+
+Huitième relecture : **aucun bloquant**. Sept constats, corrigés : coller une autre valeur retire le lien de l’ancienne ; couper et coller une plage garde ses mots en forme ; un choix multiple né d’une colonne de phrases ne fige plus une vue (60 groupes et 60 cases au plus, le reste est annoncé) ; un texte renvoyé ou en attente n’est plus refusé à tort ; adresses posées en une passe ; une vue ne reste pas vide.
 
 ## Mesure
 

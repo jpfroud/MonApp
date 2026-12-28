@@ -7,7 +7,7 @@ import { plainCanvasLines } from '../plain-text-lines.ts';
 import { layoutTable, type TableStyle } from '../table-style.ts';
 import type { TableRows } from '../table.ts';
 import { dynamicStyleOf, overlayView, shownTableName, viewGroup } from './dynamic-table.ts';
-import { viewGroups } from './table-views.ts';
+import { shownColumns, viewGroups } from './table-views.ts';
 import type { ColumnKind, TableView } from './dynamic-table-style.ts';
 import { tableLanes } from './table-lanes.ts';
 import { t } from '../i18n/text.ts';
@@ -141,7 +141,7 @@ function laneMarks({ x, y, w, h }: BoardObject, lanes: ReturnType<typeof tableLa
 
 /** Une vue « Tableau » ajoutée : toutes ses lignes, réduites à la largeur du tableau. */
 function rowMarks({ x, y, w, h }: BoardObject, rows: TableRows, style: TableStyle, view: TableView, group: number | undefined): { box: Box; marks: TableMark[] } {
-  const columns = rows[0].flatMap((_, column) => view.hidden.includes(column) ? [] : [column]), natural = 160;
+  const columns = shownColumns(view, rows[0].length), natural = 160;
   const scale = Math.min(1, w / (natural * columns.length)), width = w / scale / columns.length, marks: TableMark[] = [];
   let top = 0;
   const line = (cells: readonly string[], weight: number, fill?: string) => {

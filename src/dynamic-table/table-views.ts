@@ -26,13 +26,29 @@ export function viewRows(rows: TableRows, style: TableStyle, view?: TableView): 
   return order.filter(index => index && !masked.has(index) && filters.every(filter => filter.column >= rows[0].length || passes(rows[index][filter.column], filter, columns[filter.column])));
 }
 
+/** Au-delà, les valeurs d’un regroupement et les cases d’un choix multiple ne se liraient plus. */
+export const groupLimit = 60;
+
 export interface RowGroup { value: string; label: string; rows: number[] }
 
 /** Lignes d’une vue rangées sous leurs titres ; un seul groupe sans titre quand elle n’en a pas. Une ligne à plusieurs choix paraît sous chacun. */
 export function viewGroups(rows: TableRows, style: TableStyle, view: TableView, group: number | undefined): RowGroup[] {
   const order = viewRows(rows, style, view);
   if (group === undefined) return [{ value: '', label: '', rows: order }];
-  const kind = style.dynamic?.columns[group], valuesOf = (row: number) => kind?.kind === 'multi' ? multiValues(rows[row][group]) : [choiceOf(rows[row][group])].filter(Boolean);
-  return [...columnChoices(rows, group, kind), ''].map(value => ({ value, label: kind?.kind === 'check' && value === checkedCell ? t('Coché') : value || (kind?.kind === 'check' ? t('Non coché') : t('Sans valeur')),
-    rows: order.filter(row => value ? valuesOf(row).includes(value) : !valuesOf(row).length) })).filter(({ rows }) => rows.length);
+  const kind = style.dynamic?.columns[group], found = new Map<string, number[]>();
+  for (const row of order) {
+    const values = kind?.kind === 'multi' ? multiValues(rows[row][group]) : [choiceOf(rows[row][group])].filter(Boolean);
+    for (const value of values.length ? values : ['']) found.set(value, [...found.get(value) ?? [], row]);
+  }
+  const named = columnChoices(rows, group, kind).filter(value => found.has(value)), shown = named.slice(0, groupLimit);
+  const groups = [...shown, ''].map(value => ({ value, label: kind?.kind === 'check' && value === checkedCell ? t('Coché') : value || (kind?.kind === 'check' ? t('Non coché') : t('Sans valeur')), rows: found.get(value) ?? [] }));
+  // Une colonne de phrases aurait des centaines de groupes : le reste tient ensemble, et se voit.
+  const rest = named.length > groupLimit ? [{ value: '', label: t('Autres valeurs ({count})', { count: named.length - groupLimit }), rows: order.filter(row => named.slice(groupLimit).some(value => found.get(value)!.includes(row))) }] : [];
+  return [...groups, ...rest].filter(({ rows }) => rows.length);
+}
+
+/** Colonnes d’une vue. Si on a retiré les seules qu’elle montrait, elle les montre toutes plutôt que rien. */
+export function shownColumns({ hidden }: TableView, count: number) {
+  const columns = Array.from({ length: count }, (_, column) => column), shown = columns.filter(column => !hidden.includes(column));
+  return shown.length ? shown : columns;
 }

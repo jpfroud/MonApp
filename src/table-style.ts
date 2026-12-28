@@ -4,7 +4,7 @@ import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { t } from './i18n/text.ts';
 import { readTableExtras, writeTableExtras, type TableExtras } from '../server/table-extras.mjs';
-import { mergedCellWords, placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
+import { mergedCellWords, placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type CellWords, type StyledWords } from './table-cells/table-words.ts';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
 import { extrasFit, extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
@@ -437,4 +437,15 @@ export function neighbourCell(cells: readonly TableRange[], from: TableRange, dx
     if (next) return { row: next.row, column: next.column };
     if (!dx && !dy) return;
   }
+}
+
+/** Mots mis en forme des cellules qu’un collage remplace : ceux qu’il apporte, ou aucun. L’adresse de l’ancien texte ne passe pas sous le nouveau. */
+export function replaceWords(style: TableStyle, cells: readonly { row: number; column: number; text: string; before: string; words?: CellWords }[]): TableStyle | string {
+  const next = new Map(style.words);
+  for (const { row, column, text, before, words } of cells) {
+    if (words) next.set(cellKey(row, column), words);
+    else if (text !== before) next.delete(cellKey(row, column));
+  }
+  const words = next.size ? next : undefined, { words: _, ...plain } = style;
+  return roomForWords(style, words) ? { ...plain, ...(words && { words }) } : fullOfWords();
 }

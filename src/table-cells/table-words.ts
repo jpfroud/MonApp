@@ -4,7 +4,6 @@ import { tableCellLimit, tableColumnLimit, tableRowLimit } from '../../server/ta
 import type { Point } from '../model';
 import { rebaseBoardRichTextDraft } from '../board-rich-text-draft.ts';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
-import { applyBoardRichTextSelectionLink } from '../board-rich-text-selection.ts';
 import { splitWebAddresses } from '../links/web-address.ts';
 import type { TableLayouts } from '../table-layouts';
 import type { CellTextStep } from './cell-word-formats';
@@ -65,19 +64,29 @@ export function placeStyledWords(rows: Rows, words: StyledWords | undefined): St
 
 export const wordsLabel = (text: string, entry: CellWords | undefined) => entry && textHash(text) === entry.hash ? labelOf(text, entry) : undefined;
 
-/** Une adresse écrite reste un lien à côté d’un mot mis en forme. */
+/** Une adresse écrite reste un lien à côté d’un mot mis en forme. En une passe : une cellule peut porter une centaine d’adresses. */
 export function withWrittenLinks(text: string, format: BoardLabelTextFormat): BoardLabelTextFormat {
   if (!text.includes('://')) return format;
-  const known = readBoardRichTextLinks(text, format);
-  let start = 0, linked = format;
+  const known = readBoardRichTextLinks(text, format), links: { start: number; end: number; link: string }[] = [];
+  let at = 0;
   for (const { text: part, href } of splitWebAddresses(text)) {
-    const end = start + part.length, from = start;
-    start = end;
-    if (!href || known.some(link => link.start < end && from < link.end)) continue;
-    const next = applyBoardRichTextSelectionLink(text, linked, { start: from, end }, href);
-    if (next.ok && next.format) linked = next.format;
+    const start = at, end = at += part.length;
+    if (href && !known.some(link => link.start < end && start < link.end)) links.push({ start, end, link: href });
   }
-  return linked;
+  // Un texte mis en forme porte 32 liens au plus : les premiers restent.
+  links.splice(Math.max(0, boardRichTextLimits.links - known.length));
+  if (!links.length) return format;
+  const runs = [...format.label.runs ?? []], cuts = [...new Set([...runs, ...links].flatMap(({ start, end }) => [start, end]))].sort((one, other) => one - other);
+  let run = 0, link = 0;
+  const parts = cuts.slice(1).flatMap((end, index): BoardRichTextRun[] => {
+    const start = cuts[index];
+    while (runs[run] && runs[run].end <= start) run++;
+    while (links[link] && links[link].end <= start) link++;
+    const inside = runs[run]?.start <= start ? runs[run] : undefined, address = links[link]?.start <= start ? links[link].link : undefined;
+    return inside || address ? [{ ...inside, start, end, ...(address && { link: address }) }] : [];
+  });
+  // Trop de plages pour ce que la peinture accepte : les mots mis en forme passent avant les adresses.
+  try { return normalizeBoardTextFormat({ version: 1, label: { ...format.label, runs: parts } }, { kind: 'label', text }) ?? format; } catch { return format; }
 }
 
 /** Remplace les mots d’une cellule ; `null` les retire. */

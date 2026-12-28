@@ -1,12 +1,12 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { completeWebAddress, splitWebAddresses } from '../links/web-address';
 import { parseTableText, type TableRows } from '../table';
 import { followCell, type TableStyle } from '../table-style';
 import { wholeDay } from '../typed-day.ts';
 import { checkedCell, choiceOf, columnOptions, isCheckValue, multiValues, numberOf, viewGroup } from './dynamic-table';
 import type { ColumnKind, ColumnOption, DynamicColumn, TableView } from './dynamic-table-style';
-import { viewGroups } from './table-views';
+import { groupLimit, shownColumns, viewGroups } from './table-views';
 import { t } from '../i18n/text.ts';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { boardRichTextFontFamily } from '../board-rich-text-fonts';
@@ -23,10 +23,10 @@ interface Draft { row: number; column: number; kind: ColumnKind; label: string; 
 export default function TableGrid({ name, text, rows, style, view, people, editable, tab, write, add, words }: {
   words?: TableWords; name: string; text: string | undefined; rows: TableRows; style: TableStyle; view: TableView; people: readonly string[]; editable: boolean; tab: number; write: WriteCell; add: (group: number | undefined, value: string) => void;
 }) {
-  const group = viewGroup(style.dynamic!, view, rows[0].length), hidden = new Set(view.hidden);
-  const columns = rows[0].flatMap((_, column) => hidden.has(column) ? [] : [column]), kinds = style.dynamic!.columns;
-  const options = columns.map(column => kinds[column]?.kind === 'choice' || kinds[column]?.kind === 'multi' ? columnOptions(rows, column, kinds[column]) : []);
-  const groups = viewGroups(rows, style, view, group), label = (column: number) => rows[0][column].trim() || t('colonne {number}', { number: column + 1 });
+  const group = viewGroup(style.dynamic!, view, rows[0].length);
+  const columns = shownColumns(view, rows[0].length), kinds = style.dynamic!.columns;
+  const options = useMemo(() => columns.map(column => kinds[column]?.kind === 'choice' || kinds[column]?.kind === 'multi' ? columnOptions(rows, column, kinds[column]) : []), [rows, style, view]);
+  const groups = useMemo(() => viewGroups(rows, style, view, group), [rows, style, view, group]), label = (column: number) => rows[0][column].trim() || t('colonne {number}', { number: column + 1 });
   const root = useRef<HTMLDivElement>(null), live = useRef<Draft | null>(null), latest = useRef(write), back = useRef<{ row: number; column: number } | null>(null);
   const [draft, show] = useState<Draft | null>(null);
   latest.current = write;
@@ -48,7 +48,7 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
   // La vue peut être supprimée par quelqu’un d’autre pendant la saisie : le texte part quand même.
   useEffect(() => () => { const held = live.current; live.current = null; finish(held, latest.current); }, []);
   const place = draft && (draft.base === text ? draft : followCell(parseTableText(draft.base), rows, draft));
-  const inPlace = Boolean(place && !hidden.has(place.column) && groups.some(({ rows: lines }) => lines.includes(place.row)));
+  const inPlace = Boolean(place && columns.includes(place.column) && groups.some(({ rows: lines }) => lines.includes(place.row)));
   // Validée au clavier, la cellule reprend le clavier.
   useEffect(() => {
     const cell = back.current;
@@ -64,7 +64,7 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
     {field && !inPlace && <div className="table-rows__away"><small>{t('Cette ligne ne paraît plus dans la vue. Votre saisie continue ici.')}</small>{field}</div>}
     <table aria-label={name}>
       <thead><tr><th scope="col" aria-label={t('Ligne')}/>{columns.map(column => <th scope="col" key={column}>{label(column)}</th>)}</tr></thead>
-      {groups.map(({ value, label: title, rows: lines }) => <tbody key={value} aria-label={title || undefined} data-group={title || undefined}>
+      {groups.map(({ value, label: title, rows: lines }) => <tbody key={title || value} aria-label={title || undefined} data-group={title || undefined}>
         {group !== undefined && <tr className="table-rows__group"><th scope="rowgroup" colSpan={columns.length + 1}><span>{title}</span> <small>{lines.length}</small>
           {editable && <button type="button" tabIndex={tab} aria-label={t('Ajouter une ligne dans « {label} »', { label: title })} onClick={() => add(group, value)}><Plus aria-hidden="true"/></button>}</th></tr>}
         {lines.map(row => <tr key={row} data-row={row}><th scope="row">{row}</th>{columns.map((column, index) => <td key={column} data-column={column} data-kind={kinds[column]?.kind}>
@@ -84,7 +84,7 @@ const Chip = ({ name, options }: { name: string; options: readonly ColumnOption[
 function GridCell({ words, setting, options, text, label, editable, tab, open, write }: {
   words?: BoardLabelTextFormat; setting: DynamicColumn | undefined; options: readonly ColumnOption[]; text: string; label: string; editable: boolean; tab: number; open: () => void; write: (value: string) => void;
 }) {
-  const kind = setting?.kind ?? 'text';
+  const [opened, setOpened] = useState(false), kind = setting?.kind ?? 'text';
   const shown = kind === 'choice' && text ? <Chip name={choiceOf(text)} options={options}/> : kind === 'multi' && text ? multiValues(text).map(name => <Chip key={name} {...{ name, options }}/>)
     : words && words.label.basis === normalizeBoardRichTextLines(text) ? <WordedText text={text} words={words} tab={tab}/>
     : splitWebAddresses(text).map(({ text: part, href }, index) => href ? <a key={index} href={href} target="_blank" rel="noopener noreferrer" tabIndex={tab}>{part}</a> : part);
@@ -92,7 +92,7 @@ function GridCell({ words, setting, options, text, label, editable, tab, open, w
   if (kind === 'check' && isCheckValue(text)) return <input type="checkbox" tabIndex={tab} aria-label={label} checked={text === checkedCell} onChange={() => write(text === checkedCell ? '' : checkedCell)}/>;
   if (kind === 'choice') return <select tabIndex={tab} aria-label={label} value={choiceOf(text)} style={{ background: options.find(({ name }) => name === choiceOf(text))?.color || undefined }} onChange={event => write(event.currentTarget.value)}>
     <option value=""/>{options.map(({ name }) => <option key={name}>{name}</option>)}</select>;
-  if (kind === 'multi') return <details><summary tabIndex={tab} aria-label={`${label} : ${text || t('vide')}`}>{shown || null}</summary><OptionBoxes {...{ text, options, write, label }}/></details>;
+  if (kind === 'multi') return <details onToggle={event => setOpened(event.currentTarget.open)}><summary tabIndex={tab} aria-label={`${label} : ${text || t('vide')}`}>{shown || null}</summary>{opened && <OptionBoxes {...{ text, options, write, label }}/>}</details>;
   return <div className="table-rows__cell" role="button" tabIndex={tab} aria-label={`${label} : ${text || t('vide')}`} data-wrong={kind === 'number' && text.trim() && numberOf(text) === undefined || undefined}
     onClick={event => { if (!(event.target instanceof HTMLAnchorElement)) open(); }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === 'F2')) { event.preventDefault(); open(); } }}>{shown}</div>;
 }
@@ -138,10 +138,10 @@ function CellField({ kind, value, before, people, label, change, save, leave }: 
 
 /** Cases d’un choix multiple ; ce qui est coché s’écrit dans l’ordre des choix. */
 export function OptionBoxes({ text, options, write, label }: { text: string; options: readonly ColumnOption[]; write: (value: string) => void; label: string }) {
-  const chosen = new Set(multiValues(text));
-  return <div className="table-boxes" role="group" aria-label={label}>{options.map(({ name, color }) => <label key={name}><input type="checkbox" checked={chosen.has(name)} onChange={() => {
+  const chosen = new Set(multiValues(text)), offered = options.slice(0, groupLimit), more = options.length - offered.length;
+  return <div className="table-boxes" role="group" aria-label={label}>{offered.map(({ name, color }) => <label key={name}><input type="checkbox" checked={chosen.has(name)} onChange={() => {
     const next = new Set(chosen);
     if (!next.delete(name)) next.add(name);
     write(options.filter(option => next.has(option.name)).map(option => option.name).join(', '));
-  }}/><Chip name={name} options={[{ name, color }]}/></label>)}</div>;
+  }}/><Chip name={name} options={[{ name, color }]}/></label>)}{more > 0 && <small>{t('{count} autres choix : écrivez-les dans « Tableau ».', { count: more })}</small>}</div>;
 }

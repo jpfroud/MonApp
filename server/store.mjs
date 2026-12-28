@@ -310,7 +310,7 @@ function requirePrototypeBranchVersion(operation, ...branches) {
 }
 
 function operationSignature(input) {
-  const { expectedTableExtras: _, ...operation } = withoutBoardTags(input);
+  const { expectedTableExtras: _, joinedPoints: __, ...operation } = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -1372,11 +1372,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
-  /** Le serveur joint les mots mis en forme à un texte de tableau : renvoyé faute d’accusé, le même envoi arrive sans eux. */
-  function sameBesidesWords(stored, { kind, patch }, payload) {
-    if (kind !== 'update' || patch?.text === undefined || patch.points !== undefined) return false;
-    const { patch: { points, ...written } = {}, ...operation } = JSON.parse(stored);
-    return points !== undefined && signature({ ...operation, patch: written }) === payload;
+  /** Le serveur joint les mots mis en forme à un texte de tableau, d’après le tableau du moment : renvoyé, le même envoi se reconnaît sans eux. */
+  function sameBesidesWords(stored, operation) {
+    if (operation.kind !== 'update' || operation.patch?.text === undefined || operation.patch.points !== undefined && !operation.joinedPoints) return false;
+    const bare = ({ patch: { points, ...patch }, ...rest }) => signature({ ...rest, patch });
+    const saved = JSON.parse(stored);
+    return saved.kind === 'update' && bare(saved) === bare(JSON.parse(operationSignature(operation)));
   }
 
   function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation),
@@ -1384,7 +1385,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     previousPayload = operation.cellFormats === undefined ? undefined : operationSignature({ ...operation, cellFormats: undefined })) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
-    if (previous && previous.payload !== payload && previous.payload !== previousPayload && !sameBesidesWords(previous.payload, operation, payload)) {
+    if (previous && previous.payload !== payload && previous.payload !== previousPayload && !sameBesidesWords(previous.payload, operation)) {
       throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
     }
     return { payload, previous };

@@ -58,7 +58,7 @@ import { placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons } from './icon-library/placed-icons';
 import ImageViewer, { canViewImage } from './images/ImageViewer';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
-import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
+import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, replaceWords, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
 import TableTextControls from './object-bar/TableTextControls';
 import { styledTextTarget, type TextTarget } from './object-bar/text-target';
@@ -15026,17 +15026,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const next = rows.map(cells => [...cells]);
       const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       const corrections: NonNullable<TableContentChange['steps']>[number][] = [];
-      for (const { before, text, base, own, steps, ...place } of edits) {
+      const bare: { row: number; column: number; text: string; before: string }[] = [];
+      for (const { before, text, base, own, steps, replaced, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         if (!cell || ![before, text, own].includes(rows[cell.row]?.[cell.column])
           || !cells.some(({ row, column }) => row === cell.row && column === cell.column)) {
           return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
         }
         if (cell.row > 0 && fields?.[cell.column]?.formula) return t('Cette colonne est calculée : modifiez sa formule dans les propriétés.');
+        if (replaced) bare.push({ row: cell.row, column: cell.column, text, before: rows[cell.row][cell.column] });
         next[cell.row][cell.column] = text;
         if (steps) corrections.push({ row: cell.row, column: cell.column, steps });
       }
-      return { rows: next, ...(corrections.length && { steps: corrections }) };
+      const { style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), plain = bare.length && style.words ? replaceWords(style, bare) : undefined;
+      if (typeof plain === 'string') return plain;
+      return { rows: next, ...(plain && { style: plain }), ...(corrections.length && { steps: corrections }) };
     }, (message, _order, held) => {
       kept = false;
       const [{ text, base, steps: _steps, ...origin }] = edits;

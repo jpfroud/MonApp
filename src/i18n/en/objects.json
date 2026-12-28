@@ -179,6 +179,7 @@
   "Auto": "Auto",
   "Autre ligne": "Other row",
   "Autres types": "Other types",
+  "Autres valeurs ({count})": "Other values ({count})",
   "Avatars des visiteurs": "Visitor avatars",
   "Barrer": "Strikethrough",
   "Barres": "Bar",
@@ -1367,6 +1368,7 @@
   "tableau.csv": "table.csv",
   "tableau.xlsx": "table.xlsx",
   "{color} ({shortcut} reprend la dernière couleur)": "{color} ({shortcut} uses the last color)",
+  "{count} autres choix : écrivez-les dans « Tableau ».": "{count} more choices: type them in “Table”.",
   "{count} caractères au plus": "Up to {count} characters",
   "{count} caractères au plus par post-it": "Up to {count} characters per sticky note",
   "{count} carte hors période | {count} cartes hors période": {

@@ -228,3 +228,14 @@ test('un texte de tableau renvoyé faute d’accusé est reconnu, même quand le
   assert.equal((await again({ ...write, patch: { text: serializeTableText([['Tâche', 'Le'], ['Autre', '']]) } })).code, 'operation_id_conflict');
   assert.equal((await scene()).objects.get(table.id).text, write.patch.text);
 });
+
+test('un texte qui a attendu garde le gras posé entre-temps, et se reconnaît encore après d’autres écritures', { timeout: 30_000 }, async t => {
+  const block = (value, start, end) => writeTableExtras({ w: [[1, 0, textHash(value), [[start, end, 3]]]] }), table = grid();
+  const { writer, scene, send, bob } = await board(t, [table], pageOf106), { revision } = await scene(), marker = table.points[0];
+  assert.equal((await bob(update(table.id, { points: [marker, ...block('Voir le guide', 8, 13)] }))).type, 'op');
+  const late = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]) }, { expectedText: table.text });
+  assert.equal((await send(late, at(revision, late))).type, 'op');
+  assert.deepEqual((await scene()).objects.get(table.id).points, [marker, ...block('Voir vite le guide', 13, 18)]);
+  assert.equal((await bob(update(table.id, { points: [marker, ...block('Voir vite le guide', 0, 4)] }))).type, 'op');
+  assert.equal((await writer.answer({ type: 'op', op: late, draftScope: writer.draftScope }, message => message.opId === late.id)).type, 'ack');
+});

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveSyncedCellLink } from '../../server/board-synced-copies.mjs';
-import { followWords, isTableExtra, keepTableExtras, textHash } from '../../server/table-extras.mjs';
+import { followWords, isTableExtra, keepTableExtras, textHash, writeTableExtras } from '../../server/table-extras.mjs';
 import { tableCellLinks } from '../../src/table-cells/table-cell-links.ts';
 import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } from '../../src/table-structure.ts';
 import { losesLater, settleTable, tableWithWords } from '../../src/table-size.ts';
-import { layoutTable, mergedTable, writeTableStyle } from '../../src/table-style.ts';
+import { shownColumns, viewGroups } from '../../src/dynamic-table/table-views.ts';
+import { copiedCells, copiedCellsHtml, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
+import { writeStyledWords } from '../../src/table-cells/table-words.ts';
+import { layoutTable, mergedTable, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
 
 const text = rows => `canevif/table\n${JSON.stringify(rows)}`;
 const lines = [['Tâche', 'Note'], ['Voir le guide', 'x'], ['Affiche', 'y']];
@@ -123,4 +126,35 @@ test('un tableau réglé par une version plus récente refuse qu’on change ses
   const object = { ...table(), points: [{ x: 40_000 * 256 + 1, y: 2 + 16 * 2 }, { x: 40_001 * 256 + 1, y: 0x7b7d00 }] };
   assert.equal(losesLater(object, moveTableLine(object, 'column', 0, 2)), true);
   assert.equal(losesLater(object, insertTableLine(object, 'row', 1)), false);
+});
+
+test('coller une autre valeur retire le lien de l’ancienne ; couper et coller une plage garde le sien', () => {
+  globalThis.window ??= { location: { origin: 'https://canevif.test' } };
+  const rows = [['A', 'B', 'C'], ['Devis 101', '', ''], ['Voir le guide', 'x', '']];
+  let object = after(table(rows), tableWithWords(table(rows), { row: 1, column: 0, change: (_, value) => format(value, { start: 0, end: 9, link: 'https://exemple.fr/101' }) }));
+  object = after(object, tableWithWords(object, { row: 2, column: 0, change: (_, value) => format(value, { start: 8, end: 13, link: 'https://exemple.fr/guide' }) }));
+  assert.deepEqual(tableCellLinks(after(object, pasteInCell(object, { row: 1, column: 0 }, 'Devis 102', ''))).map(({ href }) => href), ['https://exemple.fr/guide']);
+  const chosen = { anchor: { row: 1, column: 0 }, focus: { row: 2, column: 1 } }, html = copiedCellsHtml(object, chosen), copied = copiedCells(object, chosen);
+  const moved = after(object, pasteInCell(object, { row: 1, column: 1 }, copied, html));
+  assert.deepEqual(words(moved), { '1:0': 'Devis 101', '1:1': 'Devis 101', '2:0': 'guide', '2:1': 'guide' });
+  const secret = html.replace(encodeURIComponent('https://exemple.fr/guide'), encodeURIComponent('javascript:alert(1)'));
+  assert.equal(tableCellLinks(after(object, pasteInCell(object, { row: 1, column: 1 }, copied, secret))).some(({ href }) => href.startsWith('javascript')), false);
+});
+
+test('cent adresses à côté d’un mot en gras se posent en une passe', () => {
+  const value = `gras ${Array.from({ length: 60 }, (_, index) => `https://a.fr/${index}`).join(' ')}`, rows = [['A'], ...Array.from({ length: 60 }, () => [value])];
+  const entries = new Map(rows.slice(1).map((_, row) => [`${row + 1}:0`, { hash: textHash(value), runs: [{ start: 0, end: 4, bold: true }] }]));
+  const object = { ...table(rows), points: writeTableExtras({ w: writeStyledWords(entries) }) }, start = performance.now();
+  assert.equal(tableCellLinks(object).length, 60 * 32);
+  assert.ok(performance.now() - start < 2000, `${Math.round(performance.now() - start)} ms`);
+});
+
+test('un choix multiple né d’une colonne de phrases garde des groupes et une vue lisibles', () => {
+  const rows = [['A', 'B'], ...Array.from({ length: 99 }, (_, row) => [Array.from({ length: 8 }, (_, index) => `v${row}-${index}`).join(', '), ''])];
+  const style = { ...readTableStyle([]), dynamic: { name: '', columns: [{ kind: 'multi' }] } }, view = { id: 'v', type: 'table', name: '', filters: [], hidden: [0, 1] };
+  const groups = viewGroups(rows, style, view, 0);
+  assert.equal(groups.length, 61);
+  assert.ok(groups.reduce((sum, group) => sum + group.rows.length, 0) < 200);
+  assert.equal(new Set(groups.flatMap(group => group.rows)).size, 99, 'aucune ligne ne manque');
+  assert.deepEqual(shownColumns(view, 2), [0, 1], 'une vue ne reste pas vide');
 });

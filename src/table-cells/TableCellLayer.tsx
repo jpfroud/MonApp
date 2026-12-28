@@ -3,11 +3,11 @@ import { dynamicStyleOf } from '../dynamic-table/dynamic-table';
 import type { BoardObject } from '../model';
 import { parseTableText, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
-import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
+import { duplicateTableLine, pastedRanks, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
-import { copiedCells, copiedCellsHtml, pastedRows, pasteRows } from './cell-clipboard';
+import { copiedCells, copiedCellsHtml, pastedRows, pastedWords, pasteRows } from './cell-clipboard';
 import { cutFromPaste, cutPasteNotice } from '../pasted-length';
 import CellTextBar, { type CellMark } from './CellTextBar';
 import { addTextStep, type CellTextStep } from './cell-word-formats';
@@ -305,13 +305,13 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
     }
     event.preventDefault();
     const { row, column } = several && ranges.length === 1 ? { row: chosen!.row, column: chosen!.column } : cell;
-    const usable = 'rows' in found ? found.rows : undefined;
+    const usable = 'rows' in found ? found.rows : undefined, words = pastedWords(event.clipboardData.getData('text/html'));
     // Un refus prévisible laisse la saisie en cours dans sa cellule.
-    const planned = usable ? pasteTableRange(object, row, column, usable) : 'refused' in found && found.refused;
+    const planned = usable ? pasteRows(object, { row, column }, usable, undefined, words) : 'refused' in found && found.refused;
     if (typeof planned === 'string' || !planned) { void control.edit(object.id, () => planned || t('Réessayez.')); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
     const ranks = pastedRanks(object, row, column, usable!);
-    editSame((current, _, fields) => pasteRows(current, { row, column }, usable!, fields), save());
+    editSame((current, _, fields) => pasteRows(current, { row, column }, usable!, fields, words), save());
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
     awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
@@ -321,7 +321,7 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
   function fill(text: string) {
     if (!text) return;
     if (text.length > tableCellLimit) { void control.edit(object.id, () => t('Une cellule contient {tableCellLimit} caractères au plus.', { tableCellLimit })); return; }
-    void write(object.id, picked().filter(entry => entry.text !== text).map(({ row, column, text: before }) => ({ row, column, before, text, base: object.text })));
+    void write(object.id, picked().filter(entry => entry.text !== text).map(({ row, column, text: before }) => ({ row, column, before, text, base: object.text, replaced: true })));
   }
 
   const picked = () => table.cells.filter(entry => ranges.some(range => rangesMeet(range, entry)));
