@@ -229,7 +229,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
   const plain = { w: table ? Math.max(280, mode.columns * 112) : 320, h: table ? Math.max(185, mode.rows * 36) : 0 };
   // Les cellules longues agrandissent leurs lignes, tant que la zone visée les accueille.
-  const grown = table ? fittedTable({ id: '', type: 'table', text: mode.text, x: 0, y: 0, ...plain, ...(mode.dynamic && { points: pastedDynamicPoints(), w: mode.columns * 200, h: mode.rows * 48 }) },
+  const grown = table ? fittedTable({ id: '', type: 'table', text: mode.text, x: 0, y: 0, ...plain, ...(mode.dynamic && { points: pastedDynamicPoints(), w: Math.min(mode.columns * 200, Math.max(mode.columns * 112, frame ? frame.w - 16 : Infinity)), h: mode.rows * 48 }) },
     frame && { w: frame.w - 16, h: frame.y + frame.h - frameContentTop(frame) - 16 }) : undefined;
   const width = grown?.w ?? plain.w;
   const heights = grown ? [grown.h]

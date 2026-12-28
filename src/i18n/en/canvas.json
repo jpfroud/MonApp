@@ -1072,5 +1072,7 @@
   "{count} valeur ne se lirait plus | {count} valeurs ne se liraient plus": {
     "one": "{count} value could not be read",
     "other": "{count} values could not be read"
-  }
+  },
+  "Cette étape n’a pas pu être reprise. Réessayez.": "This step could not be repeated. Try again.",
+  "La ligne ou la colonne n’a pas pu être ajoutée.": "The row or column could not be added."
 }

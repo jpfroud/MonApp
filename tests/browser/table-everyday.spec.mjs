@@ -146,14 +146,60 @@ test('plusieurs cellules choisies se copient, se coupent, reçoivent un texte co
   await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', '', '']);
 });
 
-test('à deux : chacun annule sa cellule sans toucher à celle de l’autre, et aucun message ne parle de recherche', async ({ page, browser }) => {
-  const table = await start(page);
+/** Une seconde personne, sur le même tableau. */
+async function join(browser, page, table) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const peer = await context.newPage();
   await withoutGuides(peer);
   await grantByApi(page, table.board, await registerByApi(peer, 'Lou'), 'editor');
   await peer.goto(`/?board=${table.board}`);
   await expect(peer.locator('#connection-status')).toContainText('En direct');
+  return { peer, context };
+}
+/** Retient la lecture des colonnes typées, que chaque changement de tableau attend. */
+async function holdFields(page) {
+  let release, held = 0;
+  const free = new Promise(resolve => { release = resolve; });
+  await page.route('**/table-fields/**', async route => { held += 1; await free; await route.continue().catch(() => {}); });
+  return { release, held: () => held };
+}
+
+test('une ligne ajoutée par quelqu’un d’autre avant la mienne ne prend pas ma frappe', async ({ page, browser }) => {
+  const table = await start(page);
+  const { peer, context } = await join(browser, page, table);
+  const fields = await holdFields(page);
+  await page.mouse.move(...await table.at(-150, 0));
+  await button(page, 'Insérer une ligne entre 2 et 3').click();
+  await page.keyboard.type('Neuf');
+  await expect.poll(fields.held).toBeGreaterThan(0);
+  await peer.mouse.move(...await table.at(0, 0, peer));
+  await button(peer, 'Ajouter une ligne en bas').click();
+  await expect.poll(async () => (await table.rows()).length).toBe(4);
+  // Le temps que la ligne de Lou s’affiche ici, et que la suite de la frappe arrive.
+  await page.waitForTimeout(400);
+  await page.keyboard.type(' mot');
+  fields.release();
+  await expect(editor(page)).toHaveValue('Neuf mot');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', 'Accueil', 'Neuf mot', 'Paiement', '']);
+  await context.close();
+});
+
+test('une ligne refusée rend ce qui était déjà tapé', async ({ page }) => {
+  const table = await start(page);
+  let refuse = false;
+  await page.route('**/table-fields/**', route => refuse ? new Promise(resolve => setTimeout(resolve, 400)).then(() => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })) : route.continue());
+  refuse = true;
+  await page.mouse.move(...await table.at(0, 0));
+  await button(page, 'Ajouter une ligne en bas').click();
+  await page.keyboard.type('Envoi');
+  await expect(page.getByRole('dialog').getByText('Envoi').or(page.getByRole('dialog').getByRole('textbox')).first()).toBeVisible();
+  expect(await table.rows()).toEqual(grid);
+});
+
+test('à deux : chacun annule sa cellule sans toucher à celle de l’autre, et aucun message ne parle de recherche', async ({ page, browser }) => {
+  const table = await start(page);
+  const { peer, context } = await join(browser, page, table);
   const write = async (target, x, y, words) => {
     await target.mouse.dblclick(...await table.at(x, y, target));
     await expect(editor(target)).toBeFocused();

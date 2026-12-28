@@ -38,6 +38,8 @@ export interface TableCellsControl {
   onDraft?: (dirty: boolean) => void;
   /** Pose un post-it au milieu de cette cellule et l’ouvre à la saisie. */
   addNote?: (id: string, cell: TableCell) => void;
+  /** Rend à la personne un texte qui n’a pas trouvé sa cellule. */
+  giveBack?: (text: string) => void;
   /** Double le tableau choisi. */
   duplicate?: () => void;
 }

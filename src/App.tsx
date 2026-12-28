@@ -12877,6 +12877,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Reprises d’une même étape refusée parce que le tableau venait de changer. */
   const cellReplays = useRef(new WeakMap<HistoryEntry, number>());
+  /** Rejoue une saisie refusée dès que les écritures en cours sont passées ; sinon, le dit. */
+  function replayCellStep(entry: HistoryEntry, direction: 'undo' | 'redo', turn = 0) {
+    window.setTimeout(() => {
+      const steps = historySteps.current;
+      if (direction === 'undo' ? !steps.undoHistory.includes(entry) : steps.redoHistory.at(-1) !== entry) return;
+      if (sync.pendingCompletions.size || sync.pendingBatches.size) {
+        if (turn < 50) replayCellStep(entry, direction, turn + 1);
+        else setNotice(t('Cette étape n’a pas pu être reprise. Réessayez.'));
+      } else if (direction === 'undo') steps.undoStep(entry.order);
+      else steps.redoStep();
+    }, 60);
+  }
   const undoStep = useCallback((step: number) => {
     const entry = undoHistory.find(({ order }) => order === step);
     const withheld = canEdit && withheldDeletions(sync, entry);
@@ -12982,7 +12994,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
       if (code === 'text_changed' && replaysCells(entry.undo, entry.redo) && (cellReplays.current.get(entry) ?? 0) < 3) {
         cellReplays.current.set(entry, (cellReplays.current.get(entry) ?? 0) + 1);
-        window.setTimeout(() => { const steps = historySteps.current; if (steps.undoHistory.includes(entry)) steps.undoStep(entry.order); }, 60);
+        replayCellStep(entry, 'undo');
         return true;
       }
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop' || code === 'mind_map_link_unavailable' || code === 'text_private_workshop' && operations.some(isMindMapLink)
@@ -13197,7 +13209,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Quelqu’un écrivait dans une autre cellule au même instant : l’étape se rejoue sur le tableau d’aujourd’hui.
       if (code === 'text_changed' && replaysCells(entry.redo, entry.undo) && (cellReplays.current.get(entry) ?? 0) < 3) {
         cellReplays.current.set(entry, (cellReplays.current.get(entry) ?? 0) + 1);
-        window.setTimeout(() => { const steps = historySteps.current; if (steps.redoHistory.at(-1) === entry) steps.redoStep(); }, 60);
+        replayCellStep(entry, 'redo');
         return true;
       }
       if (connectedShape?.drop && code === 'connector_drop_out_of_bounds') return;
@@ -20267,7 +20279,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   const tableCells: CanvasProps['tableCells'] = (canEdit || editingOpens && openedCells) && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
-    write: writeTableCells, edit: changeTable, canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+    write: writeTableCells, edit: changeTable, giveBack: text => returnTypedText(text, t('La ligne ou la colonne n’a pas pu être ajoutée.')), canCopy: authorizeTextClipboardCopy, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
   const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {
