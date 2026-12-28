@@ -40,11 +40,15 @@ Annexes : E65 (post-it hors ligne rendu à son auteur), H110 (dates du tableau d
 
 Une quinzaine d’essais supposaient qu’une personne qui administre l’espace crée un salon sans y entrer. Elle en sort maintenant avant l’essai (`outsideRoom`, `tests/product/support.mjs`) : ce qu’ils vérifient ne change pas. Trois autres disaient « un éditeur n’invite pas » : ils le vérifient pour un commentateur.
 
-## Constaté en chemin
+## Relectures de sécurité
 
-- `rights-tables` (« le ménage de ce qui est échu ») échoue déjà avant ce lot, sur une requête de `visitor-links.mjs`.
+Deux relectures indépendantes en lecture seule, sur les choix 1 à 3, 6, 7 et 10. La première : deux points importants et cinq mineurs. La seconde, sur les corrections : quatre mineurs. Corrigés, sauf deux, écrits en TM-063 : une personne retirée peut revenir par le lien d’un éditeur complice ; sur un tableau personnel, l’avis d’arrivée ne nomme pas l’éditeur. Le plafond ajouté ensuite pour l’un des choix 11 à 15 n’a pas été relu.
 
-- `postgres-schema.test` (« published steps are frozen ») échoue déjà avant ce lot : l’étape 0006 n’est pas gelée. Les étapes 0006 et 0007 se gèlent à la publication de leur version.
+## Contrôles, 28 décembre 2026
+
+- Suite produit entière avant la dernière fusion : 4 177 essais, 58 ignorés, 16 échecs. Cinq écarts attendus ; dix venaient de l’étape 0006 pas encore gelée ou d’une requête de `visitor-links.mjs`, corrigées depuis sur la branche ; un, le guide, refait. Après fusion : neuf fichiers rejoués, seul échec, l’étape 0007 pas encore gelée. `version-button` n’a pas été rejoué après fusion et échouera pour la même raison.
+- Parcours sous Chromium, Firefox et WebKit : `member-choices`, `board-sharing-dialog`, `home-rooms`, `administration`, `organization-audit`, `comment-follows`. Un échec sous WebKit (`administration:601`), réussi rejoué seul : cause non établie. Une quarantaine d’autres parcours sous Chromium seul.
+- Types, textes, détection de secrets. Pas joués : retour à la 1.0.4, deux versions ensemble, sauvegarde et restauration avec l’étape 0007.
 
 ## Reprise
 
