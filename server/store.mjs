@@ -998,18 +998,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
     anonymousRevision: 'SELECT 1 FROM private_workshop_anonymous_operations WHERE board_id = ? AND revision = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
-    boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
+    // Chaque moitié s’arrête à une page : sans cela, tout le journal se trie pour en montrer cent lignes.
+    boardHistory: `SELECT * FROM (SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
         a.revision IS NOT NULL AS anonymous,
         r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor, r.ordinal IS NOT NULL AS kept
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
       WHERE o.board_id = :boardId AND o.revision < :before AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
+      ORDER BY o.revision DESC LIMIT ${historyPage + 1}) members
       UNION ALL
-      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
-        0, r.ordinal IS NOT NULL, 1, r.ordinal IS NOT NULL FROM board_visitor_operations v
+      SELECT * FROM (SELECT v.revision, v.payload, v.created_at, NULL AS user_id, 'Visiteur ' || upper(substr(v.author_id, 1, 8)) AS author_name,
+        0 AS anonymous, r.ordinal IS NOT NULL AS restorable, 1 AS visitor, r.ordinal IS NOT NULL AS kept FROM board_visitor_operations v
       LEFT JOIN board_object_preimages r ON r.board_id = v.board_id AND r.delete_revision = v.revision AND r.expires_at > :time
       WHERE v.board_id = :boardId AND v.revision < :before
+      ORDER BY v.revision DESC LIMIT ${historyPage + 1}) visitors
       ORDER BY revision DESC LIMIT ${historyPage + 1}`,
     deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor, 1 AS kept
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
@@ -7514,6 +7517,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     sessionInfo(tokenHash, time = Date.now()) {
       const row = tokenHash ? statement.openSession.get(tokenHash, time) : null;
       return row && !row.retired && applicationRules.suspendedAt(row.id) === null ? { user: userSummary(row), expiresAt: row.expires_at } : null;
+    },
+    /** Celles de ces sessions que `sessionInfo` admettrait encore, d’une seule lecture. */
+    openSessions(hashes, time = Date.now()) {
+      const suspended = applicationRules.suspendedAccounts();
+      return new Set(statement.openSessions.all(JSON.stringify(hashes), time).filter(row => !suspended.has(row.user_id)).map(row => row.token_hash));
     },
     sessionOidcProof(userId, tokenHash, time = Date.now()) {
       if (!tokenHash) return null;

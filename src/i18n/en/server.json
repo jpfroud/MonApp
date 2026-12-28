@@ -712,6 +712,8 @@
   "La limite de participants au classement est atteinte.": "The ranking has reached its participant limit.",
   "La limite de préparations privées est atteinte.": "The limit of private preparations has been reached.",
   "La limite de stockage des fichiers a été atteinte.": "The file storage limit has been reached.",
+  "Le stockage des fichiers de cette installation est plein. Prévenez la personne qui l’administre.": "This installation’s file storage is full. Tell the person who administers it.",
+  "Cet espace ou ce compte a pris sa part du stockage des fichiers. Retirez des fichiers de ses tableaux.": "This workspace or account has used its share of file storage. Remove files from its boards.",
   "La limite d’abonnements a été atteinte.": "The limit of followed threads has been reached.",
   "La limite d’abonnés à tous les fils a été atteinte.": "The limit of people following every thread has been reached.",
   "La liste des suppressions ne se reprend pas à une révision.": "The list of deletions can’t be resumed from a revision.",

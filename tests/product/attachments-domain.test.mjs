@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { attachmentId, attachmentLimits, attachmentName, attachmentVersion, boardAttachmentsSchema, createBoardAttachments } from '../../server/board-attachments.mjs';
+import { attachmentId, attachmentLimits, attachmentName, attachmentStorage, attachmentVersion, boardAttachmentsSchema, createBoardAttachments } from '../../server/board-attachments.mjs';
 import { RequestError } from '../../server/validation.mjs';
 
 const initialTime = Date.UTC(2026, 0, 1);
@@ -13,7 +13,8 @@ function fixture(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(`PRAGMA foreign_keys = ON;
-    CREATE TABLE boards (id TEXT PRIMARY KEY, archived INTEGER NOT NULL DEFAULT 0) STRICT;
+    CREATE TABLE boards (id TEXT PRIMARY KEY, archived INTEGER NOT NULL DEFAULT 0, owner_id TEXT NOT NULL DEFAULT 'owner') STRICT;
+    CREATE TABLE organization_boards (board_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL) STRICT;
     CREATE TABLE users (id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE board_archive_dates (board_id TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE, archived_at INTEGER NOT NULL) STRICT;
     CREATE TABLE members (board_id TEXT NOT NULL REFERENCES boards(id), user_id TEXT NOT NULL REFERENCES users(id),
@@ -179,4 +180,20 @@ test('board limits reserve undo bytes and cap many small uploads', t => {
   assert.equal(list().quota.files, attachmentLimits.boardFiles);
   assert.equal(countBlobs(), attachmentLimits.boardFiles);
   assert.throws(() => put(text()), { code: 'attachment_quota' });
+});
+
+test('la place de l’installation se règle, et un compte laisse le dernier quart aux autres', t => {
+  const { db, options } = fixture(t);
+  assert.equal(attachmentStorage({}).bytes, attachmentLimits.serviceBytes);
+  assert.equal(attachmentStorage({ CANEVIF_FILES_MAX_MIB: '2048' }).bytes, 2048 * 1024 * 1024);
+  for (const wrong of ['12', '1e9', '-600', 'beaucoup']) assert.throws(() => attachmentStorage({ CANEVIF_FILES_MAX_MIB: wrong }), /CANEVIF_FILES_MAX_MIB/u);
+  const files = createBoardAttachments(db, { ...options, storage: { bytes: 400, share: 100, reserve: 100 } });
+  const put = (board, user, bytes) => files.put(board, user, `scope-${board.at(-1)}-${user}`, { ...text(), bytes: Buffer.alloc(bytes, 65) });
+  put('board-a', 'owner', 290);
+  assert.throws(() => put('board-a', 'owner', 20), { code: 'attachment_share_full' });
+  // Le tableau d’à côté, dans un espace, garde de la place.
+  db.exec("INSERT INTO organization_boards VALUES ('board-b', 'espace')");
+  put('board-b', 'owner', 90);
+  assert.throws(() => put('board-b', 'owner', 15), { code: 'attachment_share_full' });
+  assert.throws(() => put('board-b', 'owner', 25), { code: 'attachment_service_full' });
 });
