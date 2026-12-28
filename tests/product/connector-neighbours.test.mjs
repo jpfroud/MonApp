@@ -16,7 +16,7 @@ const hook = registerHooks({
 const { connectorSidePoints } = await import('../../src/connector-route.ts');
 
 const { connectionGeometry, connectionLabelArea, layoutConnectionLabel } = await import('../../src/connection-line.ts');
-const { releasedLines } = await import('../../src/released-lines.ts');
+const { settledLines } = await import('../../src/released-lines.ts');
 const { linkedCopy } = await import('../../src/linked-object.ts');
 const { arrange, foldedBranches } = await import('../../src/arrange.ts');
 const { nextStickyPlace } = await import('../../src/sticky-appearance.ts');
@@ -96,12 +96,21 @@ test('une copie sans ses objets garde les bouts et le chemin affichés, boucle c
 
 test('un objet supprimé laisse le bout de sa liaison là où on le voyait', () => {
   const [a, b] = [note('a', 0, 0), note('b', 400, 300)], line = link('l', 'a', 'b', 'e', 'w');
-  const [released, ...others] = releasedLines([b], [a, b, line, link('fixe', 'a', 'b', 's', 'n', { locked: true })]);
+  const [settled, ...others] = settledLines(['b'], [a, b, line, link('fixe', 'a', 'b', 's', 'n', { locked: true })]);
   assert.equal(others.length, 0);
-  assert.equal(released.patch.toId, null);
-  assert.equal(released.patch.fromId, undefined);
-  assert.deepEqual({ x: released.patch.x + released.patch.points[1].x, y: released.patch.y + released.patch.points[1].y }, { x: 400, y: 380 });
-  assert.deepEqual([null, null], (({ fromId, toId }) => [fromId, toId])(releasedLines([a, b], [a, b, line])[0].patch));
+  assert.deepEqual(Object.keys(settled.after).sort(), ['h', 'points', 'w', 'x', 'y'], 'le lien reste écrit');
+  assert.deepEqual({ x: settled.after.x + settled.after.points[1].x, y: settled.after.y + settled.after.points[1].y }, { x: 400, y: 380 });
+  // Sans l’objet, chaque sorte de liaison garde ses deux bouts où on les voyait ; avec lui, elle retrouve son tracé.
+  for (const line of [link('l', 'a', 'b', 'e', 'w'), link('l', 'a', 'b', 'n', 's'), link('l', 'a', 'b'), link('l', 'a', 'b', undefined, undefined, { lineRoute: 'straight' }), link('l', 'a', 'b', 'e', 'w', { lineRoute: 'curve' })]) {
+    const shown = connectionGeometry(line, scene(a, b, line));
+    for (const [gone, ...left] of [[['b'], a], [['a'], b], [['a', 'b']]]) {
+      const [{ after }] = settledLines(gone, [a, b, line]);
+      const kept = { ...line, ...after }, alone = connectionGeometry(kept, scene(...left, kept));
+      for (const end of ['start', 'end']) for (const axis of ['x', 'y']) assert.ok(Math.abs(alone[end][axis] - shown[end][axis]) < 1, JSON.stringify([line, gone, end, alone[end], shown[end]]));
+      assert.deepEqual(connectionGeometry(kept, scene(a, b, kept)).path.points, shown.path.points);
+      assert.deepEqual(settledLines(gone, [a, b, kept]).map(({ after }) => after), [], 'posée une fois');
+    }
+  }
 });
 
 test('un second objet créé du même côté se range à côté du premier', () => {
