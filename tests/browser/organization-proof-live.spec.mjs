@@ -28,6 +28,10 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
           if (url.origin === location.origin && url.pathname === '/api/auth/oidc/config') {
             return Promise.resolve(Response.json({ enabled: true, linked: true }));
           }
+          if (window.denials !== undefined && url.pathname === '/api/boards/' + boardId) {
+            window.denials++;
+            return Promise.resolve(Response.json({ code: 'organization_sso_required', error: 'Preuve requise' }, { status: 403 }));
+          }
           if (url.origin === location.origin && url.pathname === '/api/boards/' + boardId + '/local-data-key') {
             const { purpose, draftScope } = JSON.parse(init.body);
             if (purpose === 'outbox' && new Headers(init.headers).get('X-Canevif-Account') === userId) {
@@ -50,6 +54,7 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
         route.send(JSON.stringify(liveSnapshot));
       });
     });
+
 
     await page.clock.install();
     await page.goto('/?board=' + board.id);
@@ -112,9 +117,31 @@ for (const clock of ['monotonic', 'wall', 'clipboard', null]) {
       await expect(page.getByText('Saisie locale confidentielle')).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp('\\?board=' + board.id + '$'));
       await context.setOffline(false);
+      // Une annonce ne prouve rien : le serveur refuse encore, le texte reste caché.
+      await page.evaluate(() => { window.denials = 0; });
+      const announce = () => page.evaluate(account => { (window.annonce ??= new BroadcastChannel('canevif-identity-proof')).postMessage(account); }, user.id);
+      await announce();
+      await expect.poll(() => page.evaluate(() => window.denials)).toBeGreaterThan(0);
+      await expect(page.getByText('Un texte que vous écriviez n’a pas été enregistré.')).toBeVisible();
+      await expect(page.getByText('Saisie locale confidentielle')).toHaveCount(0);
+      // La page ne se vide pas : la vérification s’ouvre à part.
       const request = page.waitForRequest(item => new URL(item.url()).pathname === '/api/auth/oidc/verify');
+      const popup = page.waitForEvent('popup');
       await page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
       expect(await (await request).headerValue('x-canevif-account')).toBe(user.id);
+      await popup;
+      // Aucune organisation n’est réglée ici : l’onglet se referme, le texte attend toujours.
+      await expect(page.getByRole('alert').filter({ hasText: 'La connexion avec votre organisation est indisponible.' })).toBeVisible();
+      await expect.poll(() => context.pages().length).toBe(1);
+      // Onglet refusé par le navigateur : continuer ici reste possible, en le sachant.
+      await page.evaluate(() => { window.open = () => null; });
+      await page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Continuer sans mon texte', exact: true })).toBeVisible();
+      await page.evaluate(() => { delete window.denials; });
+      networkLost = false;
+      await announce();
+      await expect(page.getByTestId('board-canvas')).toBeVisible();
+      await expect(page.locator('body')).toContainText('Saisie locale confidentielle');
     } else {
       await expect(page.getByTestId('board-canvas')).toBeVisible();
       await expect(input).toHaveValue('Saisie locale confidentielle');

@@ -61,7 +61,7 @@ function deniedUpgrade(endpoint, origin, cookie) {
   });
 }
 
-async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false, renewWhilePresenting = false) {
+async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret = false, renewWhilePresenting = false, hiddenText = false) {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
@@ -237,6 +237,65 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       revision, objects: expect.arrayContaining([expect.objectContaining({ id: noteId, type: 'sticky', text: noteText })]),
     });
 
+    if (hiddenText) {
+      const typed = 'Phrase commencée ' + randomUUID();
+      const heading = page.getByRole('heading', { name: 'Vérifier l’identité d’organisation', exact: true });
+      const waiting = page.getByText('Il attend dans cet onglet, sans s’afficher.');
+      /** La preuve expire pendant une coupure, une saisie commencée. */
+      const hide = async () => {
+        await expect(page.locator('#connection-status')).toContainText('En direct');
+        await canvas.dblclick({ position: { x: 350, y: 230 } });
+        await text.fill(typed);
+        await page.evaluate(() => {
+          const now = Date.now;
+          Date.now = () => now() + 86_400_000;
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          Date.now = now;
+        });
+        await expect(heading).toBeVisible();
+        await expect(waiting).toBeVisible();
+        await expect(page.locator('body')).not.toContainText(typed);
+        // Ni sur l’appareil, ni dans l’adresse.
+        expect(await page.evaluate(async phrase => {
+          const stored = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href];
+          for (const { name } of await indexedDB.databases()) {
+            const base = await new Promise((done, fail) => { const open = indexedDB.open(name); open.onsuccess = () => done(open.result); open.onerror = () => fail(open.error); });
+            for (const store of base.objectStoreNames) stored.push(await new Promise((done, fail) => {
+              const read = base.transaction(store).objectStore(store).getAll(); read.onsuccess = () => done(JSON.stringify(read.result)); read.onerror = () => fail(read.error);
+            }));
+            base.close();
+          }
+          return stored.some(content => content.includes(phrase));
+        }, typed)).toBe(false);
+      };
+      await hide();
+      const [tab] = await Promise.all([page.waitForEvent('popup'),
+        page.getByRole('button', { name: 'Continuer vers mon organisation', exact: true }).click()]);
+      // L’autre onglet prouve l’identité et ouvre le tableau, sans le texte ; celui-ci le rend de lui-même.
+      await expect(tab).toHaveURL(boardUrl);
+      await expect(tab.locator('#connection-status')).toContainText('En direct');
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+      await expect(page.locator('body')).toContainText(typed);
+      await expect(tab.locator('body')).not.toContainText(typed);
+      expect(await tab.evaluate(() => window.opener)).toBeNull();
+      await tab.close();
+      // Rendu, puis de nouveau caché : la déconnexion l’efface, même pour le même compte.
+      await page.reload();
+      await hide();
+      await page.getByRole('button', { name: 'Mes tableaux', exact: true }).click();
+      await expect(page.locator('body')).not.toContainText(typed);
+      await chooseAccountCommand(page, 'Se déconnecter');
+      await page.getByLabel('Adresse e-mail').fill(credentials.email);
+      await page.getByLabel('Mot de passe').fill(credentials.password);
+      await expect(waiting).toHaveCount(0);
+      await page.locator('form').getByRole('button', { name: 'Se connecter', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toHaveCount(0);
+      // Sans recharger : une page neuve n’aurait rien à montrer de toute façon.
+      await page.evaluate(address => { history.pushState(null, '', address); window.dispatchEvent(new PopStateEvent('popstate')); }, boardUrl);
+      await expect(heading).toBeVisible();
+      await expect(waiting).toHaveCount(0);
+      return;
+    }
     if (renewWhilePresenting) {
       const { draftScope } = snapshot;
       const operations = ['Accueil', 'Budget'].map((text, index) => ({ id: randomUUID(), kind: 'create',
@@ -381,6 +440,10 @@ test('the browser requires fresh proof on an explicitly enabled SSO runtime', as
 
 test('un secret OIDC monté permet la liaison et la préparation de la politique puis exige une preuve sur HTTPS et WSS', async ({ browser }) => {
   await exerciseOrganizationSso(browser, false, true);
+});
+
+test('un texte commencé attend sans se montrer, et revient une fois l’identité prouvée dans un autre onglet', async ({ browser }) => {
+  await exerciseOrganizationSso(browser, false, false, false, true);
 });
 
 test('a timed organization quiz loses read, answer and live access when its verified session is retired', async ({ browser }) => {
