@@ -126,7 +126,7 @@ import { createBoardSharing } from './board-sharing.mjs';
 import { boardCopyLinks } from './board-copy-links.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
-import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
+import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, maximumSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
   validateSyncedTableEditText } from './board-synced-copies.mjs';
 import { cardAssigneeSchema, createCardAssignees } from './card-assignees.mjs';
 import { cardDependencyRejection, cardDependencySchema, createCardDependencies, isCardDependencyRejection, validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -192,6 +192,7 @@ import { createPresentationSequences, presentationSequenceSchema } from './prese
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
 import { createTimelineMilestones, timelineMilestoneSchema } from './timeline-milestones.mjs';
+import { createWholeReturns } from './whole-return.mjs';
 import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
@@ -295,7 +296,6 @@ const prototypeBranchVersionRequired = () => new RequestError(409, 'prototype_br
 const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Ce fichier est indisponible sur ce tableau.');
 const frameGeometryFields = ['x', 'y', 'w', 'h', 'rotation', 'groupId', 'frameParentId'];
 const syncedCopyLayoutFields = new Set([...frameGeometryFields, 'layer', 'locked']);
-const maximumSyncedCopies = 200;
 const sceneExpansionLimit = 6 * 1024 * 1024;
 const syncedCopyReadOnly = () => new RequestError(409, 'synced_copy_read_only', 'Modifiez le contenu et le style sur l’objet d’origine.');
 const formattingRestricted = () => new RequestError(403, 'board_replication_restricted', 'La classification réserve l’application groupée du style au propriétaire du tableau.');
@@ -1676,7 +1676,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, richCellEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
-    stickyContentReset = false, recoveryRoom, mindMapLinks, newTexts, leftTexts,
+    stickyContentReset = false, recoveryRoom, returnRoom, mindMapLinks, newTexts, leftTexts,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1685,6 +1685,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!revealed) facilitatorLocks.requireMutable(boardId, operation.kind === 'create' ? operation.object.id : operation.objectId);
     let fieldChange;
     let notificationRecipients;
+    let returned;
     if (operation.kind === 'create') {
       const { object } = operation;
       if (object.mindMapBranchStyle && !mindMapBranchStyles) throw invalid('Les styles de liaison de carte mentale ne sont pas activés.');
@@ -1743,8 +1744,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         if (statement.anonymousRevision.get(boardId, previous.created_revision)) statement.keepAnonymous.run(boardId, object.id);
+        const rejoin = wholeReturns.recognize(boardId, stored, previous.created_revision, verifiedRecovery, returnRoom);
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
         presentationOutline.restoreCover(boardId, userId, object.id, previous.created_revision, revision);
+        returned = rejoin?.(userId, revision);
         objectThreads.rejoin(boardId, object.id);
         // Les colonnes tiennent à la création retirée et à l’empreinte de son texte : elles reviennent même sans la sauvegarde de l’objet.
         if (stored.type === 'table') {
@@ -1928,8 +1931,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
+        let keep;
         if (captureForRecovery) {
-          deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
+          const kept = deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
+          if (kept) keep = wholeReturns.leave(boardId, object, current.created_revision, revision, recoveryRoom);
         }
         if (format) {
           boardRichText.withPermit(boardId, object.id, () => {
@@ -1937,6 +1942,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
+        keep?.();
         plannerWrites.watch(boardId, object.id, object, undefined);
         objectThreads.leave(boardId, object);
         if (leftTexts) leftTexts.push(operation.objectId); // Retirés ensemble à la fin du geste.
@@ -2145,7 +2151,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
       }
     }
-    if (fieldChange || notificationRecipients) return { tableFields: fieldChange, notificationRecipients };
+    if (fieldChange || notificationRecipients || returned) return { tableFields: fieldChange, notificationRecipients, ...returned };
   }
 
   // Une ancienne version ne doit pas rattacher un objet incliné; un rattachement comparé et sans texte le peut.
@@ -5005,6 +5011,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ? { userId: row.user_id, ...journal } : null;
   }
 
+  /** L’image que ce recadrage a écrite est au journal. Sinon, l’original est revenu avec son objet après une suppression (whole-return.mjs). */
+  function imageCropWritten(boardId, objectId, revision) {
+    const row = statement.operationAtRevision.get(boardId, revision);
+    const operation = row && JSON.parse(row.payload);
+    return operation?.objectId === objectId && typeof operation.patch?.url === 'string' ? operation : undefined;
+  }
+
+  /** Vrai si l’original vient d’une vie précédente de l’objet : aucun premier recadrage ne l’a rangé depuis son retour. */
+  function imageCropReturned(boardId, { object, generation, crop }) {
+    if (!crop || crop.sourceRevision !== generation + 1) return false;
+    const first = imageCropWritten(boardId, object.id, crop.sourceRevision);
+    return !first || Boolean(first.imageCropAction) && (first.imageCropAction.action !== 'crop' || first.imageCropAction.before.url !== undefined);
+  }
+
   function restoreImageCropAction(board, userId, state, command) {
     const { object, generation, crop } = state;
     const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
@@ -5013,14 +5033,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const active = activeImageCropJournal(board.id, state);
     const carried = Boolean(crop) && !active && Boolean(carriedCrop(object.url));
     if (previous && crop?.cropRevision === null) crop.sourceRevision = previous.journal.sourceRevision;
-    if (carried && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
-    if (!previous || !crop || previous.receipt.generation !== generation || !carried && (crop.cropRevision !== state.editStamp
-      || active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
-      || previous.journal.valueDigest !== imageCropValueDigest(crop, object) || previous.journal.sourceRevision !== crop.sourceRevision
+    // Revenue après une suppression, l’image a une nouvelle création : ses recadrages d’avant valent encore, sur le même original.
+    const returned = imageCropReturned(board.id, state);
+    const sameOriginal = ({ receipt, journal }) => receipt.generation === generation ? journal.sourceRevision === crop.sourceRevision
+      : returned && receipt.generation < generation;
+    // La suite des étapes s’interrompt au retour : la même image, sans geste d’une autre personne, en tient lieu.
+    if ((carried || returned) && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
+    // L’état réel décide : une image déplacée puis remise à sa place, même cadrage et mêmes pixels, est celle que ce recadrage a laissée.
+    if (!previous || !crop || !sameOriginal(previous) || !carried && !returned && (active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
+      || previous.journal.valueDigest !== imageCropValueDigest(crop, object)
       || (previous.journal.action === 'undo') !== (command.action === 'redo')) throw imageCropConflict();
     const original = previous.journal.action === 'crop' ? previous : imageCropActionReceipt(board, userId, object.id, previous.journal.originalId);
-    if (original?.journal.action !== 'crop' || original.journal.generation !== generation
-      || original.journal.sourceRevision !== crop.sourceRevision) throw imageCropConflict();
+    if (original?.journal.action !== 'crop' || !sameOriginal(original)) throw imageCropConflict();
     const originalId = original.receipt.requestId;
     if (command.action === 'redo') return { crop: original.journal.after, patch: original.op.patch, originalId, stateToken: originalId };
     const { rectangle, geometry, bitmapRevision } = original.journal.before;
@@ -5053,10 +5077,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
       const before = preflight.crop ? imageCropRegion(preflight.crop) : imageCropFullRegion(source);
       const crop = { ...command.crop, sourceWidth: source.width, sourceHeight: source.height };
+      const { cropRevision = null } = preflight.crop ?? {};
+      const written = cropRevision !== null && Boolean(imageCropWritten(boardId, objectId, cropRevision));
       prepared = { crop, patch: { ...imageCropPlacement(preflight.object, before, crop), url: command.outputUrl },
-        before: { bitmapRevision: preflight.crop?.cropRevision ?? null,
+        before: { bitmapRevision: written ? preflight.crop.cropRevision : null,
           // Sans annexe, l’original se reconstruit et peut différer de quelques octets : l’annulation rend l’image d’avant telle quelle.
-          ...(preflight.crop && preflight.crop.cropRevision === null && { url: preflight.object.url }), geometry: imageCropGeometry(preflight.object),
+          ...(preflight.crop && !written && { url: preflight.object.url }), geometry: imageCropGeometry(preflight.object),
           rectangle: { ...before, sourceWidth: source.width, sourceHeight: source.height } } };
     }
     return transaction(() => {
@@ -5545,8 +5571,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     hasLinkedCopies: boardId => boardSyncedCopies.has(boardId),
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
-    recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId), announceRestored: onRestoredCovers,
+    recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId), announceRestored: onRestoredCovers, now: deletedObjects.now,
   });
+  const wholeReturns = createWholeReturns(db, { deletedObjects, imageCrops, outline: presentationOutline, notes: presenterNotes, syncedCopies: boardSyncedCopies,
+    convertedSince: (...place) => Boolean(statement.objectTypeConvertedSince.get(...place)) });
   settleCovers = presentationOutline.settleCovers;
   const boardAi = createBoardAi(db, {
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
@@ -5864,7 +5892,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (touched) touched.set(boardId, [reached, time]);
     else statement.updateRevision.run(reached, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
       ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
@@ -6687,7 +6715,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       for (const [index, { format, kept }] of (formatTargets || []).entries()) if (kept) keptFormats.push({ objectId: operations[index].objectId, format });
       const time = revisionTime();
       let fieldChanges;
-      const [cellFormats, returnedFormats] = [[], []];
+      const [cellFormats, returnedFormats, returnedBackgrounds] = [[], [], []];
       let notificationRecipients;
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
@@ -6695,6 +6723,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const coverGuard = operations.some(({ kind }) => kind !== 'create') ? presentationOutline.coverGuard(boardId, userId) : null;
       const recoveryRoom = operations.every(({ kind }) => kind === 'delete') ? {} : undefined;
       const mindMapLinks = operations.every(({ kind }) => kind === 'create') ? new Map() : undefined;
+      const returnRoom = mindMapLinks && {};
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
         if (textGenerations?.has(operation.id)) {
@@ -6713,7 +6742,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireUnlocked: true, colorFill: Boolean(colorBatch), followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
-          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard, recoveryRoom, mindMapLinks,
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard, recoveryRoom, returnRoom, mindMapLinks,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
         const objectId = operation.object?.id ?? operation.objectId;
@@ -6724,6 +6753,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }) : tables.has(objectId) ? writeCopiedTable(boardId, operation, tables.get(objectId), revision, Boolean(richCopy.deletions), write) : write();
         if (changes?.tableTextFormat !== undefined) cellFormats.push({ objectId, format: changes.tableTextFormat });
         if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
+        if (changes?.returnedBackground) returnedBackgrounds.push([objectId, changes.returnedBackground]);
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
           const cutRevision = cutRecovery?.cutFrames.get(operation.object.id);
@@ -6758,7 +6788,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
         ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
-        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }),
+        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }), ...(returnedBackgrounds.length && { returnedBackgrounds }),
         ...(keptFormats.length && { keptFormats }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
@@ -9528,9 +9558,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           throw error;
         }
-        const { settled, tableFields: fields, tableTextFormat } = restored ?? {};
+        const { settled, tableFields: fields, tableTextFormat, returnedBackground } = restored ?? {};
         statement.updateRevision.run(settled?.at(-1)?.revision ?? revision, time, boardId);
         return { op, revision, userId, duplicate: false, ...(settled?.length && { settled }), ...(textFormat && { textFormat }),
+          ...(returnedBackground && { returnedBackground }),
           ...(fields && { tableFields: fields }), ...(tableTextFormat && { tableTextFormat }) };
       });
     },

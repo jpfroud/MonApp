@@ -2804,8 +2804,8 @@ export function createCanevifServer({
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
           auth.requireSession(request);
-          const { duplicate, textFormat, tableTextFormat, settled = [], ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
-          if (!duplicate) live.publishOperation(boardId, commit, textFormat, tableTextFormat);
+          const { duplicate, textFormat, tableTextFormat, returnedBackground, settled = [], ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
+          if (!duplicate) live.publishOperation(boardId, commit, textFormat, tableTextFormat, returnedBackground);
           if (settled.length) live.publishOperations(boardId, settled);
           return json(response, 200, commit);
         }

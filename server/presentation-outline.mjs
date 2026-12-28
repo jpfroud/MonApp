@@ -147,7 +147,7 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
-export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged, announceRestored }) {
+export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, hasLinkedCopies, recordEvent, readableElsewhere, coverChanged, announceRestored, now = Date.now }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT /* board ?0 */ item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
@@ -166,6 +166,14 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     WHERE item.board_id = ? AND item.id = ? AND ${eligibleRoot}
   `);
   const sketches = createOutlineSketches(db);
+  // Supprimés, ces objets peuvent encore revenir : leur copie de secours est gardée.
+  const returningSteps = db.prepare(`SELECT /* board ?0 */ item.id, item.created_revision AS generation
+    FROM board_presentation_outlines outline
+    JOIN json_each(outline.steps) rank
+    CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
+      AND item.created_revision = json_extract(rank.value, '$.generation') AND item.deleted = 1
+    JOIN board_object_preimages kept ON kept.board_id = item.board_id AND kept.object_id = item.id AND kept.expires_at > ?
+    WHERE outline.board_id = ?`);
   const pinnedObject = db.prepare(`
     SELECT /* board ?0 */ item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
@@ -210,9 +218,22 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return publicOutline(boardId, liveSteps(boardId), options);
   }
 
+  /** Étapes dont l’objet est supprimé et que le plan garde sans les montrer : masquées, ou encore récupérables. */
+  const absentSteps = boardId => new Map([...covers.deleted(boardId), ...returningSteps.all(now(), boardId)].map(step => [step.id, step.generation]));
+
   function saveOutline(boardId, steps) {
-    const kept = new Set(steps.map(step => step.id));
-    writeSteps(boardId, [...steps, ...covers.deleted(boardId).filter(step => !kept.has(step.id))].slice(0, stepLimit).map(storedStep));
+    const absent = absentSteps(boardId);
+    for (const { id } of steps) absent.delete(id);
+    const order = [...steps];
+    if (absent.size) {
+      // Chacune reste derrière l’étape qu’elle suivait, où que celle-ci soit allée.
+      let before = null;
+      for (const step of JSON.parse(storedSteps.get(boardId)?.steps ?? '[]')) {
+        if (absent.get(step.id) === step.generation) order.splice(order.findIndex(({ id }) => id === before) + 1, 0, step);
+        if (order.some(({ id }) => id === step.id)) before = step.id;
+      }
+    }
+    writeSteps(boardId, order.slice(0, stepLimit).map(storedStep));
   }
 
   function writeSteps(boardId, stored) {
@@ -241,8 +262,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   }
 
   function requireStepCapacity(boardId, steps) {
-    // Supprimée, une étape masquée garde sa place : rétablie, elle doit retrouver son rideau.
-    if (steps.length + covers.deleted(boardId).length >= stepLimit) {
+    // Supprimée, une étape garde sa place tant qu’elle peut revenir.
+    if (steps.length + absentSteps(boardId).size >= stepLimit) {
       throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 étapes.');
     }
   }
@@ -291,11 +312,24 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       saveOutline(boardId, steps.map(step => step === held ? { ...held, ...heir } : step));
       for (const [metadata, row] of kept) if (row) metadata.keep(boardId, heir, row);
     },
+    /** Titre et consigne d’une étape, objet présent ou supprimé : seulement pour les garder d’une suppression à son retour. */
+    saved: (boardId, id, generation) => [titles, instructions].map(metadata => metadata.saved(boardId, id, generation)),
+    keep(boardId, step, saved = []) {
+      for (const [index, metadata] of [titles, instructions].entries()) if (saved[index]) metadata.keep(boardId, step, saved[index]);
+    },
+    /** L’objet d’une étape revient tel quel : elle le suit, à son rang, masquée si elle l’était. */
+    rejoin(boardId, id, former, generation, saved) {
+      const steps = JSON.parse(storedSteps.get(boardId)?.steps ?? '[]');
+      const step = steps.find(step => step.id === id && (step.generation === former || step.generation === generation));
+      if (!step) return;
+      if (step.generation === former) writeSteps(boardId, steps.map(item => item === step ? { ...step, generation } : item));
+      this.keep(boardId, { id, generation }, saved);
+    },
     /** Étapes que suit une présentation commune, dans l’ordre du plan. */
     sharedDeck: boardId => transaction(() => {
       const live = liveSteps(boardId);
       // `watched` : objets inscrits au plan, montrables ou non. Eux seuls, et les traits d’un croquis, peuvent le changer.
-      return { steps: publicOutline(boardId, live, everyStep).steps, watched: new Set(live.map(step => step.id)),
+      return { steps: publicOutline(boardId, live, everyStep).steps, watched: new Set([...live.map(step => step.id), ...absentSteps(boardId).keys()]),
         sketches: live.some(step => (step.currentKind ?? step.kind) === 'pen') };
     }, 'DEFERRED'),
     /** Le plan d’un visiteur qui présente pour lui-même, sans titre ni consigne. L’appelant a établi son droit et retire les étapes masquées. */

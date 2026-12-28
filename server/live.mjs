@@ -1190,7 +1190,23 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOutlineCovers(client.boardId, covers);
   }
 
-  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
+  /** Le fond d’un texte remis part avec lui, aux seules pages qui savent le peindre. */
+  function painting(backgrounds) {
+    const drawn = new Map();
+    const paint = entry => { const color = backgrounds.get(entry.op.object?.id); return color ? { ...entry, textBackground: color } : entry; };
+    return (client, payload) => {
+      if (!client.textBackgrounds) return send(client, payload);
+      if (!drawn.has(payload)) {
+        const message = JSON.parse(payload.toString());
+        drawn.set(payload, JSON.stringify(message.type === 'ops' ? { ...message, operations: message.operations.map(paint) } : paint(message)));
+      }
+      return send(client, drawn.get(payload));
+    };
+  }
+
+  function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell, backgrounds) {
+    if (backgrounds && textFormat === undefined && !richCell) return broadcastRichBatch(room, [commit], [], false, false, undefined, [], backgrounds);
+    const deliver = backgrounds ? painting(backgrounds) : send;
     announceRestoredCovers(room, [commit]);
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
@@ -1227,8 +1243,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             projected = JSON.stringify({ ...applied, textFormat: projectEditableLabelFormat(textFormat, features) });
             byCapability.set(key, projected);
           }
-          send(client, projected);
-        } else if (canReceiveContribution(client)) send(client, raw);
+          deliver(client, projected);
+        } else if (canReceiveContribution(client)) deliver(client, raw);
       }
       if (affectsPresentation) refreshSharedPresentation(room, [commit]);
       if (affectsBreakout) refreshBreakouts(room, [commit]);
@@ -1275,7 +1291,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = [], backgrounds) {
+    const deliver = backgrounds ? painting(backgrounds) : send;
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
     const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
@@ -1284,7 +1301,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const client of currentRoom.clients) {
         if (!hasPresentationSession(client) || !workshopRights(client)) continue;
         if (!client.richTextSupported) {
-          send(client, plain);
+          deliver(client, plain);
           continue;
         }
         const features = client.richTextFeatures;
@@ -1308,7 +1325,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             .map(message => Buffer.from(JSON.stringify(message)));
           byCapability.set(key, payloads);
         }
-        for (const payload of payloads) send(client, payload);
+        for (const payload of payloads) deliver(client, payload);
       }
     });
   }
@@ -1929,7 +1946,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }, publish, { batchId: id });
 
     function publish(result) {
-      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
+      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, returnedBackgrounds, notificationRecipients, settled = [], keptFormats = [] } = result;
+      const backgrounds = returnedBackgrounds && new Map(returnedBackgrounds);
       client.atomicOperations += settled.length;
       if (duplicate) {
         flushOperations(client.room);
@@ -1949,8 +1967,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         };
         if (colorBatch) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
-        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
-          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
+        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats || backgrounds)) {
+          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats, backgrounds);
         } else if (stickyClearBatch) {
           broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
         } else if (mindMapRichFontBatch) {
@@ -1966,7 +1984,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
         } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
-        } else if (textFormats || tableTextFormats) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats);
+        } else if (textFormats || tableTextFormats || backgrounds) broadcastRichBatch(client.room, commits, textFormats ?? [], false, false, undefined, tableTextFormats, backgrounds);
         else if (store.resetsShapeTextSize(client.boardId, operations)) {
           broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
         } else broadcastOperationBatch(client.room, commits);
@@ -2017,14 +2035,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       };
       const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
         ...(result.tableFields && { tableFields: result.tableFields }) };
+      const backgrounds = result.returnedBackground && new Map([[operation.object.id, result.returnedBackground]]);
       if (result.settled && operation.kind === 'update' && (result.textFormat !== undefined || richCell)) {
         // Un texte mis en forme a changé de hauteur sous une grille : elle s’ajuste juste après lui.
         commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
         broadcastOperationBatch(client.room, result.settled);
-      } else if (result.settled && result.textFormat) {
-        broadcastRichBatch(client.room, [commit, ...result.settled], [{ objectId: operation.object.id, format: result.textFormat }]);
+      } else if (result.settled && (result.textFormat || backgrounds)) {
+        broadcastRichBatch(client.room, [commit, ...result.settled], result.textFormat ? [{ objectId: operation.object.id, format: result.textFormat }] : [], false, false, undefined, [], backgrounds);
       } else if (result.settled) broadcastOperationBatch(client.room, [commit, ...result.settled]);
-      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
+      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell, backgrounds);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }
@@ -3171,9 +3190,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         send(client, messages.get(variant));
       }
     },
-    publishOperation(boardId, commit, textFormat, tableTextFormat) {
+    publishOperation(boardId, commit, textFormat, tableTextFormat, background) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat });
+      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat },
+        background && new Map([[commit.op.object.id, background]]));
     },
     publishObjectConversion(boardId, { commit, shapeConversion, shapeTargetConversion, shapeParagraphConversion }) {
       const room = rooms.get(boardId);
