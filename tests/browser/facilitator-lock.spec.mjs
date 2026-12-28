@@ -599,7 +599,7 @@ test('the canvas unlock shortcut respects focus and the facilitator lock of a si
     await select(protectedNote);
     const protectedRevision = (await snapshot()).revision;
     await canvas.press('Control+Shift+l');
-    await expect(editor.getByText('Le verrou d’animation se gère dans les propriétés.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Seules les personnes qui animent le tableau peuvent lever ce verrou.', { exact: true })).toBeVisible();
     expect(await isLocked(protectedNote)).toBe(true);
     expect((await snapshot()).revision).toBe(protectedRevision);
 
