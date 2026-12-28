@@ -1964,7 +1964,9 @@ type MarqueeCandidates = { free: BoardObject[]; all: BoardObject[] };
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
-  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates;
+    /** Parti d’un objet verrouillé : sans mouvement, ce clic choisit cet objet. */
+    pressed?: string }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
@@ -9749,6 +9751,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           return;
         }
       }
+      // Avec Maj, un fond verrouillé ne retient pas le cadre de sélection, comme une zone verrouillée.
+      if (event.shiftKey && !event.altKey && !tapping && event.isPrimary && event.button === 0 && event.pointerType !== 'touch' && tool === 'select' && target.locked) {
+        interaction.current = { kind: 'marquee', start, end: start, add: true, everything: extend, candidates: marqueeCandidates(), pressed: target.id };
+        requestDraw();
+        return;
+      }
       const clickedIds = selectTarget(target, selectedIds, tapping || event.shiftKey || extend);
       // A modifier click toggles membership. A drag moves only the grabbed object or the existing selection.
       const deferToggle = !touching && canEdit && canMove(target)
@@ -10401,8 +10409,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         onSelection(expandGroups(matching, action.add ? selectedIds : []));
       } else {
         backgroundClick.current = !action.add;
-        const area = action.areaId ? objectsById.current.get(action.areaId) : undefined;
-        if (area) onSelection(selectTarget(area, selectedIds, true));
+        const area = objectsById.current.get(action.pressed ?? action.areaId ?? '');
+        if (area) {
+          const ids = selectTarget(area, selectedIds, true);
+          onSelection(ids);
+          if (action.pressed && action.everything && ids.includes(area.id)) current.current.onLockedPick?.(ids);
+        }
       }
       return;
     }
@@ -10952,10 +10964,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const { w, h } = stickySize(preset === 'wide' ? 'rectangle' : 'square', 'original');
         const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
-        const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing), w, h,
-          ...(preset === 'round' && { shape: 'ellipse' as const }) };
-        if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
+        const aligned = createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing);
+        // Demandé plusieurs fois, un post-it ne cache pas le précédent ; une grille range elle-même le sien.
+        const corner = gridAreaAt(point) ? aligned : beside(aligned, { w, h }, spacing, current.current.navigationFrame ?? activeBoardBounds());
+        const note = { ...aligned, x: corner.x, y: corner.y, w, h, ...(preset === 'round' && { shape: 'ellipse' as const }) };
+        if (pointInCanvas(point) && createStickyOnCanvas(corner === aligned ? point : { x: corner.x + w / 2, y: corner.y + h / 2 }, note)) {
           manualNavigation();
+          approachPlaced(note, corner !== aligned);
           onToolChange('select');
         }
       }

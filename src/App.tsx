@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Bell, BellOff, BookOpen, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SlidersHorizontal, SmilePlus, Sparkles, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen, Settings2 } from 'lucide-react';
+  LockOpen, Smile, SlidersHorizontal, SmilePlus, Sparkles, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, Pen, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen, Settings2 } from 'lucide-react';
 import { Avatar, ChangedElsewhere, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -111,6 +111,7 @@ import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, en
 import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
+import { textChain } from './typing/text-chain';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -9364,9 +9365,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const typed = returnsTypedText(sync, refused);
     const attempts = sync.typedTexts.get(refused.id) ?? 0;
     // Tout ce que la personne a tapé, ou annulé, sur ce texte se suit : la chaîne entière est reprise, du premier départ au dernier état.
-    const writes = code === 'text_changed' ? Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
+    const writes = code === 'text_changed' ? textChain(Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
       operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
-      && !sync.batchByOperation.has(operation.id) ? [operation] : []) : [refused];
+      && !sync.batchByOperation.has(operation.id) ? [operation] : []), refused) : [refused];
     const base = writes[0].expectedText;
     const text = writes.at(-1)!.patch.text ?? '';
     const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));
@@ -15687,6 +15688,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         event.preventDefault();
         return;
       }
+      // Qui anime coupe aussi ce qui est verrouillé, comme « Supprimer malgré le verrou ».
+      if (cut && canEdit && selection.some(object => object.locked) && heldRemoval(getSelection())) {
+        event.preventDefault();
+        if (copiedContent(selection).partial) { setNotice(coveredCutNotice); return; }
+        try {
+          writeBoardSelection(event.clipboardData, selection, true)?.();
+          removeSelected('remove', true);
+        } catch (error) { setNotice(errorText(error)); }
+        return;
+      }
       if (cut && (!canEdit || selection.some(object => object.locked))) {
         if (canEdit) setNotice(t('Déverrouillez les objets pour couper la sélection.'));
         return;
@@ -15707,7 +15718,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (filled && (!areaGestures.current || content.some(object => object.locked))) {
         event.preventDefault();
-        setNotice(areaGestures.current ? t('Déverrouillez les objets de la zone avant de la couper.') : t('Sortez le contenu de la zone avant de la couper.'));
+        setNotice(areaGestures.current ? t('Déverrouillez les objets de la zone avant de la couper.')
+          : sync.ready ? t('Sortez le contenu de la zone avant de la couper.') : t('Reconnectez le tableau avant de couper une zone et son contenu.'));
         return;
       }
       event.preventDefault();
@@ -15755,7 +15767,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       window.removeEventListener('pointerup', keepSelectedText, true);
       window.removeEventListener('auxclick', keepSelectedText, true);
     };
-  }, [authorizeTextClipboardCopy, canEdit, copiedContent, coverPicking, cutConfirmed, desktopOutlineOpen, dialog, getSelection, getViewCenter, pasteBoardContent,
+  }, [authorizeTextClipboardCopy, canEdit, copiedContent, coverPicking, cutConfirmed, desktopOutlineOpen, dialog, getSelection, getViewCenter, heldRemoval, pasteBoardContent,
     presenting, removeSelected, sync, withMindMapBranches, workshopToolAllowed, writeBoardSelection]);
 
   const phoneView = useCallback(() => {
@@ -15784,7 +15796,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       object = keepInView({ ...object, ...fitToView(object, view, navigationFrame ?? declaredCanvasBounds) }, view);
     }
     const { made: free, show } = landing.land(point, at => ({ ...object, x: object.x + at.x - point.x, y: object.y + at.y - point.y }),
-      made => centered && variant !== 'line' ? [made] : []);
+      made => [made]);
     object = free;
     const visibleBounds = navigationFrame ?? (showOutsideCanvas && variant !== 'frame' ? undefined : declaredCanvasBounds);
     if (visibleBounds && (variant === 'line' || variant === 'connector' || variant === 'frame' ? !canvasBoundsContainTarget(visibleBounds, object)
@@ -16752,7 +16764,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEdit || activeDiagram.current || presenting || sharedCanvas || coverPicking || dialog
       || accessLost || loggingOut || prototypeLink || !sync.writeAllowed) return;
     if (action === 'line') {
-      insertCanvasObject(point, 'line');
+      insertCanvasObject(landing.unaimed(point), 'line');
       return;
     }
     if (hasRichTextWork()) {
@@ -16760,7 +16772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (action === 'connector') {
-      insertCanvasObject(point, 'connector');
+      insertCanvasObject(landing.unaimed(point), 'connector');
     } else if (!fileJobs.current) chooseLocalImage();
   }
 
@@ -20021,6 +20033,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice(plural(objects.length, 'Déplacez l’objet, à la souris ou avec les flèches. Son verrou reste en place.', 'Déplacez la sélection, à la souris ou avec les flèches. Les verrous restent en place.'));
   }
 
+  /** Qui anime déplace un objet verrouillé dès qu’il l’a choisi avec Ctrl+Maj, sans passer par le menu. */
+  function pickLocked(ids: string[]) {
+    const objects = ids.flatMap(id => getProjectedObject(sync, id) ?? []);
+    if (objects.length === ids.length && canMoveHeld(objects)) moveHeld(objects);
+  }
+
   function canLockTogether(objects: readonly BoardObject[]) {
     if (!canPlaceNote || breakoutSession || objects.length !== selectedIds.length || objects.length < 2 || objects.length > stickyLockBatchLimit
       || objects.some(object => linkedCopyIds.has(object.id) || mindMapView.hidden.has(object.id) || inGridArea(object))) return false;
@@ -21024,12 +21042,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const border = stickyBorderEnabled(note);
     const appearance = canPlaceNote && sync.stickyAppearance;
     const types = [...(appearance ? stickyFormatChoices([note], gridManaged, ([patch]) => changeStickyAppearance(note, patch)) : []), ...conversionChoices(note)];
+    // Un post-it dessiné n’a pas de texte à mettre en forme : sa barre ouvre son croquis, avec le crayon et la gomme.
+    const drawn = Boolean(note.stickySketch?.length) && !note.text && workshopDrawingAllowed && stickySketchSource(note.id);
     return <>
-      <TextControls objectId={note.id} whole={wholeLabel(note)}
+      {drawn ? <BarGroup><BarAction label={t('Modifier le croquis')} icon={<Pen size={17} aria-hidden="true"/>} hint={t('Crayon et gomme')} busy={pending}
+        run={() => canvasStickySketchSource(note.id) ? openCanvasStickySketch(note.id) : openStickySketch(note.id)}/></BarGroup> : <TextControls objectId={note.id} whole={wholeLabel(note)}
         size={<><FontSizeControl label={t('Taille du texte du post-it')} value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>
           {note.fontSize !== undefined && canvasModule.stickyLabelOverflows(note, scene.richTextFormats?.get(note.id))
             && <BarAction label={t('Taille automatique')} text={t('Taille automatique')} icon={<Shrink size={17} aria-hidden="true"/>} hint={t('Le texte dépasse du post-it')} run={() => updateObject({ fontSize: null })}/>}</>}
-        align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>
+        align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>}
       <BarGroup>
         {appearance && <BarAction label={t('Bordure du post-it')} icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} toggles busy={pending}
           run={() => changeStickyAppearance(note, { strokeWidth: border ? 0 : 2 })}/>}
@@ -22444,7 +22465,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setToolPanel(null);
         }}>
         <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
+          searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedPick={pickLocked} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
           writingReturns={editingOpens} tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked

@@ -414,6 +414,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
           </button>;
           const current = currentId === id || undefined;
           const stepButton = {
+            ...(grip && order.bindStep(index)),
             'aria-current': current, disabled: !panel && busy, 'aria-disabled': panel && busy ? true : undefined,
             onFocus: panel ? (event: FocusEvent<HTMLButtonElement>) => { focusedStep.current = event.currentTarget; } : undefined,
             onBlur: panel ? (event: FocusEvent<HTMLButtonElement>) => {
