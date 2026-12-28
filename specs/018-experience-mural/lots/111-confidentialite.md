@@ -38,7 +38,7 @@
 
 ## Relectures de sécurité
 
-Deux relectures indépendantes, en lecture seule. La première : un point bloquant et quatre importants. La seconde, sur les corrections : un bloquant et un important, tous deux corrigés, puis rejoués par des essais. Pas de troisième relecture.
+Deux relectures indépendantes, en lecture seule. La première : un point bloquant et quatre importants. La seconde, sur les corrections : un bloquant et un important, tous deux corrigés, puis rejoués par des essais. Une troisième, sur les corrections suivantes : aucun bloquant, un important et trois mineurs, corrigés.
 
 ## Au propriétaire
 
@@ -57,5 +57,5 @@ Chaque correction a été retirée seule, puis son essai rejoué : F2, F11, F16,
 ## Contrôles, 28 décembre 2026
 
 - `hidden-content-exports`, `voting`, `export-window` sous Chromium, Firefox et WebKit : 28 réussis par moteur.
-- Suite produit entière : 4 122 essais, 58 ignorés, cinq écarts attendus et deux échecs. Un défaut du lot, corrigé et rejoué ; l’épreuve à plusieurs pods passe, jouée seule. La suite n’est pas rejouée depuis.
+- Suite produit entière avant la dernière fusion : 4 126 essais, 58 ignorés, cinq écarts attendus, trois échecs d’épreuves à plusieurs pods sous charge, qui passent jouées seules. Après fusion : 22 fichiers touchés rejoués.
 - `pnpm check`, `pnpm build`, `pnpm check:texts`, détection de secrets.
