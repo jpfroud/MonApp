@@ -1,3 +1,4 @@
+import { foldText as searchKey } from '../server/fold-text.mjs';
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Member } from './model';
@@ -25,10 +26,6 @@ interface Props {
 const textLimit = 4000;
 const listGap = 4;
 const windowEdge = 8;
-
-function searchKey(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
-}
 
 function adjustedMarks(before: string, after: string, marks: CommentMention[]) {
   if (!marks.length || before === after) return marks;

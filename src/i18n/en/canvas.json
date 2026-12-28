@@ -1099,6 +1099,8 @@
     "other": "{count} objects have changed since your action: they stay as they are."
   },
   "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline.",
+  "Vous écriviez aussi ici dans un autre onglet : vos deux textes sont réunis.": "You were writing here in another tab too: both texts have been merged.",
+  "Vous avez changé ce texte dans un autre onglet : le plus récent est gardé.": "You changed this text in another tab: the most recent version is kept.",
   "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être annulée.": "Someone else has changed this cell since: their text stays. This step can no longer be undone.",
   "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être rétablie.": "Someone else has changed this cell since: their text stays. This step can no longer be redone.",
   "La colonne « {name} » se calcule avec celle-ci. Changez d’abord sa formule dans les propriétés.": "The “{name}” column is calculated from this one. Change its formula in the properties first.",

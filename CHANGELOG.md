@@ -131,6 +131,21 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
 - **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
 
+**Commentaires, partage et recherche**
+
+- **« Partager mon curseur »** décoché le reste, après un rechargement et dans tous vos onglets du même navigateur.
+- **Long fil** : la réponse d’une autre personne ne vous ramène plus en bas. Les réponses ont le même ordre pour tous, et « Non lu » suit entre vos onglets.
+- **Fil résolu** : une réponse écrite après sa résolution s’y signale « Non lu ».
+- **Mentionner souvent la même personne** : au-delà de dix fois en dix minutes, le commentaire part quand même, sans nouvel avis pour elle.
+- **« Activité »** reste dépliée quand elle s’actualise.
+- **Suivre au doigt** : toucher un avatar ouvre son menu, la vue ne saute plus. « Rassembler » marche juste après « Demander à être suivi ».
+- **Recherche** : « l'école » trouve « l’école », « coeur » trouve « cœur », et les espaces insécables ne gênent plus. Les descriptions, étiquettes et libellés de branche se trouvent dans tous les modes.
+- **« Tout afficher »** montre un contenu très étendu et les étapes masquées. **100 %** garde le centre de votre vue. `Ctrl` et la molette sur une barre agrandissent le tableau, pas la page.
+- **Onglet du navigateur** : il porte le nom du tableau ou de la page.
+- **Lien d’invitation** : l’ouvrir vous-même pour l’essayer ne le détruit plus, si le tableau est à vous ou si vous administrez l’espace.
+- **Espace ou salon** : réessayer après une réponse perdue n’en crée plus un second.
+- **Créer un compte** : l’adresse déjà tapée reste. Le menu d’un tableau défile dans une fenêtre basse.
+
 **Présenter, voter et animer**
 
 - **Présentation** : une coupure brève ne l’arrête plus pour tout le monde, la place attend trente secondes. Échap ferme d’abord les notes. Sa fin se dit aux membres, et chacun retrouve sa vue d’avant. Qui ne l’a pas rejointe range et supprime de nouveau dans les zones. La bande d’un vote ne cache plus le titre présenté.

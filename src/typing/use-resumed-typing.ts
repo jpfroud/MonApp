@@ -40,16 +40,22 @@ export function useResumedTyping({ keeper, ready, ...board }: {
     void (async () => {
       const found = await keeper.read();
       const latestTyping = found.filter(({ kept }) => !kept.held).at(-1);
-      for (const entry of found) {
+      const closed: Promise<void>[] = [];
+      // Celle qui rouvre son champ passe la dernière : elle attend les fenêtres, les textes gardés n’ont pas à l’attendre.
+      for (const entry of [...found.filter(entry => entry !== latestTyping), ...latestTyping ? [latestTyping] : []]) {
         const { kept, forget } = entry;
         if (!alive.current) return;
         if (!kept.text.trim() && !kept.base) await forget();
-        else await settle(kept, forget, entry === latestTyping);
+        else await settle(kept, forget, entry === latestTyping, closed);
       }
     })().catch(() => { /* Sans clé ou sans stockage, rien n’est rendu et rien n’est effacé. */ });
 
-    async function settle(kept: KeptText, forget: () => Promise<void>, last: boolean) {
-      const give = (reason: keyof typeof notices) => latest.current.giveBack(kept.text, notices[reason], forget);
+    async function settle(kept: KeptText, forget: () => Promise<void>, last: boolean, closed: Promise<void>[]) {
+      const give = (reason: keyof typeof notices) => void closed.push(new Promise(resolve => {
+        latest.current.giveBack(kept.text, notices[reason], () => { resolve(); return forget(); });
+      }));
+      // La fenêtre des textes rendus prendrait le clavier au champ rouvert : il attend qu’elle soit fermée.
+      if (last) await Promise.all(closed);
       for (let waited = 0; ; waited += retryInterval) {
         if (!alive.current) return;
         const { find, isPrivate, placement } = latest.current;
