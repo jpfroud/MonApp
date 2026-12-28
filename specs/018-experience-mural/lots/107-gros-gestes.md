@@ -2,7 +2,7 @@
 
 **But.** Version 1.0.4. Un geste qui touche des centaines d’objets ne fait plus attendre les autres personnes : aucun arrêt du fil principal au-delà de 200 ms, et `/api/health` répond pendant le geste.
 
-**État.** Points 1 à 5 faits. Point 6 à reprendre, voir « Reste ». Rien n’est poussé avant « DÉGEL ».
+**État.** Points 1 à 5 faits. Point 6 à reprendre, voir « Reste ». Livré après le lot 106.
 
 ## Fait
 
@@ -39,7 +39,9 @@ Le temps par post-it révélé croît peu : environ 4 ms, à 300 comme à 1 000.
 - Après fusion de la branche : 240 essais des domaines touchés, 237 réussis, 2 ignorés, 1 échec. Cet échec venait de l’essai nouveau, qui voyait les verrous d’une autre base ; corrigé, puis rejoué cinq fois avec succès.
 - Avec les postes, essais du produit (`served.sh`) : 31 réussis. Types : bons. Secrets : aucun.
 - Relecture `enterprise-security-reviewer` : aucun bloquant ni important, quatre mineurs laissés, ci-dessous.
-- **Pas joué** : parcours navigateur, `pnpm build`, suites entières (CI).
+- Après fusion avec le lot 106 : suite Product entière, 4 041 essais, 3 978 réussis, 58 ignorés, 5 échecs tous classés « écarts attendus » du pont d’essai. `pod-trials` réussi, l’attente vue au lot 106 n’est pas revenue.
+- Parcours mode privé, verrous, bibliothèque et copies liées : 21 fichiers, 199 réussis sous Chromium, Firefox et WebKit, aucun échec.
+- La branche a encore avancé ensuite (lots 102 à 105) : contrôle court des domaines touchés seulement ; le reste revient à la CI.
 
 ## Décisions prises en autonomie
 
