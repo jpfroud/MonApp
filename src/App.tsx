@@ -3232,8 +3232,9 @@ const historyRank = (a: HistoryEntry, b: HistoryEntry) => (a.follows ?? a.order)
 const withReplayed = (history: HistoryEntry[], entry: HistoryEntry, direction: 'undo' | 'redo') =>
   (direction === 'undo' ? [...history, entry] : [...history, entry].sort(historyRank)).slice(-50);
 
-function objectSettled(state: SyncState, objectId: string) {
-  const busy = () => state.pendingByObject.has(objectId) || Boolean(state.richTextWrite || state.richCellWrite);
+/** `apart` : écritures refusées qui attendent, elles aussi, que les autres aient leur réponse. */
+function objectSettled(state: SyncState, objectId: string, apart?: ReadonlySet<string>) {
+  const busy = () => [...state.pendingByObject.get(objectId)?.keys() ?? []].some(id => !apart?.has(id)) || Boolean(state.richTextWrite || state.richCellWrite);
   if (!busy()) return Promise.resolve(true);
   return new Promise<boolean>(resolve => {
     const finish = (ready: boolean) => {
@@ -8755,6 +8756,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const removeRest = useRef<(ids: readonly string[]) => void>(() => {});
   const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
   const textsToRevise = useRef<TextRefusal[]>([]);
+  const waitingRevisions = useRef(new Set<string>());
   const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
@@ -9369,6 +9371,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const writes = code === 'text_changed' ? textChain(Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
       operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
       && !sync.batchByOperation.has(operation.id) ? [operation] : []), refused) : [refused];
+    // Rendue par un autre onglet fermé hors connexion, une écriture de ce texte attend encore sa réponse : la réunion se fait après elle.
+    const own = new Set(writes.map(({ id }) => id));
+    if (code === 'text_changed' && sync.recovered.has(refused.id) && !waitingRevisions.current.has(refused.id)
+      && [...sync.pendingByObject.get(objectId)?.keys() ?? []].some(id => !own.has(id) && !waitingRevisions.current.has(id))) {
+      for (const id of own) waitingRevisions.current.add(id);
+      void objectSettled(sync, objectId, waitingRevisions.current).then(() => {
+        if (sync.pending.has(refused.id)) { reviseText.current(refused, message, code); refresh(); }
+        for (const id of own) waitingRevisions.current.delete(id);
+      });
+      return;
+    }
     const base = writes[0].expectedText;
     const text = writes.at(-1)!.patch.text ?? '';
     const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));

@@ -64,7 +64,8 @@ test('la même note écrite hors connexion dans deux onglets garde les deux text
   await page.close();
   await other.close();
   await later.goto(`/?board=${f.id}`);
-  await expect.poll(async () => (await f.texts())[0]).toMatch(/A1.*A2/u);
+  // La file de chaque onglet part à son tour : la seconde se réunit avec la première après le refus du serveur.
+  await expect.poll(async () => (await f.texts())[0], { timeout: 15_000 }).toMatch(/^(?=.*A1)(?=.*A2)(?=.*B1)/u);
   await later.waitForTimeout(800);
   const [text] = await f.texts();
   expect(['A1', 'A2', 'B1'].map(word => text.split(word).length - 1), text).toEqual([1, 1, 1]);
