@@ -129,8 +129,10 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     setReacting(reacting && !reactingHovered ? undefined : anchor);
   }
 
+  const touched = useRef(false);
   function pressPerson(id: string, event: PointerEvent<HTMLButtonElement>) {
     longPressed.current = false;
+    touched.current = event.pointerType === 'touch';
     if (event.pointerType === 'mouse') return;
     const anchor = event.currentTarget;
     window.clearTimeout(timer.current);
@@ -150,7 +152,10 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
       return;
     }
     window.clearTimeout(timer.current);
-    if (toggleFollow) {
+    // Au doigt, rien n’annonce le suivi : le menu le propose, au lieu de faire sauter la vue.
+    const byTouch = touched.current;
+    touched.current = false;
+    if (toggleFollow && !byTouch) {
       setMenu(undefined);
       toggleFollow();
     } else if (menu?.id === id && !menu.hovered) setMenu(undefined);

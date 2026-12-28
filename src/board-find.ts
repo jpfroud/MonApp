@@ -58,18 +58,21 @@ export function objectSearchInk(object: BoardObject, paper: BoardPaper,
 
 export function textSearchPattern(query: string, matchCase: boolean, wholeWord: boolean) {
   if (!query.trim()) return null;
-  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Une apostrophe droite trouve la typographique, et une espace trouve l’insécable ou le retour à la ligne.
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’ʼ]/gu, '[\'‘’ʼ]').replace(/\s+/gu, '\\s+');
   const word = '[\\p{L}\\p{N}\\p{M}\\p{Pc}]';
   return new RegExp(wholeWord ? `(?<!${word})${literal}(?!${word})` : literal, matchCase ? 'u' : 'iu');
 }
 
-export function matchesObjectText(object: BoardObject, pattern: RegExp) {
+/** `written` : seulement le texte qu’un remplacement peut réécrire, sans la description d’une carte, ses étiquettes ni le libellé d’une branche. */
+export function matchesObjectText(object: BoardObject, pattern: RegExp, written = false) {
+  if (!written && [object.cardDescription, object.mindMapBranchLabel?.text, ...object.tags ?? []].some(text => text && pattern.test(text))) return true;
   if (object.type === 'document') return pattern.test(boardDocumentPreview(object).text);
   if (object.type === 'chart') return pattern.test(chartSearchText(object));
   if (object.type === 'table') return parseTableText(object.text).some(row => row.some(cell => pattern.test(cell)));
   if (object.type === 'image') return pattern.test(object.imageAlt ?? '') || pattern.test(object.text ?? '');
   if (object.type === 'pen') return false;
-  return pattern.test(object.text ?? '') || pattern.test(object.mindMapBranchLabel?.text ?? '');
+  return pattern.test(object.text ?? '');
 }
 
 /** Le texte de remplacement est pris à la lettre : « $& » n’y a aucun sens particulier. */

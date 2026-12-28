@@ -1,3 +1,4 @@
+import { foldText as fold } from '../../server/fold-text.mjs';
 import { useUnsavedWriting } from '../unsaved-writing';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
@@ -136,8 +137,6 @@ function TagEditor({ tag, removing, colors, close, save }: {
     </>}
   </div>;
 }
-
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 
 export type TaggedNote = { tags?: string[] };
 export type TagPickerProps = {

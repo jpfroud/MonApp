@@ -1,3 +1,4 @@
+import { foldText as foldTableText } from '../server/fold-text.mjs';
 import { plainText } from '../server/plain-text.mjs';
 import { serializeTableText, tableCellLimit, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
@@ -46,8 +47,6 @@ const filtersByKind: Record<FieldKind, readonly TableFilterOperator[]> = {
 };
 
 export function tableFilterOperators(kind: FieldKind) { return filtersByKind[kind]; }
-
-const foldTableText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 
 type NumericCell = { sign: number; integer: string; fraction: string };
 

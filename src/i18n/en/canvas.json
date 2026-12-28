@@ -1060,5 +1060,7 @@
     "one": "This object has changed since your action: it stays as it is.",
     "other": "{count} objects have changed since your action: they stay as they are."
   },
-  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline."
+  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline.",
+  "Vous écriviez aussi ici dans un autre onglet : vos deux textes sont réunis.": "You were writing here in another tab too: both texts have been merged.",
+  "Vous avez changé ce texte dans un autre onglet : le plus récent est gardé.": "You changed this text in another tab: the most recent version is kept."
 }

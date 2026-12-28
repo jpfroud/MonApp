@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
@@ -73,6 +73,7 @@ const missingSpace = () => new RequestError(404, 'space_not_found', 'Salon intro
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action demande un droit dans l’organisation.');
 const badInvite = () => new RequestError(404, 'organization_invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
 const limited = (message) => new RequestError(409, 'organization_limit', message);
+const alreadyCreated = () => new RequestError(409, 'organization_request_used', 'Cette demande a déjà été traitée. Rechargez la page.');
 
 /** L’entrée libre s’arrête avant le plafond de l’espace : les places qui restent vont aux invitations, à l’annuaire et aux réactivations. */
 const freeEntryMembers = 150;
@@ -338,11 +339,22 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     revokeInvitesFrom(db, { organizationId, authorId: userId, actorId, guests: guestInvites(organizationId), audit });
   }
 
-  function createOrganization(userId, name, actorId) {
+  /** Une demande rejouée après une réponse perdue retrouve ce qu’elle a créé : son identifiant en découle, propre au compte. */
+  const askedId = (kind, userId, requestId, scope = '') => createHash('sha256').update(JSON.stringify([kind, userId, scope, requestId])).digest('hex')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
+
+  function createOrganization(userId, name, actorId, requestId, principal) {
+    const asked = requestId && askedId('organization', userId, requestId);
+    const known = asked && statement.organization.get(asked, userId);
+    if (known) {
+      requireOrganizationSso(asked, userId, principal);
+      return withRole(known, userId);
+    }
+    if (asked && statement.organizationExists.get(asked)) throw alreadyCreated();
     if (statement.organizationCount.get(userId).count >= organizationLimit) {
       throw limited('Vous avez atteint la limite d’organisations que vous pouvez créer.');
     }
-    const id = randomUUID();
+    const id = asked || randomUUID();
     statement.createOrganization.run(id, name);
     statement.addMember.run(id, userId, 'owner');
     audit.record(id, { type: 'organization.created', actorId, role: 'owner' });
@@ -469,14 +481,14 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (!statement.organizationExists.get(organizationId)) throw new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
       enrollMember(organizationId, userId);
     },
-    create(userId, name) {
+    create(userId, name, requestId, principal) {
       return transaction(() => {
         if (!mayCreateSpace(userId)) throw new RequestError(403, 'space_creation_reserved', 'La création d’espaces est réservée aux personnes qui administrent Canevif. Demandez-leur un espace.');
-        return createOrganization(userId, name, userId);
+        return createOrganization(userId, name, userId, requestId, principal);
       });
     },
     /** Pour une autre personne, dans la transaction de l’administration générale, qui a vérifié son droit. */
-    createFor: createOrganization,
+    createFor: (userId, name, actorId) => createOrganization(userId, name, actorId),
     members(organizationId, actor, principal) {
       return transaction(() => {
         requireOrganizationWithSso(organizationId, actor, principal, 'administrator');
@@ -552,9 +564,11 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         requireOrganizationSso(organization_id, userId, principal);
         const current = statement.organization.get(organization_id, userId);
         const membership = current && withRole(current, userId);
-        let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };
+        // Qui gère l’espace peut essayer son lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
+        if (membership && administers(membership.role)) return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false };
         // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
         if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
+        let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };
         if (!membership) {
           audit.admitReturn(organization_id, userId);
           enrollMember(organization_id, userId);
@@ -578,13 +592,16 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           .filter(space => administers(role) || space.role !== null);
       }, 'DEFERRED');
     },
-    createSpace(organizationId, userId, name, principal) {
+    createSpace(organizationId, userId, name, principal, requestId) {
       return transaction(() => {
         requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const asked = requestId && askedId('space', userId, requestId, organizationId);
+        const known = asked && statement.spaces.all(organizationId).find(space => space.id === asked);
+        if (known) return spaceSummary({ ...known, role: spaceGroupGrants.effectiveRole(asked, userId) ?? null });
         if (statement.spaceCount.get(organizationId).count >= spaceLimit) {
           throw limited('Cette organisation a atteint sa limite de salons.');
         }
-        const id = randomUUID();
+        const id = asked || randomUUID();
         statement.createSpace.run(id, organizationId, name);
         audit.record(organizationId, { type: 'space.created', actorId: userId, spaceId: id });
         return { id, organizationId, name, role: null };
