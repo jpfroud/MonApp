@@ -15,17 +15,27 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
   let timer;
   /** Les transferts simultanés d’un compte se partagent sa liaison. */
   const together = ({ accountId }) => { let found = 0; for (const place of active) if (place.accountId === accountId) found++; return Math.max(1, found); };
-  const below = (place, { graceMs, bytesPerSecond, silentMs }, time) => {
-    const elapsed = time - place.started;
-    return time - place.last > silentMs || elapsed > graceMs && place.bytes < (elapsed - graceMs) / 1000 * bytesPerSecond / together(place);
-  };
-  /** Jusqu’au dernier octet passé : un tampon de réseau se vide par paquets, et l’attente du suivant n’est pas de la lenteur. */
-  const rate = ({ bytes, started, last }) => bytes ? bytes / Math.max(1, last - started) * 1000 : 0;
+  /**
+   * Ajoute à chaque place ce qu’elle doit pour le temps écoulé, au partage du moment : la fin d’un transfert voisin n’alourdit pas le passé.
+   * `reached` retient le dû d’affluence au dernier octet passé : un tampon de réseau se vide par paquets, et attendre le suivant n’est pas de la lenteur.
+   */
+  function accrue(time) {
+    for (const place of active) {
+      if (!place.cut) continue;
+      const owed = ({ graceMs, bytesPerSecond }) => Math.max(0, time - Math.max(place.checked, place.started + graceMs)) / 1000 * bytesPerSecond / together(place);
+      place.due += owed(pace);
+      place.crowdDue += owed(pace.crowded);
+      place.checked = time;
+    }
+    measure(time);
+    for (const place of active) if (place.bytes !== place.seen) Object.assign(place, { seen: place.bytes, reached: place.crowdDue });
+  }
+  const rate = ({ bytes, started }, time) => bytes / Math.max(1, time - started);
   function slowerThanCrowd(time) {
     const { crowded } = pace;
-    measure(time);
+    accrue(time);
     return [...active].filter(place => place.cut && time - place.started > crowded.graceMs
-      && (time - place.last > crowded.silentMs || rate(place) < crowded.bytesPerSecond / together(place))).sort((left, right) => rate(left) - rate(right))[0];
+      && (time - place.last > crowded.silentMs || !place.bytes || place.bytes < place.reached)).sort((left, right) => rate(left, time) - rate(right, time))[0];
   }
   function stop(place) {
     const { cut } = place;
@@ -41,8 +51,8 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
   }
   function check() {
     const time = now();
-    measure(time);
-    for (const place of [...active]) if (place.cut && below(place, pace, time)) stop(place);
+    accrue(time);
+    for (const place of [...active]) if (place.cut && (time - place.last > pace.silentMs || place.bytes < place.due)) stop(place);
   }
   function release(place) {
     if (!active.delete(place)) return;
@@ -59,14 +69,14 @@ export function createTransferPlaces({ account, total = 16, share = 12, busy, pa
       stop(slowest);
     }
     const started = now();
-    const place = { accountId, shareId, started, last: started, bytes: 0, cut: undefined };
+    const place = { accountId, shareId, started, last: started, bytes: 0, seen: 0, checked: started, due: 0, crowdDue: 0, reached: 0, cut: undefined };
     active.add(place);
     timer ??= setInterval(check, checkMs).unref();
     const free = () => release(place);
     return Object.assign(free, {
       moved(bytes) { if (bytes > 0) { place.bytes += bytes; place.last = now(); } },
       /** Le débit ne se juge qu’à partir d’ici : avant, l’attente vient du serveur. */
-      cutWith(cut, measure) { if (active.has(place)) { place.started = place.last = now(); Object.assign(place, { cut, measure }); } },
+      cutWith(cut, measure) { if (active.has(place)) { place.started = place.last = place.checked = now(); Object.assign(place, { cut, measure }); } },
     });
   };
 }

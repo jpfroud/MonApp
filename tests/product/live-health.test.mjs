@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { WebSocket } from 'ws';
 import { createByteBudget, liveBytes, watchPresence } from '../../server/live-health.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -17,6 +18,8 @@ test('le budget d’un compte suit toutes ses liaisons, se refait avec le temps 
   time += 2_500;
   assert.equal(budget.spend('a', 2 * mebibyte), 0);
   assert.equal(budget.spend('a', mebibyte), 1_000);
+  budget.spend('a', 1_000 * mebibyte);
+  assert.equal(budget.spend('a', 0), 20_000);
   time += 61_000;
   budget.spend('c', 1);
   assert.equal(budget.size(), 1);
@@ -80,7 +83,7 @@ test('une page silencieuse garde sa liaison ; une rafale de contrôles la ferme 
   const { data } = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Contrôles' } });
   const id = data.board?.id ?? data.id;
   const open = async () => { const page = connectBoard(app.url, id, owner.cookie); await once(page.socket, 'open'); return page.socket; };
-  const calm = await open(), noisy = await open(), busy = await open();
+  const calm = await open(), other = await open(), noisy = await open(), busy = await open();
   const ended = once(noisy, 'close');
   // Plus de contrôles qu’il n’en faut, mais étalés : la fenêtre se referme entre eux.
   for (let round = 0; round < 3; round++) {
@@ -94,5 +97,41 @@ test('une page silencieuse garde sa liaison ; une rafale de contrôles la ferme 
   let refused = 0;
   busy.on('message', raw => { if (JSON.parse(raw).type === 'error') refused++; });
   for (let index = 0; index < 36; index++) busy.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
+  // Un autre onglet, retenu par la même dette, envoie de petits messages : ils arrivent ensemble et passent tous.
+  let answers = 0;
+  other.on('message', raw => { if (JSON.parse(raw).type === 'error') answers++; });
+  other.send(JSON.stringify({ type: 'op-inconnue', contenu: 'x'.repeat(1_000_000) }));
+  for (let round = 0; round < 20; round++) {
+    for (let index = 0; index < 8; index++) other.send('{"type":"inconnu"}');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
   while (refused < 36) { assert.equal(busy.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
+  while (answers < 161) { assert.equal(other.readyState, 1); await new Promise(resolve => setTimeout(resolve, 50)); }
+});
+
+test('un compte au plafond : une arrivée attend sans recevoir de tableau, un onglet sans file reste ouvert', { timeout: 30_000 }, async t => {
+  const { path, close } = await temporaryDatabase();
+  const app = await startServer(path);
+  t.after(async () => { await app.close(); await close(); });
+  const owner = await account(app.url, 'Propriétaire');
+  const { data } = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Plafond' } });
+  const id = data.board?.id ?? data.id;
+  const calm = connectBoard(app.url, id, owner.cookie);
+  await once(calm.socket, 'open');
+  // La file d’un onglet, vue par le serveur seulement : les clients de cet essai ont `_isServer` faux.
+  const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'bufferedAmount');
+  let full = true;
+  Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { ...own, get() { return full && this._isServer ? liveBytes.waiting + 1 : own.get.call(this); } });
+  t.after(() => Object.defineProperty(WebSocket.prototype, 'bufferedAmount', own));
+  for (let index = 0; index < 5; index++) {
+    const late = connectBoard(app.url, id, owner.cookie);
+    let boards = 0;
+    late.socket.on('message', raw => { if (JSON.parse(raw).type === 'snapshot') boards++; });
+    assert.equal((await once(late.socket, 'close'))[0], 1013);
+    assert.equal(boards, 0);
+  }
+  full = false;
+  assert.equal(calm.socket.readyState, 1);
+  const back = connectBoard(app.url, id, owner.cookie);
+  await back.next(({ type }) => type === 'snapshot');
 });

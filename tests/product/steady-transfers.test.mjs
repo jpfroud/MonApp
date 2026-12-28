@@ -102,10 +102,15 @@ test('une demande enchaînée dont la connexion meurt avant son tour rend sa pla
 });
 
 test('deux transferts d’un même compte se partagent sa liaison', async () => {
-  const { take, later } = places({ account: 2 });
+  const { take, later } = places({ account: 2, total: 2 });
   const cut = [];
   const both = ['a', 'b'].map(name => { const place = take('compte'); place.cutWith(() => cut.push(name)); return place; });
-  for (let second = 0; second < 145; second++) { for (const place of both) place.moved(57_000); await later(1_000); }
+  for (let second = 0; second < 120; second++) { for (const place of both) place.moved(57_000); await later(1_000); }
+  both[0](); // Le premier finit : l’autre retrouve toute la liaison, sans rien devoir pour le passé.
+  const other = take('autre');
+  assert.throws(() => take('encore'), /occupé/u, 'aucun des deux n’est trop lent');
+  other();
+  for (let second = 0; second < 30; second++) { both[1].moved(114_000); await later(1_000); }
   assert.deepEqual(cut, []);
   for (const place of both) place();
 });

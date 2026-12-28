@@ -1403,13 +1403,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messageWindow = time;
       client.messages = 0;
     }
-    return ++client.messages > messagesPerSecond && !standstill.forgives(client.standstill);
+    if (++client.messages <= messagesPerSecond || standstill.forgives(client.standstill)) return false;
+    // Ce que l’autre bout a envoyé pendant une retenue arrive d’un coup.
+    if (!(client.heldCredit >= 1)) return true;
+    client.heldCredit--;
+    return false;
   }
   /** Budget épuisé : ce message se traite, les suivants attendent chez l’autre bout que le budget revienne. Rien n’est perdu. */
   function hold(client, waitMs) {
     if (!waitMs || client.held || client.closed) return;
+    const since = performance.now();
     client.held = setTimeout(() => {
       client.held = undefined;
+      client.heldCredit = Math.min(longestHold, performance.now() - since) * messagesPerSecond / 1000;
       client.socket.resume();
     }, Math.min(waitMs, longestHold)).unref();
     client.socket.pause();
@@ -2983,8 +2989,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     websocket.on('pong', control);
     websocket.on('message', pods ? (raw, binary) => pods.guard(boardId, () => intake(client, raw, binary)) : (raw, binary) => intake(client, raw, binary));
     if (ssoLease) setSsoLease(client, ssoLease);
-    sendSnapshot(client, snapshot, opening);
+    // Avant d’envoyer le tableau : une arrivée refusée ne laisse rien en attente, et sa page espace ses retours.
     if (!relieve(user.id)) return disconnect(client, 'Account busy', 1013, true, true);
+    sendSnapshot(client, snapshot, opening);
     sendCursorChatPolicy(client);
     followControl.attach(client, animator);
     for (const follower of [...room.awaiting]) if (follower.awaiting.userId === user.id) follow(follower, user.id);
@@ -3001,7 +3008,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const own = [...connectedUsers.get(userId) ?? []];
     let waiting = own.reduce((total, { socket }) => total + socket.bufferedAmount, 0);
     if (waiting <= liveBytes.waiting) return true;
-    const stopped = own.filter(({ health }) => health.silentFor() > heartbeatInterval);
+    // Une page partie dont les écritures s’enregistrent encore reste : plus personne ne les renverrait.
+    const stopped = own.filter(({ socket, health, departing }) => socket.bufferedAmount && !departing && health.silentFor() > heartbeatInterval * 1.5);
     for (const client of stopped.sort((left, right) => left.health.aliveAt() - right.health.aliveAt())) {
       waiting -= client.socket.bufferedAmount;
       detach(client, true, true);

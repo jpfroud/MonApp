@@ -143,7 +143,7 @@ import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
   visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
-  visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds } from './visitor-links.mjs';
+  visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds, expiredLinkBatch } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorPresence } from './visitor-presence.mjs';
@@ -674,12 +674,15 @@ export function createCanevifServer({
   const reserveEmbedTransfer = versionEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitActivity = createAudienceRateLimits(sharedLimits);
   const visitorVerifier = visitorOrigin ? createVisitorPasswordVerifier() : null;
-  const visitorCleanup = visitorOrigin ? setInterval(() => {
+  let nextVisitorPart;
+  const pruneVisitorLinks = (parts = 20) => {
     if (!maintenance || !tends()) return;
-    try { store.visitorLinks.prune(); } catch (error) {
-      console.error('Canevif visitor link cleanup:', errorName(error));
-    }
-  }, 60_000).unref() : undefined;
+    try {
+      const erased = store.visitorLinks.prune();
+      if (erased >= expiredLinkBatch && parts > 1) nextVisitorPart = setTimeout(pruneVisitorLinks, 250, parts - 1).unref();
+    } catch (error) { console.error('Canevif visitor link cleanup:', errorName(error)); }
+  };
+  const visitorCleanup = visitorOrigin ? setInterval(() => pruneVisitorLinks(), 60_000).unref() : undefined;
   const audienceCleanup = audienceOrigin ? setInterval(() => {
     if (!maintenance || !tends()) return;
     try { store.activityAudience.prune(); } catch (error) {
@@ -4070,6 +4073,7 @@ export function createCanevifServer({
       server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
+    clearTimeout(nextVisitorPart);
       clearInterval(audienceCleanup);
       clearInterval(embedCleanup);
       clearInterval(liveEmbedCleanup);

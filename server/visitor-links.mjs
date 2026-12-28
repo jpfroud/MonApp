@@ -444,6 +444,9 @@ function readStickyGeometryReceipt(patch) {
 
 const auditRole = contribution => contribution ? 'editor' : 'viewer';
 
+/** Chaque lien emporte l’historique de ses visiteurs : par petites parts, le service passe entre deux. */
+export const expiredLinkBatch = 10;
+
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, objectBytes, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
@@ -492,7 +495,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const sessionExists = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE token_hash = ?');
   const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
-    SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
+    SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT ${expiredLinkBatch})`);
   const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
   const insertAuthor = db.prepare('INSERT /* board */ INTO board_visitor_contribution_authors (session_hash, author_id) VALUES (?, ?)');
   const readReceipt = db.prepare(`SELECT request_digest, object_id, created_revision, revision,

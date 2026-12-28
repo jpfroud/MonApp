@@ -11,7 +11,7 @@
 | Départ d’un visiteur | Étape de schéma `0006-historique-visiteurs` : un index sur `author_id` pour les douze tables d’historique. Elle ne fait qu’ajouter et se pose pendant le service, sans retenir une écriture |
 | Dépôts et téléchargements | Une place se juge au débit (`server/steady-transfers.mjs`) : 64 Kio/s en moyenne après quinze secondes, trente secondes au plus sans octet. Seize places au lieu de quatre, dont douze au plus pour un espace ; une par compte pour un dépôt, deux pour un téléchargement. Quand tout est pris, un transfert resté sous 96 Kio/s cède la sienne. La mémoire se prend au fil des octets reçus. Même règle pour l’archive de plusieurs tableaux |
 | Stockage des fichiers | `CANEVIF_FILES_MAX_MIB`, 512 sans réglage. Au-delà du quart, un espace, ou un compte hors de tout espace, laisse le dernier quart aux autres. Deux messages nouveaux : installation pleine, part atteinte |
-| Liaisons en direct | Budget d’octets par compte, compté avant la lecture d’un message (`server/live-health.mjs`) ; seules les écritures portent de gros messages. Contrôle de présence à contenu tiré au sort. Pendant un long envoi, des octets qui avancent valent la même preuve, à 8 Kio/s comme pour les réponses ordinaires. 128 Mio en attente au plus par compte |
+| Liaisons en direct | Budget d’octets par compte, compté avant la lecture d’un message (`server/live-health.mjs`) ; seules les écritures portent de gros messages. Contrôle de présence à contenu tiré au sort. Budget épuisé, la liaison ralentit sans rien perdre. Pendant un long envoi, des octets qui avancent valent la même preuve, à 8 Kio/s comme pour les réponses ordinaires. Au-delà de 128 Mio en attente pour un compte, ses envois arrêtés cèdent, sinon la nouvelle page revient plus tard |
 | Sessions fermées ailleurs | Une seule lecture pour toutes les sessions, toutes les cinq secondes au lieu de vingt-cinq |
 | Journal du tableau, flux par jeton | Chaque moitié de la lecture s’arrête à une page |
 
@@ -22,3 +22,27 @@
 - **Sous l’affluence, couper le plus lent sous 96 Kio/s**, plutôt que refuser tout le monde. Une liaison à 1 Mbit/s reste au-dessus.
 - **Les lectures d’un lecteur comptent huit fois** dans son budget : il n’écrit rien.
 
+## Mesures
+
+Même machine, quatre cœurs, PostgreSQL local, données inventées.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Effacer 50 liens échus, 250 000 lignes d’historique | 14 355 ms | 346 à 379 ms |
+| Poser l’étape sur 250 000 lignes, deux pods en service | — | 498 à 598 ms, aucune écriture refusée |
+| Déposer 8 Mio à 1 Mbit/s | coupé à 20 s | réussi en 67 s |
+| Lire le journal, 60 000 modifications, statistiques à jour | 187 à 215 ms | 7 à 34 ms |
+| Gros messages en direct hors écriture, six liaisons | 240 acceptés | 6, liaisons fermées |
+
+Sans statistiques, le journal ne gagne rien (environ 200 ms) : PostgreSQL les tient à jour seul en service. Cinquante liens effacés d’un trait dépassaient encore 200 ms : ils partent maintenant par dix, un quart de seconde entre deux parts. Ce découpage n’a pas été mesuré.
+Non mesurés : le stockage et la vérification des sessions avec beaucoup de lignes ou de personnes, les transferts lents en HTTPS et en téléchargement.
+
+## Relectures de sécurité
+
+Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupée), deux importants (place d’archive perdue, fichier copié compté plusieurs fois), sept mineurs. Seconde, sur ces corrections : un bloquant (arrivée refusée après l’envoi du tableau), trois importants (onglets au repos, reprise après une retenue, débit partagé), un mineur. Tous corrigés. Les corrections de la seconde n’ont pas été relues à leur tour.
+
+## Reste
+
+- Point 5 : ouvertures répétées d’un tableau lourd, lectures restées sur le fil principal, relevés d’activité ouverts ensemble, commentaires en rafale, favori pendant un gros geste, version d’un gros tableau, page « Personnes », grille de post-it, statistiques après un gros import.
+- Grande réouverture et grande pose : toujours une seule écriture de 0,5 à 0,7 s (lot 107).
+- Un transfert à la fois par sens reste jugé seul ; un dépôt et un téléchargement simultanés ne se partagent pas le seuil.

@@ -8,6 +8,7 @@ const mebibyte = 1024 * 1024;
 export const liveBytes = Object.freeze({ burst: 32 * mebibyte, perSecond: 4 * mebibyte, readerWeight: 8, light: 128 * 1024,
   /** Contenus en attente pour toutes les liaisons d’un compte. */
   waiting: 128 * mebibyte });
+const debtSeconds = 20;
 /** Seules les écritures portent de gros messages : images, collages, textes mis en forme. */
 export const heavyMessage = type => typeof type === 'string' && type.startsWith('op');
 
@@ -30,6 +31,8 @@ export function createByteBudget({ burst = liveBytes.burst, perSecond = liveByte
       account.left = Math.min(burst, account.left + (time - account.at) / 1000 * perSecond) - bytes;
       account.at = time;
       accounts.set(accountId, account);
+      // Une dette bornée : l’abus passé, le compte retrouve vite un usage ordinaire.
+      account.left = Math.max(account.left, -debtSeconds * perSecond);
       return account.left >= 0 ? 0 : Math.ceil(-account.left / perSecond * 1000);
     },
   };
