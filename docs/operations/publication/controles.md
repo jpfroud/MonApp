@@ -24,7 +24,7 @@
 | Jetons et liens visiteurs d’avant | Marchent | Marchent | Marchent |
 | Plus longue coupure pendant la mise à jour | Environ 15 secondes | 7 à 25 secondes | Aucune : 0,2 s d’attente au plus |
 
-- **Renommage du dépôt** : la 1.0.2 installée cherche encore `jpfroud/MonApp`. Son propre script, lancé contre le vrai GitHub, suit la redirection, trouve la dernière version et en télécharge un fichier. **La mise à jour vers cette version, une fois en ligne, est la première vraie épreuve du renommage.**
+- **Renommage du dépôt** : les versions 1.0.0 à 1.0.2 cherchent encore `jpfroud/MonApp`. Avant la mise en ligne de la 1.0.3, seule la redirection du téléchargement avait été vue. Depuis, [sur un vrai Windows](https://github.com/jpfroud/canevif/actions/runs/52250633130), PowerShell 5.1 et 7, le script de la 1.0.3 réglé sur l’ancien nom a lu la liste des versions (GitHub répond 301) et téléchargé les sommes. **Une mise à jour entière depuis une 1.0.2 installée sous Windows n’a pas été jouée.**
 - **Clic droit**, avec la vraie image : la place qui figeait la 1.0.0 et six autres tirées au sort. Aucune page figée.
 - **Page laissée ouverte pendant la mise à jour**, puis pendant le retour, entre les images de la 1.0.2 et de la 1.0.3 : elle revient seule, et les déplacements se voient chez l’autre personne.
 - **Image** : démarrage sans privilège et en lecture seule ; sauvegarde rendue ; IA et connexion d’entreprise imitées ; HTTPS, lien visiteur et administration générale ; installation neuve avec Docker.
