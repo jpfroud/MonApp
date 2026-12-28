@@ -97,7 +97,7 @@ test('pending changes show at once, and the picker offers labels only found on n
 test('the list change follows the author’s gesture', () => {
   const urgent = { label: 'Urgent', color: red };
   const team = { label: 'Équipe', color: blue };
-  assert.equal(registersTag([urgent], { label: 'URGENT', color: blue }, true), undefined, 'already listed');
+  assert.equal(registersTag([urgent], { label: 'URGENT' }, true), undefined, 'already listed');
   assert.deepEqual(registersTag([urgent], team, true), { expected: [], next: [team] });
   const full = Array.from({ length: boardTagLimit }, (_, index) => ({ label: `Étiquette ${index}` }));
   assert.equal(registersTag(full, { label: 'Ancienne' }, false), undefined, 'a legacy label still applies when the list is full');
@@ -166,10 +166,12 @@ test('each place of the strip names in full what it shortens or counts', () => {
     for (const chip of same) assert.deepEqual(names(pulled, middle(chip), 1 / scale), chip.names);
   }
 
-  // Sans couleur, le bandeau est d’un seul tenant. De loin, seules les couleurs se voient encore.
+  // Sans couleur, chaque étiquette a aussi sa puce. De loin, seules les couleurs se voient encore.
   const plain = sticky(['Atelier', 'Mardi']);
-  assert.deepEqual(names(plain, middle(stickyTagBadge(plain))), ['Atelier', 'Mardi']);
-  assert.equal(names(plain, middle(stickyTagBadge(plain)), 0.4), undefined);
+  for (const chip of stickyTagChips(plain)) {
+    assert.deepEqual(names(plain, middle(chip)), chip.names);
+    assert.equal(names(plain, middle(chip), 0.4), undefined);
+  }
   const far = sticky(['Urgent', 'Atelier']);
   const [urgent, workshop] = stickyTagChips(far, colors);
   assert.deepEqual(names(far, middle(urgent), 0.4), ['Urgent']);

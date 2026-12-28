@@ -16035,7 +16035,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     function paste(event: ClipboardEvent) {
       const data = event.clipboardData;
-      if (!canEdit || outsideClipboardContext(event) || editingField(event) || !data) return;
+      // Un texte ouvert ne sait pas recevoir une image : elle se pose à côté, sur le tableau.
+      const beside = data && !data.getData('text/plain') && event.target instanceof Element && event.target.matches('.canevif-canvas__editor') && clipboardImages(data).length > 0;
+      if (!canEdit || !data || !beside && (outsideClipboardContext(event) || editingField(event))) return;
       if (pasteBoardContent(data, getPastePoint())) event.preventDefault();
       else if (workshopClipboard.current?.written && !workshopToolAllowed('shapes')) {
         setNotice(t('Le navigateur n’a pas transmis la sélection. Essayez « Coller ici » dans le menu du tableau.'));
@@ -19851,7 +19853,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       setNotice(t('Sélection copiée.'));
     } catch (error) {
-      setNotice(errorText(error));
+      setNotice(error instanceof DOMException ? t('Le navigateur a refusé la copie. Utilisez Ctrl+C ou ⌘C.') : errorText(error));
     }
   }
 
@@ -20085,7 +20087,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } });
     });
     if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)) return false;
-    if (operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
+    if (!listed && operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
     return enqueueOperations(operations, true, { reject: error => { setError(error || t('Les étiquettes n’ont pas pu être enregistrées.')); refused?.(); } });
@@ -20104,8 +20106,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
     // Le panneau peut s’être fermé pendant l’attente.
     const refuse = (message: string) => { setError(message); setNotice(message); return false; };
-    const outcome: PendingCompletion = { accept: done, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
+    const accepted = () => {
+      // La recherche filtrée par cette étiquette suit son nouveau nom.
+      if (label) setBoardSearch(current => current.tag && stickyTagKey(current.tag) === key ? { ...current, tag: label } : current);
+      done();
+    };
+    const outcome: PendingCompletion = { accept: accepted, reject: error => { setError(error || t('L’étiquette n’a pas pu être modifiée.')); refused(); } };
     setError();
+    if (next && boardTags && !boardTagChoices(boardTags, projectObjects(sync)).some(({ label }) => stickyTagKey(label) === key)) {
+      return refuse(t('Cette étiquette vient d’être renommée ou supprimée par une autre personne.'));
+    }
     if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse(t('Attendez l’enregistrement en cours, puis réessayez.'));
     if (!notes.length || label === tag.label) {
       const note = sync.objects.get(open);

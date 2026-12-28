@@ -1,6 +1,7 @@
 import { createTextMeasure } from './text-measure.ts';
 import { keepTextSigns, signShrink } from './french-signs.ts';
 import { longestFit } from './plain-text-lines.ts';
+import { lineTokens, mayBreak, paintedText, wrapsBetweenCharacters, type WordBreaks } from './word-breaks.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -21,13 +22,10 @@ const largestLine = 1 / 5;
 const longestLine = { wide: 0.58, tall: 0.25 };
 /** Plus petite taille automatique, pour une note de côté `unitSide`. */
 const smallestSize = 1;
+/** Le texte rétrécit jusqu’ici, sur une note de côté `unitSide`, plutôt que de couper un mot courant. */
+const smallestWholeWord = 9;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
 const textMeasure = createTextMeasure();
-
-export function wrapsBetweenCharacters(text: string) {
-  return characterWrappingScripts.test(text);
-}
 
 type TextLayout = {
   widths: number[];
@@ -89,14 +87,14 @@ function largestShare({ w, h }: { w: number; h: number }) {
 }
 
 export function fitStickyTextSize(text: string, note: { w: number; h: number; fontSize?: number }, width: number, height: number,
-  wrap: (size: number, breakWords: boolean, strandSigns?: boolean) => { complete: boolean; breaksWord?: boolean; strandsSign?: boolean }) {
+  wrap: (size: number, breakWords: WordBreaks, strandSigns?: boolean) => { complete: boolean; breaksWord?: boolean; strandsSign?: boolean }) {
   if (note.fontSize !== undefined) return note.fontSize;
   const capped = (share: number) => Math.floor(Math.min(Math.min(note.w, note.h) * share / stickyTextLeading, width * 0.56, height * 0.58) * 4 + 1e-6);
   const usual = capped(largestLine), largest = capped(largestShare(note));
   if (!(usual > 0)) return 0;
   if (!text.trim()) return largest / 4;
 
-  function largestFit(low: number, high: number, breakWords: boolean, strandSigns = true) {
+  function largestFit(low: number, high: number, breakWords: WordBreaks, strandSigns = true) {
     let fitted: { size: number; breaksWord?: boolean; strandsSign?: boolean } | undefined;
     while (low <= high) {
       const middle = Math.floor((low + high) / 2);
@@ -124,10 +122,13 @@ export function fitStickyTextSize(text: string, note: { w: number; h: number; fo
   const readableSize = Math.max(17, width / 8);
   const lower = Math.max(smallestSize * 4, Math.ceil(Math.min(fitted.size * (2 / 3), readableSize) * 4));
   const whole = largestFit(lower, fitted.size * 4 - 1, false);
-  return whole ? withSigns(whole) : fitted.size;
+  if (whole) return withSigns(whole);
+  // Une adresse peut se couper ; un mot courant, seulement quand il deviendrait illisible.
+  const common = largestFit(Math.max(smallestSize * 4, smallestWholeWord * 4), fitted.size * 4, 'long');
+  return common ? withSigns(common) : fitted.size;
 }
 
-function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: boolean, strandSigns: boolean, measure: (text: string) => number) {
+function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: WordBreaks, strandSigns: boolean, measure: (text: string) => number) {
   const lines: string[] = [];
   let complete = true;
   let breaksWord = false;
@@ -156,7 +157,7 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
         continue;
       }
       const splitsWord = !wrapsBetweenCharacters(token);
-      if (splitsWord && !breakWords) return { lines, complete: false };
+      if (splitsWord && !mayBreak(token, breakWords)) return { lines, complete: false };
       breaksWord ||= splitsWord;
       const signs = Array.from(graphemes.segment(token), ({ segment }) => segment);
       // Des espaces seules, avant lui, partagent sa première ligne.
@@ -208,16 +209,17 @@ function composedLayout(object: BoardObject, text: string): TextLayout {
 
   const { padding, paddingTop, width, height } = stickyTextBox(object);
   const context = textMeasure();
-  const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
-  const wrap = (size: number, breakWords = true, strandSigns = true) => {
+  const paragraphs = text.split(/\r\n?|\n/u).map(lineTokens);
+  const wrap = (size: number, breakWords: WordBreaks = true, strandSigns = true) => {
     if (context) context.font = `${italic} ${weight} ${size}px ${stickyTextFont}`;
     const leading = size * stickyTextLeading;
     return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), breakWords, strandSigns, value =>
-      context?.measureText(value.replaceAll('\t', '    ')).width ?? [...value].length * size * 0.55);
+      context?.measureText(paintedText(value)).width ?? [...value].length * size * 0.55);
   };
   const size = fitStickyTextSize(text, object, width, height, wrap);
   const leading = size * stickyTextLeading;
-  const { lines, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
+  const { lines: wrapped, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
+  const lines = wrapped.map(line => line.replace(/\u00ad$/u, '-'));
   const metrics = size > 0 ? context?.measureText('Égj') : undefined; // hors traduction : mesure de la police
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;

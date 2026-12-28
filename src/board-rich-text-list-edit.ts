@@ -7,6 +7,8 @@ import { parseBoardRichTextMarkdownLine } from './board-rich-text-markdown.ts';
 type Line = BoardRichTextListLine;
 type Selection = { start: number; end: number };
 type ListResult = { ok: true; value: string; format: BoardLabelTextFormat | null; selection: Selection }
+  /** La liste est pleine : la ligne suivante est écrite, hors d’elle. */
+  | { ok: true; full: true; value: string; format: BoardLabelTextFormat | null; selection: Selection }
   | { ok: false; reason: 'invalid' | 'depth' };
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
@@ -107,7 +109,7 @@ export function touchesBoardRichTextList(text: string, format: BoardLabelTextFor
 }
 
 export function changeBoardRichTextListWithKey(text: string, format: BoardLabelTextFormat | null, selection: Selection,
-  key: 'Enter' | 'Tab' | ' ', shift = false): ListResult | undefined {
+  key: 'Enter' | 'Tab' | ' ' | 'Backspace', shift = false): ListResult | undefined {
   const value = normalizeBoardRichTextLines(text);
   if (!validSelection(value, selection) || (format && format.label.basis !== value)) return undefined;
   if (key === 'Tab') return indentList(value, format, selection, shift);
@@ -128,25 +130,47 @@ export function changeBoardRichTextListWithKey(text: string, format: BoardLabelT
   }
 
   if (!line) return undefined;
+  if (key === 'Backspace') {
+    // Au début de la ligne, seule la puce s’en va : le texte reste où il est.
+    if (selection.start !== start || selection.end !== start) return undefined;
+    return writeList(value, format, repairBoardRichTextList(value, list.filter(entry => entry !== line)), selection);
+  }
   if (!shift && selection.start === selection.end && value.slice(start, lineEnd(value, start)).trim() === '') {
     return writeList(value, format, repairBoardRichTextList(value, list.filter(entry => entry !== line)), selection);
   }
   const changed = replaceSelection(value, format, selection, '\n');
   if (!changed) return invalidList;
+  if ((changed.format?.label.list?.length ?? 0) >= boardRichTextLimits.list) return { ...changed, ok: true, full: true };
   const updated: Line = { start: changed.selection.start, kind: line.kind, depth: line.depth, ...(shift && { continuation: true }) };
   return writeList(changed.value, changed.format,
     repairBoardRichTextList(changed.value, [...(changed.format?.label.list ?? []), updated]), changed.selection);
 }
 
+/**
+ * Niveau de chaque ligne de liste collée, 0 pour les autres. Seul compte le retrait par rapport aux lignes d’avant : une liste
+ * entièrement décalée, ou décalée de quatre espaces par niveau, garde les siens.
+ */
+function listDepths(lines: readonly string[]) {
+  const levels: number[] = [];
+  return lines.map(line => {
+    const [, indentation] = marker.exec(line) ?? [];
+    if (indentation === undefined) { levels.length = 0; return 0; }
+    const room = indentation.replace(/\t/gu, '  ').length;
+    while (levels.length && levels.at(-1)! > room) levels.pop();
+    if (levels.at(-1) !== room) levels.push(room);
+    return levels.length;
+  });
+}
+
 /** Les numéros collés sont ceux que la liste montrerait, ou tous 1 comme l’écrit Markdown. « 12. mars » reste une date. */
-function numberedLikeList(lines: readonly string[]) {
+function numberedLikeList(lines: readonly string[], depths: readonly number[]) {
   const counts: number[] = [];
   let ones = true;
   let counted = true;
-  for (const line of lines) {
-    const [, indentation, symbol] = marker.exec(line) ?? [];
+  for (const [index, line] of lines.entries()) {
+    const [, , symbol] = marker.exec(line) ?? [];
     if (!symbol) { counts.length = 0; continue; }
-    const depth = indentation.replace(/ {2}|\t/gu, ' ').length;
+    const depth = depths[index] - 1;
     counts.length = Math.min(counts.length, depth + 1);
     if (!symbol.endsWith('.')) { counts[depth] = 0; continue; }
     counts[depth] = (counts[depth] ?? 0) + 1;
@@ -170,15 +194,16 @@ export function pasteBoardRichTextList(text: string, format: BoardLabelTextForma
   let offset = selection.start;
   let previousDepth = 0;
   const lines = normalizeBoardRichTextLines(clipboardText).split('\n');
-  const numbered = numberedLikeList(lines);
-  for (const line of lines) {
+  const depths = listDepths(lines);
+  const numbered = numberedLikeList(lines, depths);
+  for (const [index, line] of lines.entries()) {
     const found = lists && standalone ? marker.exec(line) : null;
     // Sous un numéro resté dans le texte, une puce en retrait n’a plus de liste où entrer : elle reste du texte aussi.
-    const match = found && (numbered || !found[2].endsWith('.') && (!found[1] || previousDepth)) ? found : null;
+    const match = found && (numbered || !found[2].endsWith('.') && (depths[index] === 1 || previousDepth)) ? found : null;
     if (match) {
-      const [, indentation, symbol] = match;
-      const depth = indentation.replace(/ {2}|\t/gu, ' ').length + 1;
-      if (depth > boardRichTextLimits.listDepth || depth > previousDepth + 1) return depthLimit;
+      const [, , symbol] = match;
+      const depth = Math.min(depths[index], previousDepth + 1);
+      if (depth > boardRichTextLimits.listDepth) return depthLimit;
       if (list.length >= boardRichTextLimits.list) return invalidList;
       list.push({ start: offset, kind: symbol.endsWith('.') ? 'ordered' : 'bullet', depth: depth as Line['depth'] });
       previousDepth = depth;

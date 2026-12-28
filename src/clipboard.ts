@@ -133,6 +133,15 @@ function writtenLines(object: BoardObject): string[] {
   return labelTypes.has(type) || text.trim() && !(type === 'image' && imageCaptionHidden(object)) ? [text] : [];
 }
 
+/** Objets du tableau collés dans un texte ouvert : leurs mots tels qu’ils sont écrits, sans la prudence due à un tableur. */
+export function clipboardWriting(data: DataTransfer): string | undefined {
+  let objects: readonly BoardObject[] | undefined;
+  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true })?.objects; } catch { return undefined; }
+  if (!objects?.length || objects.some(({ type }) => type === 'table')) return undefined;
+  const text = [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x).flatMap(writtenLines).join('\n');
+  return text.trim() ? text : undefined;
+}
+
 /** Texte de chaque objet, dans l’ordre de lecture : ses lignes, ou celles d’un tableau. Un objet sans texte possible est omis. */
 export function selectionRows(objects: readonly BoardObject[]): { rows: string[][]; table: boolean }[] {
   return [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x)

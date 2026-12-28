@@ -1,5 +1,4 @@
 {
-  "Écrivez l’année en entier, comme 2027.": "Enter the full year, such as 2027.",
   " Le cadre se centre sur le contenu.": " The frame is centered on the content.",
   " · Hors période": " · Outside the period",
   " · copie {position}": " · copy {position}",
@@ -286,6 +285,7 @@
   "Cette zone en grille est verrouillée.": "This grid area is locked.",
   "Cette zone en grille ne permet pas d’ajouter un post-it suivant.": "You can’t add a next sticky note in this grid area.",
   "Cette zone est pleine : elle réunit déjà {count} objets.": "This area is full: it already holds {count} objects.",
+  "Cette étiquette vient d’être renommée ou supprimée par une autre personne.": "Someone else has just renamed or deleted this tag.",
   "Champ de saisie": "Text field",
   "Champs de la chronologie": "Timeline fields",
   "Champs du Kanban": "Kanban fields",
@@ -399,8 +399,8 @@
     "one": "In a group of 1 visible object.",
     "other": "In a group of {count} visible objects."
   },
-  "Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.": "In a list, Tab and Shift+Tab change the level. Esc finishes typing.",
   "Dans un post-it non vide, Tab l’enregistre et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.": "In a sticky note with text, Tab saves the sticky note and opens the next one. In a list, Tab and Shift+Tab change the level. Esc finishes typing.",
+  "Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.": "In a list, Tab and Shift+Tab change the level. Esc finishes typing.",
   "Date": "Date",
   "Date de début": "Start date",
   "Date de fin": "End date",
@@ -644,11 +644,11 @@
   "La liste accepte jusqu’à trois niveaux.": "The list can have up to three levels.",
   "La liste des copies liées est indisponible.": "The list of linked copies is unavailable.",
   "La liste des copies liées est momentanément indisponible.": "The list of linked copies is unavailable right now.",
+  "La liste est pleine : la ligne suivante est hors de la liste.": "The list is full: the next line is outside the list.",
   "La liste n’a pas répondu à temps. Actualisez-la pour réessayer.": "The list took too long to respond. Refresh it to try again.",
   "La mise en forme de ce passage ne peut pas être copiée.": "The formatting of this passage can’t be copied.",
   "La modification a été refusée. Vérifiez les dates et les droits de la carte.": "The change was refused. Check the dates and the card’s permissions.",
   "La modification n’a pas pu être envoyée. Réessayez lorsque le tableau est disponible.": "The change couldn’t be sent. Try again when the board is available.",
-  "Le post-it suivant a été confirmé. Ouvrez-le dans la grille s’il est encore disponible.": "The next sticky note was confirmed. Open it in the grid if it’s still there.",
   "La page s’est fermée pendant votre saisie, et ce texte ne peut pas reprendre à sa place.": "The page closed while you were typing, and this text can’t go back where it was.",
   "La page s’est fermée pendant votre saisie, et cet objet a changé depuis.": "The page closed while you were typing, and this object has changed since.",
   "La page s’est fermée pendant votre saisie, et cet objet n’est plus là.": "The page closed while you were typing, and this object is no longer there.",
@@ -740,6 +740,7 @@
   "Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.": "The sticky note has changed. You can copy your draft before closing it.",
   "Le post-it est enregistré. Le post-it suivant n’a pas pu être ouvert.": "The sticky note is saved. The next sticky note couldn’t be opened.",
   "Le post-it est enregistré. {message}": "The sticky note is saved. {message}",
+  "Le post-it suivant a été confirmé. Ouvrez-le dans la grille s’il est encore disponible.": "The next sticky note was confirmed. Open it in the grid if it’s still there.",
   "Le presse-papiers ne contient pas d’image.": "The clipboard doesn’t contain an image.",
   "Le recadrage n’a pas pu être enregistré.": "The crop couldn’t be saved.",
   "Le redimensionnement a été refusé. Vérifiez le texte et réessayez.": "The resize was refused. Check the text and try again.",
@@ -790,8 +791,8 @@
   "Les vues sur cet appareil sont indisponibles. Réessayez.": "The views on this device are unavailable. Try again.",
   "Les zones en grille de la sélection sont décrites deux fois.": "The grid areas in the selection are described twice.",
   "Les zones en grille doivent figurer dans le champ gridAreas de la sélection.": "Grid areas must be in the selection’s gridAreas field.",
-  "Les {count} premières cellules renseignées sont affichées.": "Showing the first {count} filled cells.",
   "Les {count} premiers post-it sont affichés.": "Showing the first {count} sticky notes.",
+  "Les {count} premières cellules renseignées sont affichées.": "Showing the first {count} filled cells.",
   "Libellé de copie liée incompatible.": "Incompatible linked copy label.",
   "Libellé de la ligne": "Line label",
   "Libellé de la zone liée invalide.": "Invalid linked area label.",
@@ -1301,23 +1302,22 @@
   "tableau.xlsx": "table.xlsx",
   "{color} ({shortcut} reprend la dernière couleur)": "{color} ({shortcut} uses the last color)",
   "{count} caractères au plus": "Up to {count} characters",
-  "{count} caractères au plus par paragraphe": "Up to {count} characters per paragraph",
   "{count} caractères au plus par post-it": "Up to {count} characters per sticky note",
   "{count} carte hors période | {count} cartes hors période": {
     "one": "{count} card outside this period",
     "other": "{count} cards outside this period"
   },
   "{count} cartes au plus": "Up to {count} cards",
-  "{count} post-it à créer | {count} post-it à créer": {
-    "one": "1 sticky note to create",
-    "other": "{count} sticky notes to create"
-  },
   "{count} paragraphes au plus": "Up to {count} paragraphs",
   "{count} point à vérifier | {count} points à vérifier": {
     "one": "{count} item to review",
     "other": "{count} items to review"
   },
   "{count} post-it au plus": "Up to {count} sticky notes",
+  "{count} post-it à créer | {count} post-it à créer": {
+    "one": "1 sticky note to create",
+    "other": "{count} sticky notes to create"
+  },
   "{date} par {name}": "{date} by {name}",
   "{first} précède {second}": "{first} comes before {second}",
   "{label} (glisser ou cliquer)": "{label} (drag or click)",
@@ -1334,6 +1334,7 @@
   "{title}, {label}. Flèches gauche et droite pour changer de colonne": "{title}, {label}. Left and right arrows to change column",
   "{width} px": "{width} px",
   "{width} × {height} pixels gardés sur {pixelWidth} × {pixelHeight}": "Keeping {width} × {height} of {pixelWidth} × {pixelHeight} pixels",
+  "« {label} » existait déjà : sa couleur a changé sur tout le tableau.": "“{label}” already existed: its color has changed on the whole board.",
   "À faire": "To do",
   "Écart entre les colonnes": "Space between columns",
   "Écart entre les rangées": "Space between rows",
@@ -1344,6 +1345,7 @@
   "Écran de téléphone": "Phone screen",
   "Écran d’ordinateur": "Desktop screen",
   "Écrans": "Screens",
+  "Écrivez l’année en entier, comme 2027.": "Enter the full year, such as 2027.",
   "Écrivez une première valeur.": "Type a first value.",
   "Édition · {name}": "Edited by {name}",
   "Épaisseur des bordures": "Border thickness",
