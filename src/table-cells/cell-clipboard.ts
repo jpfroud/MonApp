@@ -26,13 +26,14 @@ export function pasteRows(table: BoardObject, { row, column }: TableCell, rows: 
   const change = pasteTableRange(table, row, column, rows);
   if (typeof change === 'string' || !change.rows) return change;
   const { style: plain, rows: old } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), { style = plain } = change;
-  if (!style.words && !words?.size) return change;
   const { rows: lines, columns } = pastedRanks(table, row, column, rows);
+  const written = { ...change, replaced: rows.flatMap((cells, down) => cells.map((_, right) => ({ row: lines[down], column: columns[right] }))) };
+  if (!style.words && !words?.size) return written;
   const replaced = replaceWords(style, rows.flatMap((cells, down) => cells.map((_, right) => {
     const place = { row: lines[down], column: columns[right] }, text = change.rows![place.row][place.column], given = words?.get(cellKey(down, right));
     return { ...place, text, before: old[place.row]?.[place.column] ?? '', ...(given && textHash(text) === given.hash && place.row > 0 && { words: given }) };
   })));
-  return typeof replaced === 'string' ? replaced : { ...change, style: replaced };
+  return typeof replaced === 'string' ? replaced : { ...written, style: replaced };
 }
 
 /** Mots mis en forme d’une plage copiée, rangés d’après sa première cellule. */
@@ -63,7 +64,7 @@ export function pasteInCell(table: BoardObject, cell: TableCell, text: string, h
   if (!style.merges.some(merge => merge.row === row && merge.column === column)) return pasteRows(table, cell, [[plain]], fields);
   const next = { rows: rows.map((cells, index) => index === row ? cells.map((value, rank) => rank === column ? plain : value) : cells) };
   const bare = style.words && replaceWords(style, [{ row, column, text: plain, before: rows[row][column] }]);
-  return typeof bare === 'string' ? bare : { ...next, ...(bare && { style: bare }) };
+  return typeof bare === 'string' ? bare : { ...next, replaced: [cell], ...(bare && { style: bare }) };
 }
 
 const quoted = (text: string) => /[\t\n\r"]/u.test(text) ? `"${text.replace(/"/gu, '""')}"` : text;

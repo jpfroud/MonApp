@@ -6,6 +6,7 @@ import { tableCellLinks } from '../../src/table-cells/table-cell-links.ts';
 import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } from '../../src/table-structure.ts';
 import { losesLater, settleTable, tableWithWords } from '../../src/table-size.ts';
 import { shownColumns, viewGroups } from '../../src/dynamic-table/table-views.ts';
+import { followCellWords } from '../../src/table-cells/cell-word-formats.ts';
 import { copiedCells, copiedCellsHtml, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
 import { writeStyledWords } from '../../src/table-cells/table-words.ts';
 import { layoutTable, mergedTable, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
@@ -157,4 +158,19 @@ test('un choix multiple né d’une colonne de phrases garde des groupes et une 
   assert.ok(groups.reduce((sum, group) => sum + group.rows.length, 0) < 200);
   assert.equal(new Set(groups.flatMap(group => group.rows)).size, 99, 'aucune ligne ne manque');
   assert.deepEqual(shownColumns(view, 2), [0, 1], 'une vue ne reste pas vide');
+});
+
+test('aux colonnes typées, coller une autre valeur retire aussi l’ancien lien', () => {
+  const ids = { row: 'ligne', column: 'colonne' }, columns = [{ id: ids.column, kind: 'text' }];
+  const kept = { version: 1, cells: [{ rowId: ids.row, columnId: ids.column, format: { basis: 'Contrat A', runs: [{ start: 0, end: 9, link: 'https://exemple.fr/a' }] } }] };
+  const grid = value => ({ rows: [['A'], [value]], columns, lines: [ids.row] }), cell = [{ row: 1, column: 0 }];
+  assert.equal(followCellWords(kept, grid('Contrat A'), grid('Contrat B'), { replaced: cell }), null);
+  assert.deepEqual(followCellWords(kept, grid('Contrat A'), grid('Contrat A'), { replaced: cell }), kept);
+  assert.ok(followCellWords(kept, grid('Contrat A'), grid('Contrat A signé'), {}));
+  assert.deepEqual(pasteInCell(table([['A'], ['Contrat A']]), { row: 1, column: 0 }, 'Contrat B', '').replaced, cell);
+});
+
+test('« Sans valeur » écrit par quelqu’un et les cellules vides font deux groupes distincts', () => {
+  const rows = [['A'], ['Sans valeur'], ['']], style = { ...readTableStyle([]), dynamic: { name: '', columns: [{ kind: 'choice' }] } };
+  assert.deepEqual(viewGroups(rows, style, { id: 'v', type: 'table', name: '', filters: [], hidden: [] }, 0).map(({ value, rows: lines, rest }) => [value, lines, rest]), [['Sans valeur', [1], undefined], ['', [2], undefined]]);
 });

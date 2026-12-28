@@ -14904,12 +14904,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Mots mis en forme qui suivent une écriture du tableau ; rien quand aucune cellule n’en a. Un envoi en route a pu les changer. */
   function cellWords(id: string, before: TableFieldState, rows: TableRows, after: { rows: TableRows; fields: TableFieldState['fields']; rowLayout?: TableFieldState['rowLayout'] | null; copied?: TableContentChange['copied'] },
-    steps?: TableContentChange['steps']): { cellFormats?: CellWordFormats } {
+    steps?: TableContentChange['steps'], replaced?: TableContentChange['replaced']): { cellFormats?: CellWordFormats } {
     const waiting = [...sync.pendingByObject.get(id)?.values() ?? []].reverse().find(operation => operation.kind === 'update' && operation.cellFormats);
     const expected = waiting?.kind === 'update' && waiting.cellFormats ? waiting.cellFormats.next : sync.tableTextFormats.get(id) ?? null;
     if (!expected || !before.fields || !before.rowLayout || !after.fields || !after.rowLayout) return {};
     const next = followCellWords(expected, { rows, columns: before.fields, lines: before.rowLayout.ids }, { rows: after.rows, columns: after.fields, lines: after.rowLayout.ids },
-      { copied: after.copied, steps: steps && ((row, column) => steps.find(cell => cell.row === row && cell.column === column)?.steps) });
+      { copied: after.copied, replaced, steps: steps && ((row, column) => steps.find(cell => cell.row === row && cell.column === column)?.steps) });
     return { cellFormats: { expected, next } };
   }
 
@@ -14995,7 +14995,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (fields) validateTableFieldCells(text, fields);
         operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
           ...((!fields || sync.tableLookEdits) && look) }, ...((!fields || sync.tableLookEdits) && settings), expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state,
-            ...cellWords(id, state, rows, { rows: parseTableText(text), fields, rowLayout, copied }, asked.steps) }) });
+            ...cellWords(id, state, rows, { rows: parseTableText(text), fields, rowLayout, copied }, asked.steps, asked.replaced) }) });
         // Un serveur plus ancien veut le contenu des colonnes typées seul : le style ne part qu’une fois ce contenu accepté.
         if (fields && !sync.tableLookEdits) after = restyle;
       }
@@ -15078,7 +15078,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const { style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), plain = bare.length && style.words ? replaceWords(style, bare) : undefined;
       if (typeof plain === 'string') return plain;
-      return { rows: next, ...(plain && { style: plain }), ...(corrections.length && { steps: corrections }) };
+      return { rows: next, ...(bare.length && { replaced: bare }), ...(plain && { style: plain }), ...(corrections.length && { steps: corrections }) };
     }, (message, _order, held) => {
       kept = false;
       const [{ text, base, steps: _steps, ...origin }] = edits;

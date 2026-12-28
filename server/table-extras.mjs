@@ -144,10 +144,10 @@ export function keepTableExtras(operation, readObject) {
   return { ...operation, patch: { ...patch, points: [...(patch.points ?? table.points.filter(point => !isTableExtra(point))), ...kept] } };
 }
 
-/** Empreinte des réglages d’un tableau : une page dit sur quel état elle a calculé les siens. */
-export function tableExtrasMark(points) {
+/** Empreinte des réglages d’un tableau : une page dit sur quel état elle a calculé les siens. `all` : de tout son style. */
+export function tableExtrasMark(points, all = false) {
   let first = 2166136261, second = 5381;
-  for (const { x, y } of (points ?? []).filter(isTableExtra).sort((a, b) => a.x - b.x)) for (const value of [x, y]) {
+  for (const { x, y } of (points ?? []).filter(point => all || isTableExtra(point)).sort((a, b) => a.x - b.x || a.y - b.y)) for (const value of [x, y]) {
     first = Math.imul(first ^ value, 16777619);
     second = Math.imul(second, 33) + value | 0;
   }
@@ -155,8 +155,12 @@ export function tableExtrasMark(points) {
 }
 
 /** Deux réglages faits en même temps : le second se recalcule sur le premier au lieu de l’effacer. Lu dans la transaction, une fois écarté un envoi déjà enregistré. */
-export function checkTableExtras({ expectedTableExtras: expected, patch }, table) {
-  if (expected !== undefined && table.type === 'table' && patch?.points && tableExtrasMark(table.points) !== expected) {
+export function checkTableExtras({ expectedTableExtras: expected, expectedText, joinedPoints, patch }, table) {
+  if (expected === undefined || table.type !== 'table' || !patch?.points || tableExtrasMark(table.points, joinedPoints) === expected) return;
+  // Le serveur a joint le style d’un tableau qui vient de changer : l’envoi se reprend comme un texte dépassé, ce que toute page sait faire.
+  if (joinedPoints) {
+    if (expectedText === undefined || (table.text ?? null) === expectedText) throw new RequestError(409, 'text_changed', 'Le texte d’un objet vient de changer. Relisez-le avant de réessayer.');
+  } else {
     throw new RequestError(409, 'table_extras_changed', 'Les réglages de ce tableau viennent de changer. Réessayez.');
   }
 }

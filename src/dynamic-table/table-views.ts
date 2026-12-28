@@ -29,7 +29,7 @@ export function viewRows(rows: TableRows, style: TableStyle, view?: TableView): 
 /** Au-delà, les valeurs d’un regroupement et les cases d’un choix multiple ne se liraient plus. */
 export const groupLimit = 60;
 
-export interface RowGroup { value: string; label: string; rows: number[] }
+export interface RowGroup { value: string; label: string; rows: number[]; /** Valeurs au-delà de la limite, réunies : on n’y ajoute pas de ligne. */ rest?: true }
 
 /** Lignes d’une vue rangées sous leurs titres ; un seul groupe sans titre quand elle n’en a pas. Une ligne à plusieurs choix paraît sous chacun. */
 export function viewGroups(rows: TableRows, style: TableStyle, view: TableView, group: number | undefined): RowGroup[] {
@@ -43,7 +43,7 @@ export function viewGroups(rows: TableRows, style: TableStyle, view: TableView, 
   const named = columnChoices(rows, group, kind).filter(value => found.has(value)), shown = named.slice(0, groupLimit);
   const groups = [...shown, ''].map(value => ({ value, label: kind?.kind === 'check' && value === checkedCell ? t('Coché') : value || (kind?.kind === 'check' ? t('Non coché') : t('Sans valeur')), rows: found.get(value) ?? [] }));
   // Une colonne de phrases aurait des centaines de groupes : le reste tient ensemble, et se voit.
-  const rest = named.length > groupLimit ? [{ value: '', label: t('Autres valeurs ({count})', { count: named.length - groupLimit }), rows: order.filter(row => named.slice(groupLimit).some(value => found.get(value)!.includes(row))) }] : [];
+  const rest = named.length > groupLimit ? [{ value: '', rest: true as const, label: t('Autres valeurs ({count})', { count: named.length - groupLimit }), rows: order.filter(row => named.slice(groupLimit).some(value => found.get(value)!.includes(row))) }] : [];
   return [...groups, ...rest].filter(({ rows }) => rows.length);
 }
 

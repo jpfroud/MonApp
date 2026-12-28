@@ -133,8 +133,8 @@ export function publicOperation(operation) {
     operation = applied;
   }
   operation = withoutBoardTags(operation);
-  if (operation.expectedTableExtras !== undefined || operation.joinedPoints) {
-    const { expectedTableExtras, joinedPoints, ...applied } = operation;
+  if (operation.expectedTableExtras !== undefined || operation.joinedPoints || operation.joinedBlock) {
+    const { expectedTableExtras, joinedPoints, joinedBlock, ...applied } = operation;
     operation = applied;
   }
   if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
@@ -2627,7 +2627,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
-  const joined = (sent, kept, read) => kept === sent ? sent : { ...kept, joinedPoints: true, expectedTableExtras: tableExtrasMark(read(sent.objectId).points) };
+  const joined = (sent, kept, read) => kept === sent ? sent : { ...kept, joinedPoints: true, expectedTableExtras: tableExtrasMark(read(sent.objectId).points, true) };
   const knownView = (client, operation, sent) => {
     const read = id => {
       // Une écriture de cet objet attend peut-être encore : la page ancienne se juge sur ce qu’elle laisse.
@@ -2637,7 +2637,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!client.largeTables) refuseLargeTable(operation, read);
     const viewed = client.tableViews ? operation : keepTableView(operation, read);
     const typed = client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
-    if (!client.tableColumns) return typed.kind === 'update' && typed.patch.points === undefined ? joined(typed, keepTableExtras(typed, read), read) : keepTableExtras(typed, read);
+    if (!client.tableColumns) {
+      const kept = keepTableExtras(typed, read);
+      if (typed.kind !== 'update' || kept === typed) return kept;
+      return typed.patch.points === undefined ? joined(typed, kept, read) : { ...kept, joinedBlock: true };
+    }
     const expected = sent?.expectedTableExtras;
     // Une saisie, son annulation ou un envoi repris après une coupure ne porte que le texte : les mots mis en forme depuis par d’autres le suivent.
     if (typed.kind === 'update' && typed.patch.text !== undefined && typed.patch.points === undefined) return joined(typed, keepTableExtras(typed, read), read);

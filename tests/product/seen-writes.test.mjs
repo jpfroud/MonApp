@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { tableExtrasMark, textHash, writeTableExtras } from '../../server/table-extras.mjs';
+import { checkTableExtras, tableExtrasMark, textHash, writeTableExtras } from '../../server/table-extras.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -238,4 +238,24 @@ test('un texte qui a attendu garde le gras posé entre-temps, et se reconnaît e
   assert.deepEqual((await scene()).objects.get(table.id).points, [marker, ...block('Voir vite le guide', 13, 18)]);
   assert.equal((await bob(update(table.id, { points: [marker, ...block('Voir vite le guide', 0, 4)] }))).type, 'op');
   assert.equal((await writer.answer({ type: 'op', op: late, draftScope: writer.draftScope }, message => message.opId === late.id)).type, 'ack');
+});
+
+test('un texte et ses tailles renvoyés par une page 1.0.5 se reconnaissent après un gras posé entre les deux', { timeout: 30_000 }, async t => {
+  const block = (value, start, end) => writeTableExtras({ w: [[1, 0, textHash(value), [[start, end, 3]]]] }), table = grid(block('Voir le guide', 8, 13));
+  const { writer, scene, send, bob } = await board(t, [table], pageOf106.slice(0, 3)), marker = table.points[0], size = { x: 9000 * 256 + 1, y: 300 };
+  const write = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]), points: [marker, size] }, { expectedText: table.text });
+  assert.equal((await send(write)).code, undefined);
+  assert.equal((await bob(update(table.id, { points: [marker, size, ...block('Voir vite le guide', 0, 4)] }))).code, undefined);
+  const again = op => writer.answer({ type: 'op', op, draftScope: writer.draftScope }, message => message.opId === op.id);
+  assert.equal((await again(write)).type, 'ack');
+  assert.equal((await again({ ...write, patch: { ...write.patch, points: [marker] } })).code, 'operation_id_conflict');
+  assert.equal((await scene()).objects.get(table.id).text, write.patch.text);
+});
+
+test('un style joint par le serveur ne remplace pas un fond changé juste avant l’écriture', () => {
+  const table = grid(), changed = { ...table, points: [...table.points, { x: 100 * 256 + 255, y: 0xaabbcc }] };
+  const sent = { patch: { text: 'neuf', points: table.points }, expectedText: table.text, joinedPoints: true, expectedTableExtras: tableExtrasMark(table.points, true) };
+  assert.throws(() => checkTableExtras(sent, changed), { code: 'text_changed' });
+  assert.doesNotThrow(() => checkTableExtras(sent, table));
+  assert.doesNotThrow(() => checkTableExtras(sent, { ...changed, text: 'autre' }), 'le texte dépassé se juge ensuite, avec son message');
 });

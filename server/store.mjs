@@ -80,7 +80,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
-import { checkTableExtras, hasOwnWords, keepTableExtras } from './table-extras.mjs';
+import { checkTableExtras, hasOwnWords, isTableExtra, keepTableExtras } from './table-extras.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -310,7 +310,7 @@ function requirePrototypeBranchVersion(operation, ...branches) {
 }
 
 function operationSignature(input) {
-  const { expectedTableExtras: _, joinedPoints: __, ...operation } = withoutBoardTags(input);
+  const { expectedTableExtras: _, joinedPoints: __, joinedBlock: ___, ...operation } = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -1374,8 +1374,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   /** Le serveur joint les mots mis en forme à un texte de tableau, d’après le tableau du moment : renvoyé, le même envoi se reconnaît sans eux. */
   function sameBesidesWords(stored, operation) {
-    if (operation.kind !== 'update' || operation.patch?.text === undefined || operation.patch.points !== undefined && !operation.joinedPoints) return false;
-    const bare = ({ patch: { points, ...patch }, ...rest }) => signature({ ...rest, patch });
+    if (operation.kind !== 'update' || operation.patch?.text === undefined && !operation.joinedBlock || operation.patch.points !== undefined && !operation.joinedPoints && !operation.joinedBlock) return false;
+    // Joint à un style de la page, seul le bloc vient du serveur : le reste se compare.
+    const bare = ({ patch: { points, ...patch }, ...rest }) => signature({ ...rest, patch: { ...patch, ...(operation.joinedBlock && { points: (points ?? []).filter(point => !isTableExtra(point)) }) } });
     const saved = JSON.parse(stored);
     return saved.kind === 'update' && bare(saved) === bare(JSON.parse(operationSignature(operation)));
   }

@@ -8,7 +8,7 @@ export function isTableExtra(point: Point): boolean;
 export function readTableExtras(points: readonly Point[] | undefined): { extras?: Required<TableExtras>; newer?: Point[] };
 export function writeTableExtras(extras: TableExtras): Point[];
 export function reorderTableExtras(extras: TableExtras, columns: readonly (number | null)[]): TableExtras;
-export function tableExtrasMark(points: readonly Point[] | undefined): string;
+export function tableExtrasMark(points: readonly Point[] | undefined, all?: boolean): string;
 export function textHash(text: string): string;
 export function placeWords<Entry extends readonly [row: number, column: number, hash: string, ...rest: unknown[]]>(words: readonly Entry[], rows: readonly (readonly string[])[]): Entry[];
 /** Le contenu neuf d’un tableau, et ses mots mis en forme qui le suivent. */

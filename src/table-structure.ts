@@ -14,6 +14,8 @@ export interface TableContentChange {
   order?: TableOrder;
   /** Corrections faites à la main dans des cellules : les mots mis en forme autour gardent leur style. */
   steps?: readonly { row: number; column: number; steps: readonly CellTextStep[] }[];
+  /** Cellules dont un collage remplace le texte : les mots mis en forme de l’ancien ne passent pas au nouveau. */
+  replaced?: readonly { row: number; column: number }[];
   /** Met en forme des mots d’une cellule ; reçoit la mise en forme actuelle, rend la suivante ou la raison d’un refus. */
   words?: { row: number; column: number; change: (format: BoardLabelTextFormat | null, text: string) => BoardLabelTextFormat | null | string };
   /** Rang ajouté comme copie d’un autre : une colonne garde alors son type. */

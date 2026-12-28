@@ -72,15 +72,14 @@ Septième relecture, chemin d’écriture par chemin d’écriture : six constat
 
 Huitième relecture : **aucun bloquant**. Sept constats, corrigés : coller une autre valeur retire le lien de l’ancienne ; couper et coller une plage garde ses mots en forme ; un choix multiple né d’une colonne de phrases ne fige plus une vue (60 groupes et 60 cases au plus, le reste est annoncé) ; un texte renvoyé ou en attente n’est plus refusé à tort ; adresses posées en une passe ; une vue ne reste pas vide.
 
+Neuvième relecture, sur les corrections de la huitième : **aucun bloquant**, cinq constats, corrigés avec leurs essais (style joint par le serveur contrôlé en entier dans la transaction ; collage dans un tableau aux colonnes typées ; renvoi d’un texte avec ses tailles ; clés et bouton d’ajout des groupes).
+
 ## Mesure
 
 Mise en page du plus grand tableau (100 × 26), hors navigateur, médiane de 40 : 2,2 ms sans mots, 13,6 ms avec 150 cellules en mots de 260 caractères. Une saisie y prend 28 ms de calcul, contre 5.
 
 ## Contrôles
 
-- Suite produit entière sur `48ac28aa` : 4 274 essais, 4 209 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts attendus. `pod-trials` échoue parfois dans la suite entière et réussit seul (trois fois sur trois). `visio-image-budgets` échoue aussi sur la branche commune sans ce lot (`a760f69b`).
-- `table-cell-words`, `table-word-files`, `table-column-views`, `dynamic-table`, `dynamic-table-exports` et `table-cell-text-bar` : trois moteurs, 174 sur 174.
-- Dix-neuf autres fichiers de parcours sur les tableaux et la bibliothèque : Chromium seul, 172 sur 172. La suite navigateur entière est laissée à la CI.
-- « Rouge sans le code » non rejoué essai par essai : la plupart des gestes n’existent pas avant ce lot.
+- Suite produit entière sur `1e223f38`, branche commune fusionnée : 4 298 essais, 4 234 réussis, 58 ignorés, 6 échecs. Cinq sont les écarts attendus. Le sixième, `pod-trials`, échoue dans la suite entière et réussit seul ; son journal est transmis au lot 132.
+- « Rouge sans le code » : vu pour les corrections des relectures 5 à 7 qui touchent aux données ; non rejoué pour les autres essais.
 - `scripts/texts.mjs check` signale deux « Égj » dans `src/Canvas.tsx`, antérieurs à ce lot.
-- Après la dernière fusion (`a760f69b`), un réglage de filtre se perdait une fois sous WebKit : deux gestes rapprochés, le second oublié. Corrigé (réglages en attente gardés dans l’ordre) ; huit passages sur huit ensuite, puis `table-column-views`, `dynamic-table` et `table-word-files` sous trois moteurs et 251 essais produit des tableaux, des visiteurs et des langues, sans échec. La suite produit entière n’a pas été rejouée après cette fusion.

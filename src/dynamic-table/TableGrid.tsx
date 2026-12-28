@@ -64,9 +64,9 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
     {field && !inPlace && <div className="table-rows__away"><small>{t('Cette ligne ne paraît plus dans la vue. Votre saisie continue ici.')}</small>{field}</div>}
     <table aria-label={name}>
       <thead><tr><th scope="col" aria-label={t('Ligne')}/>{columns.map(column => <th scope="col" key={column}>{label(column)}</th>)}</tr></thead>
-      {groups.map(({ value, label: title, rows: lines }) => <tbody key={title || value} aria-label={title || undefined} data-group={title || undefined}>
+      {groups.map(({ value, label: title, rows: lines, rest }) => <tbody key={rest ? 'reste' : value ? `v:${value}` : 'vide'} aria-label={title || undefined} data-group={title || undefined}>
         {group !== undefined && <tr className="table-rows__group"><th scope="rowgroup" colSpan={columns.length + 1}><span>{title}</span> <small>{lines.length}</small>
-          {editable && <button type="button" tabIndex={tab} aria-label={t('Ajouter une ligne dans « {label} »', { label: title })} onClick={() => add(group, value)}><Plus aria-hidden="true"/></button>}</th></tr>}
+          {editable && !rest && <button type="button" tabIndex={tab} aria-label={t('Ajouter une ligne dans « {label} »', { label: title })} onClick={() => add(group, value)}><Plus aria-hidden="true"/></button>}</th></tr>}
         {lines.map(row => <tr key={row} data-row={row}><th scope="row">{row}</th>{columns.map((column, index) => <td key={column} data-column={column} data-kind={kinds[column]?.kind}>
           {field && inPlace && place!.row === row && place!.column === column && value === groups.find(({ rows: some }) => some.includes(row))!.value ? field : <GridCell {...{ editable, tab }} words={words?.get(`${row}:${column}`)} setting={kinds[column]} options={options[index]} text={ownValue(row, column) ?? rows[row][column]} label={t('{label}, ligne {row}', { label: label(column), row })} open={() => { const own = ownValue(row, column), now = own ?? rows[row][column]; hold({ row, column, kind: kinds[column]?.kind ?? 'text', label: label(column), base: text, before: now, own, value: now }); }}
             write={next => put(row, column, next, { base: text, before: ownValue(row, column) })}/>}
