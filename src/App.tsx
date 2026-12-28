@@ -9243,7 +9243,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           to: { x, y, ...(frameParentId !== undefined && { parentId: frameParentId }) } });
       }
       if (operation.kind !== 'update') retireSyncedObject(id);
-      else if (operation.patch.text !== undefined || reflowsText(operation)) observeMindMapSize(previous);
+      else if (operation.patch.text !== undefined) observeMindMapSize(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -9331,7 +9331,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (const operation of operations) {
         const id = operationObjectId(operation);
         // Un nœud suit son texte, pas un changement de style : une mise en forme commune garde les tailles qu’elle a lues.
-        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && (operation.patch.text !== undefined || reflowsText(operation)) : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
+        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && operation.patch.text !== undefined : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
       }
     }
     if (covering) setNotice(sentUnderCoverNotice);

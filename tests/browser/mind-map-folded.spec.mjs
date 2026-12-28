@@ -60,12 +60,3 @@ test('la recherche trouve un nœud replié et l’ouvre', async ({ page }) => {
   await page.keyboard.insertText('Seconde');
   await expect((panel.getByRole ? panel : page).getByRole('button', { name: /Seconde/u }).first()).toBeVisible();
 });
-
-test('agrandir le texte d’un nœud agrandit le nœud', async ({ page }) => {
-  const root = node('Une idée assez longue pour deux lignes', -80, -30);
-  const { read, at } = await openBoard(page, [root]);
-  await page.mouse.click(...await at(0, 0));
-  const larger = button(page, 'Augmenter la taille du texte').first();
-  for (let step = 0; step < 6; step += 1) await larger.click();
-  await expect.poll(async () => { const { h, w } = await read(root.id); return h * w; }).toBeGreaterThan(160 * 60 * 1.3);
-});

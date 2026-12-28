@@ -19,7 +19,6 @@ Source : trois enquêtes jouées sur `7ae1d12c`, numéros K (écarts avec Mural)
 | B8, B9 | Connecteur copié seul : mêmes bouts, même chemin, boucle comprise |
 | B36 | Maj redresse aussi un connecteur tracé dans le vide |
 | C7, B53, C12, C16, C46 | Une branche repliée se copie, se double, s’agrandit, se cherche et se remplace avec sa carte |
-| C24 | Un nœud grandit quand son texte grandit |
 | C36 | Branche dont une étape masquée retient des nœuds : tout part ou rien ne part |
 | B45, B6 | Aligner et ranger emmènent la branche d’une idée, et mesurent un objet tourné comme on le voit |
 | K53, K44, K70 | Note suivante d’une zone pleine tout à fait dehors ; même contour gris pour une grille ; le contour de sélection ne coupe plus le titre |
@@ -41,6 +40,7 @@ L’aide de Mural (« Edit and manage connectors », 23/02/2026) nomme quatre ty
 
 ## Reste
 
+- **C24, essayé puis retiré** : le nœud grandissait bien avec la taille du texte, mais l’annulation ne lui rendait ni sa taille ni la place de ses enfants (176 → 219 de large). Les tailles gardées par `observeMindMapSize` et `mindMapPushes` ne sont prévues que pour un texte réécrit. Le parcours `mind-map:126` le montre.
 - Cartes mentales : C43 (verrouiller une branche repliée), C48 et C49 (nœuds sans parent, au serveur), C72 (ranger ou allonger avec une étape masquée), C40, C41, K64, C26.
 - Zones : K61 (zone emboîtée au plan, refusée aussi par le serveur), K63 (zone passée en grille pendant le glissement).
 - B7 : pas encore quand l’objet part avec une zone, un tableau garni, un texte mis en forme ou depuis une page de visiteur.
@@ -56,4 +56,5 @@ L’aide de Mural (« Edit and manage connectors », 23/02/2026) nomme quatre ty
 - **Parcours, 11 fichiers sous les trois moteurs**, avant cette dernière correction : Chromium 112 sans échec, Firefox 110 sans échec, WebKit 109 et 1 échec, `hand-route:209`, qui réussit seul trois fois sur trois. Après elle, quatre fichiers de liaisons et de cartes sous Chromium, 26 sur 26.
 - **Quinze autres fichiers environ** (zones, grilles, recherche, plan, visiteur, export Visio) sous Chromium, avant la relecture seulement.
 - **Relecture indépendante** : un défaut bloquant (dessin impossible quand deux objets se touchent), quatre importants, quatre conseils. Huit corrigés ; le neuvième est au « Reste ».
+- **Après fusion de la 1.0.4**, 15 fichiers sous les trois moteurs : Chromium 141, Firefox 139 et WebKit 139 réussis, un même échec partout, `mind-map:126`, dû à C24 et réglé par son retrait. Dix fichiers de plus sous Chromium : 46 sur 46. Suite produit après fusion : essais ciblés seulement, 324 réussis, 20 ignorés.
 - Les quatre parcours de `connector-neighbours` échouaient sur la version d’avant.
