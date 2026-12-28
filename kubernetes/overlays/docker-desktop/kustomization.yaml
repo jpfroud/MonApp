@@ -42,6 +42,11 @@ patches:
       kind: StatefulSet
       metadata: { name: canevif-postgres }
       spec: { template: { spec: { containers: [{ name: postgres, resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } } }] } } }
+  - patch: | # Un PC s’éteint la nuit : la sauvegarde manquée se fait à son retour, dans les vingt-trois heures.
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: { name: canevif-postgres-sauvegarde }
+      spec: { startingDeadlineSeconds: 82800 }
   - target: { kind: PersistentVolumeClaim }
     patch: |
       - { op: replace, path: /spec/resources/requests/storage, value: 5Gi }

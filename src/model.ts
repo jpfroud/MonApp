@@ -909,6 +909,8 @@ export interface CanvasProps {
   richTextEditRequest?: { id: string };
   connectionLabelEditRequest?: { object: BoardObject };
   layoutObjects?: readonly BoardObject[];
+  /** Nœuds repliés, hors de ceux que cache une étape du plan. */
+  foldedNodes?: ReadonlySet<string>;
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;

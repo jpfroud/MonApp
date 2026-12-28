@@ -120,6 +120,13 @@ export function formatTableFormula(formula, fields) {
     : String.fromCharCode(65 + fields.findIndex(field => field.id === token.fieldId))).join(' ') ?? '';
 }
 
+/** Rang d’une colonne calculée dont une colonne source n’est plus là. */
+export function brokenFormula(fields) {
+  const known = new Set(fields.map(({ id }) => id));
+  const index = fields.findIndex(({ formula }) => formula?.some(token => token.fieldId && !known.has(token.fieldId)));
+  return index < 0 ? undefined : index;
+}
+
 export function applyTableFormulas(rows, fields) {
   if (!fields?.some(field => field.formula)) return rows;
   const columns = new Map(fields.map(({ id }, index) => [id, index]));

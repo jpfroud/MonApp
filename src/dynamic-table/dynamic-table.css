@@ -1,4 +1,6 @@
 .dynamic-tables { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; z-index: 1; }
+/* Un menu ouvert passe devant les traits et les poignées, qui prendraient ses clics. */
+.dynamic-tables:has(.dynamic-table__menu, .dynamic-table__picker) { z-index: 3; }
 .dynamic-table { --px: calc(1px / var(--table-zoom, 1)); --flat: scale(calc(1 / var(--table-zoom, 1))); position: absolute; inset: 0 auto auto 0; pointer-events: none; transform-origin: 0 0; font-size: 14px; color: #242638; }
 .dynamic-table button, .dynamic-table input { font: inherit; color: inherit; pointer-events: auto; }
 .dynamic-table button { cursor: pointer; border: 0; background: none; }
@@ -25,9 +27,12 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table__head [data-sorted] { color: #1f4fc4; }
 .dynamic-table__menu, .dynamic-table__picker { position: absolute; z-index: 5; display: grid; min-width: 180px; padding: 4px; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; box-shadow: 0 6px 20px #24263826; transform: var(--flat); transform-origin: 0 0; pointer-events: auto; }
 .dynamic-table__menu { left: 0; top: calc(100% - 8px); }
+.dynamic-table .dynamic-table__picker[data-testid="table-column-menu"] { max-height: 340px; }
 .dynamic-table__picker { max-height: 260px; overflow: auto; margin-top: calc(4 * var(--px)); }
 :is(.dynamic-table__menu, .dynamic-table__picker) button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; text-align: start; border-radius: 6px; }
 :is(.dynamic-table__menu, .dynamic-table__picker) button:is(:hover, :focus-visible), .dynamic-table__picker [aria-pressed="true"] { background: #e9effd; }
+:is(.dynamic-table__menu, .dynamic-table__picker) button:is(:disabled, [aria-disabled]) { color: #7a7d90; background: none; cursor: default; }
+.dynamic-table__menu button small { display: block; font-size: 12px; }
 .dynamic-table__picker input { min-height: 34px; padding: 0 8px; border: 1px solid #c9ccd8; border-radius: 6px; }
 .dynamic-table__picker small { padding: 4px 10px; color: #5d6075; }
 

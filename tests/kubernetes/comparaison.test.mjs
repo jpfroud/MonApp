@@ -21,6 +21,7 @@ const wanted = [
   ['Une variable de plus, sans effet quand la base est ailleurs', /env\[CANEVIF_PROJET\]/u, ['base-fournie']],
   ['Le Job de schéma a un nom fixe', /^Job\/canevif-schema(?:-[a-f0-9]{12})?[.]/u, ['plusieurs-pods']],
   ['Plusieurs pods sont éprouvés : plus d’avertissement sur le pod (étape D8)', /annotations[.]canevif\/plusieurs-pods$/u, ['plusieurs-pods']],
+  ['Sans zone sur les nœuds, cette règle est la seule qui sépare les pods', new RegExp(`^${pod}[.]affinity[.]podAntiAffinity[.]preferredDuringSchedulingIgnoredDuringExecution`, 'u'), ['plusieurs-pods']],
   ['Sans OpenShift, l’autorité de la base est dans le même Secret que son certificat', /volumes\[canevif-postgres-ca\][.](?:configMap|secret)[.]/u, ['kubernetes']],
 ];
 

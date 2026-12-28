@@ -21,8 +21,11 @@ const fail = text => { process.stderr.write(text); process.exit(1); };
 appendFileSync(join(here, 'journal.jsonl'), `${JSON.stringify([program, ...args])}\n`);
 
 if (program === 'docker') {
-  if (args[0] === 'context') say(cluster.docker);
+  if (args[0] === 'context' && args[1] === 'show') say('essai');
+  else if (process.env.DOCKER_CONTEXT !== 'essai') fail('docker sans contexte fixé');
+  else if (args[0] === 'context') say(cluster.docker);
   else if (args[0] === 'load') say('Loaded image');
+  else if (args[0] === 'image' && (cluster.effacees ?? []).includes(args.at(-1))) fail('No such image');
   else if (args[0] === 'image') say({ 'org.opencontainers.image.revision': cluster.commits[args.at(-1)] });
   else fail(`docker ${args.join(' ')} : non prévu`);
 } else if (args[0] === 'config') {
@@ -215,7 +218,7 @@ function single(rest) {
       fail('refusé par le cluster');
     }
     save();
-    // Le script est tué ici, une fois la version posée et avant qu’elle serve.
-    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8'))); }
+    // Le script est tué ici, une fois la version posée et avant qu’elle serve. Net : sinon PowerShell lance encore un appel, qui réécrit l’état après l’essai.
+    if (cluster.couper === version) { cluster.couper = ''; save(); process.kill(Number(readFileSync(join(here, 'pid'), 'utf8')), 'SIGKILL'); }
   } else fail(`kubectl ${rest.join(' ')} : non prévu`);
 }

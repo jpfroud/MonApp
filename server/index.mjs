@@ -39,7 +39,7 @@ import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
 import { attachmentId } from './board-attachments.mjs';
-import { createTransferPlaces, sendSteadily } from './steady-transfers.mjs';
+import { createTransferPlaces, sendSteadily, transferPace as defaultTransferPace } from './steady-transfers.mjs';
 import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, readAttachmentBytes, sendAttachment,
   attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
@@ -385,7 +385,7 @@ export function createCanevifServer({
   dbPath = configuredDatabase(), staticDir = defaultStaticDir, previousStaticDir = process.env.CANEVIF_PREVIOUS_STATIC,
   secureCookies = process.env.CANEVIF_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits,
+  groupCanvasWrites, answerLimits, groupCallTest, groupCallRuntime, onDatabaseTaken, https, podEnv, podLimits, transferPace,
   mindMapBranchStyles = process.env.CANEVIF_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.CANEVIF_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
@@ -576,6 +576,14 @@ export function createCanevifServer({
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks, pods, () => podRelay, () => podRights?.epoch() ?? 0);
   const boardRequests = createBoardRequests({ desks, lead: live.leadWrites, voters: live.voters, reaches: store.reaches });
   const creating = createBoardCreations({ desks, lead: live.leadWrites, told: boardRequests.told });
+  const creationBodies = createTransferPlaces({ account: 4, total: Infinity,
+    busy: () => new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), pace: { ...defaultTransferPace, bytesPerSecond: 16 * 1024, ...transferPace } });
+  /** La taille annoncée réserve la mémoire de tous : un envoi arrêté, ou presque, rend sa place. Un gros import par une liaison lente aboutit. */
+  async function readCreation(request, userId, maximum) {
+    const place = creationBodies(userId);
+    place.cutWith(() => request.destroy());
+    try { return await readJson(request, false, maximum, true, place); } finally { place(); }
+  }
   const readBoard = createBoardReads({ store, desks, epoch: () => podRights?.withdrawn() ?? 0 });
   // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
   const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
@@ -1478,7 +1486,7 @@ export function createCanevifServer({
         }
         if (target === 'boards') {
           const { created, already } = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
-            const bytes = await readJson(request, false, muralBoardBodyLimit, true);
+            const bytes = await readCreation(request, user.id, muralBoardBodyLimit);
             requirePrincipalSession(request, principal);
             return create('importMural', [organizationId, principal, bytes]);
           });
@@ -1969,7 +1977,7 @@ export function createCanevifServer({
     }
     if (path === '/api/boards/import' && method === 'POST') {
       const board = await creating({ userId: user.id, sessionHash: hash }, { request, response }, async create => {
-        const bytes = await readJson(request, false, 16 * 1024 * 1024, true);
+        const bytes = await readCreation(request, user.id, 16 * 1024 * 1024);
         auth.requireSession(request);
         const { headersDistinct } = request;
         return create('importBoard', [bytes, {

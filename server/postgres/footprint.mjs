@@ -272,6 +272,9 @@ export const rightsTables = new Map([
   ['users', { insert: 'none', columns: [] }], // Son nom et son mot de passe n’ouvrent aucune page ; ses sessions ont leur table.
 ]);
 
+/** Un tableau en préparation (`archived` = 2, hidden-boards.mjs) n’a encore ni membre ni lecteur : le publier ou l’effacer ne retire rien. */
+const unpublished = /^\s*(UPDATE|DELETE FROM) boards\b(?![^]*\bOR\b)[^]*\sWHERE\s[^]*\barchived = 2(?:\s+AND\b|\s*$)/iu;
+
 /** Un schéma donne les écritures qu’une écriture entraîne : déclencheurs, puis suppressions en cascade. */
 export class Footprints {
   #reads = new Map();
@@ -351,19 +354,20 @@ export class Footprints {
   }
   /**
    * Ce que cette écriture fait aux droits. `change` : « taken » si elle peut en retirer, « given » si elle ne fait qu’en donner, undefined sinon.
-   * `board` et `born` : rangs du seul tableau touché, et du tableau créé ; personne n’avait encore de droit sur un tableau né dans la même transaction.
+   * `board` et `born` : rangs du seul tableau touché, et du tableau créé ou publié ; personne n’avait encore de droit sur un tableau né dans la même transaction.
    */
   rights(sql) {
     let known = this.#rights.get(sql);
     if (!known) {
       const write = this.write(sql);
       const rank = column => write?.keys.find(key => key.column === column)?.at;
-      this.#rights.set(sql, known = { change: this.#change(sql, write), board: rank('board_id'), born: write?.table === 'boards' && write.kind === 'insert' ? rank('id') : undefined });
+      this.#rights.set(sql, known = { change: this.#change(sql, write), board: rank('board_id'),
+        born: write?.table === 'boards' && (write.kind === 'insert' || write.kind === 'update' && unpublished.test(sql)) ? rank('id') : undefined });
     }
     return known;
   }
   #change(sql, write) {
-    if (expiry.test(sql)) return undefined;
+    if (expiry.test(sql) || unpublished.test(sql)) return undefined;
     const judged = (table, kind, columns) => {
       const known = rightsTables.get(table);
       if (!known || kind === 'update' && known.columns && columns && !known.columns.some(column => columns.has(column))) return undefined;

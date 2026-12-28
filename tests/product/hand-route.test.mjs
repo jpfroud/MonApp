@@ -263,7 +263,7 @@ test('le tracé façonné tourne avec ses deux objets, à tout quart de tour et 
 test('annuler son tracé reste possible tant que personne ne l’a changé', () => {
   const mine = drag(link, 1, 180), theirs = drag(mine, 1, 320);
   const step = (line, fields = line) => [{ kind: 'update', objectId: line.id, patch: { points: fields.points, handRoute: fields.handRoute ?? null } }];
-  const seen = line => id => id === link.id ? line : undefined;
+  const seen = (line, gone) => id => id === link.id ? line : id === gone ? undefined : { id };
   assert.equal(reshapedSince(step(mine), seen(mine)), false);
   assert.equal(reshapedSince(step(mine), seen({ ...mine, x: 900, stroke: '#000000' })), false, 'déplacer ou recolorer ne compte pas');
   assert.equal(reshapedSince(step(mine), seen(theirs)), true);
@@ -279,6 +279,12 @@ test('annuler son tracé reste possible tant que personne ne l’a changé', () 
   }
   assert.equal(reshapedSince(step(automatic), seen(automatic)), false);
   assert.equal(reshapedSince(step(mine), () => undefined), false);
+  // Son objet supprimé, la liaison reste où on la voyait : ses deux bouts changent, pas ce que quelqu’un a choisi.
+  const settled = line => ({ ...line, points: [{ x: 0, y: 0 }, { x: 77, y: 33 }, ...line.points.slice(2)] });
+  assert.equal(reshapedSince(step(mine), seen(settled(mine), link.toId)), false);
+  assert.equal(reshapedSince(step(mine), seen(settled(mine))), true);
+  assert.equal(reshapedSince(step(mine), seen(settled(theirs), link.toId)), true);
+  assert.equal(reshapedSince(step(automatic), seen(settled(sided), 'b')), true);
   assert.equal(reshapedSince([{ kind: 'update', objectId: link.id, patch: { x: 3 } }, { kind: 'delete', objectId: link.id }], seen(theirs)), false);
 });
 

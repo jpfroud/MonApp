@@ -4,7 +4,7 @@ import type { BoardObject } from '../model';
 import { duplicateTableLine, insertTableLine, removeTableLines, tableAxisFull, type TableContentChange } from '../table-structure';
 import { layoutTable, mergeCells, mergedRows, rangesMeet, splitCells, type TableCell } from '../table-style';
 import { freezeTable, hideTableLines, showTableLines } from '../table-view';
-import { copiedCells } from './cell-clipboard';
+import { copiedCells, copiedCellsHtml } from './cell-clipboard';
 import { selectedRanges, type TableCellsControl } from './table-cells-model';
 import { plural, t, tc } from '../i18n/text.ts';
 
@@ -12,7 +12,7 @@ import { plural, t, tc } from '../i18n/text.ts';
 export function tableCellActions(table: BoardObject | undefined, control: TableCellsControl | undefined, { exportCsv, copy, paste, whole = [] }: {
   exportCsv?: (table: BoardObject) => void;
   /** Absents quand le contenu ne peut pas être copié, ou rien collé. */
-  copy?: (text: string) => void;
+  copy?: (text: string, html?: string) => void;
   paste?: (table: BoardObject, cell: TableCell) => void;
   /** Commandes du tableau entier, rangées sous « Tableau ». */
   whole?: BoardContextAction[];
@@ -85,7 +85,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
     // Une ligne ou une colonne choisie par sa poignée montre d’abord ses propres commandes.
     ...(axis === 'row' ? line : axis === 'column' ? rank : []),
     ...(control.addNote && !axis && !style.dynamic ? [{ group: t('Contenu'), label: t('Ajouter un post-it dans la cellule'), icon: <StickyNote size={16}/>, run: () => control.addNote!(table.id, selection.focus) }] : []),
-    ...(copy ? [{ group: t('Cellules'), label: several(chosen.length, t('Copier la cellule'), t('Copier les cellules')), icon: <Copy size={16}/>, disabled: ranges.length > 1, run: () => copy(copiedCells(table, selection)) }] : []),
+    ...(copy ? [{ group: t('Cellules'), label: several(chosen.length, t('Copier la cellule'), t('Copier les cellules')), icon: <Copy size={16}/>, disabled: ranges.length > 1, run: () => copy(copiedCells(table, selection), copiedCellsHtml(table, selection)) }] : []),
     ...(paste ? [{ group: t('Cellules'), label: t('Coller'), icon: <ClipboardPaste size={16}/>, run: () => paste(table, { row, column }) }] : []),
     { group: t('Cellules'), label: several(chosen.length, t('Vider la cellule'), t('Vider les cellules')), icon: <Eraser size={16}/>, disabled: !chosen.some(({ text }) => text),
       run: () => void control.write(table.id, chosen.filter(({ text }) => text).map(cell => ({ row: cell.row, column: cell.column, before: cell.text, text: '' }))) },

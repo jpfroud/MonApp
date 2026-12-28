@@ -146,6 +146,20 @@ export function crosses(a: Point, b: Point, box?: Box) {
     && Math.max(a.y, b.y) > box.y + 1 && Math.min(a.y, b.y) < box.y + box.h - 1);
 }
 
+/**
+ * Longueur du premier et du dernier segment. Deux bouts proches se partagent la place entre eux : au-delà, le tracé
+ * dépasserait l’autre bout et reviendrait sur ses pas.
+ */
+function leadOf({ point, normal }: End, other: End) {
+  if (!normal) return 0;
+  const way = normals[sideOf(normal)!];
+  const room = (other.point.x - point.x) * way.x + (other.point.y - point.y) * way.y;
+  if (room <= 0) return lead;
+  const facing = other.normal && normals[sideOf(other.normal)!];
+  const turn = facing ? way.x * facing.x + way.y * facing.y : 0;
+  return turn > 0 ? lead : Math.min(lead, turn < 0 ? room / 2 : room);
+}
+
 /** `around` : objets à contourner, à `berth` de distance. Sans passage simple, le coût dépasse `blockedRoute`. */
 export const blockedRoute = 1e5;
 const berth = 16;
@@ -153,8 +167,8 @@ export const elbow = (from: End, to: End) => cheaperElbow(from, to, [], [], Infi
 
 /** Le meilleur coude dont le coût reste sous `ceiling`, s’il y en a un. */
 export function cheaperElbow(from: End, to: End, around: readonly Box[], beside: readonly Box[], ceiling: number) {
-  const straighten = ({ point, normal }: End) => normal ? advance(point, normals[sideOf(normal)!], lead) : point;
-  const first = straighten(from), last = straighten(to);
+  const straighten = (end: End, other: End) => end.normal ? advance(end.point, normals[sideOf(end.normal)!], leadOf(end, other)) : end.point;
+  const first = straighten(from, to), last = straighten(to, from);
   const middle = between(first, last);
   const boxes = [from.box, to.box].flatMap(box => box ? [box] : []);
   const left = Math.min(first.x, last.x, ...boxes.map(box => box.x - lead));
@@ -166,25 +180,27 @@ export function cheaperElbow(from: End, to: End, around: readonly Box[], beside:
   let best: { points: Point[]; cost: number } | undefined;
   const ends = distance(from.point, first) + distance(last, to.point);
   // Un tracé a deux points au moins ; un pixel couvre les arrondis.
-  const tooLong = (length: number) => ends + length + 79 >= (best?.cost ?? ceiling);
+  // À longueur égale, le premier passage essayé reste, même à un arrondi près : le coude se place au milieu.
+  const limit = () => best ? best.cost - .01 : ceiling;
+  const tooLong = (length: number) => ends + length + 79 >= limit();
   if (tooLong(distance(first, last))) return undefined;
-  for (const bends of [alongX(last.x), alongX(first.x), alongX(middle.x), alongY(middle.y), alongX(left), alongX(right), alongY(top), alongY(bottom),
+  for (const bends of [alongX(middle.x), alongY(middle.y), alongX(last.x), alongX(first.x), alongX(left), alongX(right), alongY(top), alongY(bottom),
     ...beside.flatMap(box => [alongX(box.x - berth), alongX(box.x + box.w + berth), alongY(box.y - berth), alongY(box.y + box.h + berth)])]) {
     if (tooLong(distance(first, bends[0]) + distance(bends[0], bends[1]) + distance(bends[1], last))) continue;
     const points = tidy([from.point, first, ...bends, last, to.point]);
     let cost = points.length * 40;
     for (let index = 1; index < points.length; index += 1) cost += distance(points[index - 1], points[index]);
     // Déjà plus long qu’un autre : inutile de chercher ce qu’il traverse.
-    if (cost >= (best?.cost ?? ceiling)) continue;
+    if (cost >= limit()) continue;
     // Le coût ne fait que monter : au-delà du meilleur, le reste du tracé n’a plus à être comparé aux objets.
-    for (let index = 1; index < points.length && cost < (best?.cost ?? ceiling); index += 1) {
+    for (let index = 1; index < points.length && cost < limit(); index += 1) {
       const start = points[index - 1], end = points[index];
       if (index > 1 && crosses(start, end, from.box) || index < points.length - 1 && crosses(start, end, to.box)
         || around.some(box => crosses(start, end, box))) cost += blockedRoute;
       const before = points[index - 2];
       if (before && (start.x - before.x) * (end.x - start.x) + (start.y - before.y) * (end.y - start.y) < 0) cost += blockedRoute;
     }
-    if (cost < (best?.cost ?? ceiling)) best = { points, cost };
+    if (cost < limit()) best = { points, cost };
   }
   return best;
 }
@@ -218,6 +234,25 @@ export function halfway(points: readonly Point[]): Point {
   return points[0];
 }
 
+/** Au plus cet écart entre deux faces, un coude serait un petit crochet : le trait passe droit. */
+const nearlyLevel = 15;
+
+/** Les deux attaches glissées chacune de la moitié de l’écart, pour que des objets presque alignés se relient d’un trait droit. */
+export function levelled(from: BoardObject | undefined, to: BoardObject | undefined, start: End, end: End): readonly [End, End] {
+  const same = [start, end] as const;
+  if (!from || !to || from.id === to.id || !start.normal || !end.normal || from.rotation || to.rotation) return same;
+  // Bords collés ou centres confondus : aucune direction ne mène de l’un à l’autre.
+  const sides = [sideOf(start.normal), sideOf(end.normal)] as const;
+  if (!sides[0] || !sides[1]) return same;
+  const way = normals[sides[0]], facing = normals[sides[1]];
+  if (way.x + facing.x || way.y + facing.y || (end.point.x - start.point.x) * way.x + (end.point.y - start.point.y) * way.y <= 0) return same;
+  const across = way.x ? 'y' : 'x', size = way.x ? 'h' : 'w';
+  const gap = end.point[across] - start.point[across];
+  if (Math.abs(gap) < .01 || Math.abs(gap) > nearlyLevel || Math.abs(gap) > .6 * Math.min(from[size], to[size])) return same;
+  const moved = [attachment(from, sides[0], .5 + gap / 2 / from[size]), attachment(to, sides[1], .5 - gap / 2 / to[size])] as const;
+  return Math.abs(moved[0].point[across] - moved[1].point[across]) < .01 ? moved : same;
+}
+
 const known = new WeakMap<BoardObject, { from?: BoardObject; to?: BoardObject; route: ConnectorRoute }>();
 
 /** Tracé d'un connecteur façonné à la main, ou dont au moins un côté d'attache est fixé. Un côté libre prend la face la mieux placée. */
@@ -237,7 +272,7 @@ export function sidedConnectorRoute(object: BoardObject, from: BoardObject | und
   const drawn = shaped && tidy(shaped);
   let best: ReturnType<typeof trace> | undefined = drawn && { points: drawn, cost: 0 };
   if (!best) for (const a of starts) for (const b of ends) {
-    const candidate = trace(a, b);
+    const candidate = kind === 'elbow' && !hand?.from && !hand?.to ? trace(...levelled(from, to, a, b)) : trace(a, b);
     if (!best || candidate.cost < best.cost) best = candidate;
   }
   const { points } = best!;

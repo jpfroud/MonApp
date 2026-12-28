@@ -129,7 +129,7 @@ Le journal d’erreurs ne cite ni texte, ni adresse, ni secret : une ligne donne
 | `Canevif ne démarre pas : …` | Un réglage ou la base empêche le démarrage | Corriger ce que dit la phrase, puis relancer |
 | `… n’est pas compris et reste sans effet` | Un interrupteur vaut autre chose que `0` ou `1` | Écrire `1` ou `0`, puis relancer |
 | `database_link_lost` | PostgreSQL ne répond plus. `/api/ready` répond 503, les pages affichent « Hors ligne » | Relancer PostgreSQL. Canevif se reconnecte seul et reprend ce que les pages gardaient |
-| `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | Agrandir le volume ou libérer de la place. Ne supprimer aucun fichier du dossier de PostgreSQL |
+| `PostgreSQL 53100 (disque plein)` | Le volume de la base est plein. La lecture continue, les écritures attendent dans les pages ouvertes | **Ne pas relancer PostgreSQL** : sans place, il ne redémarrerait plus, et la lecture s’arrêterait aussi. Agrandir le volume, ou libérer de la place ailleurs sur ce disque : anciennes images (`docker image ls canevif`), archives déjà sorties du volume des sauvegardes, anciennes bases `canevif_avant_…` (`dropdb`, tant que PostgreSQL répond). Ne supprimer aucun fichier du dossier de PostgreSQL. La place rendue, tout reprend sans perte |
 
 ### Connexion d’organisation refusée
 
@@ -141,7 +141,8 @@ L’écran dit seulement que la connexion n’a pas pu être confirmée, et donn
 | `access_denied` | La personne a annulé, ou le fournisseur ne l’autorise pas pour cette application |
 | `invalid_grant` | Adresse de retour différente de celle enregistrée, ou code déjà utilisé |
 | `ENOTFOUND`, `ECONNREFUSED`, `UND_ERR_CONNECT_TIMEOUT` | Canevif ne joint pas le fournisseur : nom, réseau ou proxy |
-| `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | L’autorité de certification du fournisseur manque |
+| `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | L’autorité de certification du fournisseur manque, ou le fournisseur n’envoie pas son certificat intermédiaire |
+| `CERT_HAS_EXPIRED` | Le certificat du fournisseur est expiré : à renouveler chez lui |
 | `oidc_issuer_or_pkce`, `OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED` | L’émetteur annoncé diffère de `CANEVIF_OIDC_ISSUER`, barre finale comprise, ou PKCE `S256` manque |
 | `oidc_endpoint_elsewhere` | Un point d’accès du fournisseur n’est pas sur l’origine de l’émetteur |
 | `OAUTH_JWT_TIMESTAMP_CHECK_FAILED` | L’horloge du serveur ou du fournisseur est fausse |
@@ -222,9 +223,10 @@ Le nombre de comptes n’a pas de plafond ; celui d’un espace reste de 200 mem
 **Comptes nés avant l’import.** Une personne déjà connectée en SSO possède un compte que l’annuaire ne crée pas une seconde fois : il répond 409 et ne peut donc pas la suspendre. Avec `CANEVIF_SCIM_BIND_OIDC_SUBJECT=1`, l’exploitant décide du rattachement, sur le serveur et avec la configuration de l’installation :
 
 ```bash
-node server/manage-accounts.mjs directory                            # liste, sans rien changer
-node server/manage-accounts.mjs directory --attach-all               # tous, sauf ceux qui gardent un mot de passe local
-node server/manage-accounts.mjs directory --attach <identifiant>     # un compte désigné, option répétable
+# Sur un cluster : oc exec -it deployment/canevif -- node …
+docker compose exec canevif node server/manage-accounts.mjs directory                            # liste, sans rien changer
+docker compose exec canevif node server/manage-accounts.mjs directory --attach-all               # tous, sauf ceux qui gardent un mot de passe local
+docker compose exec canevif node server/manage-accounts.mjs directory --attach <identifiant>     # un compte désigné, option répétable
 ```
 
 Le compte est reconnu par l’identité qu’un jeton SSO vérifié lui a liée, jamais par son adresse. Sauvegarder la base et lire la liste d’abord. Le rattachement ne donne aucun droit et ne fait entrer dans aucun espace. Le nom et l’état du compte dépendent ensuite de l’annuaire, son mot de passe local ne sert plus, et aucune commande ne le détache. **Ne pas rattacher le compte de secours** ; un compte marqué « propriétaire d’un espace » reste hors de `--attach-all` et se désigne un par un : si l’annuaire le suspend, l’espace n’a plus de propriétaire actif, et l’installation refuse de redémarrer si le SSO y est obligatoire. Le journal d’annuaire inscrit un rattachement comme une création de compte : noter la date de la commande. L’annuaire retrouve ces comptes par `externalId`, égal au `sub` du fournisseur ; relancer ensuite sa synchronisation. Un compte à mot de passe jamais lié au SSO n’apparaît pas dans la liste : la personne associe d’abord son identité, ou l’exploitant remplace son mot de passe sans le transmettre, ce qui ferme l’accès.
