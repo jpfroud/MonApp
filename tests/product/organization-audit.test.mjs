@@ -145,6 +145,29 @@ test('audit failures roll back governance mutations and retention invalidates on
   }
 });
 
+test('who gave which access stays readable, whatever setting is repeated, and giving it in a loop stops', { timeout: 20_000 }, async t => {
+  const { database, org, admin, editor, reader, call, path, roster, audit } = await fixture(t);
+  const db = new DatabaseSync(database.path);
+  t.after(() => db.close());
+  const readable = async type => (await audit(admin, `?limit=100&type=${type}`)).data.events.length;
+  const invited = await readable('organization.invite.redeemed');
+  assert.ok(invited > 0);
+  const fill = (type, count, time) => db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < ?)
+    INSERT INTO organization_audit (id, organization_id, type, actor_id, subject_id, created_at)
+    SELECT printf('%08d-0000-4000-8000-%012d', ?, n), ?, ?, ?, ?, ? FROM rows`).run(count, count, org.id, type, admin.id, editor.id, time);
+  fill('organization.discovery.schedule_enabled', 10_050, '2026-01-01T00:00:00.000Z');
+  fill('board.general_access.changed', 10_060, '2026-01-01T00:00:00.000Z');
+  assert.equal((await call(admin, `${path}/invites`, 'POST')).status, 201);
+  assert.equal(await readable('organization.invite.redeemed'), invited);
+
+  fill('space.member.role_changed', 1_000, new Date().toISOString());
+  const refused = await call(admin, `${path}/invites`, 'POST');
+  assert.deepEqual([refused.status, refused.data.code], [429, 'administration_rate_limited']);
+  assert.equal((await call(admin, `${roster}/${reader.id}`, 'PUT', { role: 'commenter' })).status, 429);
+  assert.equal((await call(admin, `${roster}/${editor.id}`, 'DELETE')).status, 200, 'retirer un accès ne se refuse jamais');
+  assert.equal(await readable('organization.invite.redeemed'), invited);
+});
+
 test('every action the server records has a label in the administration', () => {
   assert.deepEqual(Object.keys(auditLabels).sort(), [...eventTypes].sort());
 });

@@ -1150,7 +1150,8 @@ function points(value) {
 
 function color(value) {
   const input = boundedString(value, 64);
-  if (!/^[\w#(),.%+\s/-]+$/u.test(input)) throw invalid('Couleur invalide.');
+  // Un nom, un code ou une fonction de couleur : « url() » ferait chercher une adresse à qui ouvre le tableau.
+  if (!/^(?:[\w#,.%+\s-]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([\w.%+,/\s-]+\))$/iu.test(input)) throw invalid('Couleur invalide.');
   return input;
 }
 

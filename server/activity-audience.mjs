@@ -40,6 +40,9 @@ const minute = 60_000;
 const audienceLimit = 512;
 const sessionLimit = 20_000;
 const audienceSessionLimit = 2000;
+/** Part d’un propriétaire, pour qu’il ne prenne pas toutes les places de l’installation. */
+const ownerSessionLimit = 4_000;
+const ownerAudienceLimit = 64;
 const notAvailable = () => new RequestError(404, 'activity_audience_unavailable', 'Ce code de participation est indisponible.');
 const accessUnavailable = () => new RequestError(401, 'activity_audience_unavailable', 'Cette participation a expiré ou a été fermée.');
 const atCapacity = () => new RequestError(429, 'activity_audience_limit', 'La capacité de participation est atteinte.');
@@ -100,6 +103,9 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
       SELECT id FROM board_activity_audiences WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 4)`,
     countGrants: 'SELECT count(*) AS total FROM board_activity_audiences',
     countSessions: 'SELECT count(*) AS total FROM board_activity_audience_sessions',
+    countOwnerGrants: 'SELECT count(*) AS total FROM board_activity_audiences WHERE owner_id = ?',
+    countOwnerSeats: `SELECT count(*) AS total FROM board_activity_audience_sessions s JOIN board_activity_audiences a ON a.id = s.audience_id
+      WHERE a.owner_id = (SELECT owner_id FROM board_activity_audiences WHERE id = ?)`,
     countSeats: 'SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
@@ -175,9 +181,10 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (previous) statement.deleteGrant.run(boardId, previous.id);
         statement.deleteExpiredBoardGrant.run(boardId, time);
-        if (statement.countGrants.get().total >= audienceLimit) {
+        const full = () => statement.countGrants.get().total >= audienceLimit || statement.countOwnerGrants.get(ownerId).total >= ownerAudienceLimit;
+        if (full()) {
           statement.prune.run(time);
-          if (statement.countGrants.get().total >= audienceLimit) throw atCapacity();
+          if (full()) throw atCapacity();
         }
         const id = randomUUID();
         const requestedExpiry = time + lifetimeMinutes * minute;
@@ -246,6 +253,10 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
+        if (statement.countOwnerSeats.get(audience.id).total >= ownerSessionLimit) {
+          statement.prune.run(time);
+          if (statement.countOwnerSeats.get(audience.id).total >= ownerSessionLimit) throw atCapacity();
+        }
         const replacesSeat = previousSessionHash && statement.storedSession.get(previousSessionHash);
         if (!replacesSeat && statement.countSessions.get().total >= sessionLimit) {
           statement.prune.run(time);

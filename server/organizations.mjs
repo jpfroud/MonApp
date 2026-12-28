@@ -528,6 +528,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         if (role === 'guest') guestSql('INSERT INTO organization_guest_invites (token_hash, organization_id, invited_by, expires_at) VALUES (?, ?, ?, ?)')
           .run(tokenHash, organizationId, userId, expiresAt);
         else statement.createInvite.run(tokenHash, organizationId, expiresAt);
+        audit.admitAccess(organizationId, userId);
         audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role });
       });
     },
@@ -613,6 +614,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         if (role) statement.setSpaceMember.run(organization_id, spaceId, userId, role);
         else statement.deleteSpaceMember.run(spaceId, userId);
         const change = refreshMember(statement.spaceBoards.all(userId, spaceId), userId);
+        if (role) audit.admitAccess(organization_id, actor);
         audit.record(organization_id, { type: 'space.member.role_changed', actorId: actor, subjectId: userId, spaceId, previousRole: previous, role });
         return { ...change, members: members(), changed: true };
       });

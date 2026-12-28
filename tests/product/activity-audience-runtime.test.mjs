@@ -1113,6 +1113,20 @@ test('publishing a catalog releases retired guest seats for another organization
     return (await expectStatus(f.post(`${activities}/audience`, { activityId, lifetimeMinutes: 15 }, actor), 201)).data;
   }
 
+  // Deux salles pleines épuisent la part d’un propriétaire, pas celle des autres.
+  const crowded = [await invitationFor(f.spaces[0], owner, 'a'), await invitationFor(f.spaces[0], owner, 'b')];
+  const third = await invitationFor(f.spaces[0], owner, 'c');
+  const neighbour = await invitationFor(otherSpace, anotherOwner, 'voisin');
+  f.modifyFixture(db => {
+    db.prepare(`WITH RECURSIVE seats(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seats WHERE n < 2000)
+      INSERT INTO board_activity_audience_sessions (token_hash, audience_id, scope, participant_id)
+      SELECT lower(hex(randomblob(32))), value, lower(hex(randomblob(16))), lower(hex(randomblob(16)))
+      FROM json_each(?) CROSS JOIN seats`).run(JSON.stringify(crowded.map(({ audience }) => audience.id)));
+  });
+  await expectStatus(f.post(joinPath, { code: third.code }), 429, 'activity_audience_limit');
+  await expectStatus(f.post(joinPath, { code: neighbour.code }), 200);
+  f.modifyFixture(db => db.exec('DELETE FROM board_activity_audience_sessions; DELETE FROM board_activity_audiences;'));
+
   const firstOrganizationIds = [];
   for (let index = 0; index < 10; index++) {
     firstOrganizationIds.push((await invitationFor(f.spaces[0], owner, index)).audience.id);

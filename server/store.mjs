@@ -3275,7 +3275,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
-    keepsRestriction: () => administrationInstalled });
+  });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -6957,6 +6957,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
+        if (changed && role) organizationAudit.admitAccess(organizationId, userId);
         if (changed) organizationAudit.record(organizationId, {
           type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
         });
@@ -8468,6 +8469,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!target || !organizations.canJoinBoard(boardId, targetId)) {
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
+        if (!accountActive(targetId)) throw new RequestError(409, 'account_suspended', 'Ce compte est suspendu : il ne peut pas recevoir ce tableau.');
         organizations.refuseGuestTransfer(boardId, targetId);
         organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {

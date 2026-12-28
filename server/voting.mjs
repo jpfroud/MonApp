@@ -15,6 +15,8 @@ import { phrase } from './phrase.mjs';
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
 const voterLimit = 2000;
+/** Part des visiteurs : un lien qui circule ne ferme pas le vote aux membres. */
+const visitorLimit = 1500;
 const resultEntryLimit = 100;
 const historyLimit = 50;
 const labelLimit = 500;
@@ -106,6 +108,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       all: db.prepare(`SELECT ordinal, value FROM ${table} WHERE board_id = ? AND activity_id = ?`),
       // Un bulletin vidé garde sa version, mais ne compte pas comme un votant.
       count: db.prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE value <> '""') AS voters FROM ${table} WHERE board_id = ? AND activity_id = ?`),
+      dropEmpty: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id = ? AND value = '""'`),
       drop: db.prepare(`DELETE FROM ${table} WHERE ordinal = ?`),
       // Une session close par l’image précédente garde ses bulletins : ils partent au premier geste d’animation.
       forget: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id IN (SELECT id ${closedSessions})`),
@@ -237,6 +240,12 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     const version = previous?.version ?? 0;
     if (previous?.value === value && (expectedVersion === version - 1 || expectedVersion === version)) return;
     if (expectedVersion !== version) throw conflict('voting_ballot_changed', 'Vos votes ont changé dans une autre fenêtre.');
+    // Un bulletin vide n’est pas une voix : le premier ne s’écrit pas, et ceux des visiteurs s’effacent quand la place manque.
+    if (!previous && value === '""') return;
+    if (!previous && visitors.count.get(boardId, id).total >= visitorLimit) visitors.dropEmpty.run(boardId, id);
+    if (!previous && table === visitors && visitors.count.get(boardId, id).total >= visitorLimit) {
+      throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 1 500 votants par lien.');
+    }
     if (!previous && members.count.get(boardId, id).total + visitors.count.get(boardId, id).total >= voterLimit) {
       throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 2 000 votants.');
     }

@@ -323,8 +323,8 @@ test('manually retaining an automatic label while lifting its inherited restrict
   assert.equal(f.db.prepare('SELECT COUNT(*) AS count FROM board_classification_manual_overrides').get().count, 0);
 });
 
-test('with several administrators, neither a detection change nor a new order of levels lifts a copy restriction', t => {
-  const f = fixture(t, ':memory:', { keepsRestriction: () => true });
+test('on every installation, neither a detection change nor a new order of levels lifts a copy restriction', t => {
+  const f = fixture(t, ':memory:');
   const guarded = { ...secret, restrictReplication: true };
   f.save(0, { labels: [publicLabel, internal, guarded], defaultId: internal.id });
   f.publish(1);

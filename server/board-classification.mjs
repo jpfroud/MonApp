@@ -164,7 +164,7 @@ function publishedLabelIndex(published) {
   return new Map(JSON.parse(published).labels.map(label => [label.id, label]));
 }
 
-export function createBoardClassification(db, { archiveNow = Date.now, discoveryLevelReferences = () => [], keepsRestriction = () => false } = {}) {
+export function createBoardClassification(db, { archiveNow = Date.now, discoveryLevelReferences = () => [] } = {}) {
   const organization = db.prepare('SELECT 1 FROM organizations WHERE id = ?');
   const catalogByOrg = db.prepare('SELECT * FROM organization_classifications WHERE organization_id = ?');
   const publishedCatalogs = db.prepare(`SELECT organization_id, published FROM organization_classifications
@@ -433,9 +433,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       const next = suggestedRank > baseRank ? suggestedId : baseId;
       const automatic = next !== baseId;
       if (next === classification.labelId && automatic === Boolean(classification.automatic)) return { changed: false };
-      // Qui administre sans posséder l’espace règle la détection et l’ordre des niveaux : ils ne doivent pas rouvrir la copie à sa place.
+      // Une analyse ne rouvre jamais la copie : ni un texte modifié, ni un réglage de la détection. Le propriétaire lève la restriction.
       const restricts = id => classification.labels.some(label => label.id === id && label.restrictReplication === true);
-      if (keepsRestriction() && labelFor(classification)?.restrictReplication && !restricts(next) && !restricts(baseId)) return { changed: false };
+      if (labelFor(classification)?.restrictReplication && !restricts(next) && !restricts(baseId)) return { changed: false };
       writeAssignment(boardId, organizationId, configured, classificationVersion, next);
       if (automatic) keepFloor.run(boardId, organizationId, baseId);
       else clearFloor.run(boardId, organizationId);
