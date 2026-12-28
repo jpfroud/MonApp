@@ -12,6 +12,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Texte mis en gras sans connexion** : il n’empêche plus d’écrire ailleurs et part seul au retour. Refusé, il vous revient.
 - **Légende, étiquette ou lien refusés** : votre texte revient dans « Texte non ajouté ».
+- **Tableau protégé par votre organisation** : un texte commencé quand votre identité est à revérifier attend dans l’onglet, sans s’afficher, puis vous revient.
 - **Texte plus long que son objet** : la ligne où vous écrivez reste visible.
 - **Texte refermé vide** : il ne reste plus sur le tableau.
 - **Gras, italique ou couleur sur plusieurs textes** : les mots déjà mis en forme suivent.

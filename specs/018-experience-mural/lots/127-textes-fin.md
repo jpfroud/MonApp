@@ -21,12 +21,25 @@
 | Lignes collées en mode privé (A64) | Un post-it privé par ligne, 100 au plus, et le message le dit |
 | PowerPoint modifiable (A54) | Étiquettes et liens d’objet suivent |
 | Entrée qui valide un mot japonais, sous Safari (A42) | Elle ne ferme plus le champ, partout |
+| Tableau protégé par une organisation : texte commencé quand la preuve d’identité ou la session finit | Il attend sans se montrer, puis revient : voir ci-dessous |
 | Arabe et hébreu (A3, A4, A14) | Voir ci-dessous |
 
 Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et produit), et des ajouts à `mind-map-style-selection`, `board-pptx-editable-scene`, `cell-clipboard`.
 
 **Non reproduits sur la tête** : D47 (les deux objets gardent la bonne place, essai ajouté) ; A71 (corrigé par le lot 120, G4).
 **A81** : confié au lot 134 par le pilotage.
+
+## Texte commencé sur un tableau protégé (SSO)
+
+Règle fixée par le pilotage : jamais montré sans preuve d’identité, jamais perdu en silence.
+
+- **Il attend dans la mémoire de l’onglet**, avec son compte et son tableau. Rien n’est écrit sur l’appareil. L’écran dit qu’un texte attend, sans le montrer, et propose de l’oublier.
+- **Il revient** dans « Texte non ajouté », sur ce tableau seulement, une fois que le serveur l’a rouvert à ce compte.
+- **La vérification s’ouvre dans un autre onglet**, car une redirection viderait la page. L’onglet d’origine l’apprend et redemande le tableau. Onglet refusé par le navigateur : l’écran le dit. La connexion et l’association d’identité font de même.
+- **Il s’efface** à la déconnexion voulue, même depuis un autre onglet, à l’entrée d’un autre compte, et si l’onglet se ferme ou se recharge ; le navigateur prévient avant.
+- Couvert : champ ouvert, texte en gras gardé sans liaison, notes de présentation, commentaires, notes privées non envoyées, fenêtres ouvertes, réponse d’atelier.
+
+Code : `lostWriting` (`src/unsaved-writing.ts`), `gatherWriting` et `endSession` (`src/App.tsx`), `useIdentityFlow` (`src/IdentityConnection.tsx`). Essais : `hidden-writing` (navigateur et produit), `organization-proof-live`, et `organization-sso-runtime` avec un vrai fournisseur et deux onglets.
 
 ## Arabe et hébreu
 
@@ -62,7 +75,9 @@ Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et pro
 - La recherche dans un PDF ne trouve pas l’arabe ni l’hébreu : la police du texte invisible ne les connaît pas. L’image est juste.
 - Une étape de texte gardée sans liaison entre dans l’historique à son départ : avant, Ctrl+Z vise le geste précédent.
 - PowerPoint et Visio n’ont pas été ouverts dans les vrais logiciels.
-- **Tableau protégé par une organisation (SSO), preuve d’identité expirée pendant la coupure** : un texte pas encore enregistré est perdu. Le tableau et la saisie se cachent alors exprès ; l’écran dit maintenant qu’un texte n’a pas été enregistré, sans le montrer. **À trancher par le propriétaire** : le montrer à copier sur cet écran, ou garder cette règle.
+- **Tableau protégé (SSO)** : un texte caché ne survit pas à la fermeture de l’onglet. Si l’accès au tableau est retiré entre-temps, il ne peut plus que s’oublier.
+- Dans un atelier, une session finie cache la réponse commencée même si le tableau n’est pas protégé : la page ne le sait pas. Elle revient après la reconnexion.
+- Vérification d’identité refusée au dernier moment par « Rester sur la page » pour une autre saisie : le bouton reste inactif jusqu’au rechargement. Déjà le cas avant ce lot.
 - Accès retiré alors que la page est fermée : le texte gardé reste chiffré sur l’appareil jusqu’à quatorze jours, ou jusqu’à une déconnexion.
 
 ## Relectures
@@ -70,11 +85,13 @@ Essais : `writing-losses`, `writing-details`, `right-to-left` (navigateur et pro
 Deux agents neufs, en lecture seule.
 
 - **Première**, sur tout le lot : un bloquant (droit retiré pendant la coupure : texte jamais rendu, page impossible à quitter), six importants, quatre mineurs. Tous corrigés.
-- **Seconde**, sur ces corrections : un bloquant (SSO, ci-dessus : seul le silence est corrigé), quatre importants et sept mineurs. Corrigés, sauf l’accès retiré page fermée (ci-dessus). **Ces dernières corrections n’ont pas été relues.**
+- **Seconde**, sur ces corrections : un bloquant (SSO, ci-dessus : seul le silence est corrigé), quatre importants et sept mineurs. Corrigés, sauf l’accès retiré page fermée (ci-dessus). 
+- **Troisième**, deux relecteurs, dont un pour la sécurité : deux bloquants à la fin de session d’un tableau protégé (texte en gras perdu ; notes de présentation affichées sur l’écran de connexion), sept importants. Tous corrigés.
+- **Contre-relecture** des corrections, par les mêmes : un important (réponse d’atelier affichée quand la session finit ou que le compte change) et des mineurs, corrigés avec leurs essais. **Ces toutes dernières corrections n’ont pas été relues.**
 
 L’essai « suppression annulée » a trouvé une vraie perte dans la première version de ces corrections : ma suppression, refusée parce qu’un collègue avait déjà supprimé l’objet, passait pour acceptée. Corrigé ; neuf passages sur neuf sous WebKit gardent le texte.
 
-Les essais du droit retiré, de la page fermée, de la suppression refusée, de la suite d’un texte gardé, de la réponse perdue et du nœud de carte mentale sont rouges sans leur correctif. Celui du post-it créé sans liaison puis page rouverte reste vert sans lui : il vise une course. **Sans essai** : manche privée qui finit pendant un collage retenu.
+Les essais du droit retiré, de la page fermée, de la suppression refusée, de la suite d’un texte gardé, de la réponse perdue et du nœud de carte mentale sont rouges sans leur correctif. Celui du post-it créé sans liaison puis page rouverte reste vert sans lui : il vise une course. **Sans essai** : manche privée qui finit pendant un collage retenu ; notes privées non envoyées sur un tableau protégé ; appareil sans stockage ; page figée puis rendue par le navigateur.
 
 ## Contrôles
 
