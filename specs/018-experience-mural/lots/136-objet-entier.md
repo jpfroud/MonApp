@@ -111,6 +111,11 @@ Un agent neuf : aucun bloquant, deux importants, un mineur, tous sur « Changer 
 
 Un second agent a relu ce changement : aucun bloquant, un important, corrigé. Un objet **groupé** par un autre faisait encore perdre toute l’étape (`undo-rest`). Au rétablissement, un post-it qui a reçu une réaction est maintenant laissé seul (`object-conversion.test`).
 
+**Trouvé par la suite entière**, puis corrigé :
+
+- Le ménage de ce que les objets supprimés laissent ouvrait une écriture toutes les cinq minutes, même sans rien à effacer. Elle attendait derrière tout tableau occupé, et le service avec elle (`desks`). Il lit d’abord, et n’écrit que s’il y a quelque chose.
+- `grid-area-removals` fixait l’ancien ordre des post-it récupérés un par un ; il attend maintenant leur ordre d’avant (G52).
+
 - **Voulu** : si un des objets est verrouillé, l’étape entière attend le déverrouillage.
 - **Sans essai** : une réponse perdue juste après un refus partiel, puis « Confirmer la conversion ». Lu et jugé correct par l’agent.
 

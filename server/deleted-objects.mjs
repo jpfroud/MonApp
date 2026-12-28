@@ -189,7 +189,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       const cutoff = now();
       // Ce qui attendait une grille coupée expire ici, comme ce qu’un pod d’une version précédente laisse derrière lui.
       if (cutoff - sweptAt >= sweepEvery) {
-        transaction(() => remains.sweep(cutoff));
+        if (remains.forgotten(cutoff)) transaction(() => remains.sweep(cutoff));
         sweptAt = cutoff;
       }
       if (!firstExpired.get(cutoff)) return;

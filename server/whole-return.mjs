@@ -33,10 +33,12 @@ export function createParkedRemains(db) {
   const inBoard = where => parked.map(table => db.prepare(`DELETE /* board :boardId */ FROM ${table} WHERE board_id = :boardId
     AND object_id IN (SELECT object_id FROM board_object_preimages WHERE board_id = :boardId${where})`));
   const [oldestOfBoard, board] = [' AND ordinal <= :ordinal', ''].map(inBoard);
-  const lost = parked.map(table => db.prepare(`DELETE FROM ${table} WHERE EXISTS (SELECT 1 FROM board_objects o WHERE o.board_id = ${table}.board_id AND o.id = ${table}.object_id AND o.deleted = 1)
+  const orphans = parked.map(table => `FROM ${table} WHERE EXISTS (SELECT 1 FROM board_objects o WHERE o.board_id = ${table}.board_id AND o.id = ${table}.object_id AND o.deleted = 1)
     AND NOT EXISTS (SELECT 1 FROM board_object_preimages p WHERE p.board_id = ${table}.board_id AND p.object_id = ${table}.object_id)
     AND NOT EXISTS (SELECT 1 FROM board_objects cut WHERE cut.board_id = ${table}.board_id AND cut.id = '${cutRow}' || ${table}.object_id
-      AND cut.deleted = 1 AND json_extract(cut.payload, '$.until') > ?)`));
+      AND cut.deleted = 1 AND json_extract(cut.payload, '$.until') > ?)`);
+  const lost = orphans.map(rows => db.prepare(`DELETE ${rows}`));
+  const anyLost = orphans.map(rows => db.prepare(`SELECT 1 AS one ${rows} LIMIT 1`));
   const cutOfBoard = parked.map(table => db.prepare(`DELETE /* board :boardId */ FROM ${table} WHERE board_id = :boardId
     AND object_id IN (SELECT substr(id, ${cutRow.length + 1}) FROM board_objects WHERE board_id = :boardId AND ${cutKeys})
     AND object_id NOT IN (SELECT id FROM board_objects WHERE board_id = :boardId AND deleted = 0)`));
@@ -54,6 +56,8 @@ export function createParkedRemains(db) {
       each(cutOfBoard, { boardId });
       cuts.run(boardId);
     },
+    /** À lire avant `sweep` : une écriture sans tableau attend tous les autres. */
+    forgotten: now => anyLost.some(statement => statement.get(now)),
     sweep: now => each(lost, now),
   };
 }
