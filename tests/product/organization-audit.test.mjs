@@ -156,10 +156,13 @@ test('who gave which access stays readable, whatever setting is repeated, and gi
     INSERT INTO organization_audit (id, organization_id, type, actor_id, subject_id, created_at)
     SELECT printf('%08d-0000-4000-8000-%012d', ?, n), ?, ?, ?, ?, ? FROM rows`).run(count, count, org.id, type, admin.id, editor.id, time);
   fill('organization.discovery.schedule_enabled', 10_050, '2026-01-01T00:00:00.000Z');
+  // Une transmission plus ancienne que tous les partages répétés.
+  fill('board.ownership.transferred', 1, '2026-01-01T00:00:00.000Z');
   fill('board.general_access.changed', 10_060, '2026-01-01T00:00:00.000Z');
   assert.equal((await call(admin, `${path}/invites`, 'POST')).status, 201);
   assert.equal(await readable('organization.invite.redeemed'), invited);
 
+  assert.equal(await readable('board.ownership.transferred'), 1);
   fill('space.member.role_changed', 1_010, new Date().toISOString());
   assert.equal((await call(admin, `${path}/invites`, 'POST')).status, 201, 'des retraits ne comptent pas comme des accès donnés');
   db.prepare("UPDATE organization_audit SET role = 'viewer' WHERE type = 'space.member.role_changed'").run();
