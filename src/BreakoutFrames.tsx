@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { cutText } from '../server/voting-objects.mjs';
 import type { BoardObject, Presence } from './model';
 import './breakout-frames.css';
 import { locale, plural, t } from './i18n/text.ts';
@@ -57,6 +58,7 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
   const [lockNavigation, setLockNavigation] = useState(false);
   const [sourceId, setSourceId] = useState('');
   const [copyCount, setCopyCount] = useState('3');
+  const startedAt = useRef(Number.NEGATIVE_INFINITY);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
@@ -84,7 +86,9 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
 
   return <form className="stack-form" noValidate onSubmit={event => {
     event.preventDefault();
-    if (!canStart) return;
+    // Une seconde demande serait refusée, et son refus resterait affiché sur des groupes bien ouverts.
+    if (!canStart || performance.now() - startedAt.current < 3_000) return;
+    startedAt.current = performance.now();
     const validFrames = new Set(rooms.map(({ frameId }) => frameId));
     send({ type: 'breakout-start', rooms: rooms.map(room => ({ ...room, name: room.name.trim() })), ...(lockNavigation && { lockNavigation: true }),
       assignments: editors.flatMap(({ userId }) => {
@@ -129,7 +133,7 @@ function PrepareGroups({ ready, frames, editors, blocked, send, copyFrames }: Pr
               <label className="breakout-frame-check"><input type="checkbox" checked={selected}
                 disabled={copying || !selected && rooms.length >= maximumRooms} onChange={event => {
                   const next = new Map(names);
-                  if (event.currentTarget.checked) next.set(frame.id, label.replace(/\s+/gu, ' ').slice(0, roomNameLimit));
+                  if (event.currentTarget.checked) next.set(frame.id, cutText(label.replace(/\s+/gu, ' '), roomNameLimit));
                   else next.delete(frame.id);
                   setNames(next);
                 }}/><span>{label}</span></label>

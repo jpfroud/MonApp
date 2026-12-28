@@ -37,6 +37,7 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
   const active = useRef<Gesture | undefined>(undefined);
   const frame = useRef<number | undefined>(undefined);
   const suppressClick = useRef(false);
+  const pressed = useRef<{ x: number; y: number } | undefined>(undefined);
   const [marker, setMarker] = useState<Marker>();
   const [message, setMessage] = useState('');
   const available = !!move && !!scope && steps.length > 1;
@@ -212,11 +213,43 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
       },
     };
   }
+  /** L’étape entière se glisse à la souris ; un clic garde son effet, et le doigt continue de faire défiler la liste. */
+  function bindStep(index: number): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onClickCapture'> {
+    const { onPointerMove, onPointerUp, onPointerCancel, onLostPointerCapture } = bind(index);
+    return {
+      onPointerDown(event) {
+        pressed.current = undefined;
+        if (event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary || active.current || !available) return;
+        suppressClick.current = false;
+        pressed.current = { x: event.clientX, y: event.clientY };
+        // Dès l’appui : un geste rapide sort de la ligne avant le premier mouvement reçu, et prendrait sa voisine.
+        event.currentTarget.setPointerCapture(event.pointerId);
+      },
+      onPointerMove(event) {
+        const start = pressed.current;
+        if (start && !(event.buttons & 1)) pressed.current = undefined;
+        else if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4) {
+          pressed.current = undefined;
+          const handle = event.currentTarget;
+          const gesture = begin(handle, index);
+          if (!gesture) return;
+          gesture.pointer = { id: event.pointerId, startX: start.x, startY: start.y, x: event.clientX, y: event.clientY, moving: false };
+        }
+        onPointerMove?.(event);
+      },
+      onPointerUp(event) { pressed.current = undefined; onPointerUp?.(event); },
+      onPointerCancel, onLostPointerCapture,
+      onClickCapture(event) {
+        if (event.detail !== 0 && suppressClick.current) { event.preventDefault(); event.stopPropagation(); }
+        suppressClick.current = false;
+      },
+    };
+  }
   function insertion(index: number) {
     if (!marker || marker.position === marker.source || !steps[marker.position]) return;
     if (marker.position < marker.source) return marker.position === index ? 'before' : undefined;
     return steps[marker.position].branchEnd === index ? 'after' : undefined;
   }
   const dismiss = useCallback(() => { if (!active.current) setMessage(''); }, []);
-  return { list, bind, insertion, message, marker, dismiss };
+  return { list, bind, bindStep, insertion, message, marker, dismiss };
 }

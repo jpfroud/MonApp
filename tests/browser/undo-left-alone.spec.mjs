@@ -1,6 +1,6 @@
 // Une étape à plusieurs objets dont une autre personne en a retiré : ce qui reste s’annule, et rien ne se bouche derrière.
 import { expect, test } from '@playwright/test';
-import { undoReady } from './support.mjs';
+import { chooseContextCommand, undoReady } from './support.mjs';
 import { item, pair } from './undo-support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, serviceWorkers: 'block' });
@@ -168,3 +168,92 @@ for (const [name, gone] of [['une image changée', 3], ['l’image de référenc
     });
   });
 }
+
+test('style collé sur deux post-it, un supprimé par quelqu’un : l’autre reprend son apparence, bordure comprise', async ({ page, browser, baseURL }) => {
+  const source = note(-500, -200, 'Modèle', { fill: '#b565ce', stroke: '#613883', strokeWidth: 4 });
+  const [a, b] = [note(-200, -100, 'a'), note(0, -100, 'b')];
+  await scene({ page, browser, baseURL }, [source, a, b], async f => {
+    const look = async () => { const { stroke, strokeWidth } = await f.find(a.id); return [stroke, strokeWidth]; };
+    await page.mouse.click(...f.at(-440, -140), { button: 'right' });
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Copier le style');
+    await page.mouse.click(...f.at(-140, -40));
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.at(60, -40)); await page.keyboard.up('Shift');
+    await page.getByTestId('board-canvas').press('ControlOrMeta+Alt+v');
+    await expect.poll(look).toEqual(['#613883', 4]);
+    await expect.poll(async () => (await f.find(b.id)).strokeWidth).toBe(4);
+    await page.keyboard.press('Escape');
+    await f.remove(b.id);
+    await f.undo();
+    await expect.poll(look, 'le filet d’un post-it ordinaire').toEqual(['#25244614', 1]);
+    await f.redo();
+    await expect.poll(look).toEqual(['#613883', 4]);
+    await f.undo();
+    await f.witnessReturns();
+  });
+});
+
+test('déplacés sous un verrou d’animation, un supprimé par une autre personne qui anime : l’autre reprend sa place, encore réservé', async ({ page, browser, baseURL }) => {
+  const [a, b] = [note(-200, -100, 'a'), note(0, -100, 'b')];
+  await scene({ page, browser, baseURL }, [a, b], async f => {
+    const menu = where => where.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    const both = async () => {
+      await page.mouse.click(...f.at(-140, -40));
+      await page.keyboard.down('Shift'); await page.mouse.click(...f.at(60, -40)); await page.keyboard.up('Shift');
+    };
+    const state = async () => { const now = await f.find(a.id); return [now.x, now.y, now.locked]; };
+    await both();
+    await button(page, 'Options de verrouillage').click();
+    await page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' }).click();
+    await expect.poll(state).toEqual([-200, -100, true]);
+    await page.keyboard.press('Escape');
+    await both();
+    await page.mouse.click(...f.at(-140, -40), { button: 'right' });
+    await chooseContextCommand(menu(page), 'Déplacer sans déverrouiller', 'Verrou');
+    await drag(page, f.at(-140, -40), f.at(-140, 60));
+    await expect.poll(state).toEqual([-200, 0, true]);
+    await expect.poll(async () => (await f.find(b.id)).y).toBe(0);
+    await page.keyboard.press('Escape');
+
+    const other = await f.colleague();
+    await other.mouse.click(...f.at(60, 60), { button: 'right' });
+    await chooseContextCommand(menu(other), 'Supprimer malgré le verrou');
+    await expect.poll(() => f.find(b.id)).toBeUndefined();
+    await page.waitForTimeout(300);
+    await f.undo();
+    await expect.poll(state).toEqual([-200, -100, true]);
+    await f.redo();
+    await expect.poll(state).toEqual([-200, 0, true]);
+  });
+});
+
+for (const count of [3, 2]) for (const [name, act, during] of [
+  ['supprimée', async page => { await button(page, 'Supprimer').click(); await button(page.getByRole('alertdialog', { name: 'Supprimer l’étiquette Urgent', exact: true }), 'Supprimer').click(); }, []],
+  ['renommée', async page => { await button(page, 'Modifier').click(); await page.getByRole('textbox', { name: 'Nom de l’étiquette', exact: true }).fill('Suivi'); await button(page, 'Enregistrer').click(); }, [{ label: 'Suivi', color: '#d9413b' }]],
+]) test(`étiquette ${name} sur ${count} post-it, le premier supprimé par quelqu’un : annuler lui rend son nom et sa couleur`, async ({ page, browser, baseURL }) => {
+  const notes = Array.from({ length: count }, (_, rank) => note(-300 + rank * 160, -100, `n${rank}`, { tags: ['Urgent'] }));
+  await scene({ page, browser, baseURL }, notes, async f => {
+    const tags = async () => (await (await page.request.get(`/api/boards/${new URL(page.url()).searchParams.get('board')}`)).json()).boardTags.tags;
+    const tagged = async () => (await f.read()).filter(({ tags }) => tags?.length).map(({ text, tags }) => [text, ...tags]).sort();
+    await page.mouse.click(...f.at(-240, -40));
+    await button(page, 'Étiquettes du post-it').click();
+    const actions = async () => { await button(page, 'Modifier ou supprimer l’étiquette Urgent').click(); };
+    await actions();
+    await button(page, 'Modifier').click();
+    await page.getByRole('button', { name: /^Couleur de l’étiquette/u }).click();
+    await button(page.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Rouge').click();
+    await button(page, 'Enregistrer').click();
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+    await actions();
+    await act(page);
+    await expect.poll(tags).toEqual(during);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await f.remove(notes[0].id);
+    await f.undo();
+    await expect.poll(tagged).toEqual(notes.slice(1).map(({ text }) => [text, 'Urgent']));
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+    await f.redo();
+    await expect.poll(tags).toEqual(during);
+    await f.undo();
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+  });
+});

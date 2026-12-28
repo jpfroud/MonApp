@@ -1,6 +1,7 @@
 import { catchTypedTail } from '../typing/unasked-close.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { refusedWriting } from './carried-text';
+import { cutFromPaste, cutPasteNotice } from '../pasted-length';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
 import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, writtenSeries, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
@@ -49,6 +50,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   if (active) typed.current.editing = editingId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** Collage coupé à la limite : dit jusqu’à ce que la personne quitte cette note, sans attendre l’enregistrement qui suit. */
+  const [cut, setCut] = useState('');
   const [offline, showOffline] = useState(false);
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
   const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number }>(nothingUnsaved);
@@ -119,6 +122,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     // Révélée avant que son retrait arrive : son auteur la croit effacée.
     if (!note) return { removals: known ? 1 : 0 };
     // Seule la place d’un contenu déjà rangé a pu se perdre : il est sur le tableau.
+    // Le tableau, lui, est déjà parti : seules les cellules écrites ensuite reviennent, pas une seconde copie de la grille.
+    const stored = known?.object?.content === undefined ? undefined : contents.current.get(known.object.content);
+    if (note.object?.type === 'table' && note.object.text && stored?.text) return { text: refusedWriting('table', stored.text, note.object.text) };
     if (holdsContent(note)) return note.object?.content === undefined || note.object.content !== known?.object?.content ? { object: note } : {};
     return !known && withoutText(note) ? { object: note } : { ...(note.text !== known?.text && { text: note.text }) };
   }, []);
@@ -126,7 +132,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const keepTail = useCallback(() => {
     const { editing, at } = typed.current;
     typed.current = { at: -Infinity };
-    const written = editing !== undefined && performance.now() - at < 1500 ? latest.current.find(({ id }) => id === editing) : undefined;
+    const written = editing !== undefined ? latest.current.find(({ id, text }) => id === editing && (performance.now() - at < 1500 || !text)) : undefined;
     if (written) catchTypedTail(written.text, text => setUnsaved(unsaved => ({ ...unsaved,
       texts: [...unsaved.texts.filter(other => other !== written.text.trim()), text.trim()] })));
   }, []);
@@ -172,6 +178,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       setSelectedId(undefined);
       setEditingId(undefined);
       setError('');
+      setCut('');
     } else if (previous && next) {
       // Une note révélée, ici ou depuis un autre onglet, ne revient pas en double par une annulation : l’historique repart de zéro.
       const kept = new Set(next.notes.map(note => note.id));
@@ -180,8 +187,15 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
         current.redo = [];
         // Une révélation lourde publie par parts, la manche restant ouverte : ce qui s’écrivait encore dans ces notes revient à son auteur.
         for (const note of current.state!.notes) {
+          if (kept.has(note.id) || current.removed.has(note.id)) continue;
           const draft = current.drafts.get(note.id)?.note;
-          if (!draft || kept.has(note.id) || current.removed.has(note.id)) continue;
+          // Retirée depuis un autre onglet pendant que l’on y écrit : son texte, déjà enregistré, revient quand même.
+          if (!draft && note.id === typed.current.editing && performance.now() - typed.current.at < 5_000 && !holdsContent(note)) {
+            lost.push(note.text);
+            keepTail();
+            setEditingId(undefined);
+          }
+          if (!draft) continue;
           keep(unsent(note.id, draft, note));
           current.drafts.delete(note.id);
           current.refused.delete(note.id);
@@ -649,12 +663,18 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       : t('Un objet privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.');
   }, []);
   const select = useCallback((id: string | undefined, edit = false) => {
+    setCut('');
     setSelectedId(id);
     setEditingId(edit ? id : undefined);
   }, []);
 
   return {
-    round: state?.round ?? null, permissions: state?.permissions, outlines: state?.round ? state.outlines : [], notes, busy, error, setError,
+    round: state?.round ?? null, permissions: state?.permissions, outlines: state?.round ? state.outlines : [], notes, busy, error: error || cut, setError,
+    pastedDone: () => setCut(''),
+    pasted: (field: HTMLTextAreaElement, text: string) => {
+      const lost = cutFromPaste(field, text, privateNoteLimits.text);
+      setCut(lost ? cutPasteNotice(lost, privateNoteLimits.text) : '');
+    },
     keepsObjects: state?.objects ?? true, keepsContents: state?.contents ?? true, unsavedIds: drafts, offline, unsaved, dismissUnsaved: () => setUnsaved(nothingUnsaved), selectedId, editingId,
     canUndo: work.current.undo.length > 0, canRedo: work.current.redo.length > 0, select, lastGesture, add, reclaim, change, endTyping, remove, undo, redo, perform, hasUnsaved, leaveNotice,
   };

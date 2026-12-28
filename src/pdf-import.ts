@@ -97,7 +97,7 @@ async function renderPage(page: PDFPageProxy, longSide: number, maxUrlChars: num
   const cancel = () => render?.cancel();
   try {
     signal.throwIfAborted();
-    render = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE, background: '#ffffff' });
+    render = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE, background: '#ffffff' });
     signal.addEventListener('abort', cancel, { once: true });
     await untilAborted(render.promise, signal);
     signal.throwIfAborted();
@@ -148,8 +148,9 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
   try {
     worker = PDFWorker.create({ port });
     const resources = new URL(resourcePath, window.location.origin);
+    // Une page A4 numérisée à 600 points par pouce compte 34,8 millions de points : écartée, elle sortirait blanche.
     loading = getDocument({ data, worker, disableWorkerRendering: true, enableXfa: false, useWasm: false,
-      useSystemFonts: true, useWorkerFetch: true, stopAtErrors: true, maxImageSize: 32_000_000,
+      useSystemFonts: true, useWorkerFetch: true, stopAtErrors: true, maxImageSize: 36_000_000,
       canvasMaxAreaInBytes: 32 * 1024 * 1024,
       cMapUrl: new URL('cmaps/', resources).href, standardFontDataUrl: new URL('standard_fonts/', resources).href,
       wasmUrl: new URL('wasm/', resources).href, iccUrl: new URL('iccs/', resources).href });

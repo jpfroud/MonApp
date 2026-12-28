@@ -27,6 +27,9 @@
   max-width: min(560px, calc(100vw - 32px));
   translate: -50%;
 }
+/* Un texte rendu ne se pose pas sur la bande du vote ou du mode privé. */
+body:has(.voting-bar) .visitor-messages[data-open] { top: 136px; }
+body:has(.voting-bar):has(.workshop-live-timer) .visitor-messages[data-open] { top: 180px; }
 .visitor-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 16px; border-radius: 10px; background: #1d2a35; box-shadow: 0 12px 30px #1a283540; color: #fff; }
 .visitor-message p { margin: 0; color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .visitor-leave-actions { flex-wrap: wrap; }

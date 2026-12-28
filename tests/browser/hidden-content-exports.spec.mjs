@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openExport, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { plannedBoard } from './planned-board.mjs';
+import { openAtStartView, openExport, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 200, h: 140 });
@@ -79,5 +80,46 @@ test('un tableau réservé ne laisse pas un lecteur exporter les votes, qu’il 
     }
   } finally {
     await context.close();
+  }
+});
+
+test('le double d’une carte sous une étape masquée sort aussi vide qu’à l’écran', async ({ page }) => {
+  await registerByApi(page, 'Lou Carte');
+  const card = (x, fields) => ({ id: randomUUID(), type: 'card', x, y: -100, w: 260, h: 160, ...fields });
+  const area = { id: randomUUID(), type: 'frame', text: 'Étape', x: -450, y: -160, w: 320, h: 260 };
+  const source = card(-420, { text: 'Réponse gardée', frameParentId: area.id }), mirror = card(80, { cardMirrorOf: source.id });
+  const beside = note('Voisin', 80, 120);
+  const board = await plannedBoard(page, [area, source, mirror, beside], [area]);
+  await openAtStartView(page, board.id);
+  const save = async (dialog, name) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(dialog, name).click()]);
+    return (await readFile(await file.path(), 'utf8')).replace(/<[^>]+>/gu, ' ');
+  };
+  const surface = await page.getByTestId('board-canvas').boundingBox();
+  const at = (x, y) => [surface.x + surface.width / 2 + x, surface.y + surface.height / 2 + y];
+  const selection = async () => {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(180, 190));
+    await page.keyboard.down('Shift'); await page.mouse.click(...at(210, -20)); await page.keyboard.up('Shift');
+    return save(await openExport(page, 'Exporter la sélection en SVG'), 'Exporter la sélection en SVG');
+  };
+  const part = async () => {
+    const dialog = await openExport(page, 'Exporter en SVG');
+    await dialog.getByRole('radio', { name: 'Une partie à cadrer' }).check();
+    await button(dialog, 'Cadrer la partie').click();
+    await page.mouse.move(...at(40, -130));
+    await page.mouse.down();
+    await page.mouse.move(...at(400, 290), { steps: 4 });
+    await page.mouse.up();
+    await button(page, 'Garder ce cadre').click();
+    return save(dialog, 'Exporter cette partie en SVG');
+  };
+  for (const file of [selection, part]) expect(await file()).toContain('gardée');
+  await board.cover('hide', area);
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
+  for (const file of [selection, part]) {
+    const text = await file();
+    expect(text).toContain('Voisin');
+    expect(text).not.toContain('gardée');
   }
 });
