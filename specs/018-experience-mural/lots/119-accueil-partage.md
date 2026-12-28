@@ -64,7 +64,7 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 ## Contrôles
 
 - `pnpm check` et `pnpm build` : passés. `pnpm check:texts` : deux défauts, `src/Canvas.tsx` « Égj », sur des lignes que ce lot ne touche pas.
-- Suite produit complète jouée une fois (4 065 essais) pendant que le code évoluait encore : 5 écarts attendus de PostgreSQL, 3 échecs. Le premier est corrigé ; les deux autres, « pods », passent une fois rejoués seuls. Les essais des fichiers modifiés ensuite ont été rejoués. À rejouer en entier avant la publication.
+- Suite produit entière sur le code final fusionné avec `7b15e130` : 4 106 essais, 4 042 passés, 58 ignorés, 5 écarts attendus de PostgreSQL et 1 échec, `pod-trials`, « mise à jour, pod 2 : 20 051 ms ». Rejouée seule, cette épreuve passe trois fois sur trois : dépassement de durée sous la charge de la suite, cause non établie au-delà.
 - Navigateur, trois moteurs : treize fichiers, 83 parcours par moteur, tous passés ; `comment-situations` et `canvas-comment-threads` aussi, avant les corrections de la revue de sécurité.
 - Revue `enterprise-security-reviewer` : ni critique ni élevé. Points 1 à 6 corrigés ; le laser reste à confirmer.
 - Essais neufs : `invite-kept`, `fold-text`, `share-follow-search`, plus des cas ajoutés à `comment-reads`, `search-filters`, `notifications` et `canvas-view-controls`.
