@@ -316,3 +316,17 @@ test('une étape se glisse par toute sa ligne ou sa tuile ; un clic la montre to
   await button(row(plan, c), 'Cadrer ' + c.text).click();
   await expect(row(plan, c).locator('[aria-current]')).toHaveCount(1);
 });
+
+test('un geste rapide déplace l’étape sous laquelle on a appuyé, jamais sa voisine', async ({ page }) => {
+  const setup = await prepare(page);
+  const { steps: [a, b, c] } = setup;
+  const { plan } = await setup.open(page);
+  await button(row(plan, a), 'Cadrer ' + a.text).hover();
+  await page.mouse.down();
+  for (const step of [b, c]) {
+    const box = await button(row(plan, step), 'Cadrer ' + step.text).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .8);
+  }
+  await page.mouse.up();
+  await expectOrder(plan, [b, c, a]);
+});

@@ -222,6 +222,8 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
         if (event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary || active.current || !available) return;
         suppressClick.current = false;
         pressed.current = { x: event.clientX, y: event.clientY };
+        // Dès l’appui : un geste rapide sort de la ligne avant le premier mouvement reçu, et prendrait sa voisine.
+        event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove(event) {
         const start = pressed.current;
@@ -231,7 +233,6 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
           const handle = event.currentTarget;
           const gesture = begin(handle, index);
           if (!gesture) return;
-          handle.setPointerCapture(event.pointerId);
           gesture.pointer = { id: event.pointerId, startX: start.x, startY: start.y, x: event.clientX, y: event.clientY, moving: false };
         }
         onPointerMove?.(event);

@@ -6238,8 +6238,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   useLayoutEffect(() => { keyboardContainers.current = []; }, [props.containerNavigationScope]);
-  // Plus rien de choisi : la personne est sortie des groupes et des zones où elle était entrée.
-  useLayoutEffect(() => { if (!props.selectedIds.length) keyboardContainers.current = []; }, [props.selectedIds]);
 
   function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
     const { onNavigateToObject, containerNavigationScope, navigationFrame } = current.current;
@@ -11152,7 +11150,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-objects'
         || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
-      } else interaction.current = null;
+      } else {
+        interaction.current = null;
+        // Échap fait aussi sortir des groupes et des zones où l’on était entré au clavier.
+        keyboardContainers.current = [];
+      }
       onSelection([]);
       onToolChange('select');
       requestDraw();

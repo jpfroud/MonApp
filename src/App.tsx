@@ -112,7 +112,7 @@ import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
 import { textChain } from './typing/text-chain';
-import { withZoneContents } from './zone-carry';
+import { withoutZoneContents, withZoneContents } from './zone-carry';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -13521,7 +13521,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     try {
-      const operations = arrange(boardObjects, selection, action).map(change => {
+      const aligns = areaGestures.current && !isPackingArrangement(action) && !['group', 'ungroup', 'front', 'back'].includes(action);
+      const operations = arrange(boardObjects, aligns ? withoutZoneContents(boardObjects, selection) : selection, action).map(change => {
         // Un objet tourné entre dans un groupe avec l’écriture que les groupes acceptent.
         const object = action === 'group' ? selection.find(({ id }) => id === change.objectId) : undefined;
         return newOperation({ kind: 'update', ...change,
@@ -13532,13 +13533,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (moves && areaGestures.current) {
         const areas = currentAreaScene();
         const places = new Map(operations.flatMap(operation => operation.kind === 'update' ? [[operation.objectId, operation.patch] as const] : []));
-        const zoned = withZoneContents(areas.objects, places);
-        const carried = sync.tableContents ? carriedPlaces(areas, zoned) : zoned;
+        const zoned = withZoneContents(areas, places);
+        if (zoned.error) { setNotice(zoned.error); return; }
+        const carried = sync.tableContents ? carriedPlaces(areas, zoned.places) : zoned.places;
         // Une zone rangée avec son contenu le garde : il se compare à la place où elle arrive.
         const arrived = [...carried.keys()].some(id => areas.objects.get(id)?.type === 'frame')
           ? currentAreaScene([...areas.objects.values()].map(object => ({ ...object, ...carried.get(object.id) }))) : areas;
-        const { parents } = placedMembers(arrived, carried);
-        if (carried !== places || parents.size) {
+        const { parents } = placedMembers(arrived, new Map([...carried].filter(([id]) => !zoned.carried.has(id))));
+        if (carried.size > places.size || parents.size) {
           if (carried.size > areaMemberLimit) { setNotice(t('Ces tableaux portent trop d’objets pour ce rangement : {areaMemberLimit} au plus d’un seul geste.', { areaMemberLimit })); return; }
           const updates = areaUpdates(areas.objects, parents, carried);
           if (!updates.ok) { setNotice(updates.error.message); return; }
@@ -14967,6 +14969,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Le contenu part avant ce qui le porte ; l’annulation rejoue dans l’ordre inverse.
     return orderGridCutObjects(whole, { allowExternalFrames: true }).reverse();
   }, [facilitates, linkedCopyIds, sync, withMindMapBranches, withTables]);
+  /** Tout ce qui part avec ces objets si l’on supprime aussi leur contenu. */
+  const removalReach = useCallback((chosen: readonly BoardObject[]): ReadonlySet<string> => new Set(
+    withMindMapBranches(withTables(areaContentSelection(projectObjects(sync), withMindMapBranches([...chosen]).map(({ id }) => id)))).map(({ id }) => id),
+  ), [sync, withMindMapBranches, withTables]);
   const removeNow = useCallback((content?: 'keep' | 'remove', locked?: boolean) => {
     if (!canEdit) return;
     if (locked) {
@@ -15021,7 +15027,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content === 'keep') { if (removeAreasAlone(areas)) replaceSelection([]); return; }
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
-          mixed: removed.some(object => !areas.has(object.id)), known: new Set(whole.map(object => object.id)),
+          mixed: removed.some(object => !areas.has(object.id)), known: removalReach(removed),
           uncovers: facilitates() && removalUncoversComments(commentCache.current, scene, outlineCovers, new Set(whole.map(object => object.id))) });
         setDialog('area-removal');
         return;
@@ -15043,7 +15049,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (filled.length > removed.length && content !== 'keep') {
       const tables = removed.filter(object => object.type === 'table');
       if (content !== 'remove') {
-        setAreaRemoval({ kind: 'table', title: '', count: tables.length, mixed: false,
+        setAreaRemoval({ kind: 'table', title: '', count: tables.length, mixed: false, known: removalReach(removed),
           uncovers: facilitates() && removalUncoversComments(commentCache.current, projectObjects(sync), outlineCovers, new Set(filled.map(object => object.id))) });
         setDialog('area-removal');
         return;
@@ -15122,7 +15128,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       replaceSelection([]);
       tellKept();
     }
-  }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches, withTables]);
+  }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removalReach, removeAreasAlone, replaceSelection, sync, withMindMapBranches, withTables]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove', _locked?: boolean) => {
     const waiting = `supprimer ${content}`; // hors traduction : clé de file d’attente
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
@@ -15163,10 +15169,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!sync.strokeCuts || !canSendNow()) { setNotice(t('Reconnectez le tableau pour effacer une partie d’un trait.')); return false; }
     if (cursorChatPrivate.current) { setNotice(t('Pendant le mode privé, un trait ne se coupe pas. Choisissez « Trait entier » pour l’effacer.')); return false; }
     // Les morceaux d’un dessin choisi restent choisis avec lui.
-    const chosen = selectionContext.current.selectedIds;
     return enqueueOperations([...operations, ...capGroups(added, scene).map(object => newOperation({ kind: 'create', object }))], true, { strokeCut: true, accept: () => {
+      const chosen = selectionContext.current.selectedIds;
       const pieces = added.filter(({ id }) => chosen.some(source => piecesOf.get(source)?.has(id)));
-      if (pieces.length && selectionContext.current.selectedIds === chosen) replaceSelection([...chosen, ...pieces.map(({ id }) => id)]);
+      if (pieces.length) replaceSelection([...new Set([...chosen, ...pieces.map(({ id }) => id)])]);
       if (sketch.current && operations.some(operation => sketch.current!.ids.has(operationObjectId(operation)))) for (const { id } of added) sketch.current.ids.add(id);
     } });
   }, [canEdit, enqueueOperations, replaceSelection, sync]);
@@ -23355,8 +23361,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       onRemove={content => { setDialog(null);
         // Déposé pendant la question, un objet n’était pas dans ce que la personne a accepté de supprimer.
         const { known } = areaRemoval;
-        if (content === 'remove' && known && areaContentSelection(projectObjects(sync), selectedIds).some(({ id }) => !known.has(id))) {
-          setNotice(t('Un objet vient d’arriver dans la zone. Vérifiez son contenu, puis recommencez.'));
+        if (content === 'remove' && known && [...removalReach(getSelection().filter(object => !object.locked))].some(id => !known.has(id))) {
+          setNotice(t('Un objet vient d’y être ajouté. Vérifiez le contenu, puis recommencez.'));
           focusBoardSurface();
           return;
         }

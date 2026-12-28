@@ -6,7 +6,7 @@ const shown = (value: number) => Math.round(value * 10) / 10;
 export function PlaceNumber({ label, value, min, readOnly, save }: { label: string; value: number; min?: number; readOnly?: boolean; save: (value: number) => void }) {
   const field = useRef<HTMLInputElement>(null);
   const last = useRef(String(shown(value)));
-  /** Déjà demandée par Entrée : quitter le champ ne la renvoie pas. */
+  /** Demandée par Entrée, en attente de l’objet. */
   const sent = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const input = field.current!, next = String(shown(value));
@@ -22,9 +22,13 @@ export function PlaceNumber({ label, value, min, readOnly, save }: { label: stri
   function write(input: HTMLInputElement) {
     const next = input.valueAsNumber;
     if (readOnly || !Number.isFinite(next) || min !== undefined && next < min) input.value = String(shown(value));
-    else if (next !== shown(value) && input.value !== sent.current) { sent.current = input.value; save(next); }
+    else if (next !== shown(value)) { sent.current = input.value; save(next); }
   }
-  return <input ref={field} aria-label={label} type="number" defaultValue={shown(value)} min={min} step="any" readOnly={readOnly} onBlur={event => write(event.currentTarget)}
+  return <input ref={field} aria-label={label} type="number" defaultValue={shown(value)} min={min} step="any" readOnly={readOnly} onBlur={event => {
+      // Demandée par Entrée et toujours pas prise : refusée. Le champ rend la vraie valeur.
+      if (event.currentTarget.value === sent.current) { event.currentTarget.value = String(shown(value)); sent.current = undefined; }
+      else write(event.currentTarget);
+    }}
     onKeyDown={event => {
       if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
       event.preventDefault();

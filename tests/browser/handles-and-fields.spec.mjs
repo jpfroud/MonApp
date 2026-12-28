@@ -124,6 +124,18 @@ test('aligner des zones emmène leur contenu', async ({ page }) => {
   await expect.poll(async () => [(await b.frame('Z1'))[0], (await b.frame('N'))[0]]).toEqual([0, 50]);
 });
 
+test('deux zones garnies qui se superposent en s’alignant gardent chacune leur contenu, même choisi avec elles', async ({ page }) => {
+  const [one, two] = [randomUUID(), randomUUID()];
+  const zone = (id, text, x) => ({ id, type: 'frame', text, x, y: -150, w: 300, h: 250 });
+  const note = (text, x, frameParentId) => ({ id: randomUUID(), type: 'sticky', text, x, y: -90, w: 100, h: 100, color: '#fff1a5', frameParentId });
+  const b = await open(page, [zone(one, 'Z1', -450), note('N1', -400, one), zone(two, 'Z2', 100), note('N2', 150, two)]);
+  await page.getByTestId('board-canvas').press('Control+a');
+  await showSelectionProperties(page);
+  await page.getByRole('button', { name: 'À droite', exact: true }).click();
+  await expect.poll(async () => { const now = Object.fromEntries((await b.objects()).map(object => [object.text, object])); return [now.Z1.x, now.N1.x, now.N1.frameParentId, now.Z2.x, now.N2.x, now.N2.frameParentId]; })
+    .toEqual([100, 150, one, 100, 150, two]);
+});
+
 test('un objet placé hors de sa zone par ses coordonnées la quitte', async ({ page }) => {
   const b = await open(page, zoned());
   await page.mouse.click(...b.at(-400, -190));
@@ -149,8 +161,29 @@ test('« Supprimer la zone et son contenu » laisse la note déposée pendant la
     await writeAs(other, b.id, { kind: 'create', object: late });
     await page.waitForTimeout(500);
     await dialog.getByRole('button', { name: /contenu$/u }).last().click();
-    await expect(page.getByText('Un objet vient d’arriver dans la zone. Vérifiez son contenu, puis recommencez.')).toBeVisible();
+    await expect(page.getByText('Un objet vient d’y être ajouté. Vérifiez le contenu, puis recommencez.')).toBeVisible();
     expect((await b.objects()).map(({ text }) => text).sort()).toEqual(['Arrivée', 'Dedans', 'Zone']);
+  } finally { await context.close(); }
+});
+
+test('supprimer un tableau garni laisse la note posée dessus pendant la question', async ({ page, browser }) => {
+  const table = `canevif/table\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}`;
+  const note = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: -60, w: 60, h: 60, color: '#fff1a5' });
+  const b = await open(page, [{ id: randomUUID(), type: 'table', text: table, x: -200, y: -100, w: 400, h: 200 }, note('Dessus', -180)]);
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    await grantByApi(page, b.id, await registerByApi(other, 'Bruno'), 'editor');
+    await other.goto('/');
+    await page.mouse.click(...b.at(180, 80));
+    await page.keyboard.press('Delete');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await writeAs(other, b.id, { kind: 'create', object: note('Arrivée', 60) });
+    await page.waitForTimeout(500);
+    await dialog.getByRole('button', { name: /contenu$/u }).last().click();
+    await expect(page.getByText('Un objet vient d’y être ajouté. Vérifiez le contenu, puis recommencez.')).toBeVisible();
+    expect(await b.objects()).toHaveLength(3);
   } finally { await context.close(); }
 });
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { atomicUpdateMessageLimit, atomicUpdateOperations, operationInput } from '../../server/validation.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const textConflict = 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.';
+const textConflict = 'Le texte d’un objet a changé entre-temps. Relisez-le avant de réessayer.';
 const object = (id, fields = {}) => ({ id, type: 'sticky', x: 0, y: 40, w: 160, h: 80, ...fields });
 const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
 const compare = (objectId, expectedText, text) => ({ ...update(objectId, { text }), expectedText });

@@ -240,7 +240,7 @@ test('a locked note keeps its column and its tags, without stopping a rename', {
   assert.deepEqual([byId.get('p1').tags, byId.get('p2').tags, titles[0], [...held[0]].sort()], [['À faire'], ['Prêt'], 'Prêt', ['p1', 'p2']]);
 });
 
-test('a locked planner keeps its width when a column leaves', { timeout: 30_000 }, async t => {
+test('a locked planner refuses to lose a column, since its frame would shrink', { timeout: 30_000 }, async t => {
   const { columns: [, doing], state, open, owner } = await plannerBoard(t);
   const live = await open(owner);
   const zoneId = (await state()).planner.zone.id;
