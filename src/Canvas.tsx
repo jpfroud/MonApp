@@ -147,6 +147,7 @@ import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kin
 import { cameFromBoard } from './keyboard/board-keys';
 import { awaitingField, restingField, writesInField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
+import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
 import { useCloseUp } from './typing/use-close-up';
@@ -1985,7 +1986,9 @@ type MarqueeCandidates = { free: BoardObject[]; all: BoardObject[] };
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
-  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates;
+    /** Parti d’un objet verrouillé : sans mouvement, ce clic choisit cet objet. */
+    pressed?: string }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
@@ -2239,9 +2242,12 @@ function resized({ anchor, end, grip, handle, object, keepProportions, textRevis
     return { x: west ? anchor.x - width : anchor.x, y: north ? anchor.y - height : anchor.y, w: width, h: height };
   }
   const box = dragBox(anchor, end);
-  if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
-  if (handle === 'n' || handle === 's') return { y: box.y, h: Math.max(16, box.height) };
-  return { x: box.x, y: box.y, w: Math.max(16, box.width), h: Math.max(16, box.height) };
+  // Ramené à la taille minimale, l’objet garde son bord opposé en place.
+  const w = Math.max(16, box.width), h = Math.max(16, box.height);
+  const x = end.x < anchor.x ? anchor.x - w : anchor.x, y = end.y < anchor.y ? anchor.y - h : anchor.y;
+  if (handle === 'w' || handle === 'e') return { x, w };
+  if (handle === 'n' || handle === 's') return { y, h };
+  return { x, y, w, h };
 }
 
 function textHandles(box: Box): Record<TextGrip, Vector> {
@@ -2843,6 +2849,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const nudgePress = useRef(0);
   const beforeTextInput = useRef<TextSelection | null>(null);
   const editorChanged = useRef(false);
+  /** Saisie composée en cours dans un texte sans mise en forme : elle ne fait qu’une étape. */
+  const plainComposition = useRef(false);
   const draftSteps = useRef<ReturnType<typeof createDraftHistory>>(undefined);
   const richInputSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
@@ -2935,6 +2943,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const nextField = useRef<HTMLTextAreaElement>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
+  /** Objet en cours de saisie, vu présent et modifiable. */
+  const editedPresent = useRef<string>(undefined);
   const interruptedSaves = useRef(new Set<object>());
   const shapeRichTextSave = useRef<AbortController | null>(null);
   const stickyToOpen = useRef<{ id: string; from: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
@@ -5015,6 +5025,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       keepDraft(activeEdit);
       stopEditing(false);
     }
+    // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
+    if (!editing.current) editedPresent.current = undefined;
+    else if (!editing.current.connectorLabel) {
+      const { object: { id } } = editing.current;
+      const present = objectsById.current.get(id);
+      if (present && !present.locked) editedPresent.current = id;
+      else if ((editedPresent.current === id || previous.some(object => object.id === id && !object.locked)) && props.canEdit && !props.placePrivateNote && !stickyContinuation.current) {
+        editedPresent.current = undefined;
+        closeUnsaved(editing.current, present ? 'unable' : 'object');
+      }
+    }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -5822,7 +5843,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   useLayoutEffect(() => {
     const textarea = editor.current;
-    if (!textarea || !editing.current?.rich) return;
+    if (!textarea || !editing.current) return;
     const rememberSelection = (event: InputEvent) => {
       // « Annuler » du menu du navigateur ou du téléphone.
       if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
@@ -7787,6 +7808,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Une composition ne fait qu’une étape, une fois finie.
     if (next?.rich && !next.rich.composing && !richComposition.current) (draftSteps.current ??= createDraftHistory())
       .follow(next.rich.session, { value: next.value, format: next.rich.format, selection: next.rich.selection });
+    else if (next && !next.rich && !plainComposition.current) (draftSteps.current ??= createDraftHistory())
+      .follow(next.object.id, { value: next.value, format: null, selection: editor.current && editor.current.value === next.value ? textSelection(editor.current) : undefined });
+    else if (!next) {
+      plainComposition.current = false;
+      draftSteps.current?.follow(null, { value: '', format: null });
+    }
     setEdit(next);
     if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format, savedFormat: next.rich.session.expectedFormat }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
@@ -7841,7 +7868,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if ('away' in patch || 'format' in patch || 'conflicted' in patch) requestDraw();
   }
 
-  function applyListChange(result: ReturnType<typeof changeBoardRichTextListWithKey>) {
+  /** `mark` : fin du « - » qui vient de devenir une puce. Le gras choisi avant lui est parti avec lui : il revient à la frappe. */
+  function applyListChange(result: ReturnType<typeof changeBoardRichTextListWithKey>, mark?: number) {
     const active = editing.current;
     if (!result || !active?.rich || active.rich.saving || richComposition.current) return false;
     if (!result.ok) {
@@ -7849,7 +7877,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         : t('Ce changement ne peut pas conserver la structure de la liste.'));
       return false;
     }
-    return applyRichInputChange(result);
+    if ('full' in result) current.current.onInteractionError?.(t('La liste est pleine\u00a0: la ligne suivante est hors de la liste.'));
+    const run = mark === undefined ? undefined : active.rich.format?.label.runs?.find(({ start, end }) => start < mark && end >= mark);
+    if (!applyRichInputChange(result)) return false;
+    if (run) {
+      const { start: _start, end: _end, link: _link, ...typing } = run;
+      updateRichEdit({ typing });
+    }
+    return true;
   }
 
   function applyRichInputChange({ value, format, selection }: { value: string; format: BoardLabelTextFormat | null; selection: TextSelection }) {
@@ -7897,15 +7932,31 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** « Annuler » et « Rétablir » d’un champ mis en forme, texte et mise en forme ensemble. Faux s’il ne reste aucune étape. */
   function stepDraft(direction: 'undo' | 'redo') {
     const active = editing.current;
-    if (!active?.rich || active.rich.saving || richComposition.current) return false;
+    if (!active || active.rich?.saving || richComposition.current || plainComposition.current) return false;
     const state = draftSteps.current?.[direction]();
     if (!state) return false;
+    if (!active.rich) {
+      richInputSelection.current = state.selection;
+      updateEdit({ ...active, value: state.value });
+      requestDraw();
+      return true;
+    }
     caretColumn.current = undefined;
     return applyRichInputChange({ value: state.value, format: state.format, selection: state.selection });
   }
 
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
     const active = editing.current;
+    const written = !richComposition.current && !event.currentTarget.readOnly && clipboardWriting(event.clipboardData);
+    if (written) {
+      event.preventDefault();
+      const safe = withoutSecretLinks(written, window.location.origin);
+      const cut = cutFromPaste(event.currentTarget, safe, objectTextLimit);
+      document.execCommand('insertText', false, safe);
+      if (safe !== written) current.current.onInteractionError?.(maskedInvitationNotice);
+      else if (cut) current.current.onInteractionError?.(cutPasteNotice(cut, objectTextLimit));
+      return;
+    }
     if (!active?.rich) return;
     const { richTextLists, richTextLinks, richTextHighlights, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
     const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
@@ -8077,6 +8128,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     let saved: Awaited<ReturnType<typeof session.submit>>;
     try { saved = await session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task.signal); }
     catch { saved = false; }
+    // Le champ s’est fermé pendant l’envoi : sans enregistrement confirmé, le texte revient à son auteur.
+    if (interruptedSaves.current.delete(session) && saved !== true) keepDraft({ object, value }, false);
     if (!sameDraft()) return;
     if (saved !== true) {
       stickyContinuation.current = null;
@@ -8177,6 +8230,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else props.ownWrites?.returnText(value, 'context', closing);
   }
 
+  /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
+  function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
+    if (rich?.saving) interruptedSaves.current.add(rich.session);
+    clearRichComposition();
+    stopEditing(false);
+    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
+    const { onDraftKept, ownWrites } = props;
+    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
+    surface.current?.focus({ preventScroll: true });
+    ownWrites.returnText(value, reason, true);
+  }
+
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
   const leaveField = useRef(() => {});
   leaveField.current = () => {
@@ -8191,6 +8257,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const active = editing.current;
     if (!active) return;
     if (stickyContinuation.current) {
+      // La suite est déjà tapée : l’objet suivant se crée pour la recevoir.
+      if (save && typing.holds()) return;
       stickyContinuation.current.abort();
       if (save) return;
       stickyContinuation.current = null;
@@ -8777,7 +8845,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       return;
     }
-    const corner = (Object.keys(handles) as Corner[]).find(handle => distance(handles[handle], point) <= 10 / zoom);
+    // De loin, les coins d’un petit objet se touchent : le plus proche répond.
+    const [corner] = (Object.keys(handles) as Corner[]).filter(handle => distance(handles[handle], point) <= 10 / zoom)
+      .sort((left, right) => distance(handles[left], point) - distance(handles[right], point));
     if (corner) return { object, handle: corner, anchor: handles[oppositeCorner[corner]], grip: handles[corner] };
     if (object.type !== 'frame' && !basicShape(object.type)) return;
 
@@ -9811,6 +9881,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           return;
         }
       }
+      // Avec Maj, un fond verrouillé ne retient pas le cadre de sélection, comme une zone verrouillée.
+      if (event.shiftKey && !event.altKey && !tapping && event.isPrimary && event.button === 0 && event.pointerType !== 'touch' && tool === 'select' && target.locked) {
+        interaction.current = { kind: 'marquee', start, end: start, add: true, everything: extend, candidates: marqueeCandidates(), pressed: target.id };
+        requestDraw();
+        return;
+      }
       const clickedIds = selectTarget(target, selectedIds, tapping || event.shiftKey || extend);
       // A modifier click toggles membership. A drag moves only the grabbed object or the existing selection.
       const deferToggle = !touching && canEdit && canMove(target)
@@ -10187,9 +10263,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const rotated = !action.selection && shapeRotationDegrees(object) !== 0;
       const dx = !rotated && (handle === 'n' || handle === 's') ? 0 : point.x - start.x;
       const dy = !rotated && (handle === 'w' || handle === 'e') ? 0 : point.y - start.y;
-      const anchoredToGrip = Boolean(action.selection) || action.textRevision !== undefined || object.type === 'sticky' || handle.length === 1 || isGridArea(object) || Boolean(action.note?.objectType) || rotated;
-      const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
-      action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
+      // L’écart entre la main et la poignée ne compte pas : saisir une poignée sans la tirer ne change rien.
+      const end = { x: grip.x + dx, y: grip.y + dy };
+      action.end = Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
     } else if (action.kind === 'spacing') {
       const pulled = point[action.axis] - action.start[action.axis];
@@ -10400,7 +10476,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const latest = objectsById.current.get(line.id);
         if (!latest) return false;
         if (movedByOthers(action.object, latest, since)) return current.current.onInteractionError?.(t('La ligne a changé. Reprenez son extrémité.'));
-        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, ...relinked(latest, lineEndPatch(latest, action)) });
+        const change = relinked(latest, lineEndPatch(latest, action));
+        // Reposé à la même attache du même objet, le bout n’ajoute pas d’étape à annuler. Le tracé enregistré ne compte pas : il se recalcule.
+        const kept = (object: BoardObject) => JSON.stringify([object.fromId ?? null, object.toId ?? null, object.points?.slice(2) ?? [], object.handRoute ?? null, object.lineAnchors ?? null, object.frameParentId ?? null]);
+        if (action.targetId && kept(applyBoardObjectPatch(latest, change.patch)) === kept(latest)) {
+          current.current.onMoveFinished?.();
+          return true;
+        }
+        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, ...change });
         current.current.onMoveFinished?.();
         return accepted;
       }), () => heldGesture(action));
@@ -10469,8 +10552,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         onSelection(expandGroups(matching, action.add ? selectedIds : []));
       } else {
         backgroundClick.current = !action.add;
-        const area = action.areaId ? objectsById.current.get(action.areaId) : undefined;
-        if (area) onSelection(selectTarget(area, selectedIds, true));
+        const area = objectsById.current.get(action.pressed ?? action.areaId ?? '');
+        if (area) {
+          const ids = selectTarget(area, selectedIds, true);
+          onSelection(ids);
+          if (action.pressed && action.everything && ids.includes(area.id)) current.current.onLockedPick?.(ids);
+        }
       }
       return;
     }
@@ -11020,10 +11107,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const { w, h } = stickySize(preset === 'wide' ? 'rectangle' : 'square', 'original');
         const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
-        const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing), w, h,
-          ...(preset === 'round' && { shape: 'ellipse' as const }) };
-        if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
+        const aligned = createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing);
+        // Demandé plusieurs fois, un post-it ne cache pas le précédent ; une grille range elle-même le sien.
+        const corner = gridAreaAt(point) ? aligned : beside(aligned, { w, h }, spacing, current.current.navigationFrame ?? activeBoardBounds());
+        const note = { ...aligned, x: corner.x, y: corner.y, w, h, ...(preset === 'round' && { shape: 'ellipse' as const }) };
+        if (pointInCanvas(point) && createStickyOnCanvas(corner === aligned ? point : { x: corner.x + w / 2, y: corner.y + h / 2 }, note)) {
           manualNavigation();
+          approachPlaced(note, corner !== aligned);
           onToolChange('select');
         }
       }
@@ -11191,7 +11281,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (interaction.current?.kind === 'resize' || interaction.current?.kind === 'duplicate-frame' || interaction.current?.kind === 'duplicate-objects'
         || interaction.current?.kind === 'create' && interaction.current.connector) {
         resetCameraGesture(event.currentTarget);
-      } else interaction.current = null;
+      } else {
+        interaction.current = null;
+        // Échap fait aussi sortir des groupes et des zones où l’on était entré au clavier.
+        keyboardContainers.current = [];
+      }
       onSelection([]);
       onToolChange('select');
       requestDraw();
@@ -11835,6 +11929,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           onCompositionStart={event => {
             const draft = editing.current;
             editorChanged.current = true;
+            plainComposition.current = Boolean(draft && !draft.rich);
             if (!draft?.rich) return;
             clearRichComposition();
             richComposition.current = { draft, before: textSelection(event.currentTarget), saveOnEnd: false };
@@ -11842,6 +11937,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             updateRichEdit({ composing: true });
           }}
           onCompositionEnd={event => {
+            if (plainComposition.current) {
+              plainComposition.current = false;
+              // Firefox finit la composition avant de signaler le texte écrit : la valeur se lit dans le champ, sinon l’ancienne y reviendrait.
+              const { value } = event.currentTarget;
+              if (editing.current) updateEdit({ ...editing.current, value: fieldText(editing.current.object, value) });
+              return;
+            }
             const composition = richComposition.current;
             if (!composition) return;
             const textarea = event.currentTarget;
@@ -11878,7 +11980,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 const lineBreak = input.inputType === 'insertLineBreak' || input.inputType === 'insertParagraph';
                 if ((space || lineBreak) && value === active.value.slice(0, before.start) + (space ? ' ' : '\n') + active.value.slice(before.end)) {
                   const list = changeBoardRichTextListWithKey(active.value, active.rich.format, before, space ? ' ' : 'Enter');
-                  if (list) { applyListChange(list); return; }
+                  if (list) { applyListChange(list, space ? before.start : undefined); return; }
                 }
               }
               const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
@@ -11918,7 +12020,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               updateRichEdit({ typing: undefined });
               return;
             }
-            if (stepping && active?.rich && stepDraft(stepping)) {
+            if (stepping && active && stepDraft(stepping)) {
               event.preventDefault();
               return;
             }
@@ -11930,7 +12032,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 selection: value === active.value ? textSelection(event.currentTarget) : { start: value.length, end: value.length } });
               return;
             }
-            if (stepping && active?.rich && !undoing) {
+            if (stepping && active && !undoing) {
               // L’historique du navigateur ne connaît pas ce que la page a écrit ici : il rendrait un texte abîmé.
               event.preventDefault();
               return;
@@ -11964,10 +12066,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               }
             }
             if (current.current.richTextLists && active?.rich && !event.currentTarget.readOnly
-                && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ')) {
+                && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ' || key === 'Backspace')) {
               const selection = textSelection(event.currentTarget);
               const result = changeBoardRichTextListWithKey(active.value, active.rich.format, selection, key, shiftKey);
-              if (applyListChange(result)) { event.preventDefault(); return; }
+              if (applyListChange(result, key === ' ' ? selection.start : undefined)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               // Retrait impossible : ni départ vers la barre, ni note suivante. Un nœud garde Tab pour son enfant.
               if (key === 'Tab' && !shiftKey && (result || (!(isMindMapNode(field.object) && current.current.onMindMapBranch)

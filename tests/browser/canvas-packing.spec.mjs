@@ -50,7 +50,7 @@ test('all four packing commands produce the expected layout and are undone actio
   for (const [label, expected] of [
     ['Ranger en rangée', [[158, 0], [10, 0], [74, 0], [282, 0]]],
     ['Ranger en colonne', [[10, 0], [10, 138], [10, 74], [10, 232]]],
-    ['Ranger en grille', [[10, 0], [10, 74], [134, 0], [134, 74]]],
+    ['Ranger en grille', [[10, 0], [134, 0], [10, 94], [134, 94]]],
     ['Ranger par type', byType],
   ]) {
     await expect(button(actions, label)).toBeEnabled();

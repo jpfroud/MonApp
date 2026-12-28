@@ -4,7 +4,7 @@ import { addressEnd, pastedWebAddress } from './links/web-address.ts';
 import { kilobytes, pasteSize, pasteWarning } from './paste-size.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
+import { styledNote, styledParagraph, styledPiece, type StyledLine, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readCopiedRows } from './table-cells/copied-rows.ts';
 import { readDelimitedRows, serializeTableText } from './table.ts';
@@ -25,7 +25,9 @@ export type ExternalPasteMode = ExternalPasteTable
   | { kind: 'link-cards'; links: readonly string[] }
   | { kind: 'cell-notes'; layout: StickyCellLayout }
   | { kind: 'row-notes'; texts: readonly string[]; styles?: readonly StyledPiece[] }
-  | { kind: 'paragraphs'; texts: readonly string[]; styles?: readonly StyledPiece[] }
+  | { kind: 'paragraphs'; texts: readonly string[]; styles?: readonly StyledPiece[];
+    /** Plus de paragraphes que d’objets possibles : chaque texte en réunit plusieurs. */
+    grouped?: true }
   | { kind: 'block'; text: string; styles?: readonly StyledPiece[] };
 export type ExternalPasteKind = ExternalPasteMode['kind'];
 
@@ -143,11 +145,69 @@ function addressLines(raw: string) {
   return links.every(link => link !== undefined) ? links : undefined;
 }
 
+/** Au-delà de cent paragraphes, ou d’un paragraphe trop long, les lignes se suivent dans des textes de cette taille environ. */
+const pieceLength = 1500;
+
+/** Une ligne plus longue qu’un objet se coupe entre deux phrases, sinon entre deux mots : rien ne s’en perd. */
+function cutLine(line: string) {
+  const parts: string[] = [];
+  let rest = line;
+  while (rest.length > objectTextLimit) {
+    const room = rest.slice(0, objectTextLimit);
+    const end = Math.max(room.lastIndexOf('. '), room.lastIndexOf('? '), room.lastIndexOf('! ')) + 1 || room.lastIndexOf(' ');
+    const at = end > objectTextLimit / 2 ? end : /[\uD800-\uDBFF]$/u.test(room) ? objectTextLimit - 1 : objectTextLimit;
+    parts.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
+  }
+  return [...parts, rest];
+}
+
+/** Lignes consécutives réunies par paquets, sans dépasser le nombre d’objets d’un collage ni la taille d’un texte. */
+function linePackets<Line extends { text: string }>(lines: readonly Line[]) {
+  const total = lines.reduce((sum, { text }) => sum + text.length + 1, 0);
+  // Une ligne très longue peut fermer un paquet à moitié plein : la moitié des places reste en réserve.
+  const target = Math.min(objectTextLimit, Math.max(pieceLength, Math.ceil(total / (stickyBatchLimits.notes / 2))));
+  const packets: { length: number; lines: Line[] }[] = [];
+  for (const line of lines) {
+    const last = packets.at(-1), length = line.text.length;
+    if (last && last.length + 1 + length <= target) { last.lines.push(line); last.length += length + 1; }
+    else packets.push({ length, lines: [line] });
+  }
+  return packets.map(packet => packet.lines);
+}
+
+/** La même coupe pour une ligne mise en forme : chaque part garde ses passages. */
+function cutStyledLine(line: StyledLine): StyledLine[] {
+  if (line.text.length <= objectTextLimit) return [line];
+  let from = 0;
+  return cutLine(line.text).map((text, index) => {
+    const start = line.text.indexOf(text, from), end = from = start + text.length;
+    const runs = line.runs.filter(run => run.start < end && run.end > start)
+      .map(run => ({ ...run, start: Math.max(run.start, start) - start, end: Math.min(run.end, end) - start }));
+    const { list: _list, ...rest } = line;
+    return { ...(index ? rest : line), text, runs };
+  });
+}
+
+/** Un document entier en plusieurs textes ; un seul suffirait à ce qui tient dans un bloc. */
+function longDocument(lines: readonly string[], styled: StyledText | undefined, support: StyledSupport | undefined): ExternalPasteMode | undefined {
+  const filled = styled?.lines.filter(line => line.text.trim());
+  if (filled) {
+    const pieces = linePackets(filled.flatMap(cutStyledLine)).map(packet => styledPiece(packet, support));
+    if (pieces.length > 1 && pieces.length <= stickyBatchLimits.notes && pieces.every(piece => piece.text.length <= objectTextLimit)) {
+      return { kind: 'paragraphs', grouped: true, texts: pieces.map(piece => piece.text), styles: pieces };
+    }
+  }
+  const texts = linePackets(lines.flatMap(cutLine).map(text => ({ text }))).map(packet => packet.map(({ text }) => text).join('\n'));
+  return texts.length > 1 && texts.length <= stickyBatchLimits.notes ? { kind: 'paragraphs', grouped: true, texts } : undefined;
+}
+
 /** `styled` porte le même texte avec sa mise en forme : chaque forme proposée garde ce que le tableau sait en tenir. */
 export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }, origin = pageOrigin(),
   styled?: StyledText, support?: StyledSupport): ExternalBoardPaste | undefined {
   const size = Math.max(pasteSize(raw), styled ? pasteSize(styled.text) : 0);
-  if ((!spreadsheet && !styled && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
+  const oversized = raw.trim().length > objectTextLimit;
+  if ((!spreadsheet && !styled && !oversized && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
   const links = spreadsheet ? undefined : addressLines(raw);
   // Hors d’une carte, une invitation montrerait son jeton à tout lecteur du tableau.
   const text = styled?.text ?? withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
@@ -156,7 +216,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const rows = tabular ? spreadsheet ? readCopiedRows(text) : readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
   if (!tabular && rows?.at(-1)?.[0] === '') rows.pop();
   const populated = rows?.filter(row => row.some(cell => cell.trim())) ?? [];
-  if (!tabular && populated.length < 2) return;
+  if (!tabular && !oversized && populated.length < 2) return;
 
   const modes: ExternalPasteMode[] = [];
   const refused: ExternalPasteRefusal[] = [];
@@ -177,8 +237,8 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
     const longest = lines.reduce((length, line) => Math.max(length, line.length), 0);
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'row-notes', reason: refusals.notes }
       : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: notes?.map(note => note.text) ?? lines, ...(notes && { styles: notes }) });
-    offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: t('{count} paragraphes au plus', { count: count(stickyBatchLimits.notes) }) }
-      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > objectTextLimit ? { kind: 'paragraphs', reason: t('{count} caractères au plus par paragraphe', { count: count(objectTextLimit) }) }
+    const crowded = lines.length > stickyBatchLimits.notes || Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > objectTextLimit;
+    offer(crowded ? longDocument(lines, styled, support) ?? { kind: 'paragraphs', reason: t('{count} paragraphes au plus', { count: count(stickyBatchLimits.notes) }) }
         : { kind: 'paragraphs', texts: paragraphs?.map(paragraph => paragraph.text) ?? lines, ...(paragraphs && { styles: paragraphs }) });
   } else {
     const reason = rows ? t('Aucune cellule remplie') : refusals.quotes;
@@ -231,10 +291,12 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   // Les cellules longues agrandissent leurs lignes, tant que la zone visée les accueille.
   const grown = table ? fittedTable({ id: '', type: 'table', text: mode.text, x: 0, y: 0, ...plain, ...(mode.dynamic && { points: pastedDynamicPoints(), w: Math.min(mode.columns * 200, Math.max(mode.columns * 112, frame ? frame.w - 16 : Infinity)), h: mode.rows * 48 }) },
     frame && { w: frame.w - 16, h: frame.y + frame.h - frameContentTop(frame) - 16 }) : undefined;
-  const width = grown?.w ?? plain.w;
+  const roomX = frame ? Math.min(1e8, frame.x + frame.w - 8) - Math.max(-1e8, frame.x + 8) : Infinity;
+  // Un texte garde la taille de ses lettres : dans une zone étroite, il se mesure à la largeur qu’il y prendra.
+  const width = grown?.w ?? Math.min(plain.w, Math.max(plain.w / 2, roomX));
   const heights = grown ? [grown.h]
     : items.map((text, index) => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }) }, styles?.[index].format)
-      ?? paragraphHeight(text) * (styles?.[index].fontSize ? 2 : 1));
+      ?? paragraphHeight(text) * (plain.w / width) * (styles?.[index].fontSize ? 2 : 1));
   const gap = 16;
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
@@ -243,7 +305,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);
-  if (scale < 0.5) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
+  if (scale < (table ? 0.5 : 1)) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
   const w = width * scale, h = height * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));
   const y = Math.max(top, Math.min(bottom - h, center.y - h / 2));

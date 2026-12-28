@@ -194,7 +194,8 @@ test('a linked frame paints only its published visible branch and keeps the targ
       } }],
     });
     const strokes = {
-      [drawingColors.connector]: { path: [[234, 162], [247, 162], [247, 166], [260, 166]], width: 3, dash: [12, 9] },
+      // Presque alignés, le rectangle et l’ellipse se relient d’un trait droit, à mi-hauteur ; il s’arrête sur le contour de l’ellipse.
+      [drawingColors.connector]: { path: [[234, 164], [260.1119691787873, 164]], width: 3, dash: [12, 9] },
       [drawingColors.pen]: { path: [[120, 220], [147, 241], [180, 255]], width: 4, dash: [] },
     };
     await reader.bringToFront();

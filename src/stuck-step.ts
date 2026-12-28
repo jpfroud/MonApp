@@ -47,13 +47,15 @@ export function freeSteps<T extends Step>(history: readonly T[], held: ReadonlyM
   let free: T[];
   // Une suite automatique attend avec son geste, plus ancien qu’elle : la passer peut en arrêter d’autres.
   for (let before = -1; ;) {
-    const waiting = new Set<string>();
+    const waiting = new Set<string>(), followed = new Set<number>();
     free = [...history].reverse().filter(step => {
       const own = touches(step, read), leans = leansOn(step, read), reason = held.get(step.order);
       // Un objet sorti de l’étape depuis ne l’arrête plus.
       if (reason && (reason.locks.length ? reason.locks.some(id => read(id)?.locked && (own.has(id) || leans.includes(id))) : reason.revision === revision)
-        || step.follows !== undefined && stopped.has(step.follows) || [...own].some(id => waiting.has(id))) stopped.add(step.order);
+        || step.follows !== undefined && stopped.has(step.follows) || followed.has(step.order) || [...own].some(id => waiting.has(id))) stopped.add(step.order);
       if (!stopped.has(step.order)) return true;
+      // Et son geste avec elle : défait sans sa suite, il la laisserait sans raison d’être.
+      if (step.follows !== undefined) followed.add(step.follows);
       for (const id of [...own, ...leans]) waiting.add(id);
       return false;
     });
@@ -69,13 +71,6 @@ const areaFields = new Set(['x', 'y', 'w', 'h', 'frameParentId']);
 export const fitsAreaBatch = (bodies: readonly Body[]) => bodies.length > 1 && bodies.every(body => body.kind === 'update' && body.expectedFrameLayout
   && Object.keys(body.expectedFrameLayout).every(key => barePlace.has(key) && key !== 'drop') && Object.keys(body.patch).every(key => areaFields.has(key)));
 
-/** Un lot réduit à un objet part comme une écriture simple : le serveur refuse un lot d’un seul, et un dépôt groupé aussi. */
-export function singled<T extends Body>(bodies: readonly T[]): T[] {
-  return bodies.map(body => {
-    if (body.kind !== 'update' || !body.expectedFrameLayout || !Object.keys(body.expectedFrameLayout).every(key => barePlace.has(key))) return body;
-    return { ...body, expectedFrameLayout: plainGuard(body.expectedFrameLayout) };
-  });
-}
 /** La même garde de place, sans dépôt : `parentId` dit la zone où l’objet se trouve avant l’écriture. */
 const plainGuard = (guard: object | undefined, parentId?: string | null) => {
   const { x, y, parentId: known } = guard as { x: number; y: number; parentId: string | null };
@@ -98,7 +93,9 @@ export function outsideLockedAreas<T extends Body>(bodies: readonly T[], back: r
     const own = outside.has(body.objectId), { expectedFrameLayout: guard, ...plain } = body;
     const simple = guard && Object.keys(guard).every(key => barePlace.has(key));
     if (!own) return several && simple ? { ...body, expectedFrameLayout: plainGuard(guard) } : body;
-    return { ...plain, patch: freed(body.patch, body.objectId), ...(several && guard && { expectedFrameLayout: plainGuard(guard, parentId) }) } as T;
+    const patch = freed(body.patch, body.objectId);
+    // Le serveur ne change le rattachement d’un objet que s’il lit d’où il part.
+    return { ...plain, patch, ...((several || Object.hasOwn(patch, 'frameParentId')) && guard && { expectedFrameLayout: plainGuard(guard, parentId) }) } as T;
   };
   return {
     // Rangé ailleurs depuis, il quitte cette autre zone : sinon elle l’emporterait de loin.

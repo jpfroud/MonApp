@@ -14,6 +14,7 @@ export function fadeLongText(context: CanvasRenderingContext2D, box: Box, lines:
   gradient.addColorStop(1, paper);
   context.save();
   context.fillStyle = gradient;
-  context.fillRect(box.x, top, box.width, bottom - top);
+  // Au-delà du dégradé, sa dernière couleur : le bas des lettres « g » ou « p » ne ressort pas dessous.
+  context.fillRect(box.x, top, box.width, Math.max(bottom, box.y + box.height) - top);
   context.restore();
 }

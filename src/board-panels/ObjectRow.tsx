@@ -6,6 +6,7 @@ import { isCardMirror } from '../card-mirrors';
 import { shownShape } from '../figure-shapes';
 import { fileFormat, isFileTile } from '../files/file-tiles';
 import { isMindMapNode } from '../mind-map';
+import { objectBodyFill } from '../canvas-object-style';
 import type { BoardObject, DrawnShape } from '../model';
 import { shapeOptions } from '../shape-options';
 import { Icon, type IconName } from '../ui';
@@ -55,7 +56,7 @@ export const ObjectRow = memo(function ObjectRow({ object, selected, select, rev
   const file = isFileTile(object);
   return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
     <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
-      <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
+      <span className="outline-icon" style={object.type === 'sticky' && (object.fill || object.color) ? { backgroundColor: objectBodyFill(object) } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
       <span className="outline-label"><strong>{label}</strong>{type && <span>{type}</span>}
         {editorLabel && <span>{t('Dernier éditeur\u00a0: {name}', { name: editorLabel })}</span>}</span>
       <Icon name="chevron" size={13}/>

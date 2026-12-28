@@ -13,6 +13,34 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Corrigé
 
+**Écrire, coller et étiqueter**
+
+- **Objet verrouillé ou supprimé pendant que vous écrivez** : votre texte vous revient aussitôt, avec la fin de votre phrase.
+- **Ctrl+Z dans un texte** : il défait un mot, plus une lettre. Les raccourcis marchent aussi avec un clavier russe ou grec.
+- **Taper juste après Tab** : le second texte n’est plus perdu si vous le terminez avant que le post-it suivant s’ouvre.
+- **Mots coupés** : le texte rétrécit avant de couper un mot courant. Les guillemets restent avec leur mot.
+- **Long document** : au-delà de cent paragraphes, il se colle en plusieurs textes, et un seul Ctrl+Z les retire.
+- **Listes** : une liste décalée se colle, et Retour arrière ôte une puce.
+- **Étiquettes** : chacune a sa puce tant que la place suffit. Choisir une couleur pour un nom connu la change sur tout le tableau.
+- **« Ranger en grille »** : une rangée posée à la main garde son ordre.
+- **Visiteur qui colle un texte avec un lien** : le texte se pose, sans l’adresse.
+
+**Choisir, déplacer et travailler à plusieurs onglets**
+
+- **Même note écrite hors connexion dans deux onglets** : les deux textes sont gardés, sans doublon. S’ils ne peuvent pas se réunir, le vôtre revient dans « Texte non ajouté ».
+- **Supprimer une zone ou un tableau avec son contenu** : si un objet y arrive pendant la question, rien n’est supprimé et la page le dit.
+- **Planificateur verrouillé** : une colonne ne s’y ajoute ni ne s’en retire plus. La page demande de le déverrouiller d’abord.
+- **Fond verrouillé** : `Maj` et glisser depuis une forme ou une image verrouillée trace un cadre de sélection.
+- **`Ctrl+Alt+N`, `M`, `X` et `L`** répétés posent côte à côte, plus l’un sur l’autre.
+- **Poignées** : cliquer sur une poignée ne change plus la taille. Un petit objet vu de loin suit le bon coin, et un objet réduit au minimum garde son bord opposé en place.
+- **Position et taille dans les Propriétés** : Entrée valide, et une valeur impossible rend la vraie. Un objet placé hors de sa zone la quitte.
+- **Aligner des zones** emmène leur contenu, et chacune garde le sien.
+- **Gomme** : un dessin choisi garde tous ses morceaux choisis après une coupe.
+- **Connecteurs** : reposer un bout au même endroit n’ajoute plus d’étape à annuler.
+- **Clavier** : après Échap, `Alt+H` entre de nouveau dans le groupe choisi.
+- **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
+- **Kanban au téléphone** : les dates s’affichent en entier.
+
 **Tableaux et cellules**
 
 - **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
@@ -43,6 +71,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 **Données et copies**
 
 - **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
+- **Docker réglé sur un autre contexte** : le script Windows s’arrête sans rien toucher à l’autre Canevif, et dit comment revenir au bon.
 - **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
 - **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
 - **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.
@@ -59,6 +88,9 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
 - **Plusieurs pods** : ils se répartissent sur des nœuds différents quand c’est possible, même sans étiquette de zone.
 - **Messages** : adresse réseau impossible, clé d’IA vide, volume manquant, pod sans place et certificat expiré sont nommés.
+- **Pour qui anime** : `Ctrl+Maj+clic` sur un objet verrouillé permet de le déplacer, et `Ctrl+X` le coupe. Les autres restent devant le verrou.
+- **Post-it dessiné** : sa barre ouvre le croquis, avec le crayon et la gomme.
+- **Plan de présentation** : une étape se glisse à la souris par toute sa ligne ou sa tuile.
 
 ## 1.0.4 · 28 décembre 2026
 

@@ -34,7 +34,23 @@ Trois agents neufs en lecture seule, serveur, page et sécurité. **Aucun bloqua
 | `desks`, session fermée | Les sessions se relisent toutes les 5 s (lot 124) : la liaison peut se fermer avant que le refus ne parte. L’essai admet les deux fins et vérifie toujours que rien n’est écrit |
 | `organization-sso-runtime` | Le message du secret OIDC a changé (lot 118) |
 | `comparaison`, Kubernetes, plusieurs pods | Règle de séparation des pods voulue (lot 118), sans sa raison dans l’essai |
+| `board-synced-frame`, `breakout-frame-copies` | Tracé voulu du lot 113 : trait droit entre objets presque alignés, copie qui garde ses points là où on les voit |
+| `canvas-context-menu` | Un clic simple dans une sélection ne garde que l’objet cliqué (lot 112). L’essai gardait sans le savoir l’objet verrouillé ; un objet tourné se groupe |
+| `board-document-merge` | Message reformulé (lot 114) |
+| `board-svg` | Une couleur prise à une autre adresse est refusée à l’import (lot 111) |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
+
+## Bancs à graines neuves
+
+Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur l’ensemble réuni.
+
+| Banc, sur `b2ab911d` | Graines | Résultat |
+|---|---|---|
+| Annuler sans cesse, avec pannes, deux pods | 13201 à 13206 | Sans défaut |
+| Croquis | 13271 à 13274 | Sans défaut |
+| Gestes au hasard, 0 et 30 objets | 13281 à 13286 | 13284, 30 objets : rouge une fois sur deux |
+
+**13284, cause établie** : un texte importé avec une hauteur qui ne suit pas son contenu (71,8 au lieu de 36). La page corrige la hauteur pendant qu’il se déplace dans un groupe ; annuler ce déplacement compare l’ancienne et se fait refuser, comme les étapes d’avant. Même famille que 4504 et 4604 en 1.0.4, où cette graine est verte au seul essai fait. Vu seulement avec un texte importé.
 
 ## Décisions prises en autonomie
 

@@ -101,7 +101,7 @@ test('l’annulation d’un texte, arrivée quand le mode privé commence, ne po
   const waiting = [];
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
     const server = route.connectToServer();
-    route.onMessage(raw => { if (slow) waiting.push(() => server.send(raw)); else server.send(raw); });
+    route.onMessage(raw => { if (slow) waiting.push(Object.assign(() => server.send(raw), { writes: JSON.parse(String(raw)).type === 'op' })); else server.send(raw); });
     server.onMessage(raw => route.send(raw));
   });
   await registerByApi(page, 'Anne Écrit');
@@ -119,7 +119,8 @@ test('l’annulation d’un texte, arrivée quand le mode privé commence, ne po
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   slow = true;
   await canvas.press('Control+z');
-  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  // Le pointeur envoie aussi des messages : seule compte l’écriture du texte.
+  await expect.poll(() => waiting.some(({ writes }) => writes)).toBe(true);
   const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
   // La page range d’abord ce qui attend : la barre vient après la réponse.
   slow = false;
@@ -137,7 +138,7 @@ test('un texte refusé pendant que la page se recharge n’est pas perdu : la pa
   const waiting = [];
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
     const server = route.connectToServer();
-    route.onMessage(raw => { if (slow) waiting.push(() => server.send(raw)); else server.send(raw); });
+    route.onMessage(raw => { if (slow) waiting.push(Object.assign(() => server.send(raw), { writes: JSON.parse(String(raw)).type === 'op' })); else server.send(raw); });
     server.onMessage(raw => { if (String(raw).includes('text_private_workshop')) refused++; route.send(raw); });
   });
   await registerByApi(page, 'Anne Écrit');
@@ -151,7 +152,8 @@ test('un texte refusé pendant que la page se recharge n’est pas perdu : la pa
   await page.keyboard.type(' gardé');
   slow = true;
   await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 200);
-  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  // Le pointeur envoie aussi des messages : seule compte l’écriture du texte.
+  await expect.poll(() => waiting.some(({ writes }) => writes)).toBe(true);
   const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
   // La modification est à l’abri : la page peut partir sans rien demander.
   await expect.poll(() => page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
@@ -169,6 +171,8 @@ test('un texte refusé pendant que la page se recharge n’est pas perdu : la pa
   await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
   await expect.poll(() => refused).toBe(2);
   await expect(page.getByText('la suite de votre texte est dans un post-it privé, à côté.', { exact: false })).toBeVisible();
+  // Close avant l’enregistrement de cette note, la manche laisse le texte à copier dans la page, et non sur le tableau.
+  await expect.poll(async () => (await (await page.request.get(`${path}/private-workshop`)).json()).notes?.map(({ text }) => text)).toEqual(['gardé']);
   expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
   await expect.poll(async () => (await (await page.request.get(path)).json()).objects.map(({ text }) => text).sort()).toEqual(['Commun', 'gardé']);
 });
