@@ -178,6 +178,8 @@ function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
     }
     ordered.push(object);
   }
+  // Les zones se peignent entre elles dans leur ordre : aucune ne passe devant parce que son contenu vient plus tôt.
+  for (const object of objects) if (object.type === 'frame') place(object);
   for (const object of objects) place(object);
   return ordered;
 }

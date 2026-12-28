@@ -3,6 +3,8 @@ import { RequestError } from './validation.mjs';
 export const importedObjectChunkSize = 256;
 export const importedObjectChunkBytes = 256 * 1024;
 const stageLifetimeMs = 30 * 60 * 1000;
+/** Une préparation que personne ne fait avancer depuis ce temps se garde pour sa reprise, sans prendre la place des autres. */
+const stageQuietMs = 60 * 1000;
 export const maximumImportStages = 4;
 export const importStagingBusy = () => new RequestError(503, 'board_import_staging_busy',
   'Plusieurs imports sont déjà préparés. Réessayez dans un instant.');
@@ -28,11 +30,11 @@ export const boardBatchImportStagingSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
-export function createBoardBatchImportStaging(db, { now = Date.now } = {}) {
+export function createBoardBatchImportStaging(db, { now = Date.now, onRemoved = () => {} } = {}) {
   const lookup = db.prepare('SELECT * FROM board_batch_import_stages WHERE user_id = ? AND request_id = ?');
   const accountStages = db.prepare(`SELECT count(*) AS total, coalesce(max(1 - retiring), 0) AS active
     FROM board_batch_import_stages WHERE user_id = ?`);
-  const count = db.prepare('SELECT count(*) AS total FROM board_batch_import_stages');
+  const count = db.prepare('SELECT count(*) AS total FROM board_batch_import_stages WHERE retiring = 0 AND expires_at > ?');
   const create = db.prepare(`INSERT INTO board_batch_import_stages
     (id, user_id, request_id, request_digest, space_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)`);
   const stageBoard = db.prepare(`INSERT INTO board_batch_import_stage_boards
@@ -71,7 +73,7 @@ export function createBoardBatchImportStaging(db, { now = Date.now } = {}) {
     read(userId, requestId) { return lookup.get(userId, requestId); },
     open(id, userId, { requestId, digest, spaceId }) {
       const account = accountStages.get(userId);
-      if (account.active || account.total >= 2 || count.get().total >= maximumImportStages) throw importStagingBusy();
+      if (account.active || account.total >= 2 || count.get(now() + stageLifetimeMs - stageQuietMs).total >= maximumImportStages) throw importStagingBusy();
       create.run(id, userId, requestId, digest, spaceId ?? null, now() + stageLifetimeMs);
       return lookup.get(userId, requestId);
     },
@@ -110,6 +112,7 @@ export function createBoardBatchImportStaging(db, { now = Date.now } = {}) {
         if (count < objects.length || count === importedObjectChunkSize) return true;
         unlinkBoard.run(stage.id, board.ordinal);
         if (removeBoard.run(board.board_id, stage.user_id).changes !== 1) throw new Error('Unable to remove reserved import board');
+        onRemoved(board.board_id);
       }
       if (!board || !rows(stage).length) finish.run(stage.id);
       return true;

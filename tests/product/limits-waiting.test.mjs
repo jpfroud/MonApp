@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request as send } from 'node:http';
 import { test } from 'node:test';
-import { finishAttachmentTransfer } from '../../server/board-attachments-http.mjs';
+import { sendSteadily } from '../../server/steady-transfers.mjs';
 import { SharedState } from '../../server/postgres/shared.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
@@ -121,9 +121,9 @@ test('un client parti pendant l’attente rend aussitôt sa place de transfert',
   const server = createServer(async (request, response) => {
     if (!response.destroyed) await once(response, 'close');
     let count = 0;
-    const finish = finishAttachmentTransfer(response, () => { count++; });
+    sendSteadily(response, 'contenu', () => { count++; });
     const after = count;
-    finish();
+    await new Promise(resolve => setImmediate(resolve));
     released.resolve([after, count]);
   }).listen(0, '127.0.0.1');
   t.after(() => server.close());
@@ -133,6 +133,5 @@ test('un client parti pendant l’attente rend aussitôt sa place de transfert',
   request.end();
   await once(server, 'request');
   request.destroy();
-  const [after] = await released.promise;
-  assert.equal(after, 1);
+  assert.deepEqual(await released.promise, [1, 1]);
 });

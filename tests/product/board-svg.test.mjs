@@ -272,3 +272,11 @@ test('SVG draws a placed icon as a vector path and keeps any other image', async
     assert.equal((svg.match(/<image\b/gu) ?? []).length, 1);
   } finally { globalThis.fetch = fetch; }
 });
+
+test('a transparent object leaves nothing to read in the SVG', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'seen', { x: 0, y: 0, w: 100, h: 80, text: 'Visible' }),
+    object('sticky', 'unseen', { x: 0, y: 100, w: 100, h: 80, text: 'Invisible', opacity: 0 }),
+    object('table', 'grid', { x: 200, y: 0, w: 200, h: 100, text: 'Case\tcachée', opacity: 0 })]).text();
+  assert.match(svg, /Visible/u);
+  assert.doesNotMatch(svg, /Invisible|Case|cachée/u);
+});

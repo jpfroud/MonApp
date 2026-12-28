@@ -85,6 +85,7 @@ services:
       CANEVIF_SECURE_COOKIES: "0"
       CANEVIF_DB: postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=/var/lib/canevif
       CANEVIF_BOARD_DESKS: "${CANEVIF_BOARD_DESKS:-}"
+      CANEVIF_FILES_MAX_MIB: "${CANEVIF_FILES_MAX_MIB:-}"
       # Le nom, jamais la valeur, des réglages restés à l’ancien nom : Canevif refuse alors de démarrer (server/former-name.mjs).
       CANEVIF_ANCIENS: "${MONAPP_BOARD_DESKS+MONAPP_BOARD_DESKS}"
     depends_on:

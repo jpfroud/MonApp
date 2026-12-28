@@ -4,8 +4,6 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.5 · en préparation
 
-Installation, mise à jour et sauvegarde. PostgreSQL et la base ne changent pas.
-
 ### Nouveau
 
 - **Windows, remettre une copie** : `canevif.ps1 -Restaurer`, suivi du dossier de la copie, rend vos comptes et vos tableaux. Les données d’aujourd’hui sont copiées d’abord. Comme toute restauration, elle ferme les liens et les sessions de la copie.
@@ -14,6 +12,12 @@ Installation, mise à jour et sauvegarde. PostgreSQL et la base ne changent pas.
 - **Base PostgreSQL de votre organisation avec plusieurs pods** : une pièce toute prête.
 
 ### Corrigé
+
+**Grands tableaux et travaux longs**
+
+- **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.
+- **Copie relancée après une coupure** : elle rend celle qui est déjà faite, au lieu d’en créer une deuxième.
+- **Import par lot, mots clés et transcription** : chaque compte a son tour ; un compte très actif ne prend plus toutes les places.
 
 **Données et copies**
 
