@@ -2,7 +2,7 @@
 
 **But.** Corriger les anomalies de l’enquête H, par remède commun. Version 1.0.5. Cette fiche a été écrite par la sous-session : elle n’existait pas dans le dépôt au départ.
 
-**État.** Première tranche faite, en local, sans push (gel de la 1.0.4). Le reste est listé plus bas.
+**État.** Première tranche faite et envoyée le 28 décembre 2026, après fusion des lots 110 à 126, 132, 120 et 115. Le reste est listé plus bas.
 
 ## Remèdes communs
 
@@ -61,6 +61,9 @@ Deux tables d’essais, chacune rouge sans le lot et verte avec, sauf mention.
 - 5 000 objets, première tranche, zoom et glisser, deux passes avant et après : mêmes durées par image (zoom 17,4 à 19,6 ms, glisser 16,7 à 16,9 ms).
 - Relecture par `enterprise-reviewer` : aucun bloquant, trois importants et deux mineurs corrigés. Seconde relecture, limitée à ces corrections : aucun bloquant, deux importants et trois mineurs corrigés, un laissé (`Suppr` répété après un retour automatique du clavier reste sans effet jusqu’à une autre touche).
 - Regardés : réglages et icônes à 740 × 300, 390, 768 et 1440 px ; bandeau d’outil à 1024 et 1440 px. Les autres changements de style n’ont pas été regardés.
+
+- Avant l’envoi, après fusion du lot 115 : 33 fichiers sous les trois moteurs. Chromium 481 et Firefox 474 passés, aucun échec ; WebKit 472 passés, 4 échecs, tous verts rejoués (deux de `focus-table`, dont l’attente ne laissait pas à une machine chargée le temps de redessiner ; `private-workshop:882` ; `visitor-note-comments:211`). Pour ces deux derniers, cause non établie.
+- `private-workshop:1124` a échoué une fois sous Chromium dans une série interrompue, sur une lecture du serveur sans objets, puis passé cinq fois. Cause non établie.
 
 ## À essayer sur un vrai appareil
 
