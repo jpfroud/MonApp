@@ -40,6 +40,12 @@ Deux agents neufs en lecture seule, produit et sécurité. Corrigés : texte d�
 - **Trouvé ainsi** : E11 et D48 ne marchaient pas pendant une vraie coupure ; réparés. Retiré faute d’essai : l’oubli d’un vote fini après « Masquer les votes ».
 - **E30, D27** : `tests/postgres/service/page-cut.test.mjs`, page qui présente reliée par un second pod ; retour par l’autre pod, mise à jour du pod de la présentation pendant l’absence, fin au bout de trente secondes sans retour. Rouge sans le code 4006.
 
+## Contrôles sur la tête fusionnée (`b2604e51`)
+
+- Suite produit entière : 4 118 essais, 4 053 verts, 58 ignorés, 7 rouges : les cinq écarts attendus de PostgreSQL, et deux délais dépassés pendant que des parcours tournaient à côté (`grid-area-clipboard-runtime`, `visitor-edit-limits`), verts trois fois sur trois joués seuls.
+- Parcours du lot, votes et barre de présentation : 85 verts sous chacun des trois moteurs. Douze autres fichiers touchés : 131 verts sous Chromium.
+- Troisième relecture, limitée aux dernières corrections. Corrigés : coût à la suppression, texte masqué qui reparaissait dans une page de résultats déjà ouverte, message de fin en retard. Acceptés : un objet masqué, révélé puis supprimé garde « Contenu masqué » dans un vote clos ; un quiz rejoué renvoie un signal vide.
+
 ## Décisions prises en autonomie
 
 - **Visite prolongée** : l’heure d’entrée n’est pas gardée ; la limite de sept jours se compte depuis la création du lien. Au-delà, il faut rouvrir le lien. Retour en arrière : retirer `extendSessions`.
