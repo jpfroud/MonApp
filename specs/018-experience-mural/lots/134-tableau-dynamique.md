@@ -22,7 +22,7 @@
 - Un JSON versionné dans `points`, à partir de l’adresse 40000 : `server/table-extras.mjs`. Il suit donc copie, modèle, bibliothèque, versions et archive JSON comme les autres réglages. Un bloc d’une version plus récente est gardé tel quel.
 - Une page 1.0.5, membre ou visiteur, voit du texte à la place des types neufs. Ce qu’elle récrit garde les réglages : le serveur les lui rend, chacun avec sa colonne (`keepTableExtras`).
 - Le `snapshot` annonce `tableColumns` ; sans lui, la page n’offre rien de neuf.
-- À deux, une page dit sur quel état elle a calculé ses réglages (`expectedTableExtras`) ; dépassé, l’envoi est refusé puis recalculé.
+- À deux, une page dit sur quel état elle a calculé ses réglages (`expectedTableExtras`) ; dépassé, l’envoi est refusé dans la transaction, puis recalculé.
 - **Retour à la 1.0.5** : aucune valeur de cellule ne se perd. Les réglages neufs restent tant que personne ne change le style du tableau ; une page 1.0.5 face à un serveur 1.0.5 récrit `points` sans eux. Pour l’éviter, la 1.0.5 devrait garder les points d’adresse 40000 et plus : décision à prendre avant sa publication.
 
 ## Décisions prises en autonomie
@@ -38,13 +38,14 @@
 - Un tableau a 100 lignes et 26 colonnes au plus, limite antérieure : « 5 000 lignes » ne s’applique pas au tableau dynamique et n’a pas été mesuré.
 - Limites : 12 vues, 40 choix réglés par colonne, environ 6 000 octets de réglages par tableau.
 - La couleur d’un choix colore la cellule de « Tableau ». Une cellule à plusieurs choix n’y est pas colorée ; elle l’est dans une vue ajoutée.
-- Le contrôle à deux se fait juste avant l’écriture, hors transaction : deux serveurs qui reçoivent un réglage au même instant peuvent encore garder le dernier seul.
 - L’export CSV et Excel donne le tableau entier, pas la vue. Une image ou un PDF montre la vue regardée. PowerPoint et bibliothèque : pas d’essai propre à ce lot.
 - L’aide publique de Mural a refusé la lecture automatique (401) : seule `reference-mural.md` a servi.
 
 ## Relecture
 
-`enterprise-reviewer`, douze constats dont trois bloquants : saisie d’une vue ajoutée écrite dans la ligne d’un autre après un tri, réglages effacés par une page visiteur 1.0.5, date incomplète effacée. Tous corrigés, avec un essai pour les constats 1 à 9. Seconde relecture : voir la fin de cette page.
+`enterprise-reviewer`, douze constats dont trois bloquants : saisie d’une vue ajoutée écrite dans la ligne d’un autre après un tri, réglages effacés par une page visiteur 1.0.5, date incomplète effacée. Tous corrigés ; la plupart ont leur essai.
+
+Seconde relecture, sur les corrections : huit constats, dont un bloquant (colonne supprimée pendant une saisie : la page tombait) et cinq importants (texte refusé perdu, envoi rejoué appliqué deux fois, deux gestes rapides pris pour un conflit, reprise manquante, filtre ignoré en silence). Tous corrigés. Ces dernières corrections n’ont pas eu de troisième relecture. Sans essai propre : l’annulation d’un réglage croisée avec celui d’un autre, la reprise sur un tableau aux mots mis en forme, le réglage de filtre rapproché.
 
 ## Reprise : K47, K48, K72
 
@@ -56,3 +57,10 @@
 
 ## Contrôles
 
+Sur la branche commune fusionnée (`18ba035e`) :
+
+- Suite produit entière : 4 216 essais, 4 151 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts déjà attendus. `draft-history` (« des dates collées ») échoue aussi sur la branche commune sans ce lot. `pod-trials` a échoué une fois dans la suite entière et réussi deux fois seul.
+- `table-column-views` (11 parcours), `dynamic-table` et `dynamic-table-exports` : trois moteurs, 108 sur 108.
+- Quatorze autres fichiers de parcours sur les tableaux : Chromium seul, 116 sur 116. La suite navigateur entière est laissée à la CI.
+- « Rouge sans le code » non rejoué essai par essai : les gestes n’existent pas avant ce lot. L’ordre des choix, Échap dans le volet et le menu couvert par la vue ont été vus en échec avant leur correction.
+- `scripts/texts.mjs check` signale deux « Égj » dans `src/Canvas.tsx`, antérieurs à ce lot.
