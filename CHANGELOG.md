@@ -9,6 +9,11 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
 - **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
 - **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
+- **Fenêtres** : Échap, la croix ou un clic à côté ne jettent plus une longue saisie ; la page demande d’abord. Un clic à côté ne jette plus non plus un nom commencé.
+- **Texte rendu** : si une autre personne supprime l’objet, retire votre accès ou lance un mode privé pendant que vous écrivez, votre texte revient dans « Texte non ajouté ». De même si le serveur le refuse après coup ou si la session se termine.
+- **Propriétés et description du tableau** : elles n’écrasent plus ce qu’une autre personne vient d’écrire.
+- **Commentaires** : la suite se tape sans attendre la réponse du serveur, et une réponse revient si son fil est supprimé.
+- **Archiver pendant un mode privé** : la fenêtre dit combien d’objets privés seront perdus et le fait confirmer.
 
 ### Changé
 
