@@ -8,19 +8,27 @@ import { RequestError } from './validation.mjs';
  */
 export const signedInvite = (tokenHash, authorId) => `${tokenHash}:${authorId}`;
 export const inviteAuthor = stored => stored.length > 65 ? stored.slice(65) : null;
-const editorInvitesPerBoard = 50;
+const invitesPerOwner = 50;
+const invitesPerEditor = 20;
+const invitesOfEditors = 200;
 
-export function createBoardInviters(db, { requireBoard, access, accountActive, isGuest, boardAllows, spaceAllows, roleLevels }) {
+export function createBoardInviters(db, { requireBoard, access, accountActive, canJoinBoard, isGuest, boardAllows, spaceAllows, roleLevels }) {
   // Deux recherches dans la clé, jamais un parcours : le classement est celui des octets, sous SQLite comme sous PostgreSQL.
   const find = db.prepare(`SELECT i.token_hash, i.board_id, i.role, b.owner_id, b.name FROM board_invites i JOIN boards b ON b.id = i.board_id
     WHERE (i.token_hash = ? OR i.token_hash > ? AND i.token_hash < ?) AND i.expires_at > ? AND b.archived = 0`);
   const owned = db.prepare(`SELECT token_hash FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const forgetOne = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND substr(token_hash, 66) = ?');
+  const forgetBoard = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND length(token_hash) > 65');
+  const forgetSpace = db.prepare('DELETE FROM board_invites WHERE length(token_hash) > 65 AND board_id IN (SELECT board_id FROM organization_boards WHERE organization_id = ?)');
+  const forgetAuthor = db.prepare('DELETE FROM board_invites WHERE substr(token_hash, 66) = ?');
   const level = role => roleLevels().get(role) ?? 0;
 
   /** Éditeur en titre, membre de l’espace : un invité n’en fait entrer aucun autre. */
   const allowedHere = (boardId, userId) => spaceAllows(boardId) && !isGuest(boardId, userId);
+  /** Sans propriétaire en état de voir et de retirer, personne n’entre plus par un éditeur : la règle de l’accès général. */
+  const ownerStands = ({ id, owner_id }) => accountActive(owner_id) && canJoinBoard(id, owner_id) && !isGuest(id, owner_id);
   const mayInvite = (board, userId) => board.role === 'owner'
-    || board.role === 'editor' && boardAllows(board.id) && allowedHere(board.id, userId);
+    || board.role === 'editor' && boardAllows(board.id) && allowedHere(board.id, userId) && ownerStands(board);
 
   return {
     /** L’espace laisse cette personne inviter dès qu’elle modifie le tableau et que celui-ci ne le réserve pas. */
@@ -32,11 +40,21 @@ export function createBoardInviters(db, { requireBoard, access, accountActive, i
       if (role && board.role !== 'owner' && level(role) > level(board.role)) throw new RequestError(403, 'forbidden', 'Vous ne pouvez pas donner plus de droits que les vôtres.');
       return board;
     },
-    /** Les places du propriétaire et celles des éditeurs se comptent à part : personne ne lui retire les siennes. */
-    requireRoom(boardId, byOwner) {
-      const used = owned.all(boardId).filter(({ token_hash }) => (inviteAuthor(token_hash) === null) === byOwner).length;
-      if (used >= editorInvitesPerBoard) throw new RequestError(409, 'invite_limit', 'Ce tableau a déjà 50 invitations actives.');
+    /** Le propriétaire a ses places, chaque éditeur les siennes : aucun n’épuise celles d’un autre. `author` : null pour le propriétaire. */
+    requireRoom(boardId, author) {
+      const authors = owned.all(boardId).map(({ token_hash }) => inviteAuthor(token_hash));
+      const own = authors.filter(item => item === author).length;
+      if (author === null) {
+        if (own >= invitesPerOwner) throw new RequestError(409, 'invite_limit', 'Ce tableau a déjà 50 invitations actives.');
+      } else if (own >= invitesPerEditor || authors.filter(item => item !== null).length >= invitesOfEditors) {
+        throw new RequestError(409, 'invite_limit', 'Trop d’invitations attendent sur ce tableau. Annulez-en, ou attendez qu’elles servent.');
+      }
     },
+    /** Un droit perdu efface les liens qu’il a donnés : retrouvé plus tard, il ne les rouvre pas. */
+    forgetOne: (boardId, authorId) => { forgetOne.run(boardId, authorId); },
+    forgetBoard: boardId => { forgetBoard.run(boardId); },
+    forgetSpace: organizationId => { forgetSpace.run(organizationId); },
+    forgetAuthor: authorId => { forgetAuthor.run(authorId); },
     /** Une invitation encore valable, ou undefined : celle d’un éditeur tombe avec son droit de la donner. */
     find(tokenHash, time) {
       const invite = find.get(tokenHash, `${tokenHash}:`, `${tokenHash};`, time);

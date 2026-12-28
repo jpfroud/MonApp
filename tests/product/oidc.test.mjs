@@ -2239,7 +2239,7 @@ test('protected organization administration checks current identity and ordinary
 
   assert.equal((await h.call(owner, groups)).status, 200);
   assert.equal((await h.call(owner, spaceGroups)).status, 200);
-  assert.deepEqual((await h.call(owner, roster)).data, { members: [] });
+  assert.deepEqual((await h.call(owner, roster)).data.members.map(({ userId, role: right }) => [userId, right]), [[owner.id, 'editor']]);
   const listed = await h.call(owner, members);
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.data.members.map(entry => entry.userId).sort(), [owner.id, member.id].sort());

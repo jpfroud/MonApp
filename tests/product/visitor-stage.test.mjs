@@ -231,7 +231,9 @@ test('a private round keeps a guest from reacting and stops what was presented',
   await heard(ana, 'board-changed', ({ writable }) => writable === false);
   lou.send({ type: 'laser', points: [{ x: 1, y: 1 }, { x: 9, y: 9 }] });
   lou.send({ type: 'reaction', kind: 'think' });
-  await heard(ana, 'visitor-reactions', ({ reactions }) => reactions.some(({ kind }) => kind === 'think'));
+  // Celle d’un membre non plus : elle désignerait qui vient d’écrire.
+  await heard(lou, 'error', ({ code }) => code === 'reactions_paused');
+  assert.ok(!ana.frames.some(({ type }) => type === 'visitor-reactions'));
   assert.ok(!lou.frames.some(({ type, reactions }) => type === 'reactions' && reactions.some(({ name }) => name === 'Ana')));
   assert.ok(!ana.frames.some(({ type }) => type === 'visitor-laser'));
 });

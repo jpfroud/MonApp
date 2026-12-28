@@ -73,6 +73,7 @@ async function installation(t, { contract = true, guarded = true } = {}) {
   db.prepare(`INSERT INTO organization_classifications (organization_id, version, published_version, published, draft) VALUES (?, 1, 1, ?, ?)`)
     .run(organization.id, JSON.stringify({ labels, defaultId: 'ouvert' }), JSON.stringify({ labels, defaultId: 'ouvert' }));
   const space = store.organizations.createSpace(organization.id, owner.id, 'Salon', principal);
+  db.prepare('DELETE FROM private_space_members WHERE space_id = ?').run(space.id); // Un propriétaire d’espace sans accès au tableau.
   store.organizations.changeSpaceMember(space.id, owner.id, member.id, 'editor', principal, null);
   f.boards = ['Partagé', 'Voisin'].map(name => store.createBoard(member.id, name, space.id, f.verified(member)));
   f.policy = mode => {

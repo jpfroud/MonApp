@@ -25,7 +25,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
 import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationMemberRules, organizationMemberRulesSchema } from './organization-member-rules.mjs';
-import { createBoardInviters, signedInvite } from './board-inviters.mjs';
+import { createBoardInviters, inviteAuthor, signedInvite } from './board-inviters.mjs';
 import { createBoardAi } from './ai/board-ai.mjs';
 import { planNoteThemeClusters } from './note-theme-cluster-layout.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
@@ -500,6 +500,7 @@ const boardInviteSchema = `CREATE TABLE IF NOT EXISTS board_invites (
 
 const colors = ['#decff5', '#c7e9e0', '#fff0bc', '#f7cedf', '#c8dcfa'];
 const now = () => new Date().toISOString();
+const ownershipTransfersPerDay = 20;
 const userSummary = ({ id, name, email }) => ({ id, name, email });
 const boardMemberJoins = `JOIN board_members m ON b.id = m.board_id
   LEFT JOIN organization_boards l ON l.board_id = b.id`;
@@ -897,6 +898,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     changeOwner: 'UPDATE boards SET owner_id = ? WHERE id = ?',
     changeArchiveOwner: 'UPDATE board_archive_dates SET owner_id = ? WHERE board_id = ?',
     memberRole: 'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
+    recentOwnershipTransfers: 'SELECT count(*) AS count FROM board_ownership_transfers WHERE board_id = ? AND created_at > ?',
     recordOwnershipTransfer: 'INSERT INTO board_ownership_transfers (board_id, actor_id, target_id, created_at) VALUES (?, ?, ?, ?)',
     insertDraftScope: 'INSERT INTO board_draft_scopes (board_id, user_id, draft_scope) VALUES (?, ?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
     deleteDraftScope: 'DELETE FROM board_draft_scopes WHERE board_id = ? AND user_id = ?',
@@ -1206,6 +1208,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function projectMember(boardId, userId, role) {
+    if (!canEdit(role)) boardInviters.forgetOne(boardId, userId);
     if (!role) {
       const notificationsChanged = notifications.discardRecipient(boardId, userId);
       if (statement.deleteMember.run(boardId, userId).changes) forgetObjects(boardId);
@@ -1233,6 +1236,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accessRequests.discardBoardRequestsByMember(userId, boards);
     for (const boardId of boardIds) {
       facilitation.forget(boardId, userId);
+      boardInviters.forgetOne(boardId, userId);
       forgetObjects(boardId);
     }
     return notificationsChanged;
@@ -3225,9 +3229,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardTags = createBoardTags(db, boardId => privateWorkshop.isActive(boardId));
-  const boardSettings = createBoardSettings(db, { transaction, requireWriteBoard: requireWriteBoardWithSso });
+  const boardSettings = createBoardSettings(db, { transaction, requireWriteBoard: requireWriteBoardWithSso, invitesClosed: boardId => boardInviters.forgetBoard(boardId) });
   const boardInviters = createBoardInviters(db, {
     requireBoard: requireBoardWithSso, access, accountActive, roleLevels: () => roleLevels,
+    canJoinBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
     isGuest: (boardId, userId) => organizations.isBoardGuest(boardId, userId),
     boardAllows: boardId => boardSettings.read(boardId).editorsInvite,
     spaceAllows: boardId => {
@@ -4292,6 +4297,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const organizationMemberRules = createOrganizationMemberRules(db, {
     transaction, requireMembership: organizations.requireMembership, requireCurrentSession, recordEvent: organizationAudit.record,
+    invitesClosed: organizationId => boardInviters.forgetSpace(organizationId),
   });
   const organizationColorPalette = createOrganizationColorPalette(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
@@ -5698,6 +5704,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function revokeOwnedAccess(userId) {
     organizations.closeInvitesOf(userId);
     expireOwnerInvites.run(userId);
+    boardInviters.forgetAuthor(userId);
     visitorLinks.revokeOwner(userId);
     organizationVisitorOptions.retireGivenBy(userId);
     activityAudience.revokeOwner(userId);
@@ -8577,6 +8584,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
         if (!accountActive(targetId)) throw new RequestError(409, 'account_suspended', 'Ce compte est suspendu : il ne peut pas recevoir ce tableau.');
+        // Deux comptes qui se passent un tableau en boucle rempliraient le journal. Un départ, lui, ne se refuse jamais.
+        if (statement.recentOwnershipTransfers.get(boardId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count >= ownershipTransfersPerDay) {
+          throw new RequestError(429, 'ownership_transfer_limited', 'Ce tableau a changé de propriétaire 20 fois en une journée. Réessayez demain.');
+        }
         organizations.refuseGuestTransfer(boardId, targetId);
         organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {
@@ -8704,7 +8715,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return transaction(() => {
         const byOwner = boardInviters.require(boardId, userId, principal, role).role === 'owner';
         clearInvites.run(Date.now());
-        boardInviters.requireRoom(boardId, byOwner);
+        boardInviters.requireRoom(boardId, byOwner ? null : userId);
         const stored = byOwner ? tokenHash : signedInvite(tokenHash, userId);
         insertInvite.run(stored, boardId, role, expiresAt);
         recordBoardEvent(boardId, 'board.invite.created', userId, { role });
@@ -8723,7 +8734,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         requireOrganizationSso(organizations.boardScope(invite.board_id)?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
-        const role = member && roleLevels.get(member.role) >= roleLevels.get(invite.role) ? member.role : invite.role;
+        const role = member && (inviteAuthor(invite.token_hash) || roleLevels.get(member.role) >= roleLevels.get(invite.role)) ? member.role : invite.role;
         return { name: invite.name, role, member: Boolean(member) };
       }, 'DEFERRED');
     },
@@ -8736,9 +8747,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const placement = organizations.boardScope(invite.board_id);
         requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
+        const author = inviteAuthor(invite.token_hash);
+        // Un éditeur fait entrer quelqu’un, il ne relève personne : le lien reste pour qui n’a pas encore d’accès.
+        if (author && member) return boardSummary(member);
         if (placement) {
           if (member?.role !== 'owner') {
-            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: userId });
+            // Le journal nomme l’éditeur qui a donné cet accès, et la personne entrée.
+            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: author ?? userId });
           }
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
           updateMembership(invite.board_id, userId, invite.role);

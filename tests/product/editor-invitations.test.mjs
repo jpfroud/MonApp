@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { createStore } from '../../server/store.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
-async function fixture(t, options = {}) {
+async function fixture(t, { application = false, ...options } = {}) {
   const database = await temporaryDatabase();
+  if (application) {
+    createStore(database.path).close();
+    assert.equal(installAdministration(database.path, { application }), true);
+  }
   const app = await startServer(database.path, options);
   const db = new DatabaseSync(database.path);
   t.after(async () => { db.close(); await app.close(); await database.close(); });
@@ -66,6 +72,7 @@ test('a link made by an editor dies with the right to make it', { timeout: 20_00
   assert.equal(await usable(demoted), 404);
   assert.equal((await f.redeem(f.outsider, demoted)).status, 404);
   assert.equal((await role('editor', 'viewer')).status, 200);
+  assert.equal(await usable(demoted), 404, 'a right given back does not reopen an old link');
 
   const kept = await link();
   assert.equal((await f.call(f.owner, `${f.path}/share?member=${f.editor.id}`, 'DELETE')).status, 200);
@@ -83,6 +90,29 @@ test('the board setting closes invitations by editors, pending links included', 
   assert.equal(saved.status, 200, JSON.stringify(saved.data));
   assert.deepEqual([(await f.invite(f.editor)).data.code, (await f.redeem(f.outsider, token)).status], ['invitations_reserved', 404]);
   assert.equal((await f.invite(f.owner)).status, 201);
+  assert.equal((await f.call(f.owner, `${f.path}/appearance/settings`, 'PATCH', { editorsInvite: true, expectedVersion: 1, draftScope: data.draftScope })).status, 200);
+  assert.equal((await f.redeem(f.outsider, token)).status, 404, 'reopening does not bring the old link back');
+});
+
+test('a link made by an editor lets someone in but raises nobody', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const { token } = (await f.invite(f.editor, 'editor')).data;
+  assert.equal((await f.call(f.viewer, '/api/invites/preview', 'POST', { token })).data.role ?? 'viewer', 'viewer');
+  assert.equal((await f.redeem(f.viewer, token)).status, 200);
+  assert.equal((await f.call(f.viewer, f.path)).data.board.role, 'viewer');
+  assert.equal((await f.redeem(f.outsider, token)).status, 200, 'the link still serves someone new');
+  const raised = (await f.invite(f.owner, 'editor')).data.token;
+  await f.redeem(f.viewer, raised);
+  assert.equal((await f.call(f.viewer, f.path)).data.board.role, 'editor', 'the owner still raises');
+});
+
+test('one editor does not use up the invitations of another, and the owner sees who made each', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  for (let index = 0; index < 20; index += 1) assert.equal((await f.invite(f.editor)).status, 201);
+  assert.equal((await f.invite(f.editor)).data.code, 'invite_limit');
+  assert.equal((await f.invite(f.second)).status, 201);
+  const { invitations } = (await f.call(f.owner, `${f.path}/invite`)).data;
+  assert.deepEqual([...new Set(invitations.map(({ by }) => by))].sort(), ['editor', 'second']);
 });
 
 test('the rule of the space reserves invitations and rooms; every member creates rooms and edits in them', { timeout: 30_000 }, async t => {
@@ -128,5 +158,18 @@ test('one member does not fill the rooms of a space', { timeout: 20_000 }, async
   const create = person => f.call(person, `/api/organizations/${organization.id}/spaces`, 'POST', { name: `Salon ${randomUUID()}` });
   for (let index = 0; index < 5; index += 1) assert.equal((await create(f.editor)).status, 201);
   assert.equal((await create(f.editor)).data.code, 'room_creation_limited');
+  for (let index = 0; index < 10; index += 1) assert.equal((await create(f.owner)).status, 201);
+  f.db.prepare("INSERT INTO organization_members VALUES (?, ?, 'member')").run(organization.id, f.second.id);
+  assert.equal((await create(f.second)).status, 409, 'the last rooms stay with the administration');
   assert.equal((await create(f.owner)).status, 201);
+});
+
+test('nobody enters through an editor while the owner of the board is suspended', { timeout: 20_000 }, async t => {
+  const f = await fixture(t, { application: true });
+  const { token } = (await f.invite(f.editor)).data;
+  f.db.prepare('INSERT INTO application_account_suspensions VALUES (?, 1)').run(f.owner.id);
+  assert.equal((await f.invite(f.editor)).data.code, 'invitations_reserved');
+  assert.equal((await f.redeem(f.outsider, token)).status, 404);
+  f.db.prepare('DELETE FROM application_account_suspensions WHERE user_id = ?').run(f.owner.id);
+  assert.equal((await f.invite(f.editor)).status, 201);
 });

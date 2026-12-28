@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { account, connectBoard, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, outsideRoom, startServer, temporaryDatabase } from './support.mjs';
 
 const level = (id, name, color) => ({ id, name, color, description: '', guidelineUrl: null });
 const levelView = ({ id, name, color }) => ({ id, name, color });
@@ -76,6 +76,7 @@ test('organization discovery report projects fresh counts only for currently wri
   const { space } = await call(owner, `${orgPath}/spaces`, {
     method: 'POST', body: { name: 'Espace de recette' }, status: 201,
   });
+  outsideRoom(database.path)(space);
   const { token } = await call(owner, `${orgPath}/invites`, { method: 'POST', status: 201 });
   await call(collaborator, '/api/organization-invites/redeem', { method: 'POST', body: { token } });
   await call(owner, `/api/spaces/${space.id}/members/${collaborator.id}`, { method: 'PUT', body: { role: 'editor' } });

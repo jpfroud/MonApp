@@ -40,7 +40,7 @@ export function PendingInvitations({ state, boardName, only, notify }: { state: 
       const until = untilText(invitation.expiresAt);
       const whom = invitation.email ? t('de {email}', { email: invitation.email }) : t('« {role} », {until}', { role: roleRights[invitation.role], until });
       return <li key={invitation.id}>
-        <span><strong>{invitation.email ?? t('Lien d’invitation')}</strong><small>{roleRights[invitation.role]} · {until}</small></span>
+        <span><strong>{invitation.email ?? t('Lien d’invitation')}</strong><small>{roleRights[invitation.role]} · {until}{invitation.by && ` · ${t('par {name}', { name: invitation.by })}`}</small></span>
         {invitation.token && <>
           <a className="button button-secondary" href={invitationMail({ ...invitation, url: invitationUrl(invitation.token), boardName })}><Mail size={15} aria-hidden="true"/> {t('Écrire')}<span className="sr-only">{' '}{invitation.email ? t('à {email}', { email: invitation.email }) : t('un courriel avec ce lien')}</span></a>
           <button type="button" className="button button-secondary" onClick={() => void copy(invitation)}><Icon name={copied === invitation.id ? 'check' : 'copy'} size={15}/>{copied === invitation.id ? t('Copiée') : t('Copier')}<span className="sr-only">{' '}{t('l’invitation {whom}', { whom })}</span></button>

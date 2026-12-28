@@ -63,6 +63,8 @@ const organizationMemberLimit = 200;
 const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
+/** Les membres ne remplissent pas l’espace : son administration garde de quoi créer. */
+const spacesForAdministration = 5;
 const spaceBoardLimit = 100;
 /** Tableaux actifs qu’un membre garde hors de tout salon : à lui seul, il ne remplit pas l’espace commun. */
 export const looseBoardLimit = 40;
@@ -590,6 +592,9 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
             throw new RequestError(403, 'room_creation_reserved', 'Cet espace réserve la création de salons aux personnes qui l’administrent.');
           }
           audit.admitRoom(organizationId, userId);
+          if (statement.spaceCount.get(organizationId).count >= spaceLimit - spacesForAdministration) {
+            throw limited('Les dernières places de salon sont gardées pour les personnes qui administrent l’espace. Demandez-leur ce salon.');
+          }
         }
         if (statement.spaceCount.get(organizationId).count >= spaceLimit) {
           throw limited('Cette organisation a atteint sa limite de salons.');
@@ -597,9 +602,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         const id = randomUUID();
         statement.createSpace.run(id, organizationId, name);
         audit.record(organizationId, { type: 'space.created', actorId: userId, spaceId: id });
-        // Le salon est vide : y écrire n’ouvre aucun tableau existant.
+        // Le salon est vide : y écrire n’ouvre aucun tableau existant. « Salon créé » nomme déjà cette personne au journal.
         statement.setSpaceMember.run(organizationId, id, userId, 'editor');
-        audit.record(organizationId, { type: 'space.member.role_changed', actorId: userId, subjectId: userId, spaceId: id, role: 'editor' });
         return { id, organizationId, name, role: 'editor' };
       });
     },

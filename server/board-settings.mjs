@@ -28,7 +28,7 @@ export function boardSettingsInput(value) {
   return { settings, expectedVersion, draftScope: identifier(draftScope) };
 }
 
-export function createBoardSettings(db, { transaction, requireWriteBoard }) {
+export function createBoardSettings(db, { transaction, requireWriteBoard, invitesClosed }) {
   const select = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ?');
   const save = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)
     ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`);
@@ -63,6 +63,7 @@ export function createBoardSettings(db, { transaction, requireWriteBoard }) {
         // Un thème inconnu ici reste écrit tel quel tant que personne n’en choisit un autre.
         const next = { ...current, ...previous, ...settings, version: current.version + 1 };
         save.run(boardId, boardSettingsRow, JSON.stringify(next));
+        if (settings.editorsInvite === false) invitesClosed(boardId);
         return { settings: visible(next), changed: true, avatarsChanged: visible(next).avatars !== current.avatars };
       });
     },

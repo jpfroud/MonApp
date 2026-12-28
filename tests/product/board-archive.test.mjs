@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 const startTime = Date.UTC(2027, 3, 10, 12, 13, 14, 567);
 const windowMs = 90 * 24 * 60 * 60 * 1000;
@@ -44,7 +44,7 @@ async function fixture(t) {
     for (const user of [owner, editor, viewer]) await join(user);
     const result = await call(admin, `${path}/spaces`, 'POST', { name: 'Salle confidentielle' });
     assert.equal(result.status, 201);
-    const space = result.data.space;
+    const space = outsideRoom(database.path)(result.data.space);
     const roster = (user, role) => call(admin, `/api/spaces/${space.id}/members/${user.id}`, 'PUT', { role });
     assert.equal((await roster(owner, 'editor')).status, 200);
     assert.equal((await roster(editor, 'commenter')).status, 200);

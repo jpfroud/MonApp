@@ -868,5 +868,6 @@
   "événement notification event publish": "event notification publish",
   "Les réactions sont suspendues pendant le mode privé.": "Reactions are paused during private mode.",
   "Le masquer suspend aussi le chat du curseur. Le pointeur laser reste visible de tous.": "Hiding it also pauses cursor chat. Everyone still sees the laser pointer.",
-  "Les éditeurs peuvent inviter<small>Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.</small>": "Editors can invite people<small>With no more access than their own. Otherwise, only the owner invites, and their pending links stop working.</small>"
+  "Les éditeurs peuvent inviter": "Editors can invite people",
+  "Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.": "With no more access than their own. Otherwise, only the owner invites, and their pending links stop working."
 }

@@ -25,7 +25,7 @@ export function organizationMemberRulesInput(value) {
 }
 
 /** `requireMembership` arrive avec les espaces, qui lisent eux-mêmes ces règles. */
-export function createOrganizationMemberRules(db, { transaction, requireMembership, requireCurrentSession, recordEvent, now = Date.now }) {
+export function createOrganizationMemberRules(db, { transaction, requireMembership, requireCurrentSession, recordEvent, invitesClosed, now = Date.now }) {
   const select = db.prepare('SELECT editors_invite, members_create_rooms, revision FROM organization_member_rules WHERE organization_id = ?');
   const save = db.prepare(`INSERT INTO organization_member_rules (organization_id, revision, editors_invite, members_create_rooms, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (organization_id) DO UPDATE SET revision = excluded.revision, editors_invite = excluded.editors_invite,
@@ -57,6 +57,7 @@ export function createOrganizationMemberRules(db, { transaction, requireMembersh
         if (previous.editorsInvite === editorsInvite && previous.membersCreateRooms === membersCreateRooms) return previous;
         const revision = previous.revision + 1;
         save.run(organizationId, revision, Number(editorsInvite), Number(membersCreateRooms), principal.accountId, now());
+        if (!editorsInvite) invitesClosed(organizationId);
         recordEvent(organizationId, { type: 'organization.member_rules.changed', actorId: principal.accountId });
         return { editorsInvite, membersCreateRooms, revision };
       });

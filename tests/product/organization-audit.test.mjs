@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { eventTypes } from '../../server/organization-audit.mjs';
 import { auditLabels } from '../../src/admin/audit-labels.ts';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -16,7 +16,7 @@ async function fixture(t) {
   const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(admin, '/api/organizations', 'POST', { name: 'Organisation privée' })).data.organization;
   const path = `/api/organizations/${org.id}`;
-  const space = (await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space;
+  const space = outsideRoom(database.path)((await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space);
   const roster = `/api/spaces/${space.id}/members`;
   const tokens = [];
   for (const user of [editor, reader]) {

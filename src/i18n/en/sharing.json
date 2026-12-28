@@ -418,5 +418,6 @@
   "Écrire": "Write",
   "à {email}": "to {email}",
   "« {role} », {until}": "“{role}”, {until}",
-  "Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.": "You can give no more access than your own. After that, only the owner can change someone’s access."
+  "Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.": "You can give no more access than your own. After that, only the owner can change someone’s access.",
+  "par {name}": "by {name}"
 }

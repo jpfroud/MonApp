@@ -194,7 +194,7 @@ export const boardTables = new Map([
     'board_object_preimages', 'board_deleted_rich_text', 'board_text_backgrounds', 'board_rich_text', 'board_rich_text_permits', 'board_rich_table_cells',
     'board_grid_area_permits', 'board_table_fields', 'board_table_formula_layouts', 'board_table_row_layouts', 'board_table_shared_views', 'board_table_copy_recovery',
     'board_anonymous_note_attributions', 'board_card_assignees', 'card_assignment_notifications', 'board_card_recovery_origins', 'board_document_suggestions',
-    'board_presenter_notes', 'board_presenter_note_cuts', 'board_outline_instructions', 'board_outline_titles', 'board_frame_stages', 'comments',
+    'board_presenter_notes', 'board_presenter_note_cuts', 'board_outline_instructions', 'board_outline_titles', 'board_frame_stages', 'comments', 'comment_follows',
     'board_activities', 'board_activity_responses', 'board_activity_guest_responses', 'board_presentation_quiz_ballot_speed',
     'board_presentation_quiz_guest_ballot_speed', 'board_presentation_quiz_guest_ballot_bundles', 'board_presentation_quiz_publications', 'workshop_timers',
     'workshop_timer_phases', 'board_facilitator_locks', 'board_sticky_unlock_requests', 'board_workshop_tools', 'board_timeline_milestones',

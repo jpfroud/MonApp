@@ -1,6 +1,7 @@
 import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 import { invalid, RequestError } from './validation.mjs';
+import { inviteAuthor } from './board-inviters.mjs';
 import { personalInvite } from './general-access.mjs';
 
 const isOwner = role => role === 'owner';
@@ -36,6 +37,7 @@ export function createBoardInvitees(db, { inviters, boardScope, canJoinBoard, ac
   const people = db.prepare(`SELECT u.id, u.name, u.email FROM organization_members m JOIN users u ON u.id = m.user_id
     WHERE m.organization_id = ? AND m.user_id <> ? AND (? OR NOT EXISTS (SELECT 1 FROM board_members b WHERE b.board_id = ? AND b.user_id = m.user_id))
     ORDER BY u.name COLLATE NOCASE, u.id`);
+  const nameOf = db.prepare('SELECT name FROM users WHERE id = ?');
   const pending = db.prepare(`SELECT token_hash, role, expires_at FROM board_invites
     WHERE board_id = ? AND expires_at > ? AND ${personalInvite} ORDER BY expires_at, token_hash`);
 
@@ -77,8 +79,10 @@ export function createBoardInvitees(db, { inviters, boardScope, canJoinBoard, ac
     invitations(boardId, userId, principal) {
       return transaction(() => {
         const board = inviters.require(boardId, userId, principal);
-        return pending.all(boardId, Date.now()).filter(({ token_hash }) => inviters.concerns(board, userId, token_hash)).map(({ token_hash, role, expires_at }) => (
-          { id: invitationId(token_hash), role, expiresAt: new Date(expires_at).toISOString() }));
+        return pending.all(boardId, Date.now()).filter(({ token_hash }) => inviters.concerns(board, userId, token_hash)).map(({ token_hash, role, expires_at }) => {
+          const author = inviteAuthor(token_hash);
+          return { id: invitationId(token_hash), role, expiresAt: new Date(expires_at).toISOString(), ...(author && author !== userId && { by: nameOf.get(author)?.name }) };
+        });
       }, 'DEFERRED');
     },
   };

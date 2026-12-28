@@ -24,7 +24,7 @@ const apart = {
     'board_presentation_quiz_guest_grant_uses', 'board_presentation_quiz_guest_cohorts', 'board_presentation_quiz_guest_enrollments', 'board_presentation_quiz_guest_ballot_speed',
     'board_presentation_quiz_guest_scores', 'board_presentation_quiz_guest_ballot_bundles', 'board_rich_text_permit_fence', 'board_rich_text_permits', 'board_grid_area_permit_fence', 'board_grid_area_permits'],
   'une propriété d’un lien, relue à chaque demande ; ses visites et le lien ont leur table': ['board_version_embed_scopes', 'board_visitor_link_secrets', 'board_visitor_link_capacities'],
-  'une préférence, ou une règle relue à chaque demande': ['user_draft_keys', 'account_color_palettes', 'account_notices', 'organization_color_palettes', 'organization_file_policies',
+  'une préférence, ou une règle relue à chaque demande': ['user_draft_keys', 'account_color_palettes', 'account_notices', 'organization_color_palettes', 'organization_file_policies', 'organization_member_rules',
     'organization_discovery', 'organization_discovery_schedule', 'organization_classification_automation', 'board_classification_manual_overrides'],
 };
 

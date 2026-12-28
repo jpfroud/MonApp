@@ -6,7 +6,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
 import { installAdministration } from '../support/contracts.mjs';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 
 /** Un espace, deux salons ; `installed` active le contrat comme le ferait l’exploitant, serveur arrêté. */
@@ -29,7 +29,7 @@ async function workspace(t, { installed = true } = {}) {
     await ok(person, '/api/organization-invites/redeem', 'POST', { token });
   };
   for (const name of ['admin', 'second', 'member']) await join(people[name]);
-  const { space } = await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
+  const space = outsideRoom(database.path)((await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' })).space);
   const role = (actor, person, next, expected) => call(actor, `${path}/administrators/${person.id}`, 'PUT', { role: next, expectedRole: expected });
   const name = (person, actor = people.owner) => role(actor, person, 'administrator', 'member');
   return { ...people, database, call, ok, path, organization, space, role, name, join,
@@ -104,7 +104,7 @@ test('an administrator runs the workspace but opens no board and gives themselve
   assert.equal(code(await f.call(f.admin, `${f.path}/members/${f.member.id}?heir=${f.admin.id}`)), '403 administrator_self_advantage');
   const { token } = await f.ok(f.admin, `${f.path}/members/${f.member.id}?heir=${f.second.id}`);
   assert.equal(code(await f.call(f.admin, `${f.path}/members/${f.member.id}`, 'DELETE', { heirId: f.admin.id, token })), '403 administrator_self_advantage');
-  const { space: mine } = await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' });
+  const mine = outsideRoom(f.database.path)((await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' })).space);
   await f.ok(f.owner, `/api/spaces/${mine.id}/members/${f.admin.id}`, 'PUT', { role: 'viewer', expectedRole: null });
   assert.equal(code(await f.call(f.admin, `/api/spaces/${f.space.id}/removal?destination=${mine.id}`)), '403 administrator_self_advantage');
   assert.equal((await f.call(f.admin, `/api/spaces/${f.space.id}/removal?destination=`)).status, 200);
@@ -144,7 +144,7 @@ test('an administrator lifts no copy restriction, names the access they see, and
   assert.equal((await f.call(f.admin, `${roster}/${f.member.id}`, 'PUT', { role: 'editor', expectedRole: null })).status, 200);
   const { board } = await f.ok(f.member, '/api/boards', 'POST', { name: 'Budget', spaceId: f.space.id });
   await f.ok(f.member, `/api/boards/${board.id}/archive`, 'POST', {});
-  const { space: mine } = await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' });
+  const mine = outsideRoom(f.database.path)((await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' })).space);
   const removal = `/api/spaces/${f.space.id}/removal?destination=${mine.id}`;
   assert.equal((await f.call(f.admin, removal)).status, 200, 'sans accès à la destination, rien ne s’ouvre');
   await f.ok(f.owner, `/api/spaces/${mine.id}/members/${f.admin.id}`, 'PUT', { role: 'viewer', expectedRole: null });

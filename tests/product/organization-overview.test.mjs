@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { archiveRecoveryWindow } from '../../server/board-archive.mjs';
 import { createStore } from '../../server/store.mjs';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -19,7 +19,7 @@ async function fixture(t) {
   const { organization } = await post(owner, '/api/organizations', { name: 'Studio Horizon' });
   const path = `/api/organizations/${organization.id}`;
   for (const user of [member, reader]) await post(user, '/api/organization-invites/redeem', { token: (await post(owner, `${path}/invites`)).token });
-  const room = async name => (await post(owner, `${path}/spaces`, { name })).space;
+  const room = async name => outsideRoom(database.path)((await post(owner, `${path}/spaces`, { name })).space);
   const read = async user => (await call(user, `${path}/overview`)).data.overview;
   const people = async () => (await call(owner, `${path}/members?details=1`)).data.members;
   return { database, owner, member, reader, outsider, organization, path, call, post, room, read, people };

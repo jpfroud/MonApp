@@ -161,7 +161,7 @@ export default function BoardSettings({ general, groups, section, showSection, r
             {shared && <label className="board-settings__check"><input type="checkbox" checked={linkContent} disabled={busy} onChange={event => edit({ linkContent: event.target.checked })}/>
               <span>{rich('Transformer les liens collés en contenu<small>Une adresse collée devient une carte. Sinon, elle reste un texte.</small>', { small: text => <small>{text}</small> })}</span></label>}
             {shared && editorsInvite !== undefined && <label className="board-settings__check"><input type="checkbox" checked={editorsInvite} disabled={busy} onChange={event => edit({ editorsInvite: event.target.checked })}/>
-              <span>{rich('Les éditeurs peuvent inviter<small>Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.</small>', { small: text => <small>{text}</small> })}</span></label>}
+              <span>{t('Les éditeurs peuvent inviter')}<small>{t('Au plus avec leur propre droit. Sinon, seul le propriétaire invite, et leurs liens en attente se ferment.')}</small></span></label>}
           </form>}
       </div>
       {!group && <div className="board-settings__footer">{error && <p className="form-error" role="alert">{error}</p>}

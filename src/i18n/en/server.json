@@ -2080,5 +2080,8 @@
   "Le réglage des membres est invalide.": "The member settings are invalid.",
   "Le réglage des membres a changé. Vérifiez-le avant d’enregistrer de nouveau.": "The member settings have changed. Check them before saving again.",
   "Cet espace réserve la création de salons aux personnes qui l’administrent.": "This workspace lets only its administrators create rooms.",
-  "Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.": "You’ve created several rooms today. Try again tomorrow, or ask a workspace administrator."
+  "Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.": "You’ve created several rooms today. Try again tomorrow, or ask a workspace administrator.",
+  "Trop d’invitations attendent sur ce tableau. Annulez-en, ou attendez qu’elles servent.": "Too many invitations are pending on this board. Cancel some, or wait until they are used.",
+  "Les dernières places de salon sont gardées pour les personnes qui administrent l’espace. Demandez-leur ce salon.": "The last room slots are kept for workspace administrators. Ask them for this room.",
+  "Ce tableau a changé de propriétaire 20 fois en une journée. Réessayez demain.": "This board has changed owners 20 times in one day. Try again tomorrow."
 }
