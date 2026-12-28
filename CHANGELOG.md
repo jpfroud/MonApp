@@ -2,6 +2,22 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.5 · à venir
+
+### Corrigé
+
+- **Flèches entre objets proches** : plus de crochet. Le coude se place au milieu, et deux objets presque alignés se relient d’un trait droit. Les tracés faits à la main ne changent pas.
+- **Aller et retour entre deux objets** : les deux flèches s’écartent, leurs textes aussi.
+- **Texte d’une flèche** : il passe à la ligne, puis rapetisse, avant d’être coupé.
+- **Plusieurs flèches choisies** : style, bouts et trajet changent ensemble.
+- **Deux objets créés du même côté** : le second se range à côté du premier, au lieu de le cacher.
+- **Flèche copiée seule** : elle garde sa longueur et son chemin. `Maj` redresse aussi un connecteur tracé dans le vide.
+- **Objet relié supprimé** : la flèche reste où on la voyait, et l’annulation la rattache.
+- **Branches repliées d’une carte mentale** : elles se copient, s’agrandissent, se cherchent et se remplacent avec la carte.
+- **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
+- **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
+- **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
+
 ## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.

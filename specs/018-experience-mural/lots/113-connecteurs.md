@@ -46,7 +46,6 @@ L’aide de Mural (« Edit and manage connectors », 23/02/2026) nomme quatre ty
 - B7 : pas encore quand l’objet part avec une zone, un tableau garni, un texte mis en forme ou depuis une page de visiteur.
 - B7, aussi : plusieurs objets supprimés dont un post-it de grille, et une branche dont une étape masquée cache des nœuds.
 - Aligner ou ranger une branche dont des nœuds sont sous une étape masquée : les écritures d’un rangement partent encore séparément (C72).
-- `CHANGELOG.md` : à compléter à l’ouverture de la 1.0.5.
 - C36 : corrigé d’après la lecture du code, pas rejoué à deux personnes.
 
 ## Contrôles
