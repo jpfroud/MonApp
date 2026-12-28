@@ -3,7 +3,7 @@ import { visitorCreationFields, visitorRemovalLimit } from '../../server/visitor
 import { boardAreaScene } from '../board-areas';
 import { copyObjects } from '../clipboard';
 import { connectionGeometry, isConnectionLine } from '../connection-line';
-import { areaMemberLimit, areaUpdates, createArea, frameContentSelection, joinAreas, releaseAreas } from '../frame-layout';
+import { areaMemberLimit, areaUpdates, createArea, areaContentSelection, joinAreas, releaseAreas } from '../frame-layout';
 import { isGridArea } from '../grid-area';
 import { lineEndPatch } from '../line-end';
 import { isMindMapNode, mindMapNodeSize, type MindMapNode, type MindMapRelation } from '../mind-map';
@@ -63,7 +63,9 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
   }
   const frames = new Set(removed.filter(({ type }) => type === 'frame').map(({ id }) => id));
   const released: VisitorEdit[] = [];
-  if (objects.some(object => object.frameParentId && frames.has(object.frameParentId) && !removed.includes(object))) {
+  // Une grille posée dans la zone, comme une colonne de planificateur, compte dans son contenu.
+  const whole = frames.size ? areaContentSelection(objects, removed.map(({ id }) => id)) : removed;
+  if (whole.length > removed.length) {
     if (!content) return { ask: { count: frames.size, mixed: removed.length > frames.size,
       title: frames.size === 1 ? objects.find(({ id }) => frames.has(id))?.text?.trim() ?? '' : '' } };
     if (content === 'keep') {
@@ -72,7 +74,7 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
       released.push(...kept.operations.map(({ objectId, patch }) => update(objectId, patch)));
       removed = removed.filter(({ id }) => frames.has(id));
     } else {
-      removed = frameContentSelection(objects, removed.map(({ id }) => id));
+      removed = whole;
       if (removed.some(object => object.locked)) return { refusal: t('Cette zone contient un objet verrouillé ou protégé.') };
     }
   }

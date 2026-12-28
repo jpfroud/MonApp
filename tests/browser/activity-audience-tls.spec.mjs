@@ -146,7 +146,7 @@ test('a temporary HTTPS invitation lets a mobile guest vote across activities un
     expect(cookieAttributes).toEqual(expect.arrayContaining(['secure', 'httponly', 'samesite=strict', 'path=/']));
     expect(cookieAttributes.some(attribute => attribute.startsWith('domain='))).toBe(false);
     const guestCookies = await guestContext.cookies(origin);
-    expect(guestCookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
+    expect(guestCookies.some(cookie => cookie.name === '__Host-canevif_session')).toBe(false);
     const originalCookie = guestCookies.find(cookie => cookie.name === '__Host-canevif_activity');
     expect(Boolean(originalCookie)).toBe(true);
     const guestActivity = panel(guest);
@@ -288,9 +288,9 @@ async function prepareTimedPresentation(moderator, origin) {
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const path = `/api/boards/${board.id}`;
-  const session = (await moderator.context().cookies(origin)).find(cookie => cookie.name === 'canevif_session');
+  const session = (await moderator.context().cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session');
   expect(Boolean(session)).toBe(true);
-  const socket = connectBoard(origin, board.id, `canevif_session=${session.value}`, [['presentationVeil', '1']]);
+  const socket = connectBoard(origin, board.id, `__Host-canevif_session=${session.value}`, [['presentationVeil', '1']]);
   try {
     await socket.open;
     const { draftScope } = await socket.next(message => message.type === 'snapshot');
@@ -380,7 +380,7 @@ test('a guest invited over HTTPS can answer a timed presentation quiz only befor
     guestScope = (await joined.json()).scope;
     const guestCookies = await guestContext.cookies(origin);
     expect(guestCookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(guestCookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
+    expect(guestCookies.some(cookie => cookie.name === '__Host-canevif_session')).toBe(false);
 
     const activity = panel(guest);
     const timer = activity.getByRole('timer', { name: 'Temps restant pour répondre' });
@@ -554,7 +554,7 @@ test('a guest invited over HTTPS can answer a speed quiz without joining its lea
     expectNoRanking(joinedData);
     const cookies = await guestContext.cookies(origin);
     expect(cookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(cookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
+    expect(cookies.some(cookie => cookie.name === '__Host-canevif_session')).toBe(false);
 
     const guestActivity = panel(guest);
     await expect(guestActivity.getByRole('heading', { name: question, exact: true })).toBeVisible();
@@ -838,7 +838,7 @@ test('an organization owner enables activity invitations and retracts the mobile
     expect(unrelated).toEqual([]);
     const cookies = await guestContext.cookies(origin);
     expect(cookies.some(cookie => cookie.name === '__Host-canevif_activity' && cookie.secure && cookie.httpOnly)).toBe(true);
-    expect(cookies.some(cookie => cookie.name === 'canevif_session')).toBe(false);
+    expect(cookies.some(cookie => cookie.name === '__Host-canevif_session')).toBe(false);
 
     const revoked = await owner.request.put(policyPath, { headers, data: { enabled: false, expectedVersion: 1 } });
     expect(revoked.status()).toBe(200);

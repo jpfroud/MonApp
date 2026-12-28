@@ -6,6 +6,7 @@ import {
 import { downloadFile } from './board-files';
 import DocumentSuggestions, { type DocumentSuggestionTransport } from './DocumentSuggestions';
 import { mergeBoardDocumentEdits } from './document-edit-merge';
+import { useUnsavedWriting } from './unsaved-writing';
 import './board-document-editor.css';
 import { t } from './i18n/text.ts';
 
@@ -41,6 +42,13 @@ function serialization(document: BoardDocument | null): { encoded: string | null
   if (!document) return { encoded: null, error: t('Ce document ne peut pas être lu.') };
   try { return { encoded: encodeBoardDocument(document), error: '' }; }
   catch (error) { return { encoded: null, error: error instanceof Error ? error.message : t('Ce document ne peut pas être enregistré.') }; }
+}
+
+/** Ce que la personne a écrit : le titre et les blocs changés, sans ceux qu’elle a seulement lus. */
+function writtenBlocks(document: BoardDocument, base: BoardDocument | null) {
+  const before = new Map(base?.blocks.map(block => [block.id, block.text]));
+  return [...(document.title !== base?.title ? [document.title] : []), ...document.blocks.filter(({ id, text }) => before.get(id) !== text).map(({ text }) => text)]
+    .filter(text => text.trim()).join('\n\n');
 }
 
 export function DocumentReading({ document }: { document: BoardDocument }) {
@@ -112,7 +120,8 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
   const [suggestionsVisited, setSuggestionsVisited] = useState(false);
   const suggestionsAvailable = !!suggestions && !readOnly;
   const showSuggestions = suggestionsAvailable && suggestionsOpen;
-  const document = readOnly ? committed : draft?.document ?? committed;
+  // Verrouillé ou passé en lecture pendant la frappe : le brouillon reste sous les yeux de son auteur.
+  const document = draft?.document ?? committed;
   const { encoded, error } = useMemo(() => serialization(document), [document]);
   const confirmedText = mergeAnchor?.text;
   const boundToCurrent = sameDocument(draft?.anchor, mergeAnchor);
@@ -121,6 +130,8 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
   const merge = useMemo(() => stale && !pending && draft && encoded !== null && confirmedText !== undefined && boundToCurrent
     ? mergeBoardDocumentEdits(draft.base, encoded, confirmedText) : null,
   [stale, pending, draft, encoded, confirmedText, boundToCurrent]);
+  const unsaved = draft !== null && encoded !== text;
+  const writing = useUnsavedWriting(useMemo(() => unsaved && draft ? writtenBlocks(draft.document, decodeBoardDocument(draft.base)) : '', [draft, unsaved]));
   const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLTextAreaElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
@@ -217,15 +228,18 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
     setFailure('');
     setMergeNotice('');
     setPending(true);
+    writing.done();
     if (!save(encoded, draft.base, {
       accept: () => { if (mounted.current && saveAttempt.current === attempt) close(); },
       reject: message => {
+        writing.again();
         if (!mounted.current || saveAttempt.current !== attempt) return;
         saveAttempt.current = null;
         setPending(false);
         setFailure(message ?? t('Le document n’a pas pu être enregistré.'));
       },
     }, expectedDocumentRevision)) {
+      writing.again();
       saveAttempt.current = null;
       setPending(false);
       setFailure(t('Attendez la synchronisation du tableau, puis réessayez.'));
@@ -275,6 +289,7 @@ export default function BoardDocumentEditor({ text, readOnly, canReplicateConten
       </div>
       {document.blocks.length >= boardDocumentLimits.blocks && <p className="document-hint">{t('Ce document contient le maximum de {count} blocs.', { count: boardDocumentLimits.blocks })}</p>}
     </fieldset>}
+    {readOnly && unsaved && <p className="document-conflict" role="status">{t('Ce document ne peut plus être modifié pour le moment. Votre brouillon est encore ici, sans être enregistré.')}</p>}
     {stale && !pending && <div className="document-conflict" role="status">
       <p>{t('Le document a changé sur le tableau. Votre brouillon est encore dans l’éditeur.')}</p>
       <div className="document-conflict-actions">

@@ -5,9 +5,15 @@
  * Sans poste, chacune se joue sur place, comme avant.
  */
 import { readAt } from './asker.mjs';
+import { resolveSyncedCellLink } from './board-synced-copies.mjs';
 import { RequestError } from './validation.mjs';
 
 const written = value => ({ body: Buffer.from(JSON.stringify(value)) });
+const interrupted = () => Object.assign(new RequestError(503, 'read_interrupted', 'Les droits changent en ce moment. Réessayez dans un instant.'), { retryAfter: 1 });
+/** Une copie liée montre d’autres tableaux que celui de la demande : eux aussi doivent rester lisibles à l’envoi. */
+function confirmSources(store, { userId, principal }, { sources }) {
+  if (sources.length && store.stillReadable(sources, userId, principal).size !== sources.length) throw interrupted();
+}
 
 /**
  * `long` : peut prendre une seconde, parfois selon la demande ; une partie des postes seulement s’en charge.
@@ -42,6 +48,26 @@ export const reads = {
     return { results };
   } },
   history: { right: ({ filter }) => filter ? 'edit' : undefined, play: (store, { boardId, userId, filter, principal, before }) => written(store.history(boardId, userId, filter, principal, before)) },
+  /** L’aperçu de « tout déverrouiller » : il parcourt tous les post-it verrouillés. */
+  unlockPreview: { long: true, right: 'edit', play: (store, { boardId, userId, scope, principal, breakoutActive }) => written({ preview: store.previewStickyUnlockAll(boardId, userId, scope, principal, breakoutActive) }) },
+  /** Les copies liées d’un tableau, contenu d’origine compris ; sans `body`, la page a déjà cette réponse. */
+  linkedCopies: { long: ({ validator }) => !validator, lists: true, confirm: confirmSources,
+    play(store, { boardId, userId, validator, compact, frames, principal, richText, highlights }) {
+      const { etag, copies, materials, ssoLease, textFormatsOmitted, sources = [] } = store.syncedCopies.read(boardId, userId, validator, compact, frames, principal, richText, highlights);
+      return { etag, ssoLease, sources, ...(copies && written({ copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) })) };
+    } },
+  /**
+   * L’adresse d’un lien de cellule. La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans
+   * courbure ni bouts, sans tracé façonné, ou sans surlignage. Le contenu ne se prépare que pour une copie d’ici et une empreinte reconnue.
+   */
+  cellLink: { long: true, lists: true, confirm: confirmSources, play(store, { boardId, userId, copyId, link, principal }) {
+    let projection = {};
+    for (const [version, highlights] of [['11', true], ['11', false], ['10', true], ['10', false], ['9', true], ['9', false]]) {
+      projection = store.syncedCopies.read(boardId, userId, undefined, true, version, principal, true, highlights, { copyId, witness: link.witness });
+      if (projection.copies || projection.unknown) break;
+    }
+    return { href: resolveSyncedCellLink(projection, copyId, link), sources: projection.sources };
+  } },
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 
@@ -75,7 +101,7 @@ export function createBoardReads({ store, desks, epoch = () => 0 }) {
       const began = epoch();
       const value = await readOnce(name, reader, input);
       if (!desks.parallel || !reads[name].lists || value === undefined || epoch() === began) { readAt(epoch()); return value; }
-      if (turn === 4) throw Object.assign(new RequestError(503, 'read_interrupted', 'Les droits changent en ce moment. Réessayez dans un instant.'), { retryAfter: 1 });
+      if (turn === 4) throw interrupted();
     }
   };
   async function readOnce(name, { response, userId, sessionHash }, input) {
@@ -97,7 +123,7 @@ export function createBoardReads({ store, desks, epoch = () => 0 }) {
     if (response.destroyed) return undefined;
     // Écrit depuis : une session fermée, un accès retiré, un tableau rendu ou archivé.
     store.confirmRead({ userId, sessionHash, boardId: given.boardId, principal: given.principal, right: typeof right === 'function' ? right(given) : right });
-    reads[name].confirm?.(store, given);
+    reads[name].confirm?.(store, given, value);
     return value;
   }
 }

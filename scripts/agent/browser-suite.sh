@@ -7,6 +7,7 @@
 # Les journaux restent dans .local/logs/browser : nom.log pour Chromium, nom.firefox.log et nom.webkit.log.
 # SLOW=250 : chaque message du direct arrive 250 ms plus tard, comme depuis un serveur distant. Journaux dans .local/logs/browser-250.
 # SLOW_HTTP=250 : chaque réponse de /api aussi, journaux dans .local/logs/browser-250-http. Le parcours n’apprend alors rien avant la page.
+# CANEVIF_TEST_DIR=scripts/agent/essais : les parcours joués à la main, par exemple pages-croisees.
 # Les navigateurs refusent certains ports (5060, 5061, 6000…) : une plage qui en contient un est refusée d’emblée, au lieu d’échouer à l’ouverture.
 cd "$(dirname "$0")/../.." || exit 1
 # Tous les serveurs de la passe partagent un PostgreSQL jetable, une base par fichier.
@@ -46,7 +47,7 @@ one() {
   case "$1" in *.firefox | *.webkit) name=${1%.*} browser=${1##*.} ;; esac
   local file=${name%%:*} line=${name#"${name%%:*}"}
   local folder; folder=$(mktemp -d "$PWD/.local/parcours-XXXXXX")
-  CANEVIF_TEST_FOLDER=$folder CANEVIF_BROWSER=$browser CANEVIF_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$file.spec.mjs$line" \
+  CANEVIF_TEST_FOLDER=$folder CANEVIF_BROWSER=$browser CANEVIF_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "${CANEVIF_TEST_DIR:-tests/browser}/$file.spec.mjs$line" \
     > "$results/$1.log" 2>&1
   echo "sortie $?" >> "$results/$1.log"
   rm -rf "$folder"

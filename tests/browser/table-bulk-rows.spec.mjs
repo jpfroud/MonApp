@@ -163,3 +163,17 @@ test('bulk table drafts target visible source rows and persist as one guarded, u
     await context.close();
   }
 });
+
+test('retirer la dernière ligne ne touche pas à celles que le filtre cache', async ({ page }) => {
+  await registerByApi(page, 'Dernière ligne');
+  const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300, text: originalText };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Dernière ligne', objects: [object] } })).json();
+  const view = await openGrid(page, board.id, object.id);
+  await filter(view).fill('Salle');
+  await button(view, 'Retirer la dernière ligne').click();
+  await expect(button(view, 'Retirer la dernière ligne')).toBeDisabled();
+  await filter(view).fill('');
+  await expectCells(view, initial.filter((_, index) => index !== 1));
+  await button(view, 'Retirer la dernière ligne').click();
+  await expectCells(view, initial.filter((_, index) => index !== 1 && index !== 5));
+});

@@ -88,15 +88,16 @@ function ancestry(index: FrameIndex, object: BoardObject) {
   return { root, depth };
 }
 
-function isTiedLine(object: BoardObject) {
+export function isTiedLine(object: BoardObject) {
   return (object.type === 'connector' || object.type === 'line') && Boolean(object.fromId && object.toId);
 }
 
-export function frameContentSelection(objects: readonly BoardObject[], ids: readonly string[]): BoardObject[] {
-  const included = new Set(ids);
+/** `held` : grilles posées dans une zone choisie, qui comptent dans son contenu. */
+export function frameContentSelection(objects: readonly BoardObject[], ids: readonly string[], held: readonly string[] = []): BoardObject[] {
+  const included = new Set([...ids, ...held]);
   if (!included.size) return [];
   const { children } = frameIndex(objects);
-  const content = new Set<string>();
+  const content = new Set<string>(held);
   for (const id of included) {
     for (const child of children.get(id) ?? []) {
       included.add(child.id);
@@ -152,7 +153,7 @@ export function areaContentSelection(objects: readonly BoardObject[], ids: reado
   const holders = gridHolders(objects, objects.filter(object => object.gridArea), free);
   const grids = [...holders].flatMap(([id, frame]) => held.has(frame) ? [id] : []);
   if (!grids.length) return content;
-  const selection = frameContentSelection(objects, [...ids, ...grids]);
+  const selection = frameContentSelection(objects, ids, grids);
   const isFree = (object: BoardObject) => object.type === 'frame' && !object.gridArea;
   return [...selection.filter(isFree), ...selection.filter(object => !isFree(object))];
 }

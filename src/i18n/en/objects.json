@@ -1,4 +1,5 @@
 {
+  "Écrivez l’année en entier, comme 2027.": "Enter the full year, such as 2027.",
   " Le cadre se centre sur le contenu.": " The frame is centered on the content.",
   " · Hors période": " · Outside the period",
   " · copie {position}": " · copy {position}",
@@ -241,6 +242,7 @@
   "Ce lien quitte Canevif et s’ouvre dans une nouvelle fenêtre.": "This link leaves Canevif and opens in a new window.",
   "Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.": "This name contains special letters that can imitate another site’s name.",
   "Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.": "This passage can’t be copied with its formatting. Try a shorter selection.",
+  "Ce passage ne peut pas être coupé avec sa mise en forme. Essayez une sélection plus courte.": "This passage can’t be cut with its formatting. Try a shorter selection.",
   "Ce post-it a déjà {limit} étiquettes, le maximum.": "This sticky note already has {limit} tags, the maximum.",
   "Ce post-it porte un croquis : il ne reçoit pas de texte.": "This sticky note holds a sketch, so it can’t hold text.",
   "Ce qui est tranché, ce qui reste ouvert": "What’s settled, what’s still open",
@@ -260,6 +262,7 @@
   "Cellules enregistrées.": "Cells saved.",
   "Cellules {first} à {last}": "Cells {first} to {last}",
   "Centrer le texte": "Center text",
+  "Ces cellules ne se touchent pas : copiez-les une plage à la fois.": "These cells are not next to each other: copy one range at a time.",
   "Ces changements seront partagés après l’enregistrement.": "These changes will be shared once saved.",
   "Cet objet est indisponible sur le canevas. Actualisez l’analyse.": "This object isn’t available on the canvas. Refresh the check.",
   "Cette branche ne peut pas être rattachée ici.": "This branch can’t be attached here.",
@@ -316,6 +319,10 @@
   "Classique": "Classic",
   "Code": "Code",
   "Code copié.": "Code copied.",
+  "Collage coupé : {count} caractère n’a pas tenu. La limite est de {limit}. | Collage coupé : {count} caractères n’ont pas tenu. La limite est de {limit}.": {
+    "one": "Paste cut short: {count} character did not fit. The limit is {limit}.",
+    "other": "Paste cut short: {count} characters did not fit. The limit is {limit}."
+  },
   "Coller": "Paste",
   "Collez le lien d’un objet depuis ce site Canevif.": "Paste an object link from this Canevif site.",
   "Collez le lien d’un objet.": "Paste an object link.",
@@ -1020,6 +1027,7 @@
   "Repérez les images sans description, les zones sans titre et certains contrastes de texte faibles.": "Find images without a description, areas without a title and some text with low contrast.",
   "Responsable": "Assignee",
   "Responsable enregistré.": "Assignee saved.",
+  "Retire la dernière ligne affichée, dans l’ordre d’origine.": "Removes the last row shown, in the original order.",
   "Retire la dernière ligne dans l’ordre d’origine.": "Removes the last row in the original order.",
   "Retirer la couleur {color}": "Remove color {color}",
   "Retirer la dernière colonne": "Remove last column",

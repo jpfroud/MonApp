@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { canvasStage, enterVisit, leaveVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath } from './visitor-board.mjs';
+import { canvasStage, enterVisit, leaveVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const note = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
@@ -481,5 +481,67 @@ test('refused live connections do not make the page read the board at every atte
     expect(reads).toBeLessThanOrEqual(2);
     board.hooks.refuseLive = false;
     await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+  });
+});
+
+test('a deletion that had to wait leaves what a member rewrote meanwhile, and says so; the last place given wins', async ({ browser }) => {
+  const [rewritten, moved] = [note('Un', -300, -80), note('Deux', 100, -80)];
+  await visiting(browser, { objects: [rewritten, moved] }, async ({ board, guest, object, stage, refuse, member }) => {
+    const refusals = refuse(503);
+    await stage.click(-220, 0);
+    await guest.keyboard.press('Delete');
+    await stage.drag([180, 0], [180, 120]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(rewritten.id, { text: 'Récrit' }, { expectedText: 'Un' });
+    await member.write(moved.id, { x: 140 });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Cet objet a changé depuis votre geste', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect(retry).toHaveCount(0, { timeout: 15_000 });
+    await guest.waitForTimeout(500);
+    expect([(await object(rewritten.id))?.text, (await object(moved.id)).y]).toEqual(['Récrit', 40]);
+  });
+});
+
+test('two objects deleted together after a wait both stay when a member rewrote one, and the queue goes on', async ({ browser }) => {
+  const [first, second, third] = [note('Un', -400, -80), note('Deux', -200, -80), note('Trois', 200, -80)];
+  await visiting(browser, { objects: [first, second, third] }, async ({ board, guest, object, stage, refuse, member }) => {
+    const refusals = refuse(503);
+    await stage.click(-320, 0);
+    await guest.keyboard.down('Shift');
+    await stage.click(-120, 0);
+    await guest.keyboard.up('Shift');
+    await guest.keyboard.press('Delete');
+    await stage.drag([280, 0], [280, 120]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(first.id, { text: 'Récrit' }, { expectedText: 'Un' });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Rien n’a été modifié', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect.poll(async () => (await object(third.id)).y).toBe(40);
+    expect([(await object(first.id))?.text, (await object(second.id))?.text]).toEqual(['Récrit', 'Deux']);
+  });
+});
+
+test('an eraser stroke that had to wait never leaves the pieces beside a drawing a member recoloured', async ({ browser }) => {
+  const stroke = { id: newId(), type: 'pen', x: -300, y: 0, w: 200, h: 0, color: '#33404b', strokeWidth: 6, points: [0, 50, 100, 150, 200].map(x => ({ x, y: 0 })) };
+  await visiting(browser, { objects: [stroke] }, async ({ board, guest, stage, refuse, member }) => {
+    await visitorTool(guest, 'draw').click();
+    await guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: /^Gomme/u }).click();
+    const refusals = refuse(503);
+    await stage.drag([-200, -60], [-200, 60]);
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    await member.write(stroke.id, { color: '#c0392b' });
+    await guest.waitForTimeout(1600);
+    board.hooks.intercept = undefined;
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    if (await retry.count()) await retry.click();
+    await expect(guest.getByText('Rien n’a été modifié', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await guest.waitForTimeout(500);
+    expect((await board.scene()).objects.filter(({ type }) => type === 'pen').map(({ id, color }) => [id, color])).toEqual([[stroke.id, '#c0392b']]);
   });
 });

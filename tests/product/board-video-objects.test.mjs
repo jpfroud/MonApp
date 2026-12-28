@@ -253,6 +253,7 @@ test('video tiles survive withdrawal and archive while copies and historical or 
   assert.equal(archivedFile.status, 200);
   assert.deepEqual(Buffer.from(await archivedFile.arrayBuffer()), videoBytes);
   await f.restart(true);
+  f.owner.cookie = f.owner.cookie.replace('canevif_session', '__Host-canevif_session'); // La même session, maintenant en HTTPS.
   const issued = await f.canonical(`${pathOf(board)}/visitor-link`, { method: 'POST', cookie: f.owner.cookie, body: { durationHours: 1 } });
   assert.equal(issued.status, 201);
   const redeemed = await f.canonical('/api/visitors/redeem', { method: 'POST', body: { token: issued.data.token } });

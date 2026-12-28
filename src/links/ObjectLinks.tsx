@@ -1,3 +1,4 @@
+import { useUnsavedWriting } from '../unsaved-writing';
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import type { BoardObject, SyncedCopyContent } from '../model';
 import { normalizeObjectLink } from '../../server/object-link.mjs';
@@ -64,6 +65,7 @@ export function LinkCardTitle({ title, save, close }: { title: string; save: (ti
     }
   }
 
+  useUnsavedWriting(busy || text === title ? '' : text, { brief: true });
   return <Dialog title={t('Titre de la carte')} icon="edit" initialFocus={field} onClose={close}>
     <form onSubmit={event => void submit(event)}>
       <label>{t('Titre')}<input ref={field} value={text} maxLength={linkCardTitleLimit} disabled={busy} onChange={event => setText(event.currentTarget.value)}/></label>

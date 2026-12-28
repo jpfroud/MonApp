@@ -1,6 +1,6 @@
-import { copyClipboardScene, detachExternalLinks, type ClipboardScene } from './clipboard.ts';
+import { copySceneWithIds, describedGrids, detachExternalLinks, type ClipboardScene } from './clipboard.ts';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
-import { frameContentSelection } from './frame-layout.ts';
+import { areaContentSelection } from './frame-layout.ts';
 import { freedGridArea } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
 import { plural, t } from './i18n/text.ts';
@@ -66,7 +66,7 @@ function groupTitle(title: string | undefined, number: number) {
 
 export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId: string, count: number,
   { textFormats = [], tables, shapeLabels = false }: Partial<Pick<ClipboardScene, 'textFormats' | 'tables'>> & { shapeLabels?: boolean } = {}): {
-  objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats']; tables?: ClipboardScene['tables'];
+  objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats']; tables?: ClipboardScene['tables']; gridAreas?: ClipboardScene['gridAreas'];
 } {
   if (!Number.isInteger(count) || count < 2 || count > maxGroups) {
     throw new Error(t('Choisissez entre 2 et {maxGroups} groupes.', { maxGroups }));
@@ -77,13 +77,15 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
     throw new Error(t('Sélectionnez une zone principale du tableau pour créer les groupes.'));
   }
 
-  const branch = frameContentSelection(scene, [source.id]);
+  const branch = areaContentSelection(scene, [source.id]);
   const allowed = Math.min(maxGroups, Math.floor(maxObjects / branch.length));
   if (count > allowed) {
     const guidance = allowed < 2 ? t('Allégez le contenu de la zone avant de le copier.') : t('Choisissez au plus {allowed} groupes pour cette zone.', { allowed });
     throw new Error(t('La création de groupes accepte au plus {maxObjects} objets, zones comprises. {guidance}', { maxObjects, guidance }));
   }
-  const detached = detachExternalLinks(branch, id => indexed.get(id)).map(freedGridArea);
+  // Un groupe travaille dans une zone libre : seules les grilles posées dedans restent des grilles.
+  const { objects: detached, gridAreas } = describedGrids(detachExternalLinks(branch, id => indexed.get(id))
+    .map(object => object.id === source.id ? freedGridArea(object) : object));
   if (detached.some(object => object.w > dimensionLimit || object.h > dimensionLimit)) {
     throw new Error(t('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues de la zone.'));
   }
@@ -93,17 +95,19 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const origin = { x: (raw.left + raw.right) / 2 - footprint.left, y: (raw.top + raw.bottom) / 2 - footprint.top };
   const objects: BoardObject[] = [];
   const copiedFormats: ClipboardScene['textFormats'] = [];
+  const copiedGrids: NonNullable<ClipboardScene['gridAreas']> = [];
   const copiedTables: NonNullable<ClipboardScene['tables']> = [];
   const frameIds: string[] = [];
-  const portable = { objects: detached, textFormats, tables };
+  const portable = { objects: detached, textFormats, tables, gridAreas };
   for (const [index, placement] of placements.entries()) {
-    const copies = copyClipboardScene(portable, { x: placement.x + origin.x, y: placement.y + origin.y }, { shapeLabels });
-    const frame = copies.objects.find(object => object.type === 'frame' && object.frameParentId == null)!;
+    const { scene: copies, ids } = copySceneWithIds(portable, { x: placement.x + origin.x, y: placement.y + origin.y }, { shapeLabels });
+    const frame = copies.objects.find(object => object.id === ids.get(source.id))!;
     frame.text = groupTitle(source.text, index + 1);
     frameIds.push(frame.id);
     objects.push(...copies.objects);
     copiedFormats.push(...copies.textFormats);
+    copiedGrids.push(...copies.gridAreas ?? []);
     copiedTables.push(...copies.tables ?? []);
   }
-  return { objects, frameIds, textFormats: copiedFormats, ...(copiedTables.length && { tables: copiedTables }) };
+  return { objects, frameIds, textFormats: copiedFormats, ...(copiedTables.length && { tables: copiedTables }), ...(copiedGrids.length && { gridAreas: copiedGrids }) };
 }

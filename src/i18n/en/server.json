@@ -1320,6 +1320,7 @@
   "Message du pointeur invalide.": "Invalid pointer message.",
   "Message inconnu.": "Unknown message.",
   "Mise en forme de la consigne invalide.": "Invalid formatting in the instructions.",
+  "Mise en forme des cellules invalide.": "Invalid cell formatting.",
   "Mise en forme trop longue : seul le texte est repris.": "Formatting too long: only the text was kept.",
   "Mise en forme trop riche : seul le texte est repris.": "Formatting too complex: only the text was kept.",
   "Mode de présentation invalide.": "Invalid presentation mode.",
@@ -1664,6 +1665,7 @@
   "Sélectionnez une forme et une direction de connexion valides.": "Select a valid shape and connection direction.",
   "Sélectionnez une image PNG ou WebP prise en charge.": "Select a supported PNG or WebP image.",
   "Sélectionnez une image autonome et visible.": "Select a visible, standalone image.",
+  "Série d’objets privés invalide.": "Invalid series of private objects.",
   "Tableau introuvable.": "Board not found.",
   "Taille de post-it privé invalide.": "Invalid private sticky note size.",
   "Taille de page de la conversation invalide.": "Invalid chat page size.",
@@ -2055,5 +2057,14 @@
   "État du compte invalide.": "Invalid account status.",
   "Étiquette de liaison invalide.": "Invalid connection label.",
   "Étiquette raccourcie : « {name} ».": "Tag shortened: “{name}”.",
-  "Étiquette « {name} » retirée : limite atteinte.": "Tag “{name}” removed: limit reached."
+  "Étiquette « {name} » retirée : limite atteinte.": "Tag “{name}” removed: limit reached.",
+  "Un de vos espaces exige la connexion de l’organisation : vérifiez d’abord votre identité, ou demandez à la personne qui exploite Canevif.": "One of your workspaces requires the organization sign-in: verify your identity first, or ask the person who runs Canevif.",
+  "Cette identité ne se retire pas d’ici. Demandez à la personne qui exploite Canevif.": "This identity can’t be removed from here. Ask the person who runs Canevif.",
+  "Aucune identité d’organisation n’est associée à ce compte.": "No organization identity is linked to this account.",
+  "Trop de connexions au même moment depuis votre réseau. Réessayez dans un instant.": "Too many sign-ins at the same time from your network. Try again in a moment.",
+  "Liste de modifications invalide.": "Invalid list of changes.",
+  "Cette modification ne passe pas dans une liste.": "This change cannot be sent in a list.",
+  "Révision vue invalide.": "Invalid seen revision.",
+  "Une autre personne a changé cet objet depuis. Il est gardé.": "Someone else has changed this object since. It has been kept.",
+  "Une autre personne a verrouillé cet objet depuis. Il est gardé.": "Someone else has locked this object since. It has been kept."
 }

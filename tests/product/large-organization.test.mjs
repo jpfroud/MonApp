@@ -57,7 +57,7 @@ test('l’annuaire crée des comptes au-delà de l’espace plein, sans leur y d
 
   const session = await signIn(place, 'arrivee-1');
   assert.equal(session.status, 200);
-  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('canevif_session='));
+  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('__Host-canevif_session='));
   assert.deepEqual((await client.call('/api/organizations', { cookie })).data.organizations, []);
   assert.deepEqual((await client.call('/api/boards', { cookie })).data.boards, []);
   assert.equal((await client.call('/api/boards', { cookie, method: 'POST', body: { name: 'Mon premier tableau' } })).status, 201);

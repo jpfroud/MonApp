@@ -124,6 +124,10 @@ test('a live downgrade closes a pending diagram preview before any disk write', 
 
     await grantByApi(page, id, editorEmail, 'viewer');
     await expect(dialog(editor)).toHaveCount(0);
+    // La source collée n’existait que dans cette fenêtre : elle revient à son auteur.
+    const returned = editor.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(flow);
+    await button(returned, 'Fermer').last().click();
     await button(editor, 'Options du tableau').click();
     await showBoardOptionsGroup(editor, 'Insérer et importer');
     await expect(button(editor, label)).toHaveCount(0);

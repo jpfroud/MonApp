@@ -19,12 +19,15 @@ import { captureTableView, projectTableView, remapTablePresentation, type SavedT
   type TableViewGrid, type TableViewPresentation, type TableViewSettings } from './table-saved-view';
 import { calendarDate, parseCalendarDay } from './timeline';
 import type { TableViewContext } from './table-saved-view-storage';
-import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, readDelimitedRows, serializeTableText,
+import { readCopiedRows } from './table-cells/copied-rows';
+import { cutFromPaste, cutPasteNotice } from './pasted-length';
+import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, serializeTableText,
   tableCellLimit, tableColumnLimit, tableFilterOperators, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
 import { ordinaryTable } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity';
 import './table-editor.css';
 import { plural, t, tc } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 interface Completion {
   accept: () => void;
@@ -42,6 +45,8 @@ export type { TableTimelineResizeAnchor } from './TableTimeline';
 interface Props {
   text: string | undefined;
   canEdit: boolean;
+  /** L’écriture est fermée un instant et va revenir : le brouillon attend sous les yeux. */
+  paused?: boolean;
   canReplicateContent?: boolean;
   expansion?: TableEditorExpansion;
   columnFields?: TableFieldState;
@@ -176,7 +181,7 @@ function selectedColumnId(ids: number[], value: string) {
   return value === '' ? null : ids[Number(value)] ?? null;
 }
 
-export default function TableEditor({ text, canEdit, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
+export default function TableEditor({ text, canEdit, paused = false, canReplicateContent = true, expansion, columnFields, rowFormulas, rowRelations, richCells,
   readTimelineResizeAnchor, viewContext, linkedView, onSave }: Props) {
   const expanded = expansion?.expanded ?? false;
   const canAdjustView = linkedView?.adjustable !== false;
@@ -229,7 +234,15 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const groupId = useId();
   const editingGroupCell = useRef<HTMLTextAreaElement | null>(null);
   const reorderedColumnButton = useRef<HTMLButtonElement | null>(null);
-  const activeDraft = canEdit ? draft : null;
+  const activeDraft = canEdit || paused ? draft : null;
+  // Les cellules changées et pas encore enregistrées reviennent à leur auteur si le volet se ferme ou passe en lecture.
+  const writing = useUnsavedWriting(useMemo(() => draft?.rows.flatMap((row, index) =>
+    row.filter((cell, column) => cell.trim() && cell !== draft.reference[index]?.[column])).join('\n') ?? '', [draft]));
+  useLayoutEffect(() => {
+    if (canEdit || paused || !draft || pending) return;
+    writing.giveBack();
+    setDraft(null);
+  }, [canEdit, draft, paused, pending, writing]);
   const rows = activeDraft?.rows ?? original;
   const columns = rows[0].length;
   const originalWidth = original[0].length;
@@ -451,7 +464,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }, [expanded]);
 
   useLayoutEffect(() => {
-    if (!canEdit) {
+    // Un brouillon pas encore envoyé attend la fin d’une pause ; un envoi en cours suit son chemin sans le volet.
+    if (!canEdit && (!paused || pending)) {
       setDraft(null);
       setLinkedEditMode(undefined);
       setPending(false);
@@ -459,7 +473,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       setError('');
     }
     return () => { submission.current = null; };
-  }, [canEdit]);
+  }, [canEdit, paused]);
 
   useLayoutEffect(() => {
     if (confirmedColumns !== confirmed) setConfirmed(confirmedColumns);
@@ -769,11 +783,16 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   function pasteRange(row: number, column: number, event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!canEdit || submission.current) return;
     const text = event.clipboardData.getData('text/plain');
-    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
+    const tellCut = (pasted: string) => {
+      const cut = cutFromPaste(event.currentTarget, pasted, tableCellLimit);
+      if (cut) setError(cutPasteNotice(cut, tableCellLimit));
+    };
+    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) { if (!event.currentTarget.readOnly) tellCut(text); return; }
     const fitsClipboard = text.length <= csvFileByteLimit && new TextEncoder().encode(text).byteLength <= csvFileByteLimit;
-    const block = fitsClipboard ? readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t') : null;
-    if (block?.length === 1 && block[0].length === 1) return;
+    const block = fitsClipboard ? readCopiedRows(text.replace(/^\uFEFF/u, '')) : null;
     event.preventDefault();
+    // Une cellule seule arrive du tableur avec un saut de ligne à lui.
+    if (block?.length === 1 && block[0].length === 1) { tellCut(block[0][0]); document.execCommand('insertText', false, block[0][0]); return; }
     if (!fitsClipboard) { setError(t('Le bloc à coller dépasse la taille maximale.')); return; }
     if (!block?.length) { setError(t('Les guillemets du bloc à coller sont mal formés.')); return; }
     const width = block[0].length;
@@ -852,6 +871,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
       return;
     }
     const attempt = { text: next, columnIds: activeDraft.columnIds, fieldChange };
+    writing.done();
     submission.current = attempt;
     setPending(true);
     setError('');
@@ -871,7 +891,10 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         setDraft(null);
         setRowSelection(emptyRowSelection);
         setSaved(true);
-      } else setError(message);
+      } else {
+        writing.again();
+        setError(message);
+      }
     }
     try {
       const completion: Completion = { accept: () => finish(true), reject: message => finish(false, message) };
@@ -1287,10 +1310,13 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         onClick={() => appendRow()}>{t('Ajouter une ligne')}</button>
       <button className="button button-secondary" type="button" disabled={pending || columns >= columnLimit}
         onClick={addColumn}>{t('Ajouter une colonne')}</button>
-      <button className="text-button" type="button" disabled={pending || rows.length === 1}
-        title={t('Retire la dernière ligne dans l’ordre d’origine.')}
-        onClick={() => changeRows(rows.slice(0, -1), rows.slice(2).map((_, index) => index),
-          (activeDraft?.reference ?? original).slice(0, rows.length - 1))}>{t('Retirer la dernière ligne')}</button>
+      <button className="text-button" type="button" disabled={pending || !visibleDataRows.length}
+        title={visibleDataRows.length === rows.length - 1 ? t('Retire la dernière ligne dans l’ordre d’origine.') : t('Retire la dernière ligne affichée, dans l’ordre d’origine.')}
+        onClick={() => {
+          // Une ligne que le filtre cache ne part pas à la place de celle qu’on voit.
+          const last = Math.max(...visibleDataRows), others = (_: unknown, index: number) => index !== last;
+          changeRows(rows.filter(others), rows.slice(1).map((_, index) => index).filter(index => index !== last - 1), (activeDraft?.reference ?? original).filter(others));
+        }}>{t('Retirer la dernière ligne')}</button>
       <button className="text-button" type="button" disabled={pending || columns === 1}
         onClick={() => removeColumn(columns - 1)}>{t('Retirer la dernière colonne')}</button>
     </div>}

@@ -3,7 +3,7 @@ import { createMutationRate } from './mutation-rate.mjs';
 import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText } from './private-note-style.mjs';
 import { createHeldContent, isHeldType } from './private-held-content.mjs';
 import { coarseObject, coarseSize, drawnAgain, measuredLength, packPrivateObject, privateObjectInput, privateObjectTools, privateSize, unpackPrivateObject } from './private-object-style.mjs';
-import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
+import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText, requireRecord } from './validation.mjs';
 import { workshopToolRestriction } from './workshop-tools.mjs';
 
 export const privateWorkshopSchema = `
@@ -49,11 +49,15 @@ const authorRowLimit = 1000;
 const noteTextLimit = 1000;
 // Chaque relecture rend à une personne tout ce qu’elle a posé, tracés compris. Compté en octets.
 const authorStoredLimit = 1_600_000;
+/** Une série collée part en quelques envois : un par un, elle mettait plus de trente secondes et la fin de la manche la coupait. */
+const batchNoteLimit = 40;
 const mutationWindow = 10_000;
 const mutationLimit = 30;
 const maxTrackedUsers = 8192;
 /** Au-delà de ce poids, une révélation se publie par parts : écrite d’un bloc, une manche pleine d’images arrêtait le serveur plusieurs secondes. */
 const revealPartBytes = 1_250_000;
+/** Et au-delà de ce nombre : une part retient les autres écritures du tableau, et tout ce que le fil principal écrit. */
+const revealPartNotes = 25;
 const gridColumns = 4;
 const coordinateLimit = 1e8;
 const gridGap = 24;
@@ -77,6 +81,17 @@ export function privateWorkshopAction(input) {
       };
     case 'settings':
       return { action, roundId: identifier(input.roundId), allowSelfReveal: boolean(input.allowSelfReveal) };
+    case 'save-notes': {
+      const { notes } = input;
+      if (!Array.isArray(notes) || !notes.length || notes.length > batchNoteLimit) throw invalid('Série d’objets privés invalide.');
+      const roundId = identifier(input.roundId);
+      // Chaque note passe par le contrôle d’un envoi seul. Un contenu rangé à part, lui, part toujours seul.
+      const checked = Array.from(notes, note => privateWorkshopAction({ ...requireRecord(note), action: 'save-note', roundId }));
+      if (checked.some(({ object }) => isHeldType(object?.type)) || new Set(checked.map(({ noteId }) => noteId)).size !== checked.length) {
+        throw invalid('Série d’objets privés invalide.');
+      }
+      return { action, roundId, notes: checked };
+    }
     case 'save-note': {
       const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
       const object = input.object === undefined ? undefined : privateObjectInput(input.object);
@@ -187,17 +202,20 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       objects: true,
       // Et images et tableaux, dont le contenu se lit à part.
       contents: true,
+      // Nombre d’objets qu’un même envoi peut porter.
+      batch: batchNoteLimit,
     };
   }
 
   const limitReached = () => new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
-  function requireRoom(round, userId, added) {
-    const counts = statement.counts.get({ user: userId, round: round.id });
+  /** `counts` : comptes déjà relevés par la série en cours, tenus à jour note après note au lieu d’être relus. */
+  function requireRoom(round, userId, added, counts) {
+    if (counts.stored === undefined) Object.assign(counts, statement.counts.get({ user: userId, round: round.id }));
     if (counts.stored + added > authorStoredLimit) throw limitReached();
     return counts;
   }
 
-  function saveNote(board, round, userId, input) {
+  function saveNote(board, round, userId, input, counts = {}) {
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
       if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Ce post-it privé a déjà été traité.');
@@ -215,18 +233,21 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       // Une page plus ancienne n’en connaît pas le contenu : son texte ne le remplace pas.
       const written = pack(isHeldType(next.object?.type) ? '' : input.text, next);
       const added = Buffer.byteLength(written) - Buffer.byteLength(previous.text);
-      if (added > 0) requireRoom(round, userId, added);
+      if (added > 0) requireRoom(round, userId, added, counts);
       statement.updateNote.run(written, input.x, input.y, previous.ordinal);
+      if (counts.stored !== undefined) counts.stored += added;
       return;
     }
     const holds = isHeldType(input.object?.type);
     // Sans son contenu, l’objet n’a rien à montrer ni à révéler.
     if (!holds || input.object.content === undefined) requireTools(board, userId, input.object);
-    const { own, total, rows } = requireRoom(round, userId, 0);
+    const { own, total, rows } = requireRoom(round, userId, 0, counts);
     if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) throw limitReached();
     const written = pack(input.text, holds ? { object: held.keep(round, userId, input.noteId, input.object) } : input);
-    requireRoom(round, userId, Buffer.byteLength(written));
+    const added = Buffer.byteLength(written);
+    requireRoom(round, userId, added, counts);
     statement.insertNote.run(round.id, userId, input.noteId, written, input.x, input.y);
+    counts.own += 1; counts.total += 1; counts.rows += 1; counts.stored += added;
   }
 
   function deleteNote(round, userId, noteId) {
@@ -316,6 +337,12 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       case 'save-note':
         saveNote(board, round, userId, input);
         return { notify: 'author', commits: [] };
+      // Dans la même transaction : toutes entrent, ou aucune.
+      case 'save-notes': {
+        const counts = {};
+        for (const note of input.notes) saveNote(board, round, userId, note, counts);
+        return { notify: 'author', commits: [] };
+      }
       case 'delete-note':
         deleteNote(round, userId, input.noteId);
         return { notify: 'author', commits: [] };
@@ -371,33 +398,33 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         requireStart(board, userId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
     },
+    /** Dans le fil principal, comme les autres gestes de la manche : chaque poste compterait pour lui. */
+    countReveal: userId => rateLimit(userId),
     /**
-     * Publie la première part d’une révélation lourde, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
-     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant. `first` : la demande compte une fois, même refusée ;
-     * ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
+     * Publie la première part d’une révélation lourde ou nombreuse, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
+     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant. La demande compte une fois,
+     * par `countReveal` ; ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
      */
-    revealPart(boardId, userId, input, principal, laid, first) {
-      let placed; // Copie : `laid` ne change qu’une fois la part enregistrée.
+    revealPart(boardId, userId, input, principal, laid) {
+      let placed; // Copie : `laid` ne change pas, la part rend le sien une fois enregistrée.
       const done = transaction(() => {
         placed = new Map(laid);
         const board = requireOwnPage(boardId, userId, canEdit, principal);
-        if (first) rateLimit(userId);
         const round = statement.round.get(boardId);
         if (round?.id !== input.roundId) throw roundChanged();
         const rows = rowsToReveal(board, round, userId, input);
         const heldBytes = held.weights(round);
         const weights = new Map(rows.map(row => [row.ordinal, Buffer.byteLength(row.text) + heldBytes(row)]));
-        if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes) return null;
+        if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes && rows.length <= revealPartNotes) return null;
         let published;
         const commits = revealNotes(board, round, rows, new Date().toISOString(), placed, ordered => {
           let bytes = 0;
           const end = ordered.findIndex(({ ordinal }) => (bytes += weights.get(ordinal)) > revealPartBytes);
-          return published = end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
+          return published = ordered.slice(0, Math.min(revealPartNotes, end < 0 ? ordered.length : Math.max(1, end)));
         });
         return { commits, authors: new Set(published.map(row => row.user_id)) };
       });
-      for (const [place, count] of placed) laid.set(place, count);
-      return done;
+      return done && { ...done, laid: placed };
     },
     change(boardId, userId, input, principal, laid) {
       return transaction(() => {

@@ -607,13 +607,16 @@ export async function slowReceipts(page, sent) {
   const late = [];
   let slow = false;
   let down = false;
+  let lost;
   let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     if (down) { void socket.close(); return; }
     live = socket;
     const server = socket.connectToServer();
     if (sent) socket.onMessage(wire => {
-      sent(JSON.parse(String(wire)));
+      const message = JSON.parse(String(wire));
+      sent(message);
+      if (message.type === lost) return;
       server.send(wire);
     });
     server.onMessage(wire => {
@@ -624,8 +627,10 @@ export async function slowReceipts(page, sent) {
   const confirm = () => late.splice(0).forEach(wire => live.send(wire));
   const waiting = type => late.filter(wire => !type || JSON.parse(String(wire)).type === type).length;
   return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close(),
-    /** Coupure qui dure : la page ne retrouve le direct qu’après `up`. */
-    down: () => { down = true; return live.close(); }, up: () => { down = false; } };
+    /** Coupure qui dure : la page ne retrouve le direct qu’après `up`. Les réponses en route sont perdues. */
+    down: () => { down = true; slow = false; late.length = 0; return live.close(); }, up: () => { down = false; lost = undefined; },
+    /** Les messages de ce type n’arrivent plus au serveur, jusqu’à `up`. */
+    lose: type => { lost = type; } };
 }
 
 /** Range des notes déjà créées dans une zone en grille. */

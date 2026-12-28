@@ -18,7 +18,7 @@ const launchOptions = browser === 'chromium' && installed ? { executablePath: in
 
 export default {
   ...base,
-  testDir: '../../tests/browser',
+  testDir: `../../${process.env.CANEVIF_TEST_DIR ?? 'tests/browser'}`,
   outputDir: `../../.local/test-results/${process.env.CANEVIF_TEST_PORT ?? 4174}`,
   use: { ...base.use, trace: 'off', actionTimeout: Number(process.env.CANEVIF_ACTION_TIMEOUT ?? 0) },
   projects: base.projects.filter(({ name }) => name === browser).map(project => ({ ...project, use: { ...project.use, launchOptions } })),

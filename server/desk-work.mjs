@@ -41,6 +41,10 @@ const requests = {
   timelineMilestones: (store, boardId, userId, ...rest) => store.timelineMilestones.update(boardId, userId, ...rest),
   presenterNote: (store, boardId, userId, ...rest) => store.presenterNotes.set(boardId, userId, ...rest),
   saveFrameStage: (store, boardId, userId, ...rest) => store.frameStages.save(boardId, userId, ...rest),
+  restoreArchive: (store, boardId, userId, ...rest) => store.restoreArchivedBoard(boardId, userId, ...rest),
+  placeScene: (store, boardId, userId, ...rest) => store.scenePlacements.change(boardId, userId, ...rest),
+  revealPart: (store, boardId, userId, ...rest) => store.privateWorkshop.revealPart(boardId, userId, ...rest),
+  finishReveal: (store, boardId, userId, ...rest) => store.privateWorkshop.change(boardId, userId, ...rest),
   revealFrameStage: (store, boardId, userId, ...rest) => store.frameStages.reveal(boardId, userId, ...rest),
 };
 /** Les regroupements de post-it, par façon de regrouper. */
@@ -53,6 +57,15 @@ export const noteClusters = (store, mode) => ({
 const visits = {
   note: (store, ...input) => store.visitorLinks.writeNote(...input),
   comment: (store, ...input) => store.visitorLinks.writeComment(...input),
+  enter: (store, ...input) => store.visitorLinks.redeem(...input),
+  leave: (store, ...input) => store.visitorLinks.leave(...input),
+};
+/** Le public d’une activité, sans compte : chacune relit son droit dans sa transaction. */
+const audiences = {
+  join: (store, ...input) => store.activityAudience.join(...input),
+  answer: (store, ...input) => store.activityAudience.answer(...input),
+  rank: (store, ...input) => store.activityAudience.enrollQuizRanking(...input),
+  leave: (store, ...input) => store.activityAudience.leave(...input),
 };
 function requireMember(store, { userId, sessionHash }) {
   if (store.sessionInfo(sessionHash)?.user.id !== userId) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
@@ -66,13 +79,15 @@ export const deskWork = {
   },
   /** La même écriture, faite par sa page pendant une manche privée. */
   privateCommand: (store, ...given) => store.writtenInPrivate(() => deskWork.command(store, ...given)),
+  /** La même, avec ce que voyait son auteur (seen-writes.mjs). */
+  seenCommand: (store, boardId, seen, fromPrivateRound, ...given) => store.withSeen(seen, () => deskWork[fromPrivateRound ? 'privateCommand' : 'command'](store, boardId, ...given)),
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
     try { return askedBy(member, () => withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)))); }
     catch (error) {
       // Le bail peut manquer avant même que les droits soient lus : à qui n’en a pas, rien ne dit que ce tableau existe.
-      if (isLeaseLost(error) && !store.access(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
+      if (isLeaseLost(error) && !store.reaches(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
       throw error;
     }
   },
@@ -93,6 +108,17 @@ export const deskWork = {
     const state = store.voting.change(boardId, member.userId, input, principal, () => { changed = true; });
     return { state, changed };
   }))),
+  /** Des participations arrivées ensemble : un refus ne retient pas les autres. */
+  audience: (store, _line, asked) => store.commitActivityRequests(asked.map(([name, input]) => () => {
+    if (!Object.hasOwn(audiences, name)) throw new Error(`Participation inconnue d’un poste : ${name}`);
+    return audiences[name](store, ...input);
+  })),
+  /** Un post-it créé, changé ou retiré avec un jeton : le jeton et le tableau se relisent dans la transaction. */
+  tokenNote(store, boardId, action, ...input) {
+    if (action !== 'create' && action !== 'change') throw new Error(`Demande par jeton inconnue d’un poste : ${action}`);
+    const [token, ...rest] = input;
+    return store.withinBoard(boardId, () => store.boardNoteGrants[action](token, boardId, ...rest));
+  },
   typing: (store, boardId, streams) => store.typingVerdicts(boardId, streams),
   motions: (store, boardId, streams) => store.motionVerdicts(boardId, streams),
   /** L’atelier en cours (live-workshops.mjs) : `kept` null l’efface. */
@@ -122,7 +148,7 @@ export function receivedError({ refusal, spoken, fields, message, name, code, er
 }
 
 /** Les réponses d’un envoi groupé, gestes, bulletins ou arrivées, portent leurs refus : { ok, value: { rejection } } ou { ok, error }. */
-const outcomes = (name, value, convert) => !['group', 'ballots', 'openings'].includes(name) || !value ? value : value.map(outcome => (outcome.ok
+const outcomes = (name, value, convert) => !['group', 'ballots', 'openings', 'audience'].includes(name) || !value ? value : value.map(outcome => (outcome.ok
   ? outcome.value?.rejection ? { ...outcome, value: { ...outcome.value, rejection: convert(outcome.value.rejection) } } : outcome
   : { ...outcome, error: convert(outcome.error) }));
 /** Un commentaire changé entre-temps revient avec son état et le refus à dire. */

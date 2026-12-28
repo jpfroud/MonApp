@@ -82,8 +82,19 @@ export class SharedState {
   // Connexions d’entreprise commencées : oidc-flows.mjs. `turn` change à chaque étape, et chaque étape exige celui qu’elle a lu.
   async putFlow({ key, turn, sessionHash, sealed, expiresAt }, now, most) {
     const { rowCount } = await this.#query('flow_put', `INSERT INTO cv_oidc_flows (key, turn, session_hash, sealed, expires_at)
-      SELECT $1, $2, $3, $4, $5::bigint WHERE (SELECT count(*) FROM cv_oidc_flows WHERE expires_at > $6::bigint) < $7::bigint`, [key, turn, sessionHash, sealed, expiresAt, now, most]);
+      SELECT $1, $2, $3, $4, $5::bigint WHERE (SELECT count(*) FROM cv_oidc_flows WHERE expires_at > $6::bigint AND sealed <> ''::bytea) < $7::bigint`, [key, turn, sessionHash, sealed, expiresAt, now, most]);
     return rowCount === 1;
+  }
+  /** Une connexion que gardait le navigateur revient : la première demande la prend, sur un seul pod. Une ligne vide la marque comme déjà servie. */
+  async claimStart({ key, turn, expiresAt }) {
+    const { rowCount } = await this.#query('start_claim', `INSERT INTO cv_oidc_flows (key, turn, claimed, sealed, expires_at)
+      VALUES ($1, $2, true, ''::bytea, $3::bigint) ON CONFLICT (key) DO NOTHING`, [key, turn, expiresAt]);
+    return rowCount === 1;
+  }
+  /** Abandonnée, à n’importe quelle étape : elle ne servira plus. */
+  async spendStart({ key, turn, expiresAt }) {
+    await this.#query('start_spend', `INSERT INTO cv_oidc_flows (key, turn, claimed, sealed, expires_at) VALUES ($1, $2, true, ''::bytea, $3::bigint)
+      ON CONFLICT (key) DO UPDATE SET turn = excluded.turn, claimed = true, sealed = excluded.sealed`, [key, turn, expiresAt]);
   }
   async readFlow(key, now) {
     const { rows: [row] } = await this.#query('flow_read', `SELECT turn, claimed, attempts, sealed, expires_at::float8 AS "expiresAt" FROM cv_oidc_flows

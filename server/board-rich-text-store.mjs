@@ -87,8 +87,12 @@ export function createBoardRichTextStore(db) {
     ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
     WHERE r.board_id = ? AND r.object_id = ? AND r.created_revision = ? AND o.deleted = 0 AND r.format IS NOT NULL`);
   const active = prepareActiveRichTextRows(db);
+  const readSeveral = db.prepare(`SELECT r.object_id, r.created_revision, r.format FROM board_rich_text r JOIN board_objects o
+    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND r.object_id IN (SELECT value FROM json_each(?)) AND o.deleted = 0 AND r.format IS NOT NULL`);
   const removeObsolete = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision != ?');
   const remove = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision = ?');
+  const removeSeveral = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
   const write = db.prepare(`INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
     ON CONFLICT (board_id, object_id, created_revision) DO UPDATE SET format = excluded.format`);
   // Même condition que la protection en base, qui refuse sinon toute création à la place d’un texte mis en forme retiré.
@@ -149,6 +153,12 @@ export function createBoardRichTextStore(db) {
       const current = saved && liveObject.get(boardId, objectId, generation);
       return current ? joinHighlights(base, saved, JSON.parse(current.payload).text) : base;
     },
+    /** `read` pour des objets nommés d’avance, en deux demandes. */
+    several(boardId, ids) {
+      const found = new Map(readSeveral.all(boardId, JSON.stringify(ids)).map(row => [`${row.created_revision} ${row.object_id}`, decode(row)]));
+      const marked = highlights.among(boardId, ids);
+      return (objectId, generation) => marked.has(objectId) ? this.read(boardId, objectId, generation) : found.get(`${generation} ${objectId}`) ?? null;
+    },
     /** Format écrit par quelqu’un qui ne voit pas le surlignage : si son texte est celui d’avant, il en reprend les plages. */
     returning(boardId, objectId, generation, format, text) {
       const marks = highlights.earlier(boardId, objectId, generation, text);
@@ -202,6 +212,14 @@ export function createBoardRichTextStore(db) {
       if (base === null) remove.run(boardId, objectId, generation);
       else write.run(boardId, objectId, generation, JSON.stringify(base));
       highlights.write(boardId, objectId, generation, marks, current.text, known && latest.fresh);
+    },
+    /** `write(…, null)` pour plusieurs objets présents ; seuls ceux qui ont été surlignés se relisent un par un. */
+    clear(boardId, targets) {
+      requireTransaction();
+      const marked = highlights.among(boardId, targets.map(({ objectId }) => objectId));
+      for (const { objectId, generation } of targets) if (marked.has(objectId)) this.write(boardId, objectId, generation, null);
+      const plain = targets.flatMap(({ objectId }) => marked.has(objectId) ? [] : [objectId]);
+      if (plain.length) removeSeveral.run(boardId, JSON.stringify(plain));
     },
     captureDeleted(boardId, objectId, generation, deleteRevision) {
       requireTransaction();

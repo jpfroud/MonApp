@@ -33,8 +33,8 @@ test('visitor password derivation salts credentials and shares a two-operation p
   const password = '  Clé de visite 🧪 dédiée  ';
   const one = primary.derive(password);
   const two = secondary.derive(password);
-  const saturated = assert.rejects(primary.derive(password), { status: 429, code: 'visitor_password_busy' });
-  const [first, second] = await Promise.all([one, two, saturated]);
+  const waiting = primary.derive(password); // Attend son tour au lieu d’être refusé.
+  const [first, second] = await Promise.all([one, two, waiting]);
   assert.match(first.salt, /^[0-9a-f]{32}$/u);
   assert.match(first.digest, /^[0-9a-f]{64}$/u);
   assert.match(second.salt, /^[0-9a-f]{32}$/u);
@@ -47,7 +47,13 @@ test('visitor password derivation salts credentials and shares a two-operation p
   assert.equal(first.digest, reference.toString('hex'));
   const matched = secondary.verify(password, first);
   const mismatched = primary.verify(password.trim(), first);
-  await assert.rejects(secondary.verify(password, second), { status: 429, code: 'visitor_password_busy' });
+  // Quatre places et soixante attentes par réseau : la suivante est refusée, sans calcul ni décompte.
+  let leave;
+  const held = new Promise((_, reject) => { leave = () => reject(new Error('parti')); });
+  const crowd = Array.from({ length: 64 }, () => secondary.verify(password, second, { address: '192.0.2.77', before: () => held }));
+  await assert.rejects(secondary.verify(password, second, { address: '192.0.2.77', before: () => assert.fail('compté sans place') }), { status: 429, code: 'visitor_password_busy' });
+  leave();
+  assert.ok((await Promise.allSettled(crowd)).every(({ status }) => status === 'rejected'));
   assert.deepEqual(await Promise.all([matched, mismatched]), [true, false]);
   assert.equal(await primary.verify(password, { salt: 'xyz', digest: first.digest }), false);
   assert.equal(await primary.verify(password, { salt: first.salt, digest: 'xyz' }), false);
