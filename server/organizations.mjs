@@ -424,6 +424,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       const scope = statement.boardScope.get(boardId);
       return Boolean(scope) && roleOf(scope.organization_id, userId) === 'guest';
     },
+    organizationOfBoard: boardId => statement.boardScope.get(boardId)?.organization_id ?? null,
     /** L’espace de ce tableau, si cette personne y est invitée. */
     guestSpaceOf(boardId, userId) {
       if (!administrators.installed()) return null;
