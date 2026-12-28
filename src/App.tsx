@@ -9104,10 +9104,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
-    returnText: (text, reason, closing) => {
+    returnText: (text, reason, closing, writing) => {
       returnTypedText(text, unsavedTextNotice(reason));
       // Fermé entre deux lettres, avec un droit retiré par exemple : la fin du mot le rejoint. Dans un autre champ, les lettres restent à ce champ.
-      if (typedWithin(1500) && (closing || !typingInField())) followReturned(text);
+      if (writing || typedWithin(1500) && (closing || !typingInField())) followReturned(text);
     },
   };
   /** Relève les objets que cet envoi pose dans une cellule ; une fois l’envoi parti, leur ligne et leur colonne s’ajustent à eux. */

@@ -5048,8 +5048,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      keepDraft(activeEdit);
-      stopEditing(false);
+      if (props.canEdit && !props.placePrivateNote) closeUnsaved(activeEdit, objectsById.current.has(activeEdit.object.id) ? 'unable' : 'object');
+      else {
+        keepDraft(activeEdit);
+        stopEditing(false);
+      }
     }
     // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
     if (!editing.current) editedPresent.current = undefined;
@@ -8297,7 +8300,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const typed = value !== fieldText(object) && value.trim() !== '';
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
     if (writing || typed && !onDraftKept) surface.current?.focus({ preventScroll: true });
-    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true);
+    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true, writing);
     else {
       if (typed) onDraftKept?.(value, object);
       // Rien d’écrit encore : ce qui se tape maintenant visait ce champ, et revient avec le texte qu’il montrait.

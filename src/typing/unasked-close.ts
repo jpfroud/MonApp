@@ -24,8 +24,10 @@ export const typedWithin = (delay: number) => performance.now() - last < delay;
 /** Vrai au milieu d’une phrase : un champ ouvert a reçu une lettre à l’instant. */
 export const writingNow = () => typedWithin(pause) && takesText(document.activeElement);
 
-/** Vrai si la personne est encore dans ce champ : ouvert ou en cours de frappe, et non quitté par une commande comme Ctrl+Z. */
-export const stillWriting = (element: Element | null) => element !== null && element === writing;
+/** La personne vient elle-même d’annuler, de quitter ou de toucher une commande : ce qui se ferme alors vient d’elle. */
+let asked = false;
+/** Vrai si ce champ a le clavier et que la personne n’a rien fait qui le ferme : quelqu’un d’autre l’a fermé, la suite de sa phrase arrive. */
+export const stillWriting = (element: Element | null) => !asked && element !== null && element === document.activeElement;
 
 function endTail() {
   const ended = tail;
@@ -77,6 +79,10 @@ export function watchUnaskedClose() {
     const letter = !command && [...key].length === 1;
     const written = letter || !command && (key === 'Backspace' || key === 'Delete');
     const leaves = /^(?:Escape|Tab|F\d+)$/u.test(key);
+    asked = leaves || command && /^(?:z|y|enter)$/iu.test(key);
+    // Le champ est resté ouvert : la touche n’a changé que son texte, comme Tab dans une liste.
+    const active = document.activeElement;
+    if (asked && takesText(active)) window.setTimeout(() => { if (active === document.activeElement && takesText(active)) asked = false; });
     if (takesText(document.activeElement)) {
       endTail();
       if (written || /^(?:Arrow.*|Home|End|Page.*)$/u.test(key)) writing = document.activeElement;
@@ -90,8 +96,8 @@ export function watchUnaskedClose() {
       // Tab passait au post-it suivant : ce qui vient après en est la suite, sur une autre ligne.
       if (key === 'Tab' && !event.shiftKey && !command && (tail.text || typedWithin(pause))) { extendTail(tail, `${tail.text}\n`); swallow(event); return; }
       if (leaves) { endTail(); forget(); quit(); return; }
-      // Coller : l’événement qui suit donne le contenu.
-      if (command && key.toLowerCase() === 'v') return;
+      // Coller : l’événement qui suit donne le contenu. Copier : le texte rendu est peut-être déjà affiché.
+      if (command && ['v', 'c'].includes(key.toLowerCase())) return;
       if (letter) extendTail(tail, tail.text + key);
       else if (key === 'Backspace') extendTail(tail, [...tail.text].slice(0, -1).join(''));
       else if (key === 'Enter') extendTail(tail, `${tail.text}\n`);
@@ -133,8 +139,12 @@ export function watchUnaskedClose() {
     if (left === field) queueMicrotask(() => { if (left === field && !closed()) forget(); });
     if (left === writing) queueMicrotask(() => { if (left === writing && !gone(writing)) quit(); });
   }, true);
-  window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) writing = event.target; }, true);
+  // Une dictée ou un accent composé n’annoncent pas toujours une touche.
+  window.addEventListener('beforeinput', event => { if (!event.inputType.startsWith('history')) asked = false; }, true);
+  window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) { writing = event.target; asked = false; } }, true);
   window.addEventListener('pointerdown', ({ target }) => {
+    // Gras, liste ou couleur du texte gardent le curseur dans le champ ; un autre bouton peut retirer l’objet.
+    asked = target !== document.activeElement && !(target instanceof HTMLCanvasElement) && !(target instanceof Element && target.closest('.canevif-rich-text-toolbar'));
     endTail();
     forget();
     quit();

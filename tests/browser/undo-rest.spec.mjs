@@ -99,6 +99,7 @@ test('couper un texte en gras puis coller aussitôt recolle ce texte', async ({ 
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+b');
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
   await page.mouse.click(...f.at(-320, 0));
   await page.keyboard.press('Control+c');
   await page.mouse.click(...f.at(100, 0));

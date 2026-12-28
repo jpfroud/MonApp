@@ -129,9 +129,13 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 | Essais serveur touchés, `desks` et `pods`, après cette fusion | 208 : 199 verts, 8 sautés, 1 écart attendu |
 | Huit parcours du lot, trois moteurs, après cette fusion | 74 sur 74 sous chacun |
 | Banc « annuler sans cesse », graines neuves, Chromium | 13601 à 13608 : aucun défaut. 13611 à 13618 : un défaut, graine 13612, voir dessous |
-| Écrans à 1440 et 390 px | Non regardés |
+| Écrans à 1440 et 390 px | Texte rendu à un membre et à un visiteur, avis d’une conversion annulée en partie : rien ne déborde ni ne se chevauche |
 
-**Défaut du banc, graine 13612** : un visiteur ouvre un post-it que quelqu’un vient de supprimer. Si la suppression arrive avant sa première lettre, le champ se ferme et les lettres suivantes tombent dans le vide. **Antérieur à ce lot** : joué en alternance six fois de chaque côté, il sort deux fois sans le lot et une fois avec. Pas corrigé ici.
+**Lettres perdues, trouvées par le banc (graine 13612), antérieures au lot, corrigées à la demande du pilotage.** Quelqu’un supprime ou verrouille un objet pendant qu’une autre personne l’ouvre ou y écrit : le champ se ferme, et les lettres suivantes tombaient dans le vide ou servaient de raccourcis. Elles rejoignent maintenant le texte rendu, jusqu’à une pause d’une seconde et demie : « Texte non ajouté » pour un membre, « Texte non enregistré » pour un visiteur. Si la personne retire elle-même l’objet (Ctrl+Z), la lettre suivante reste un raccourci.
+
+- Essais : `typed-on-removed`, rouges avant pour treize cas : champ juste ouvert, clic dedans, saut de ligne, tout le texte choisi, pause de deux secondes, première lettre sur un objet choisi, texte annulé dans le champ, gras à la souris, « Modifier le texte », carte, ligne, visiteur avant et après sa première lettre.
+- Deux relectures neuves : aucun bloquant, cinq importants, tous corrigés. La toute dernière correction (champ ouvert par Tab ou par un menu) n’a pas été relue.
+- **Limites** : au clavier d’écran, en dictée ou avec un accent composé, la suite tapée après la fermeture peut encore manquer. Page fermée dans la seconde et demie : cette suite n’est pas gardée. Pas essayé sur un vrai téléphone.
 
 **Effet du lot 117, vu ici** : juste après avoir validé un recadrage au clavier, `Suppr` ne fait rien, tant qu’on n’a pas cliqué ou pressé une autre touche. C’est sa règle (`keep-focus.ts`) ; signalé au pilotage.
 

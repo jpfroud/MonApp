@@ -53,6 +53,49 @@ for (const [moment, first] of [['avant la première lettre', ''], ['après la pr
   });
 }
 
+const openField = async (page, f) => { await page.mouse.dblclick(...f.at(0, 0)); await expect(editor(page)).toBeFocused(); };
+const cases = {
+  'champ ouvert, aucune touche': openField,
+  'clic dans le champ': async (page, f) => { await openField(page, f); await page.mouse.click(...f.at(0, 0)); },
+  'saut de ligne': async (page, f) => { await openField(page, f); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); },
+  'tout le texte choisi': async (page, f) => { await openField(page, f); await page.keyboard.press('Control+a'); },
+  'texte tapé, puis deux secondes de pause': async (page, f) => { await openField(page, f); await page.keyboard.type('Bonjour'); await page.waitForTimeout(2000); },
+  'objet choisi, puis première lettre': async (page, f) => { await page.mouse.click(...f.at(0, 0)); await page.waitForTimeout(400); await page.keyboard.type('x'); await expect(editor(page)).toBeFocused(); },
+  'texte annulé dans le champ': async (page, f) => { await openField(page, f); await page.keyboard.type('Bonjour'); await page.keyboard.press('Control+z'); await page.waitForTimeout(100); await expect(editor(page)).toBeFocused(); },
+  'gras à la souris': async (page, f) => {
+    await openField(page, f);
+    await page.keyboard.press('Control+a');
+    await page.getByRole('group', { name: 'Mise en forme du texte', exact: true }).getByRole('button', { name: /^Gras/u }).click();
+    await expect(editor(page)).toBeFocused();
+  },
+  'ouvert par « Modifier le texte »': async (page, f) => {
+    await page.mouse.click(...f.at(0, 0), { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Modifier le texte' }).click();
+    await expect(editor(page)).toBeFocused();
+  },
+  'carte': openField,
+  'ligne': openField,
+  'objet verrouillé': openField,
+};
+for (const [name, act] of Object.entries(cases)) test(`${name} : la suite tapée revient, et rien n’agit sur le tableau`, async ({ page, browser, baseURL }) => {
+  await withoutGuides(page);
+  const object = name === 'ligne' ? item('line', -150, 0, 300, 0, { text: 'Lien', color: '#28303b' })
+    : name === 'carte' ? item('card', -120, -80, 240, 160, { text: 'Note' }) : note();
+  const f = await pair({ page, browser, baseURL }, [object]);
+  try {
+    await act(page, f);
+    await f.write(name === 'objet verrouillé' ? { kind: 'update', objectId: object.id, patch: { locked: true } } : { kind: 'delete', objectId: object.id });
+    await expect(editor(page)).toHaveCount(0);
+    const before = await f.read();
+    // « n » poserait un post-it.
+    await page.keyboard.type(' ne perds rien', { delay: 20 });
+    const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox')).toHaveValue(/ ne perds rien$/u);
+    expect(await f.read()).toEqual(before);
+    await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
 test('champ ouvert sur un objet supprimé, puis une pause sans rien taper : rien ne s’affiche, et les raccourcis reprennent', async ({ page, browser, baseURL }) => {
   await withoutGuides(page);
   const object = note();
