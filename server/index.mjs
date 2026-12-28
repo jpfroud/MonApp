@@ -38,8 +38,9 @@ import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
 import { attachmentId } from './board-attachments.mjs';
-import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, finishAttachmentTransfer, readAttachmentBytes, sendAttachment,
-  withAttachmentReadDeadline, attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
+import { createTransferPlaces, sendSteadily } from './steady-transfers.mjs';
+import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, readAttachmentBytes, sendAttachment,
+  attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
@@ -174,10 +175,11 @@ const mimeTypes = new Map([
   ['.webp', 'image/webp'], ['.jpg', 'image/jpeg'], ['.ico', 'image/x-icon'], ['.woff2', 'font/woff2'], ['.ttf', 'font/ttf'],
 ]);
 
-function json(response, status, data) {
+function json(response, status, data, place) {
   const payload = JSON.stringify(data);
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(payload);
+  if (place) sendSteadily(response, payload, place);
+  else response.end(payload);
 }
 
 function organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin = false } = {}) {
@@ -279,7 +281,7 @@ function segment(value) {
 const linkedCopyPath = /^\/api\/boards\/[^/]+\/synced-copies\/([^/]+)$/u;
 const visitedPath = /^\/api\/visitors\/(?:board|notes|voting|presentation|comments|live)(?:\/|$)/u;
 
-async function readJson(request, optional = false, maximum = bodyLimit, transfer = false) {
+async function readJson(request, optional = false, maximum = bodyLimit, transfer = false, place) {
   const contentLength = request.headers['content-length'];
   const hasBody = Number(contentLength) > 0 || Boolean(request.headers['transfer-encoding']);
   if (!hasBody && optional) return {};
@@ -294,6 +296,7 @@ async function readJson(request, optional = false, maximum = bodyLimit, transfer
     length += chunk.length;
     if (length > maximum) throw tooLarge();
     chunks.push(chunk);
+    place?.moved(chunk.length);
   }
   if (transfer) {
     // Own the backing store so transferring it never exposes unrelated Buffer slab bytes.
@@ -555,7 +558,8 @@ export function createCanevifServer({
   if (assistant.config.problems.length) console.error('Canevif AI: incomplete settings, run node server/ai/check.mjs');
   const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration,
     deviceKey: createProcessKeys(storeRules.processSecret)('known-device'), formerCookie: Boolean(pods) });
-  const nativeArchiveTransfers = new Map();
+  const nativeArchivePlaces = createTransferPlaces({ account: 1, total: 6,
+    busy: () => new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.') });
   // Ce que le public a déjà envoyé passe avant ce qu’une personne qui anime décide ensuite.
   const commitActivities = (...asked) => { boardRequests.flushGuests(); return store.commitActivityRequests(...asked); };
   const activityWrites = pods ? createBoardWriteQueues(commitActivities, { boardOf: pods.fence.board, guard: pods.guard })
@@ -598,6 +602,7 @@ export function createCanevifServer({
   });
   const chatHints = createRoomChatHints(boardId => live.broadcastContribution(boardId, { type: 'room-chat-changed' }));
   const reserveAttachmentTransfer = createAttachmentTransfers();
+  const transferShare = boardId => store.organizations.organizationOfBoard(boardId);
   const sessionCleanup = setInterval(() => {
     if (!maintenance) return;
     const failed = error => console.error('Canevif session cleanup:', errorName(error), error.errcode ?? '');
@@ -968,19 +973,18 @@ export function createCanevifServer({
           || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
         const address = ingress.clientAddress(request);
         await limitLiveEmbeds('read', address);
-        let finish = reserveLiveEmbedTransfer('download', address);
+        const place = reserveLiveEmbedTransfer('download', address);
         try {
           const { body, etag, leaseMs } = store.liveBoardEmbeds.read(embed[1], versionEmbedBearer(request));
           const headers = { ETag: etag, 'X-Canevif-View-Lease-Ms': String(leaseMs), 'Cache-Control': 'private, no-store', Vary: 'Authorization' };
           if (request.headersDistinct['if-none-match']?.length === 1 && request.headersDistinct['if-none-match'][0] === etag) {
-            finish();
+            place();
             response.writeHead(304, headers);
             return response.end();
           }
-          finish = finishAttachmentTransfer(response, finish);
           response.writeHead(200, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
-          return response.end(method === 'HEAD' ? undefined : body);
-        } catch (error) { finish(); throw error; }
+          return sendSteadily(response, method === 'HEAD' ? '' : body, place);
+        } catch (error) { place(); throw error; }
       }
       const embed = /^\/api\/embeds\/([a-f0-9-]{36})$/u.exec(path);
       if (!versionEmbedsOrigin || !embed || url.search || (method !== 'GET' && method !== 'HEAD')) return failNotFound();
@@ -992,12 +996,8 @@ export function createCanevifServer({
         response.writeHead(200, { 'Cache-Control': 'no-store' });
         return response.end();
       }
-      let finish = reserveEmbedTransfer('download', address);
-      try {
-        const data = store.versionEmbeds.read(embed[1], token);
-        finish = finishAttachmentTransfer(response, finish);
-        return json(response, 200, data);
-      } catch (error) { finish(); throw error; }
+      const place = reserveEmbedTransfer('download', address);
+      try { return json(response, 200, store.versionEmbeds.read(embed[1], token), place); } catch (error) { place(); throw error; }
     }
 
     if (method === 'GET' && path === '/api/health') return json(response, 200, { ok: true });
@@ -2046,34 +2046,23 @@ export function createCanevifServer({
       reads(boardIds, principal);
       if (boardIds.some(id => store.organizations.isBoardGuest(id, user.id))) throw guestForbidden();
       if (request.aborted || response.destroyed) return;
-      if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
-        throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
-      }
       // La place se prend avant la préparation, qu’un poste peut faire pendant que d’autres demandes arrivent.
-      nativeArchiveTransfers.set(user.id, response);
+      const place = nativeArchivePlaces(user.id);
       let zip;
       try {
         // Des sous-groupes ouverts dans un autre pod se lisent en base ; la dernière lecture voit ceux qui ont commencé pendant la préparation.
         const busy = id => live.hasActiveBreakout(id);
         zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
         if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
-      } catch (error) { nativeArchiveTransfers.delete(user.id); throw error; }
-      if (!zip || response.destroyed) return nativeArchiveTransfers.delete(user.id);
-      const deadline = setTimeout(() => response.destroy(), 30_000);
-      deadline.unref();
-      const release = () => {
-        clearTimeout(deadline);
-        if (nativeArchiveTransfers.get(user.id) === response) nativeArchiveTransfers.delete(user.id);
-      };
-      response.once('finish', release);
-      response.once('close', release);
+      } catch (error) { place(); throw error; }
+      if (!zip || response.destroyed) return place();
       response.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': zip.byteLength,
         'Content-Disposition': `attachment; filename="${nativeArchiveBatchFilename}"`,
         'Cache-Control': 'private, no-store, no-transform',
       });
-      return response.end(zip);
+      return sendSteadily(response, zip, place);
     }
     if (path === '/api/boards') {
       if (method === 'GET') return sendWritten(response, await readBoard('boards', reader, { principal: libraryPrincipal(request, user, hash),
@@ -3650,13 +3639,11 @@ export function createCanevifServer({
         if (method === 'POST' && !allowsTranscription?.(request)) break;
         const id = attachmentId(segment(itemId));
         if (method === 'GET' || method === 'HEAD') {
-          const release = method === 'GET' ? reserveAttachmentTransfer('download', user.id) : undefined;
-          let finish = release;
+          const release = method === 'GET' ? reserveAttachmentTransfer('download', user.id, transferShare(boardId)) : undefined;
           try {
             const { file, bytes } = store.attachments.download(boardId, user.id, id, method === 'HEAD', principal);
-            if (release) finish = finishAttachmentTransfer(response, release);
-            return sendAttachment(response, file, bytes);
-          } catch (error) { finish?.(); throw error; }
+            return sendAttachment(response, file, bytes, release);
+          } catch (error) { release?.(); throw error; }
         }
         const scope = attachmentWriteScope(request);
         store.attachments.requireWrite(boardId, user.id, scope, principal);
@@ -3664,9 +3651,9 @@ export function createCanevifServer({
         let result;
         if (method === 'PUT') {
           const { length, name } = attachmentUploadInfo(request);
-          const release = reserveAttachmentTransfer('upload', user.id);
+          const release = reserveAttachmentTransfer('upload', user.id, transferShare(boardId));
           try {
-            const bytes = await readAttachmentBytes(request, length);
+            const bytes = await readAttachmentBytes(request, length, release);
             requirePrincipalSession(request, principal);
             result = store.attachments.put(boardId, user.id, scope, { id, name, bytes }, principal);
           } finally { release(); }
@@ -3692,8 +3679,9 @@ export function createCanevifServer({
           const scope = attachmentWriteScope(request);
           const principal = organizationMemberPrincipal(request, user, hash);
           store.attachments.requirePageSource(boardId, user.id, scope, id, fileVersion, principal);
-          release = reserveAttachmentTransfer('publication', user.id);
-          const raw = await withAttachmentReadDeadline(request, () => readJson(request, false, attachmentPagesBodyLimit));
+          release = reserveAttachmentTransfer('publication', user.id, transferShare(boardId));
+          const raw = await (release.cutWith(() => request.destroy()), readJson(request, false, attachmentPagesBodyLimit, false, release));
+          release.cutWith(undefined);
           requirePrincipalSession(request, principal);
           const input = attachmentPagesInput(raw);
           const { commits, receipt } = store.publishAttachmentPages(boardId, user.id, hash, scope, id, fileVersion, input, principal);
@@ -3714,9 +3702,9 @@ export function createCanevifServer({
         store.attachments.requireWrite(boardId, user.id, scope, principal);
         const version = attachmentVersion(request);
         const length = attachmentPreviewLength(request);
-        const release = reserveAttachmentTransfer('preview', user.id);
+        const release = reserveAttachmentTransfer('preview', user.id, transferShare(boardId));
         try {
-          const bytes = await readAttachmentBytes(request, length);
+          const bytes = await readAttachmentBytes(request, length, release);
           requirePrincipalSession(request, principal);
           const { changed } = store.attachmentPreviews.save(boardId, user.id, scope, id, version, bytes, principal);
           if (changed) live.broadcast(boardId, { type: 'attachments-changed' });

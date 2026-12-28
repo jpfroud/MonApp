@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { networkBudget } from './networks.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
-import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
+import { createVisitorNoteHistory, visitorHistoryAuthorIndexes, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks, projectEditableLabelFormat, richTextHighlights } from './board-rich-text.mjs';
 import { joinHighlights } from './board-text-highlights.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
@@ -94,7 +94,7 @@ export const visitorSchema = `
     BEGIN
       DELETE FROM board_visitor_links WHERE board_id = NEW.board_id;
     END;
-` + visitorNoteHistorySchema + visitorCommentSchema;
+` + visitorNoteHistorySchema + visitorHistoryAuthorIndexes + visitorCommentSchema;
 
 export function visitorLinkOrigin(env, secureCookies) {
   if (env.CANEVIF_VISITOR_LINKS !== '1') return null;
