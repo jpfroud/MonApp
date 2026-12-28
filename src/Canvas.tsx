@@ -7466,7 +7466,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Un texte tapé juste après avoir coché ou décoché : la case part d’abord, et sa nouvelle valeur ne passe pas pour celle d’un autre. */
   async function writeAfterCheck(id: string, edits: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
     const check = lastCheck.current, write = current.current.tableCells!.write;
-    const mine = check?.id === id && edits.some(edit => edit.row === check.row && edit.column === check.column && edit.before === check.before && edit.base === check.base);
+    const mine = check?.id === id && edits.some(edit => edit.row === check.row && edit.column === check.column && edit.before === check.before);
     if (!mine) return await write(id, edits) !== false;
     await check.done;
     return await write(id, edits.map(edit => edit.row === check.row && edit.column === check.column ? { ...edit, own: check.text } : edit)) !== false;

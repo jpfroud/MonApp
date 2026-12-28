@@ -2,7 +2,7 @@
 
 **But.** Rapprocher de Mural les gestes sur les tableaux, sans perdre le travail de l’autre personne.
 
-**État.** Tranche 1, fluidité et deux points du tableau dynamique faits, en local jusqu’au « DÉGEL ». Restent K3, K12, K13, K62, K47, K48 et K72, voir « Reprise ». Aucun changement de schéma.
+**État.** Tranche 1, fluidité et deux points du tableau dynamique livrés, fusionnés avec les lots 111, 112, 113 et 118. Restent K3, K12, K13, K62, K47, K48 et K72, voir « Reprise ». Aucun changement de schéma.
 
 ## Fait
 
@@ -69,4 +69,5 @@ Conception proposée, rien n’est codé :
 - Chaque point corrigé a son essai. Joués sur la branche commune sans ce lot, 15 des 15 essais de `table-everyday` présents alors et trois de `dynamic-table` échouent ; tous réussissent avec lui. Exceptions : C3, C14 et l’import CSV de K74 ont aussi un essai du produit ; le texte de D33 est vérifié par `text-replacement`.
 - L’essai de K58 écrit après la première livraison a montré que le message restait : une couche de `enqueueOperations` perdait la réponse. Corrigé.
 - `table-everyday` et `dynamic-table` : trois moteurs. Écrans regardés à 1440 et 390 px.
+- Case décochée puis texte tapé, sous WebKit, 30 répétitions : 4 échecs avant la dernière correction, aucun sur 60 après.
 - Suites entières laissées à la CI.
