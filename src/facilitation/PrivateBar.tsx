@@ -129,7 +129,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   if (!round || !permissions?.canSubmit) return <PrivateNotice detail={round && outlines.length ? plural(outlines.length, '{count} objet à découvrir à la fin', '{count} objets à découvrir à la fin', { count: outlines.length }) : t('Tout apparaîtra à la fin')}/>;
   const canReveal = permissions.canRevealOwn && notes.length > 0 && round.allowSelfReveal;
   const close = (restore = true) => { if (restore) confirming?.anchor.focus(); setConfirming(undefined); };
-  return <section className="voting-bar voting-band private-bar private-band" data-wide={permissions.canClose || canReveal || undefined} aria-label={t('Mode privé en cours')}>
+  return <section className="voting-bar voting-band private-bar private-band" data-wide={canReveal || undefined} aria-label={t('Mode privé en cours')}>
     <VenetianMask size={20} aria-hidden="true"/>
     <p><strong>{t('Mode privé')}</strong><span>{`${plural(notes.length, '{count} objet à vous', '{count} objets à vous', { count: notes.length })} · ${others}`}</span></p>
     <div>
