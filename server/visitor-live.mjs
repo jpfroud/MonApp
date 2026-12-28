@@ -274,13 +274,16 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     end(client);
   }
 
-  function receiveJoined(client, message, bytes) {
+  function tooMany(client) {
     const time = Date.now();
     if (time - client.messageWindow >= 1_000) {
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill)) return drop(client);
+    return ++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill);
+  }
+  function receiveJoined(client, message, bytes) {
+    if (tooMany(client)) return drop(client);
     if (presence && isVisitorPresence(message)) {
       try { presence.receive(client, message, bytes); } catch { drop(client); }
       return;
@@ -543,6 +546,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         websocket.once('close', () => forget(client));
         websocket.on('error', () => { websocket.terminate(); forget(client); });
         client.health = watchPresence(websocket);
+        // Le serveur répond à chaque « ping » : ils comptent comme des messages.
+        const control = () => { if (clients.has(client) && tooMany(client)) drop(client); };
+        websocket.on('ping', control);
+        websocket.on('pong', control);
         websocket.on('message', (raw, binary) => {
           if (!clients.has(client)) return;
           const message = readMessage(raw, binary);

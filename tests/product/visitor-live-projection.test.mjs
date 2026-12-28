@@ -542,3 +542,22 @@ test('a reading that fails for one visitor leaves the others served', async t =>
   await peers[1].next(isType('projection-refresh'), 1_000);
   assert.equal(peers[0].frames.filter(isType('projection-refresh')).length, 0);
 });
+
+test('a visitor’s control frames count as messages, before and after joining', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  for (const silent of [true, false]) {
+    const calm = await f.connect(undefined, silent);
+    for (let round = 0; round < 2; round++) {
+      for (let index = 0; index < 60; index++) calm.ws.ping();
+      await delay(1_050);
+    }
+    assert.equal(calm.ws.readyState, WebSocket.OPEN);
+    const ended = once(calm.ws, 'close', { signal: AbortSignal.timeout(3_000) });
+    // Par petites salves, chacune répondue : la file de réponses ne déborde pas, seul le compte ferme la liaison.
+    for (let round = 0; round < 20 && calm.ws.readyState === WebSocket.OPEN; round++) {
+      for (let index = 0; index < 20; index++) calm.ws.ping();
+      await delay(50);
+    }
+    await ended;
+  }
+});

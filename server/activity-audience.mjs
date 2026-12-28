@@ -106,7 +106,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
       SELECT id FROM board_activity_audiences WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 4)`,
     countGrants: 'SELECT count(*) AS total FROM board_activity_audiences',
     countSessions: 'SELECT count(*) AS total FROM board_activity_audience_sessions',
-    countOwnerGrants: 'SELECT count(*) AS total FROM board_activity_audiences WHERE owner_id = ?',
+    countOwnerGrants: 'SELECT count(*) AS total FROM board_activity_audiences WHERE owner_id = ? AND expires_at > ?',
     countOwnerSeats: `SELECT count(*) AS total FROM board_activity_audience_sessions s JOIN board_activity_audiences a ON a.id = s.audience_id
       WHERE a.owner_id = (SELECT owner_id FROM board_activity_audiences WHERE id = ?) AND s.token_hash IS NOT ? AND a.expires_at > ?`,
     countSeats: 'SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?',
@@ -184,7 +184,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (previous) statement.deleteGrant.run(boardId, previous.id);
         statement.deleteExpiredBoardGrant.run(boardId, time);
-        const full = () => statement.countGrants.get().total >= audienceLimit || statement.countOwnerGrants.get(ownerId).total >= ownerAudienceLimit;
+        const full = () => statement.countGrants.get().total >= audienceLimit || statement.countOwnerGrants.get(ownerId, time).total >= ownerAudienceLimit;
         if (full()) {
           statement.prune.run(time);
           if (full()) throw atCapacity();
