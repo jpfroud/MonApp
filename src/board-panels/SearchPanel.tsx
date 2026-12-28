@@ -117,7 +117,7 @@ export interface TextReplacement {
   readOnly: number;
 }
 
-/** Ce que la recherche trouve dans ses propres notes privées, à part : ni compté, ni remplacé avec le tableau. */
+/** Ce que la recherche trouve dans ses propres objets privés, à part : ni compté, ni remplacé avec le tableau. */
 export interface OwnResults { total: number; list: ReactNode }
 
 /** Rechercher et remplacer : le champ et ses résultats, les filtres, puis la liste des objets trouvés. */
@@ -208,7 +208,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
       <div className="search-line" onKeyDown={stepWithArrows}>
         <div className="search-results" role={step && 'navigation'} aria-label={step && t('Résultats de recherche')}>
           {ready && !searching && <span>{plural(total, '{count} élément', '{count} éléments', { count: number(total) })}</span>}
-          <span aria-live="polite">{ready && searching && (!total ? own?.total ? plural(own.total, '{count} résultat dans vos notes privées', '{count} résultats dans vos notes privées', { count: number(own.total) }) : t('Aucun objet correspondant.')
+          <span aria-live="polite">{ready && searching && (!total ? own?.total ? plural(own.total, '{count} résultat dans vos objets privés', '{count} résultats dans vos objets privés', { count: number(own.total) }) : t('Aucun objet correspondant.')
             : index < 0 ? resultCount(total) : <>{rich('<hidden>Résultat </hidden>{number} sur {count}', { hidden: text => <span className="sr-only">{text}</span>, number: number(index + 1), count: number(total) })}</>)}</span>
           {step && ([-1, 1] as const).map(direction => <IconButton key={direction} icon="chevron" className={direction < 0 ? 'outline-prev' : ''}
             label={direction < 0 ? t('Résultat précédent') : t('Résultat suivant')} onClick={() => step(direction)}/>)}
@@ -267,8 +267,8 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
           {({ label, person }) => <>{person ? <Avatar name={label} small decorative/> : <UserRound size={16} aria-hidden="true"/>}<span>{label}</span></>}</Choices>
       </Family>}
       {own && own.total > 0 && <div className="search-family">
-        <div className="search-family__heading"><h3>{t('Vos notes privées')}</h3><span className="search-part">{t('Vous seul les voyez')}</span></div>
-        <ul className="outline-list" aria-label={t('Vos notes privées')}>{own.list}</ul>
+        <div className="search-family__heading"><h3>{t('Vos objets privés')}</h3><span className="search-part">{t('Vous seul les voyez')}</span></div>
+        <ul className="outline-list" aria-label={t('Vos objets privés')}>{own.list}</ul>
       </div>}
       {total > 0 && <div className="search-family">
         <div className="search-family__heading"><h3>{searching ? t('Objets trouvés') : t('Objets')}</h3>{pages.count > 1 && <Pages {...pages}/>}</div>

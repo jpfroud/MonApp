@@ -1748,7 +1748,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const spaceRefused = Boolean(refusedSpace) && !organizations.items?.some(({ id }) => id === refusedSpace);
   useAdminAddress(user.id, place, go, spaceRefused ? refusedSpace : undefined);
   const arrived = useRef(place);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (arrived.current === place) return;
     arrived.current = place;
     keptScroll.arrive(returning.current);

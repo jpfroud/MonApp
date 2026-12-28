@@ -20,7 +20,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Compte désactivé dans un espace** : la page d’un tableau introuvable le dit et permet de demander votre réactivation.
 - **Écrire au bord de l’écran ou sous un volet** : la vue glisse pour montrer ce que vous tapez.
 - **Bloc de texte vidé** : il disparaît au lieu de rester invisible, et « Annuler » le rend.
-- **Rechercher en mode privé** trouve aussi vos propres notes.
+- **Rechercher en mode privé** trouve aussi vos propres objets.
 - **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
 
 ## 1.0.5 · en préparation

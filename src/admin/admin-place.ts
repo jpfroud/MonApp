@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { accountFromUrl, accountHref, type AccountSection } from '../account/account-place';
 import { applicationFromUrl, applicationHref, type ApplicationSection } from '../application/application-place';
 import type { HomeView } from '../home/home-data';
@@ -90,14 +90,15 @@ export function useAdminAddress<P extends Place>(accountId: string, place: P, go
   latest.current = { accountId, place, hash, go, refused };
   const first = useRef(true);
   const origin = useRef<P | null>(null);
-  useEffect(() => { if (!pageHref(place)) origin.current = place; }, [place]);
-  useEffect(() => {
+  useLayoutEffect(() => { if (!pageHref(place)) origin.current = place; }, [place]);
+  // Avant l’affichage : « Précédent », demandé dès que la page se montre, trouve déjà l’historique et son écoute en place.
+  useLayoutEffect(() => {
     const url = new URL(window.location.href);
     if (hash || pageFromUrl()) url.hash = hash;
     keepPlace(accountId, place, url.href, first.current);
     first.current = false;
   }, [accountId, hash, place]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     function follow() {
       const { accountId, place, hash, go, refused } = latest.current;
       if (held) {

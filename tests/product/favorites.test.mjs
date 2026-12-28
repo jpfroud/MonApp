@@ -32,7 +32,7 @@ test('favorites are private and idempotent for each readable role', { timeout: 1
       assert.deepEqual(result.data, { favorite: true });
     }
   }
-  assert.deepEqual(await list(owner), [{ ...board, favorite: true }]);
+  assert.deepEqual(await list(owner), [{ ...board, ownerName: 'Ana', favorite: true }]);
   assert.deepEqual((await send(viewer, path)).data.board, { ...board, role: 'viewer', favorite: true });
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -83,7 +83,7 @@ test('a migrated board favorite persists after restart and a fresh login', { tim
   }
 
   app = await startServer(database.path);
-  assert.deepEqual((await send('/api/boards', 'GET', cookie)).data.boards, [{ ...board, favorite: false }]);
+  assert.deepEqual((await send('/api/boards', 'GET', cookie)).data.boards, [{ ...board, ownerName: 'Alex', favorite: false }]);
   assert.deepEqual((await send(`/api/boards/${board.id}/favorite`, 'PUT', cookie)).data, { favorite: true });
   assert.equal((await send('/api/auth/logout', 'POST', cookie)).status, 200);
   await app.close();
@@ -94,5 +94,5 @@ test('a migrated board favorite persists after restart and a fresh login', { tim
   assert.equal(reauthenticated.status, 200);
   assert.notEqual(reauthenticated.cookie, cookie);
   const boards = await send('/api/boards', 'GET', reauthenticated.cookie);
-  assert.deepEqual(boards.data.boards, [{ ...board, favorite: true }]);
+  assert.deepEqual(boards.data.boards, [{ ...board, ownerName: 'Alex', favorite: true }]);
 });

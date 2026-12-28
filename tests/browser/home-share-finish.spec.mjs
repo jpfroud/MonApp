@@ -8,6 +8,8 @@ import { chooseOrganization, openRoom, searchContents, showHome } from './home-s
 import { enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 import { createBoardByApi, grantByApi, presentTogether, registerByApi } from './support.mjs';
 
+test.use({ serviceWorkers: 'block' });
+
 const status = (view, text) => view.getByRole('status').filter({ hasText: text });
 
 /** Le tableau de Camille, ouvert aussi par Alex dans son propre navigateur. */

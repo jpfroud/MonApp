@@ -768,7 +768,7 @@
   "Voir les personnes qui suivent votre vue": "See who is following your view",
   "Voir ou changer la classification": "View or change the classification",
   "Voir toutes les images": "See all images",
-  "Vos notes privées": "Your private notes",
+  "Vos objets privés": "Your private objects",
   "Vos options de présence": "Your presence options",
   "Vote": "Voting session",
   "Votre appareil demande moins d’animations.": "Your device asks for reduced motion.",
@@ -848,9 +848,9 @@
     "other": "{count} sticky notes protected by a facilitator lock."
   },
   "{count} post-it à déverrouiller.": "Sticky notes to unlock: {count}.",
-  "{count} résultat dans vos notes privées | {count} résultats dans vos notes privées": {
-    "one": "{count} result in your private notes",
-    "other": "{count} results in your private notes"
+  "{count} résultat dans vos objets privés | {count} résultats dans vos objets privés": {
+    "one": "{count} result in your private objects",
+    "other": "{count} results in your private objects"
   },
   "{first} et {second} suivent votre vue": "{first} and {second} are following your view",
   "{label} {words} Infrastructure": "{label} {words} Infrastructure",

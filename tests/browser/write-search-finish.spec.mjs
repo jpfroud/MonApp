@@ -76,8 +76,8 @@ test('C57 · en mode privé, la recherche trouve ses propres notes', async ({ pa
   await expect(page.getByRole('group', { name: /^Mon post-it privé/u })).toContainText('Idée secrète');
   const panel = await openBoardSearch(page);
   await field(page).fill('secrete');
-  await expect(panel.getByText('1 résultat dans vos notes privées', { exact: true })).toBeVisible();
-  const own = panel.getByRole('list', { name: 'Vos notes privées', exact: true });
+  await expect(panel.getByText('1 résultat dans vos objets privés', { exact: true })).toBeVisible();
+  const own = panel.getByRole('list', { name: 'Vos objets privés', exact: true });
   await expect(own.getByRole('listitem')).toHaveCount(1);
   await own.getByRole('button').first().click();
   await expect(own.getByRole('button').first()).toHaveClass(/is-selected/u);
