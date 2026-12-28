@@ -228,6 +228,6 @@ test('a copy stopped midway, or whose right is withdrawn midway, never appears a
   await query(f.base, 'DROP TRIGGER sortie ON boards');
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 0'))[0].n, before);
   assert.ok((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2'))[0].n, 'mise en forme comprise');
-  await query(f.base, "UPDATE boards SET updated_at = '1970-01-01T00:00:00.000Z' WHERE archived = 2"); // Les deux minutes, passées.
+  await query(f.base, "UPDATE boards SET updated_at = '1970-01-01T00:00:00.000Z' WHERE archived = 2"); // Le délai, passé.
   await until(async () => !(await query(f.base, 'SELECT id FROM boards WHERE archived = 2')).length, 45_000);
 });

@@ -7702,8 +7702,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     pruneExpiredBoardBatchImports() {
-      const stage = importStaging.hasExpired() && transaction(() => importStaging.prune());
-      return hiddenBoards.prune() || stage;
+      // D’abord ce qui ne lève jamais : une préparation abîmée n’y retient rien.
+      return hiddenBoards.prune() || importStaging.hasExpired() && transaction(() => importStaging.prune());
     },
     access,
     canFacilitate: facilitates,

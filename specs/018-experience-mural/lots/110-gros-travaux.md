@@ -37,17 +37,19 @@ Tout premier import d’une base neuve, avant ses statistiques : 3,2 s avant, 16
 - `board-batch-import-staging` : l’essai comptait toute ligne de recherche avant publication ; il compte maintenant celle du tableau. L’absence de résultat pour les autres y reste vérifiée par une vraie recherche.
 - L’essai des copies liées de `long-gestures`, tombé une fois : la cause est dans l’essai. Il retirait l’accès en même temps que la table se libérait ; si le retrait arrivait après l’envoi, la lecture était légitime. Avec 200 ms de retard sur ce retrait, l’ancien essai échoue trois fois sur trois, à l’identique, sur le code d’avant le lot. Le retrait se termine maintenant avant que la table se libère.
 - Après fusion de la 1.0.4 : 222 essais des domaines touchés, 219 réussis, 2 ignorés, 1 écart attendu du pont. Types, textes, compilation et secrets : bons.
-- Parcours navigateur et suite entière : non joués.
+- Après l’état caché et les copies : 296 essais ciblés, 292 réussis, 3 ignorés, 1 écart attendu du pont. Parcours `duplicate-beside`, `automatic-versions` et `board-library-organization` : 28 réussis sous chacun des trois moteurs. Suite entière : non jouée.
 
 ## Relecture de sécurité
 
 Aucun bloquant. Corrigés : travail retiré de la file quand la page part ; ménage qu’une préparation abîmée ne bloque plus ; échéance prolongée à chaque part ; volume commun des corps borné ; copie refusée si l’origine change d’espace entre-temps ; réponse rendue à l’arrêt d’un poste. Seconde relecture : aucun bloquant ; un important (retour de version) et trois mineurs, corrigés aussi, sauf les corps envoyés au ralenti, qui relèvent des transferts lents.
 
+Troisième relecture, sur l’état caché et les copies : aucun bloquant ni important, trois mineurs. Deux corrigés : une préparation abîmée n’arrête plus le ménage des tableaux cachés ; dix minutes au lieu de deux, pour des horloges décalées. Le troisième reste : pendant une mise à jour pod par pod, une copie renvoyée vers un pod d’avant peut encore se doubler.
+
 ## Décisions prises en autonomie
 
 - **Tableau caché puis publié d’un coup**, plutôt qu’une seule longue écriture dans un poste : celle-ci faisait encore attendre toute écriture du fil principal.
 - **Une création à la fois par pod** : elles prennent le même verrou. Retour en arrière : `server/board-creations.mjs`.
-- **Retour à une version plus ancienne, sans rien taper.** Une copie coupée laisse un tableau caché que l’ancienne version ne voit, ne compte ni n’efface ; la version d’ici le retire à son retour, après deux minutes. Un import par lot coupé garde la forme d’avant : sa recherche attend sous un second tableau caché (`server/hidden-boards.mjs`), et l’ancienne version le reprend ou l’efface. Prouvé par `tests/postgres/service/version-return.test.mjs` : trois gros travaux tués net, puis démarrage du code tiré de l’image publiée 1.0.3 (empreinte vérifiée), et retour. En CI, le même essai prend le commit publié, dont `server/` est identique à celui de l’image. La commande `-Retour` et le conteneur n’ont pas été lancés : pas de Docker ici.
+- **Retour à une version plus ancienne, sans rien taper.** Une copie coupée laisse un tableau caché que l’ancienne version ne voit, ne compte ni n’efface ; la version d’ici le retire à son retour, après dix minutes. Un import par lot coupé garde la forme d’avant : sa recherche attend sous un second tableau caché (`server/hidden-boards.mjs`), et l’ancienne version le reprend ou l’efface. Prouvé par `tests/postgres/service/version-return.test.mjs` : trois gros travaux tués net, puis démarrage du code tiré de l’image publiée 1.0.3 (empreinte vérifiée), et retour. En CI, le même essai prend le commit publié, dont `server/` est identique à celui de l’image. La commande `-Retour` et le conteneur n’ont pas été lancés : pas de Docker ici.
 
 ## Reste
 

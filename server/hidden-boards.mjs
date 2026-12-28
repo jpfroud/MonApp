@@ -3,8 +3,8 @@
  * version antérieure ne le voit pas, ne le compte pas et ne le montre à personne. Ce qu’un arrêt a laissé se retire ici, par petites parts.
  * Il sert aussi à tenir la recherche d’un import par lot à l’écart du tableau préparé, que l’ancienne version sait reprendre ou effacer.
  */
-/** Une part se prépare en moins d’une seconde ; au-delà, plus personne ne s’occupe de ce tableau. */
-const quietMs = 2 * 60 * 1000;
+/** Une part se prépare en moins d’une seconde. Bien au-delà, plus personne ne s’occupe de ce tableau, même si l’heure de deux pods diffère. */
+const quietMs = 10 * 60 * 1000;
 const partRows = 256;
 /** La recherche des restes parcourt tous les tableaux : rarement, sauf s’il y en a. */
 const lookMs = 30 * 1000;
