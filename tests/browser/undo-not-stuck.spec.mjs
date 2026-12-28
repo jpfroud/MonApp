@@ -1,4 +1,5 @@
 // Une étape que rien ne permet de reprendre se dit, puis laisse passer celles d’avant.
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { contextCommand } from './support.mjs';
 import { item, pair } from './undo-support.mjs';
@@ -317,5 +318,31 @@ test('le changement de forme d’un collage, dans une zone verrouillée depuis, 
     await expect(page.getByText(/zone est verrouillée/u)).toBeVisible();
     await f.undo();
     await expect.poll(pasted).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('un texte importé trop haut, déplacé avec d’autres puis mis en italique : tout s’annule, tout se rétablit', async ({ page, browser, baseURL }) => {
+  const groupId = randomUUID();
+  // Sa hauteur ne vient pas de son texte : la première mise en forme la corrige, et l’annuler ne la rend pas.
+  const text = item('text', -300, -200, 260, 280, { text: 'Trop haut', groupId });
+  const note = item('sticky', 60, -200, 120, 120, { text: 'Voisin', groupId });
+  const f = await pair({ page, browser, baseURL }, [text, note]);
+  const read = async id => (await f.read()).find(object => object.id === id);
+  try {
+    await drag(page, f.at(120, -140), f.at(120, 20));
+    await expect.poll(placeOf(f, text.id)).toEqual([-300, -40]);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...f.at(-280, -25), { modifiers: ['Alt'] });
+    await page.getByRole('button', { name: 'Format du texte', exact: true }).click();
+    await page.getByRole('button', { name: 'Italique', exact: true }).click();
+    await expect.poll(async () => (await read(text.id)).h).toBeLessThan(100);
+    await page.keyboard.press('Escape');
+    await f.undo();
+    await f.undo();
+    await expect.poll(placeOf(f, text.id)).toEqual([-300, -200]);
+    await expect.poll(placeOf(f, note.id)).toEqual([60, -200]);
+    await f.redo();
+    await expect.poll(placeOf(f, text.id)).toEqual([-300, -40]);
+    await expect.poll(placeOf(f, note.id)).toEqual([60, -40]);
   } finally { await f.close(); }
 });
