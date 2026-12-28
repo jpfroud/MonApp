@@ -2,7 +2,7 @@
 
 **But.** Un objet supprimé puis remis par Ctrl+Z ou par le journal retrouve ce qui lui était lié. Ensuite, les constats laissés par les lots [112](112-annuler.md) et [126](126-annuler-fin.md). Une seule garde, une seule mécanique.
 
-**État.** Parties 1 et 2 enregistrées en local et relues cinq fois. Rien de poussé avant « DÉGEL ».
+**État.** Parties 1 et 2 enregistrées en local et relues six fois. Rien de poussé avant « DÉGEL ».
 
 ## Partie 1 : la racine commune
 
@@ -108,6 +108,11 @@ Un agent neuf : aucun bloquant, deux importants, un mineur, tous sur « Changer 
 - Une conversion confirmée après la coupure passait pour l’écriture d’un autre, et son annulation se perdait.
 - **Cause commune** : la page devinait qui avait changé quoi. Le serveur nomme maintenant les objets qu’il refuse (`objectIds`), sans rien écrire, et la page redemande les autres. Un serveur en 1.0.5 ne les nomme pas : tout le lot est alors refusé, comme avant.
 - Essai ajouté : trois étapes remises d’un seul coup, dont une masquée ; puis par un éditeur qui n’anime pas (`whole-return.test`).
+
+Un second agent a relu ce changement : aucun bloquant, un important, corrigé. Un objet **groupé** par un autre faisait encore perdre toute l’étape (`undo-rest`). Au rétablissement, un post-it qui a reçu une réaction est maintenant laissé seul (`object-conversion.test`).
+
+- **Voulu** : si un des objets est verrouillé, l’étape entière attend le déverrouillage.
+- **Sans essai** : une réponse perdue juste après un refus partiel, puis « Confirmer la conversion ». Lu et jugé correct par l’agent.
 
 Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir » en mode privé ; une coupe en attente garde l’ancien texte si quelqu’un le récrit au même instant ; pendant une mise à jour pod par pod, l’annulation d’un dépôt dans un planificateur peut être refusée par un pod en 1.0.5.
 

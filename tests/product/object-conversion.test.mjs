@@ -746,7 +746,7 @@ test('several objects change type together, once, or not at all', async t => {
   const f = await fixture(t);
   const [owner, editor, older] = await Promise.all([f.open(f.owner, true, true, true, true, looksCapability),
     f.open(f.editor, true, true, true, true, looksCapability), f.open(f.reader)]);
-  const { object: note } = await f.add(owner, { type: 'sticky' });
+  const { object: note, generation: made } = await f.add(owner, { type: 'sticky' });
   const { object: text } = await f.add(owner, { x: 240 });
   const { object: square } = await f.add(owner, { type: 'rect', shape: 'rectangle', rotation: 15, x: 480 });
   const look = { shape: 'diamond' };
@@ -782,7 +782,15 @@ test('several objects change type together, once, or not at all', async t => {
   const partly = await send(f.owner, back(changed));
   assert.deepEqual([partly.status, partly.data.code, partly.data.objectIds], [409, 'object_conversion_changed', [text.id]]);
   assert.deepEqual(await f.scene(), changed);
-  const undo = await send(f.owner, back(changed).filter(({ currentObject }) => currentObject.id !== text.id));
+  const undoing = back(changed).filter(({ currentObject }) => currentObject.id !== text.id);
+  const undo = await send(f.owner, undoing);
   assert.equal(undo.status, 201, JSON.stringify(undo.data));
   assert.deepEqual((await f.scene()).objects, before.objects.map((object, index) => object.id === text.id ? changed.objects[index] : object));
+
+  // Au rétablissement, un post-it qui a reçu une réaction depuis est nommé lui aussi : elle ne reviendrait pas.
+  const current = await f.scene();
+  assert.equal((await f.call(f.editor, f.path + '/sticky-reactions/' + note.id, 'PUT', { kind: 'approve', createdRevision: made, present: true })).status, 200);
+  const redo = await send(f.owner, [note, square].map(({ id }, index) => intent(current, current.objects.find(object => object.id === id), null, {
+    target: 'rect', look: null, previousId: undoing[index].requestId, ...(id === note.id && { releases: ['tags'] }) })));
+  assert.deepEqual([redo.status, redo.data.code, redo.data.objectIds], [409, 'object_conversion_note_reactions', [note.id]]);
 });

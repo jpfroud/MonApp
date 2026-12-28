@@ -4457,7 +4457,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     statement.updateRevision.run(settled.at(-1)?.revision ?? revision, time, boardId);
     return { receipt: { requestId, connectorId, revision }, commit: { op, userId, revision }, settled };
   }
-  const changedConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'object_conversion_note_dependencies', 'object_conversion_shape_dependencies']);
+  const changedConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'object_conversion_note_dependencies', 'object_conversion_shape_dependencies',
+    'object_conversion_note_reactions']);
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
 
   function requirePortableNoteForConversion(boardId, userId, object, generation, releases = []) {

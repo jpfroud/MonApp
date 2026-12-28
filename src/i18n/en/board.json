@@ -869,6 +869,10 @@
   "équilibreur load balancer": "balancer load balancing",
   "équipe utilisateurs users": "team users",
   "événement notification event publish": "event notification publish",
+  "Un objet changé ou supprimé depuis reste tel quel. | {count} objets changés ou supprimés depuis restent tels quels.": {
+    "one": "One object changed or deleted since stays as it is.",
+    "other": "{count} objects changed or deleted since stay as they are."
+  },
   "Un objet changé ou supprimé depuis par une autre personne reste tel quel. | {count} objets changés ou supprimés depuis par une autre personne restent tels quels.": {
     "one": "One object changed or deleted since by someone else stays as it is.",
     "other": "{count} objects changed or deleted since by someone else stay as they are."

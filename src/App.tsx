@@ -12409,17 +12409,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const scope = sync.draftScope;
     // Supprimé ou converti depuis, un objet reste tel quel, et les autres reprennent leur type. Récrit, le serveur le nomme : lui seul le sait
     // après une coupure. Une conversion à confirmer repart telle quelle.
-    const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type) : targets;
-    const left = targets.length - kept.length;
-    const tellLeft = (count: number) => setNotice(plural(count, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count }));
-    const plan = kept.flatMap(({ id, type }) => {
+    const wanted = targets.flatMap(({ id, type }) => {
       const step = saved?.items.find(item => item.objectId === id);
       // Une copie remise par « Rétablir » a un nouvel identifiant : la preuve vise l’ancienne, le même choix se refait donc à neuf.
       const renewed = direction === 'redo' && step && step.proves !== conversionProof(step.requestId, id);
       const target = step?.previousType ?? (destination && (destination.look && isConversionShapeType(type) ? type : destination.type));
       return target ? [{ id, type, target, previousId: renewed ? undefined : step?.requestId }] : [];
     });
-    if (left && !kept.length) (direction === 'undo' ? setUndoHistory : setRedoHistory)(entries => entries.filter(item => item !== history));
+    const convertible = ({ id, type, target }: { id: string; type: ConversionObject['type']; target: ConversionObject['type'] }) => {
+      const object = sync.objects.get(id);
+      const reshaping = sync.objectConversionLooks && target === type;
+      return Boolean(object && (reshaping ? isReshapableBoardObject(object) : isConvertibleBoardObject(object, sync.objectConversionLooks))
+        && object.type === type && !linkedCopyIds.has(id) && (reshaping || !isConversionShapeType(target) || isShapeConversionSource(object)));
+    };
+    // Un verrou se lève : l’étape entière l’attend.
+    const plan = history && targets.length > 1 && !conversionAttempt.current ? wanted.filter(item => sync.objects.get(item.id)?.locked || convertible(item)) : wanted;
+    const left = wanted.length - plan.length;
+    let leftNotice = '';
+    const tellLeft = (count: number) => {
+      leftNotice = plural(count, 'Un objet changé ou supprimé depuis reste tel quel.', '{count} objets changés ou supprimés depuis restent tels quels.', { count });
+      setNotice(leftNotice);
+    };
+    if (left && !plan.length) (direction === 'undo' ? setUndoHistory : setRedoHistory)(entries => entries.filter(item => item !== history));
     if (left) tellLeft(left);
     if (!plan.length) return;
     const targetsShapes = isConversionShapeType(destination?.type) || Boolean(saved?.shapeTargetConversion);
@@ -12462,10 +12473,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const inputs: BoardObjectConversionInput[] = [];
       for (const { id, type, target, previousId } of plan) {
         const currentObject = sync.objects.get(id);
-        const reshaping = sync.objectConversionLooks && target === type;
-        if (!currentObject || !(reshaping ? isReshapableBoardObject(currentObject) : isConvertibleBoardObject(currentObject, sync.objectConversionLooks))
-          || currentObject.type !== type || linkedCopyIds.has(id)
-          || (!reshaping && isConversionShapeType(target) && !isShapeConversionSource(currentObject))) {
+        if (!currentObject || !convertible({ id, type, target })) {
           // Un verrou se lève ; un objet supprimé ou d’un autre type ne reviendra pas, et son étape bloquerait les précédentes.
           if (history && !currentObject?.locked) moveFrom(entries => entries.filter(item => item !== history));
           setNotice(plural(plan.length, 'L’objet a changé ou ne peut plus être converti.', 'Un des objets a changé ou ne peut plus être converti.'));
@@ -12527,8 +12535,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
             const tags = countNoteTags(inputs);
-            if (tags) setNotice(options.dropReactions ? plural(tags, 'L’étiquette est retirée. Annuler la rend, mais pas les réactions.', 'Les étiquettes sont retirées. Annuler les rend, mais pas les réactions.')
-              : plural(tags, 'L’étiquette est retirée. Annuler la rend.', 'Les étiquettes sont retirées. Annuler les rend.'));
+            if (tags) setNotice((leftNotice && leftNotice + ' ') + (options.dropReactions ? plural(tags, 'L’étiquette est retirée. Annuler la rend, mais pas les réactions.', 'Les étiquettes sont retirées. Annuler les rend, mais pas les réactions.')
+              : plural(tags, 'L’étiquette est retirée. Annuler la rend.', 'Les étiquettes sont retirées. Annuler les rend.')));
           }
           return;
         } catch (error) {
