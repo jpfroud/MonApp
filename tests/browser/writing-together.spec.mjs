@@ -175,3 +175,25 @@ test('clavier russe : Ctrl+Z annule, Ctrl+D double (A36)', async ({ page, browse
     await expect.poll(async () => (await board.scene()).length).toBe(1);
   } finally { await board.close(); }
 });
+
+test('un document de trois pages se colle en plusieurs textes, et un seul « Annuler » les retire (K2)', async ({ page, browser, baseURL }) => {
+  const board = await shared(page, browser, baseURL, [{ text: 'Un' }]);
+  const text = Array.from({ length: 180 }, (_, index) => `Paragraphe ${index}. ${'Une phrase du compte rendu. '.repeat(4)}`.trim()).join('\n\n');
+  try {
+    await page.getByTestId('board-canvas').focus();
+    await page.evaluate(value => {
+      const data = new DataTransfer();
+      data.setData('text/plain', value);
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      document.activeElement.dispatchEvent(event);
+    }, text);
+    await expect(page.getByText(/ses paragraphes se suivent dans \d+ textes/u)).toBeVisible();
+    await page.getByRole('button', { name: 'Coller en paragraphes', exact: true }).click();
+    const texts = async () => (await board.scene()).filter(({ type }) => type === 'text').sort((a, b) => a.y - b.y).map(({ text }) => text);
+    await expect.poll(async () => (await texts()).join('\n').split('\n').length).toBe(180);
+    expect((await texts()).join('\n')).toBe(text.replaceAll('\n\n', '\n'));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await texts()).length).toBe(0);
+  } finally { await board.close(); }
+});

@@ -571,6 +571,7 @@
   "Lire le document": "View document",
   "Lire le graphique": "View chart",
   "Lire {label}": "Play {label}",
+  "Long document : ses paragraphes se suivent dans {count} textes.": "Long document: its paragraphs follow one another in {count} texts.",
   "L’IA attend la fin du mode privé.": "AI is available again when private mode ends.",
   "L’IA n’a pas pu s’ouvrir. Rechargez le tableau pour réessayer.": "AI couldn’t open. Reload the board to try again.",
   "L’activité de cet objet est indisponible sur ce service.": "This object’s activity isn’t available on this service.",

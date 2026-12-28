@@ -3,7 +3,8 @@ import { objectBodyFill } from './canvas-object-style.ts';
 import type { BoardObject, Point, StickyGeometry } from './model';
 import { defaultStickyDimensions, stickyFormat, stickySize } from './sticky-appearance.ts';
 
-const radius = defaultStickyDimensions.h / 2;
+/** Une note et demie : à côté d’une série, sans la toucher, la note neuve en fait encore partie. */
+const radius = defaultStickyDimensions.h * 1.5;
 
 type StickyContext = {
   isVisible: (object: BoardObject) => boolean;

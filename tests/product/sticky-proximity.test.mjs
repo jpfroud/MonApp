@@ -7,14 +7,14 @@ const paper = (x, y, notes, context = {}) => nearbyStickyPaper({ x, y }, notes, 
   isVisible: () => true, ...context,
 });
 
-test('proximity includes the 80-unit radius, measures diagonals and follows rotation', () => {
-  assert.deepEqual(paper(280, 8, [note]), { color: note.color, w: 267, h: 160 });
-  assert.equal(paper(280.01, 8, [note]), undefined);
-  assert.equal(paper(260, 160, [note]), undefined);
+test('proximity includes a note and a half around the paper, measures diagonals and follows rotation', () => {
+  assert.deepEqual(paper(440, 8, [note]), { color: note.color, w: 267, h: 160 });
+  assert.equal(paper(440.01, 8, [note]), undefined);
+  assert.equal(paper(400, 260, [note]), undefined);
   assert.equal(paper(-48, -64, [note]).color, note.color);
   const turned = { ...note, rotation: 90, rotationActive: true };
-  assert.equal(paper(250, 50, [turned]), undefined);
-  assert.equal(paper(100, 220, [turned]).color, note.color);
+  assert.equal(paper(391, 50, [turned]), undefined);
+  assert.equal(paper(100, 380, [turned]).color, note.color);
 });
 
 test('nearest painted paper wins, with frontmost first on a tie', () => {

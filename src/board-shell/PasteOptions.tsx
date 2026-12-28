@@ -94,7 +94,8 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
         const { action, detail } = cards[kind];
         return <li key={kind} className={`paste-card${mode ? '' : ' is-refused'}`} data-kind={kind}>
           <Drawing kind={kind} headers={headers}/>
-          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && t(' Une ligne d’en-têtes en plus n’y tient pas.')}
+          <p id={`${id}-${kind}`}>{refused.get(kind) ?? (mode?.kind === 'paragraphs' && mode.grouped
+            ? t('Long document\u00a0: ses paragraphes se suivent dans {count} textes.', { count: mode.texts.length }) : detail)}{mode?.kind === 'table' && !unheaded && t(' Une ligne d’en-têtes en plus n’y tient pas.')}
             {mode && 'styles' in mode && mode.styles?.some(({ lost }) => lost) && t(' Sans la mise en forme, trop riche pour cette forme.')}</p>
           {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch">
             <span>{t('Première ligne comme en-têtes')}</span>

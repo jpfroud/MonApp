@@ -110,3 +110,11 @@ test('a freely anchored connector follows positioned objects and an external fre
   const partial = { ...connector, toId: undefined };
   assert.throws(() => arrange([first, second, partial], [first, second, partial], 'pack-row'), /points d’ancrage/);
 });
+
+test('une rangée posée à la main garde son ordre quand on la range en grille (A19, K54)', () => {
+  const note = (id, x, y) => ({ id, type: 'sticky', x, y, w: 160, h: 160 });
+  const notes = [note('1', 0, 4), note('2', 180, 9), note('3', 360, 0), note('4', 540, 6), note('5', 0, 204), note('6', 180, 212), note('7', 360, 206), note('8', 540, 199)];
+  const placed = new Map(arrange(notes, notes, 'pack-grid').map(({ objectId, patch }) => [objectId, patch]));
+  const after = notes.map(object => ({ ...object, ...placed.get(object.id) }));
+  assert.equal(after.sort((a, b) => a.y - b.y || a.x - b.x).map(({ id }) => id).join(''), '12345678');
+});

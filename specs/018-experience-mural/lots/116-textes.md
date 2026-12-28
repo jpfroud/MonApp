@@ -15,6 +15,9 @@
 | Mots coupés (K75), dernière ligne rognée (A62), fondu (A40), guillemets (A63), thaï et tiret conditionnel (A37, A38) | Le texte rétrécit d’abord ; les autres coupes suivent les mots |
 | Étiquettes (K78, A9, A10, A11, A48) | Chacune a sa puce ; émojis entiers ; plus de doublon invisible ; couleur choisie appliquée et dite ; la recherche suit le nouveau nom |
 | Collage (A17, A57, A78, A18, A46, A47, A41, A55) | Puces ôtées s’il le faut, texte tel qu’il est écrit, niveaux gardés, signes de code gardés, image posée après la saisie, message en français |
+| Long document (K2) | Au-delà de cent paragraphes ou d’un paragraphe trop long, il se colle en plusieurs textes d’environ 1 500 caractères, annulés d’un coup ; la fenêtre dit combien |
+| « Ranger en grille » mélange une rangée posée à la main (A19, K54) | Même ordre de lecture que les zones |
+| Couleur et forme d’un post-it voisin (K60) | Reprises jusqu’à une note et demie de distance |
 | Recherche (A35, A21, A22), nom de modèle (A39), clavier russe (A36) | Corrigés |
 
 Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous rouges sur `7b15e13`. **Sans essai propre** : A27, A31, A48, A21, A39, A55, l’écran d’A11, et le texte rendu quand la portée change pendant l’enregistrement d’un post-it quitté par Tab.
@@ -46,6 +49,6 @@ Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous r
 
 - À plusieurs : D49, D52, D47, D24, D44 pour les cartes mentales.
 - Frappe : A30, A53 (un objet texte vide bloque encore l’export PowerPoint modifiable), A70, A72.
-- Tailles et collage : A58, A13, D8. K2, K54 et K60 : leur description n’a pas été retrouvée.
-- Exports : A54, A71, A81. Claviers et langues : A19, A42, A23, A44, A64, A85, A86.
+- Tailles et collage : A58, A13, D8. K2 : un document de plus de 100 lignes ne se colle toujours pas en post-it, et 256 Ko reste la limite.
+- Exports : A54, A71, A81. Claviers et langues : A42, A23, A44, A64, A85, A86.
 - Écriture de droite à gauche (A3, A4, A14) : ordre par ligne dans `visitRichCanvasText`, puis curseur et sélection, puis exports. Lot à part.

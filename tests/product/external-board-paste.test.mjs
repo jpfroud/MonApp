@@ -97,7 +97,7 @@ test('plain text stays text and unsupported representations keep only safe bound
   assert.deepEqual(malformed.modes.map(mode => mode.kind), ['block']);
   assert.equal(place(malformed, 'block').objects[0].text, 'A\tB\n"Cellule inachevée\tB');
   const large = prepareExternalBoardPaste(Array.from({ length: 101 }, (_, index) => String(index)).join('\n'));
-  assert.deepEqual(large.modes.map(mode => mode.kind), ['block']);
+  assert.deepEqual(large.modes.map(mode => mode.kind), ['paragraphs', 'block']);
   assert.ok(!option(prepareExternalBoardPaste('A\t' + 'x'.repeat(1_100)), 'table'));
   assert.throws(() => prepareExternalBoardPaste('a\n'.repeat(140_000)), /pèse 274 Ko\. Canevif en accepte 256/u);
   assert.throws(() => prepareExternalBoardPaste('"' + 'a'.repeat(9000) + '\t'), /aucun format/u);
@@ -157,7 +157,7 @@ test('a format the text exceeds is announced with its reason instead of silently
   const reasons = (text, spreadsheet) => Object.fromEntries(prepareExternalBoardPaste(text, spreadsheet).refused.map(({ kind, reason }) => [kind, reason]));
   const lines = (length, text = 'a') => Array.from({ length }, () => text).join('\n');
   assert.equal(reasons(Array(27).fill('a').join('\t')).table, '100 lignes et 26 colonnes au plus');
-  assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes', 'paragraphs']);
+  assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes']);
   assert.deepEqual(reasons(`${'a'.repeat(601)}\nb`), { 'row-notes': '600 caractères au plus par post-it' });
   assert.match(reasons(`${'a'.repeat(1025)}\tb`).table, /trop long/u);
   assert.match(reasons(`${'a'.repeat(601)}\tb`)['cell-notes'], /600 caractères/u);
@@ -169,4 +169,21 @@ test('a format the text exceeds is announced with its reason instead of silently
   // Une seule colonne de tableur n'a rien à répartir par cellule.
   const plan = prepareExternalBoardPaste('A\r\nB\r\n', { kind: 'range' });
   assert.deepEqual([...plan.modes, ...plan.refused].map(({ kind }) => kind), ['table', 'row-notes', 'paragraphs', 'block']);
+});
+
+test('un document de plusieurs pages se colle en plusieurs textes, sans rien perdre', () => {
+  const words = text => text.split(/\s+/u).filter(Boolean);
+  const page = Array.from({ length: 240 }, (_, index) => `Paragraphe ${index} : ${'une phrase entière du compte rendu. '.repeat(1 + index % 5)}`).join('\n\n');
+  const single = `Début. ${'Une très longue phrase sans retour à la ligne. '.repeat(400)}Fin.`;
+  const heavy = Array.from({ length: 60 }, (_, index) => `${index} ${'mot '.repeat(1040)}`).join('\n');
+  for (const text of [page, single, heavy]) {
+    const plan = prepareExternalBoardPaste(text);
+    const { texts } = option(plan, 'paragraphs');
+    assert.ok(texts.length > 1 && texts.length <= 100, String(texts.length));
+    assert.ok(texts.every(item => item.length <= 8192));
+    assert.deepEqual(words(texts.join('\n')), words(text));
+    assert.equal(place(plan, 'paragraphs').objects.length, texts.length);
+  }
+  const emoji = option(prepareExternalBoardPaste('😀'.repeat(9000)), 'paragraphs');
+  assert.ok(emoji.texts.every(item => item.isWellFormed()));
 });

@@ -1302,7 +1302,6 @@
   "tableau.xlsx": "table.xlsx",
   "{color} ({shortcut} reprend la dernière couleur)": "{color} ({shortcut} uses the last color)",
   "{count} caractères au plus": "Up to {count} characters",
-  "{count} caractères au plus par paragraphe": "Up to {count} characters per paragraph",
   "{count} caractères au plus par post-it": "Up to {count} characters per sticky note",
   "{count} carte hors période | {count} cartes hors période": {
     "one": "{count} card outside this period",

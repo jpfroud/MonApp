@@ -1,3 +1,4 @@
+import { readingOrder } from './area-layout.ts';
 import type { BoardObject, BoardOperation, Point } from './model';
 import { isConnectionLine } from './connection-line.ts';
 import { frameMoveSelection, frameTranslation } from './frame-layout.ts';
@@ -178,6 +179,11 @@ function pack(objects: BoardObject[], selection: BoardObject[], action: PackingA
   // Sur une même rangée, un reste de calcul ne doit pas changer l’ordre : ranger deux fois ne bouge plus rien.
   const place = (unit: PackingUnit, along: Axis) => Math.round(unit.bounds[along] * 1000);
   units.sort((first, second) => place(first, axis) - place(second, axis) || place(first, cross) - place(second, cross));
+  // Posée à la main, une rangée n’est jamais tout à fait droite : elle se lit quand même de gauche à droite.
+  if (action === 'pack-grid' || action === 'pack-type') {
+    const read = readingOrder(units.map(unit => ({ ...unit.bounds, unit })));
+    units.splice(0, units.length, ...read.map(({ unit }) => unit));
+  }
   const origin = units.map(unit => unit.bounds).reduce(mergeBounds);
   const layout = action === 'pack-grid' ? packGrid(units, origin) : action === 'pack-type' ? packByType(units, origin) : packLine(units, origin, axis);
   return layout.flatMap(({ unit, at }) => {

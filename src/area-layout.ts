@@ -17,8 +17,8 @@ export type AreaLayoutPlan = { observedRevision: number; areaId: string; expecte
 const surrounds = (area: BoardObject, { x, y, w, h }: BoardObject) => x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;
 
 /** Ordre de lecture : de haut en bas, puis de gauche à droite pour les post-it d’une même rangée. */
-export function readingOrder(notes: readonly BoardObject[]) {
-  const rows: { bottom: number; notes: BoardObject[] }[] = [];
+export function readingOrder<Box extends Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>(notes: readonly Box[]) {
+  const rows: { bottom: number; notes: Box[] }[] = [];
   for (const note of [...notes].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const row = rows.at(-1);
     if (row && note.y + note.h / 2 < row.bottom) row.notes.push(note);
