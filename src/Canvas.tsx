@@ -4469,6 +4469,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { reach: 28, cell: row === undefined ? undefined : { top: ys[row] * camera.zoom + camera.y, bottom: ys[row + 1] * camera.zoom + camera.y } };
   }
 
+  const fieldUnder = (event: ReactMouseEvent) => event.button === 1 && event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>('textarea, input, [contenteditable="true"]') : null;
+  /** Bouton du milieu sur un texte en saisie : la vue se déplace comme partout ailleurs, et la saisie continue. */
+  function panFromField(event: ReactPointerEvent<HTMLElement>) {
+    if (!fieldUnder(event) || !surface.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY, button, buttons, ctrlKey, shiftKey, altKey, metaKey } = event;
+    surface.current.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY,
+      button, buttons, ctrlKey, shiftKey, altKey, metaKey }));
+  }
+  /** Ni défilement automatique, ni collage de la sélection sous Linux. */
+  function keepFieldFromMiddle(event: ReactMouseEvent) { if (fieldUnder(event)) event.preventDefault(); }
+
   function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>, tableHandles?: ReturnType<typeof handlesOf>) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
@@ -4559,6 +4573,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (header && y < header.bottom) {
       const next = header.bottom + edge;
       y = next > maxTop || header.cell && header.cell.top < next + size.height && header.cell.bottom > next ? maxTop : next;
+    }
+    // Le champ en saisie reste lisible, même quand son objet remplit l’écran : la barre passe dessous, sinon dessus.
+    if (editing.current && editor.current && surface.current) {
+      const field = editor.current.getBoundingClientRect(), { top, left } = surface.current.getBoundingClientRect();
+      const [from, to] = [field.top - top, field.bottom - top];
+      if (field.left - left < x + size.width && x < field.right - left && from < y + size.height && y < to) {
+        if (to + edge <= maxTop) y = Math.max(minTop, to + edge);
+        else if (from - size.height - edge >= minTop) y = from - size.height - edge;
+      }
     }
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -9623,7 +9646,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    if (!touching || !editing.current) canvas.focus({ preventScroll: true });
+    // Le bouton du milieu déplace la vue sans fermer la saisie.
+    if (!editing.current || !touching && event.button !== 1) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
@@ -11629,7 +11653,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
-    <div className="canevif-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
+    <div className="canevif-canvas" onPointerDownCapture={panFromField} onMouseDownCapture={keepFieldFromMiddle} onAuxClickCapture={keepFieldFromMiddle} style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
       onKeyDownCapture={event => {
         if (suggestion && event.key === 'Escape') {
           event.preventDefault();
