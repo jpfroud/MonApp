@@ -614,7 +614,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         if (role) statement.setSpaceMember.run(organization_id, spaceId, userId, role);
         else statement.deleteSpaceMember.run(spaceId, userId);
         const change = refreshMember(statement.spaceBoards.all(userId, spaceId), userId);
-        if (role) audit.admitAccess(organization_id, actor);
+        if (role) audit.admitAccess(organization_id, actor, { role, previousRole: previous });
         audit.record(organization_id, { type: 'space.member.role_changed', actorId: actor, subjectId: userId, spaceId, previousRole: previous, role });
         return { ...change, members: members(), changed: true };
       });

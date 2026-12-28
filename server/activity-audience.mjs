@@ -105,7 +105,7 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
     countSessions: 'SELECT count(*) AS total FROM board_activity_audience_sessions',
     countOwnerGrants: 'SELECT count(*) AS total FROM board_activity_audiences WHERE owner_id = ?',
     countOwnerSeats: `SELECT count(*) AS total FROM board_activity_audience_sessions s JOIN board_activity_audiences a ON a.id = s.audience_id
-      WHERE a.owner_id = (SELECT owner_id FROM board_activity_audiences WHERE id = ?) AND s.token_hash IS NOT ?`,
+      WHERE a.owner_id = (SELECT owner_id FROM board_activity_audiences WHERE id = ?) AND s.token_hash IS NOT ? AND a.expires_at > ?`,
     countSeats: 'SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
@@ -253,9 +253,9 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
-        if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null).total >= ownerSessionLimit) {
+        if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null, time).total >= ownerSessionLimit) {
           statement.prune.run(time);
-          if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null).total >= ownerSessionLimit) throw atCapacity();
+          if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null, time).total >= ownerSessionLimit) throw atCapacity();
         }
         const replacesSeat = previousSessionHash && statement.storedSession.get(previousSessionHash);
         if (!replacesSeat && statement.countSessions.get().total >= sessionLimit) {

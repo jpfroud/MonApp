@@ -6957,7 +6957,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
-        if (changed && role) organizationAudit.admitAccess(organizationId, userId);
+        if (changed && role) organizationAudit.admitAccess(organizationId, userId, { role, previousRole });
         if (changed) organizationAudit.record(organizationId, {
           type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
         });

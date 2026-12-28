@@ -166,6 +166,7 @@ test('who gave which access stays readable, whatever setting is repeated, and gi
   const refused = await call(admin, `${path}/invites`, 'POST');
   assert.deepEqual([refused.status, refused.data.code], [429, 'administration_rate_limited']);
   assert.equal((await call(admin, `${roster}/${reader.id}`, 'PUT', { role: 'commenter' })).status, 429);
+  assert.equal((await call(admin, `${roster}/${editor.id}`, 'PUT', { role: 'viewer' })).status, 200, 'réduire non plus');
   assert.equal((await call(admin, `${roster}/${editor.id}`, 'DELETE')).status, 200, 'retirer un accès ne se refuse jamais');
   assert.equal(await readable('organization.invite.redeemed'), invited);
 });

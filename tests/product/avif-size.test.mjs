@@ -72,6 +72,28 @@ test('a picture made of endless boxes is judged at once', () => {
   assert.ok(performance.now() - started < 1500);
 });
 
+test('a stream whose picture writes its own size is refused, as a decoder would follow it', () => {
+  const bytes = read('smallMoving');
+  const sequence = bytes.indexOf(Buffer.from([0x12, 0, 0x0a])) + 2;
+  const frame = sequence + 2 + bytes[sequence + 1];
+  assert.equal(bytes[frame] >> 3 & 15, 6);
+  // Le drapeau « frame_size_override » est au vingt-deuxième bit de cette unité, d’après l’analyse de FFmpeg.
+  bytes[frame + 2] ^= 0x80 >> 22 % 8;
+  assert.equal(refused(bytes), true);
+});
+
+test('a preview beside an assembled picture is not one of its tiles', () => {
+  const tile = [...read('small').subarray(read('small').indexOf(Buffer.from([0x12, 0, 0x0a])))];
+  const grid = [0, 0, 47, 47, ...u16(3000), ...u16(2000)];
+  const info = (id, type) => box('infe', [2, 0, 0, 0], u16(id), u16(0), [...Buffer.from(type)], [0]);
+  const place = (id, from, length) => [...u16(id), ...u16(1), ...u16(0), ...u16(1), ...u32(from), ...u32(length)];
+  const picture = (...references) => [...box('ftyp', [...Buffer.from('avif')], u32(0)), ...box('meta', u32(0), box('iinf', u32(0), u16(2), info(1, 'grid'), info(2, 'av01')),
+    box('iloc', [1, 0, 0, 0, 0x44, 0], u16(2), place(1, 0, grid.length), place(2, grid.length, tile.length)), ...references, box('idat', grid, tile))];
+  const listed = Array(48 * 48).fill(2).flatMap(u16);
+  assert.equal(refused(picture(box('iref', u32(0), box('dimg', u16(1), u16(48 * 48), listed)))), false);
+  assert.equal(refused(picture()), false);
+});
+
 test('the tiles of an assembled picture add up', () => {
   const assembled = (rows, columns, width, height) => {
     const tile = [...read('small').subarray(read('small').indexOf(Buffer.from([0x12, 0, 0x0a])))];

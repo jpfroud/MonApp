@@ -215,6 +215,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     WHERE board_id = ? AND organization_id = ? AND version = ?`);
   const keepFloor = db.prepare(`INSERT INTO board_automatic_classifications (board_id, organization_id, base_label_id) VALUES (?, ?, ?)
     ON CONFLICT (board_id) DO NOTHING`);
+  const raiseFloor = db.prepare('UPDATE board_automatic_classifications SET base_label_id = ? WHERE board_id = ? AND organization_id = ?');
   const clearFloor = db.prepare('DELETE FROM board_automatic_classifications WHERE board_id = ? AND organization_id = ?');
 
   function requireTransaction() {
@@ -443,7 +444,8 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         floorId = currentId;
       }
       writeAssignment(boardId, organizationId, configured, classificationVersion, next);
-      if (automatic) keepFloor.run(boardId, organizationId, floorId);
+      if (floorId !== baseId) raiseFloor.run(floorId, boardId, organizationId);
+      else if (automatic) keepFloor.run(boardId, organizationId, baseId);
       else clearFloor.run(boardId, organizationId);
       const updated = boardState(boardId, organizationId).classification;
       return { changed: true, classification: updated, label: labelFor(updated), previous: labelFor(classification) };

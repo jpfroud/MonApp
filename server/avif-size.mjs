@@ -23,29 +23,41 @@ function* boxes(view, text, from, to) {
   }
 }
 
-/** Taille maximale écrite dans l’en-tête de séquence (AV1, 5.5) ; aucune image du flux ne peut la dépasser. */
-function sequencePixels(bytes, from, to) {
+/** Lecture bit par bit ; au-delà de la fin, `over` le dit. */
+function bitReader(bytes, from, to) {
   let at = from * 8;
   const bits = count => {
     let value = 0;
     for (let index = 0; index < count; index += 1, at += 1) value = value * 2 + (at >> 3 < to ? bytes[at >> 3] >> 7 - (at & 7) & 1 : 0);
     return value;
   };
-  const longNumber = () => {
-    let zeros = 0;
-    while (zeros < 32 && at >> 3 < to && !bits(1)) zeros += 1;
-    if (zeros < 32) bits(zeros);
-  };
+  return { bits, over: () => at > to * 8 };
+}
+
+/** Taille maximale écrite dans l’en-tête de séquence (AV1, 5.5), et ce qu’il faut pour lire celui des images. */
+function readSequence(bytes, from, to) {
+  const { bits, over } = bitReader(bytes, from, to);
+  const sequence = { reduced: false, timed: 0, idBits: 0, screen: 2, wholeMoves: 2 };
   bits(4);
-  if (bits(1)) bits(5);
+  if (bits(1)) { sequence.reduced = true; bits(5); }
   else {
     let model = 0;
     let delay = 0;
     if (bits(1)) {
       bits(32); bits(32);
-      if (bits(1)) longNumber();
+      const regular = bits(1);
+      if (regular) {
+        let zeros = 0;
+        while (zeros < 32 && !over() && !bits(1)) zeros += 1;
+        if (zeros < 32) bits(zeros);
+      }
       model = bits(1);
-      if (model) { delay = bits(5) + 1; bits(32); bits(10); }
+      if (model) {
+        delay = bits(5) + 1;
+        bits(32); bits(5);
+        const shown = bits(5) + 1;
+        if (!regular) sequence.timed = shown;
+      }
     }
     const shown = bits(1);
     const points = bits(5) + 1;
@@ -57,12 +69,39 @@ function sequencePixels(bytes, from, to) {
     }
   }
   const [width, height] = [bits(4) + 1, bits(4) + 1];
-  const pixels = (bits(width) + 1) * (bits(height) + 1);
-  return at > to * 8 ? Infinity : pixels;
+  sequence.pixels = (bits(width) + 1) * (bits(height) + 1);
+  if (!sequence.reduced) {
+    if (bits(1)) { const difference = bits(4) + 2; sequence.idBits = difference + bits(3) + 1; }
+    bits(3);
+    bits(4);
+    if (bits(1)) bits(2);
+    if (!bits(1)) sequence.screen = bits(1);
+    if (sequence.screen && !bits(1)) sequence.wholeMoves = bits(1);
+  }
+  if (over()) sequence.pixels = Infinity;
+  return sequence;
+}
+
+/** Vrai si une image du flux écrit sa propre taille (AV1, 5.9.2) : un décodeur la suivrait, même au-delà de celle de la séquence. */
+function resizes(bytes, from, to, sequence) {
+  if (sequence.reduced) return false;
+  const { bits } = bitReader(bytes, from, to);
+  if (bits(1)) return false;
+  const kind = bits(2);
+  const shown = bits(1);
+  if (shown) bits(sequence.timed);
+  else bits(1);
+  if (kind === 3) return true;
+  if (kind !== 0 || !shown) bits(1);
+  bits(1);
+  const screen = sequence.screen === 2 ? bits(1) : sequence.screen;
+  if (screen && sequence.wholeMoves === 2) bits(1);
+  bits(sequence.idBits);
+  return bits(1) === 1;
 }
 
 /** Le plus grand en-tête de séquence d’une suite d’unités AV1. */
-function streamPixels(bytes, from, to, step) {
+function streamPixels(bytes, from, to, step, state) {
   let largest = 0;
   for (let at = from; at < to;) {
     step();
@@ -81,8 +120,12 @@ function streamPixels(bytes, from, to, step) {
     }
     const end = at + size;
     if (end > to) return Infinity;
-    if ((header >> 3 & 15) === 1) step(sequenceCost);
-    if ((header >> 3 & 15) === 1) largest = Math.max(largest, sequencePixels(bytes, at, end));
+    const kind = header >> 3 & 15;
+    if (kind === 1) {
+      step(sequenceCost);
+      state.sequence = readSequence(bytes, at, end);
+      largest = Math.max(largest, state.sequence.pixels);
+    } else if ([3, 6, 7].includes(kind) && state.sequence && resizes(bytes, at, end, state.sequence)) return Infinity;
     at = end;
   }
   return largest;
@@ -94,7 +137,7 @@ export function avifPixels(bytes, text) {
   let steps = 0;
   const step = (cost = 1) => { steps += cost; if (steps > stepLimit) throw new RangeError('AVIF trop complexe.'); };
   const area = (width, height) => { largest = Math.max(largest, width * height); };
-  const stream = (from, to, source = bytes) => { const pixels = streamPixels(source, from, Math.min(to, source.length), step); area(pixels, 1); return pixels; };
+  const stream = (from, to, source = bytes, state = {}) => { const pixels = streamPixels(source, from, Math.min(to, source.length), step, state); area(pixels, 1); return pixels; };
   /** Une image codée dont le flux ne dit pas la taille ne s’affiche pas : mieux vaut la refuser que la croire. */
   const coded = pixels => { area(pixels || Infinity, 1); };
   function readAnnouncements() {
@@ -114,8 +157,9 @@ export function avifPixels(bytes, text) {
   function readItems(from, to) {
     const items = new Map();
     const seen = new Set();
-    let tiles = 1;
-    let tile = 0;
+    const parts = new Map();
+    const grids = new Map();
+    const pictures = new Map();
     let copied = 0;
     let inside = 0;
     let places = null;
@@ -123,7 +167,17 @@ export function avifPixels(bytes, text) {
       step();
       if (box.type === 'idat') inside = box.body;
       else if (box.type === 'iloc') places = box;
-      else if (box.type === 'iinf') {
+      else if (box.type === 'iref') {
+        const wide = bytes[box.body] ? 4 : 2;
+        const id = at => wide === 4 ? view.getUint32(at) : view.getUint16(at);
+        for (const { type, body, end } of boxes(view, text, box.body + 4, box.end)) {
+          step();
+          if (type !== 'dimg' || body + wide + 2 > end) continue;
+          const listed = [];
+          for (let at = body + wide + 2; at + wide <= end; at += wide) { step(); listed.push(id(at)); }
+          parts.set(id(body), [...parts.get(id(body)) ?? [], ...listed]);
+        }
+      } else if (box.type === 'iinf') {
         for (const { type, body, end } of boxes(view, text, box.body + (bytes[box.body] ? 8 : 6), box.end)) {
           step();
           if (type !== 'infe' || body + 12 > end) continue;
@@ -172,15 +226,20 @@ export function avifPixels(bytes, text) {
       else if (type === 'av01') {
         const pixels = stream(0, data.length, data);
         coded(pixels);
-        tile = Math.max(tile, pixels);
+        pictures.set(id, pixels);
       } else {
-        tiles = Math.max(tiles, (data[2] + 1) * (data[3] + 1));
+        grids.set(id, (data[2] + 1) * (data[3] + 1));
         const size = new DataView(data.buffer, data.byteOffset, data.length);
         if (data[1] & 1) area(size.getUint32(4), size.getUint32(8));
         else area(size.getUint16(4), size.getUint16(6));
       }
     }
-    area(tiles * tile / tileMargin, 1);
+    const largestPicture = Math.max(0, ...pictures.values());
+    for (const [id, tiles] of grids) {
+      // Une photo peut porter aussi un aperçu, qui n’est pas une tuile. Sans la liste attendue, on compte au plus large.
+      const listed = parts.get(id);
+      area((listed?.length === tiles ? listed.reduce((sum, part) => sum + (pictures.get(part) ?? largestPicture), 0) : tiles * largestPicture) / tileMargin, 1);
+    }
   }
 
   function readTrack(parts) {
@@ -194,6 +253,7 @@ export function avifPixels(bytes, text) {
     let sample = 0;
     let group = 0;
     let found = 0;
+    const state = {};
     for (let chunk = 0; chunk < total && sample < samples; chunk += 1) {
       step();
       while (group + 1 < groups && stsc.body + 24 + group * 12 <= stsc.end && view.getUint32(stsc.body + 8 + (group + 1) * 12) <= chunk + 1) group += 1;
@@ -207,7 +267,7 @@ export function avifPixels(bytes, text) {
         if (!same && place + 4 > stsz.end) throw new RangeError('AVIF tronqué.');
         const size = same || view.getUint32(place);
         if (!size) continue;
-        found = Math.max(found, stream(start, start + size));
+        found = Math.max(found, stream(start, start + size, bytes, state));
         start += size;
       }
     }

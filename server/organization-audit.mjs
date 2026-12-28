@@ -82,6 +82,8 @@ const roomTextEvents = ['space.renamed', 'space.described'];
 const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
 /** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */
 const accessGrantsPerDay = 1_000;
+/** Du moindre au plus large. */
+const accessRanks = ['viewer', 'commenter', 'editor'];
 /** Pour tous sauf le propriétaire, au-delà de ce que chacun garde. */
 const accessGrantsPerDayTogether = 3_000;
 /** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
@@ -339,8 +341,9 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         throw new RequestError(429, 'administration_rate_limited', 'Trop de rôles ou d’accès ont changé aujourd’hui dans cet espace. Réessayez demain.');
       }
     },
-    /** Comme `admitReversible`, pour un accès donné. Retirer un accès ne se refuse jamais : chaque retrait suppose un accès donné, compté. */
-    admitAccess(organizationId, actorId) {
+    /** Comme `admitReversible`, pour un accès donné. Retirer ou réduire un accès ne se refuse jamais : chaque retrait suppose un accès donné, compté. */
+    admitAccess(organizationId, actorId, { role = null, previousRole = null } = {}) {
+      if (previousRole && accessRanks.indexOf(role) <= accessRanks.indexOf(previousRole)) return;
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { own, together, owner } = statement.recentAccess.get({ organizationId, actorId, since });
       if (own >= accessGrantsPerDay || !owner && own >= ownReserve && together >= accessGrantsPerDayTogether) {
