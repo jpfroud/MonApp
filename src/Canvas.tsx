@@ -1795,7 +1795,7 @@ function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, 
 /** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
 /** Forme sans fond ni texte : elle entoure sans couvrir. */
 const isHollow = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse') && object.fill === 'transparent' && !object.text?.trim()
-  && !object.linkUrl && !bpmnObjectGeometry(object);
+  && !object.linkUrl && object.prototypeTargetId === undefined && !object.prototypeBranch && !object.prototypeControl && !bpmnObjectGeometry(object);
 const encloses = (outer: BoardObject, { x, y, w, h }: BoardObject) => x >= outer.x && y >= outer.y && x + w <= outer.x + outer.w && y + h <= outer.y + outer.h;
 /** Vrai loin de son contour, dans ce que la forme laisse voir. */
 function insideHollow(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>) {
@@ -7310,8 +7310,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
     // Une grille emporte ses post-it : choisis avec elle, ils ne comptent pas à part.
     const grids = new Set(ids.filter(id => isGridArea(objectsById.current.get(id))));
+    const several = ids.length > 1;
     if (grids.size && !notePermissions && areaGesturesActive()) ids = ids.filter(id => !grids.has(objectsById.current.get(id)?.frameParentId ?? ''));
-    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && ids.length > 1;
+    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && several;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
       return object && (isGridArea(object) && !movable || gridAreaParent(object));

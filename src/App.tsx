@@ -12261,7 +12261,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
     // Supprimé, converti ou récrit par quelqu’un d’autre depuis, un objet reste tel quel : les autres reprennent leur type.
-    const kept = history && targets.length > 1 ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !sync.others.since([id], history.afterRevision ?? 0)) : targets;
+    // Une conversion à confirmer repart telle quelle. Après une reconnexion, la page ne sait plus qui a changé quoi : le serveur en juge.
+    const since = history?.afterRevision ?? 0;
+    const rewritten = (id: string) => sync.others.knows(since) && sync.others.since([id], since) && sync.foreignContent.has(id);
+    const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !rewritten(id)) : targets;
     const left = targets.length - kept.length;
     const plan = kept.flatMap(({ id, type }) => {
       const step = saved?.items.find(item => item.objectId === id);
@@ -13544,8 +13547,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Pendant le mode privé, deux historiques : le geste le plus récent se défait le premier, où qu’il ait été fait.
     const privately = cursorChatPrivate.current && from === undefined ? lastPrivateGesture('undo') : undefined;
     if (privately !== undefined) {
-      const board = Math.max(...freeSteps(historySteps.current.undoHistory, sync.lockedSteps.undo, sync.revision, id => getProjectedObject(sync, id)).map(({ order }) => order), commands.acting ? sync.historyOrder : -Infinity);
-      if (privately >= board && undoPrivateNote()) { undoneWhere.current.push('private'); return; }
+      // Une annulation encore en route ne compte plus : la suivante vise l’étape d’avant.
+      if (privately >= commands.next && undoPrivateNote()) { undoneWhere.current.push('private'); return; }
     }
     if (from === undefined) undoneWhere.current = cursorChatPrivate.current ? [...undoneWhere.current, 'board'] : [];
     const revision = historySteps.current.shownRevision();
@@ -13562,7 +13565,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const performUndo = useCallback(() => requestUndo(), [requestUndo]);
   const requestRedo = useCallback((from?: HistoryEntry) => {
     const last = from === undefined ? undoneWhere.current.pop() : undefined;
-    if (cursorChatPrivate.current && from === undefined && (last !== 'board' || !historySteps.current.redoHistory.length) && redoPrivateNote()) return;
+    if (cursorChatPrivate.current && from === undefined && (last !== 'board' || !historySteps.current.redoHistory.length && !commands.undoing) && redoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
@@ -16109,7 +16112,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Dans un champ, une image ou un post-it vide copié du tableau y écrirait « Sélection Canevif : 1 objet ».
     function pasteInField(event: ClipboardEvent) {
       const field = event.target;
-      if (!event.clipboardData || !(field instanceof Element) || !field.closest('input,textarea,[contenteditable]:not([contenteditable="false"])') || !isWordlessSelection(event.clipboardData)) return;
+      if (!event.clipboardData || !(field instanceof Element) || isBoardCanvasSurface(field) && !field.matches('.canevif-canvas__editor') || !field.closest('input,textarea,[contenteditable]:not([contenteditable="false"])') || !isWordlessSelection(event.clipboardData)) return;
       event.preventDefault();
       event.stopPropagation();
       setNotice(wordlessPaste);
@@ -23070,7 +23073,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             place={canEdit && status === 'live' && !privateRoundActive ? () => placeRecovered(heldImages, undefined, true, heldImagesRef, posed => {
               for (const { id } of posed) posedImages.current.add(id);
               setHeldImages(undefined);
-            }) : undefined} copy={canEdit || privateRoundActive ? undefined : () => void copyHeld(heldImages.scene.objects)} drop={() => { setHeldImages(undefined); focusBoardSurface(); }}/>}
+            }) : undefined} copy={editorRole || privateRoundActive ? undefined : () => void copyHeld(heldImages.scene.objects)} drop={() => { setHeldImages(undefined); focusBoardSurface(); }}/>}
           {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
             place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
             cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}

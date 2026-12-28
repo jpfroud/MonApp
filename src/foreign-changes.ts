@@ -18,6 +18,9 @@ export class ForeignChanges {
     this.#known = this.#latest = revision;
   }
 
+  /** Faux si un instantané reçu depuis empêche de le dire. */
+  knows(revision: number) { return revision >= this.#known; }
+
   /** Une autre personne a-t-elle écrit quoi que ce soit depuis cette révision ? */
   any(revision: number) { return this.#latest > revision; }
 

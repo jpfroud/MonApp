@@ -167,6 +167,11 @@ export class CommandQueue {
     this.#observe();
     return this.#actions.some(action => action.kind !== 'undo' && pending(action));
   }
+  /** Étape que viserait une annulation demandée maintenant, sans celles que d’autres visent déjà ; 0 s’il n’y en a pas. */
+  get next() {
+    this.#observe();
+    return this.#top();
+  }
   /** Une étape à rétablir arrive. */
   get undoing() { return this.#actions.some(action => action.kind === 'undo' && pending(action)); }
 

@@ -2185,9 +2185,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   // Recréé sous le même identifiant avec le même texte, un objet reprend son style tant que le serveur le garde ; sinon, `null`.
   /** Rang d’un post-it récupéré dans une grille revenue avant lui : l’ordre qu’elle avait à sa suppression, écrit par son retour. */
-  function returningPlace(boardId, object) {
+  function returningPlace(boardId, object, deletionRevision) {
     const grid = statement.objectById.get(boardId, object.frameParentId);
-    const now = grid && !grid.deleted ? JSON.parse(grid.payload).gridArea?.noteIds : undefined;
+    // Restée en place, la grille a pu être rangée depuis sa création : ce rang ne dirait plus rien.
+    const now = grid && !grid.deleted && grid.created_revision > deletionRevision ? JSON.parse(grid.payload).gridArea?.noteIds : undefined;
     const back = now && statement.operationAtRevision.get(boardId, grid.created_revision);
     const former = back && JSON.parse(back.payload).object?.gridArea?.noteIds;
     const rank = former?.indexOf(object.id) ?? -1;
@@ -5596,7 +5597,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     convertedSince: (...place) => Boolean(statement.objectTypeConvertedSince.get(...place)),
     // Une suppression de visiteur n’a pas de compte : seul son historique, ou une personne du tableau, la défait.
     remover: (boardId, revision) => statement.operationAtRevision.get(boardId, revision)?.user_id ?? null,
-    mayPlan: (boardId, userId) => userId !== null && !privateWorkshop.isActive(boardId) && facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
+    mayPlan: (boardId, userId) => userId !== null && facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
     mayShareView: (boardId, userId) => userId !== null && access(boardId, userId)?.role === 'owner',
     mayLink(sourceId, userId) {
       const source = userId === null ? undefined : access(sourceId, userId);
@@ -6264,8 +6265,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const seen = expected.objects[index];
       // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
       // Le planificateur range ses colonnes et leur contenu juste après leur arrivée : l’auteur n’a vu que la place qu’il demandait.
-      const arranged = isPlannerColumn(raw) ? ['x', 'y', 'w', 'h', 'points'] : gridIds && raw.frameParentId && isPlannerColumn(liveObject(board.id, raw.frameParentId)) ? ['x', 'y'] : [];
-      const placed = arranged.length ? { ...seen, ...Object.fromEntries(arranged.map(field => [field, object[field]])) } : wholeArea ? { ...seen, w: object.w, h: object.h }
+      const arranged = isPlannerColumn(raw) ? ['x', 'y', 'w', 'h', 'points'] : gridIds && raw.frameParentId && isPlannerColumn(liveObject(board.id, raw.frameParentId))
+        ? ['x', 'y', ...plannerWrites.settledTags(board.id, liveObject(board.id, raw.frameParentId), expected.objects[index].tags, object.tags) ? ['tags'] : []] : [];
+      const placed = arranged.length ? { ...seen, ...Object.fromEntries(arranged.flatMap(field => object[field] === undefined && !Object.hasOwn(seen, field) ? [] : [[field, object[field]]])) } : wholeArea ? { ...seen, w: object.w, h: object.h }
         : !gridIds && inGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
       if (signature(object) !== signature(placed) || !seesFormat(currentFormat, format)) throw richTextChanged();
       if (workshopBatch) {
@@ -9590,7 +9592,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         presentationOutline.requireRecoverable(boardId, userId, recovered, object, beforeRemoval(boardId, cutoff));
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
         const op = { id: operationId, kind: 'create', object };
-        const place = object.type === 'sticky' && object.frameParentId ? returningPlace(boardId, object) : undefined;
+        const place = object.type === 'sticky' && object.frameParentId ? returningPlace(boardId, object, deletionRevision) : undefined;
         const revision = board.revision + 1;
         const time = revisionTime();
         const textFormat = boardRichText.readDeleted(boardId, deletionRevision, cutoff);

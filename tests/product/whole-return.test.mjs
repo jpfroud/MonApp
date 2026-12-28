@@ -248,6 +248,14 @@ test('un droit retiré sur l’original pendant la suppression ne se rouvre pas 
   const { copyId } = await f.call(f.owner, `${pathOf(target)}/synced-copies`, 'POST',
     { id: randomUUID(), sourceBoardId: source, sourceObjectId: note.id, draftScope: to.snapshot.draftScope, x: 0, y: 0 }, 201);
   const [copy] = await scene(f, target);
+  // L’invité supprime la copie, perd l’original de vue, puis défait sa propre suppression : le lien revient, sans rien lui montrer.
+  const guest = await f.open(target, f.guest);
+  await removed(guest, copyId);
+  await f.call(f.owner, `${pathOf(source)}/share?email=${encodeURIComponent(f.guest.email)}`, 'DELETE');
+  await guest.write({ kind: 'create', object: copy });
+  assert.deepEqual((await f.call(f.guest, `${pathOf(target)}/synced-copies`)).copies, [{ id: copyId }]);
+  assert.equal((await f.call(f.owner, `${pathOf(target)}/synced-copies`)).copies[0].content.text, 'Contenu réservé');
+  await f.call(f.owner, `${pathOf(source)}/share`, 'POST', { email: f.guest.email, role: 'editor' });
   await removed(to, copyId);
   await f.call(f.owner, `${pathOf(source)}/share?email=${encodeURIComponent(f.guest.email)}`, 'DELETE');
   await to.write({ kind: 'create', object: copy });

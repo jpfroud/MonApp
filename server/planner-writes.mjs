@@ -218,6 +218,15 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
   }
 
   return {
+    /** Vrai si ces étiquettes sont celles d’avant, telles que l’entrée dans cette colonne les a changées. */
+    settledTags(boardId, column, before = [], now = []) {
+      const tag = columnTag(column.text);
+      if (now.some(label => !before.includes(label) && label !== tag)) return false;
+      const lost = before.filter(label => !now.includes(label));
+      if (!lost.length) return true;
+      const titles = new Set(marked.all(boardId).map(({ payload }) => JSON.parse(payload)).filter(isPlannerColumn).map(({ text }) => columnTag(text)));
+      return lost.every(label => titles.has(label));
+    },
     /** Une autre écriture peut suivre celle-ci dans la même transaction : le premier état relevé reste celui d’avant le geste. */
     watch(boardId, id, before, after) {
       const { changes, muted } = state();

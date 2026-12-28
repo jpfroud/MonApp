@@ -73,7 +73,7 @@ export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly Bo
   const holds = (box: { x: number; y: number; w: number; h: number }, { x, y }: Point) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
   const former = cut && byId.get(cut.id);
   const under = (point: Point) => scene.filter(open).filter(grid => holds(frameBox(grid), point)).at(-1)
-    ?? (cut && open(former) && former.x === cut.box.x && holds(cut.box, point) ? former : undefined);
+    ?? (cut && open(former) && former.x === cut.box.x && frameBox(former).y === cut.box.y && holds(cut.box, point) ? former : undefined);
   const selected = at ? [] : selectedIds.flatMap(id => byId.get(id) ?? []);
   const [first] = selected;
   const parents = new Set(selected.map(object => object.frameParentId));

@@ -1,7 +1,7 @@
 // Constats laissés par les lots 112 et 126 : ce qu’« Annuler », « Coller » et « Déplacer » laissaient de travers.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { gridAreaByApi, openAtStartView, openBoardHistory, registerByApi, undoReady, redoReady, withoutGuides } from './support.mjs';
+import { gridAreaByApi, openAtStartView, openBoardHistory, registerByApi, slowReceipts, undoReady, redoReady, withoutGuides } from './support.mjs';
 import { item, pair } from './undo-support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
@@ -184,4 +184,40 @@ for (const change of ['supprimé', 'complété']) test(`« Tout remplacer » s�
     await expect.poll(async () => (await f.read()).filter(({ id }) => id !== objects[1].id).map(({ text }) => text)).toEqual(['plan 0', 'plan 2']);
     if (change === 'complété') expect((await f.read()).find(({ id }) => id === objects[1].id).text).toBe('projet 1, complété');
   } finally { await f.close(); }
+});
+
+test('après une coupure, changer de type s’annule encore pour tous', async ({ page, browser, baseURL }) => {
+  const link = await slowReceipts(page);
+  const objects = [-400, -150, 100].map((x, index) => item('sticky', x, -80, 160, 160, { text: `Note ${index}` }));
+  const other = item('sticky', 350, -80, 160, 160, { text: 'Ailleurs' });
+  const f = await pair({ page, browser, baseURL }, [...objects, other]);
+  try {
+    for (const [index, { x }] of objects.entries()) { if (index) await page.keyboard.down('Shift'); await page.mouse.click(...f.at(x + 80, 0)); }
+    await page.keyboard.up('Shift');
+    await button(page, 'Changer de type').click();
+    await page.getByRole('menuitem', { name: 'Paragraphe', exact: true }).click();
+    const types = async () => (await f.read()).map(({ type }) => type).sort();
+    await expect.poll(types).toEqual(['sticky', 'text', 'text', 'text']);
+    await link.down();
+    await f.write({ kind: 'update', objectId: other.id, patch: { x: 380 } });
+    link.up();
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 20_000 });
+    await f.undo();
+    await expect.poll(types).toEqual(['sticky', 'sticky', 'sticky', 'sticky']);
+  } finally { await f.close(); }
+});
+
+test('une grille choisie avec ses seuls post-it se déplace aussi', async ({ page }) => {
+  const inside = notes(['un', 'deux']);
+  const f = await alone(page, inside, { noteIds: inside.map(({ id }) => id), area: { x: -500, y: -300, w: 400, text: 'Grille' } });
+  const place = async () => { const { x, y } = (await f.read()).find(({ gridArea }) => gridArea); return [x, y]; };
+  const [x, y] = await place();
+  await page.mouse.click(...f.at(0, 300));
+  await page.keyboard.press('Control+a');
+  const handle = await button(page, 'Déplacer la sélection').boundingBox();
+  await page.mouse.move(handle.x + 10, handle.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 70, handle.y + 100, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => { const now = await place(); return now[0] > x + 30 && now[1] > y + 60; }).toBe(true);
 });

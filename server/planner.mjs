@@ -80,8 +80,11 @@ export function plannersOf(frames) {
     const x = middle(column);
     const within = (zone, reach) => x >= zone.x - reach && x <= zone.x + zone.w + reach && column.y >= zone.y && column.y <= zone.y + zone.h;
     const near = zones.filter(zone => within(zone, column.w));
-    const [home] = near.map(zone => ({ zone, away: Math.round(Math.abs(column.y - zone.y - rooms(zone, [column]).top)), off: offRank(zone, column), outside: Number(!within(zone, 0)) }))
-      .sort((a, b) => (a.outside && b.outside || !a.off || !b.off ? 0 : a.outside - b.outside) || a.away - b.away || a.off - b.off || a.outside - b.outside || (a.zone.id < b.zone.id ? -1 : 1));
+    // D’abord ceux où elle tient exactement un rang, sinon ceux qui la couvrent, sinon les voisins.
+    const exact = near.filter(zone => !offRank(zone, column));
+    const inside = near.filter(zone => within(zone, 0));
+    const [home] = (exact.length ? exact : inside.length ? inside : near).map(zone => ({ zone, away: Math.round(Math.abs(column.y - zone.y - rooms(zone, [column]).top)), outside: Number(!within(zone, 0)) }))
+      .sort((a, b) => a.away - b.away || a.outside - b.outside || (a.zone.id < b.zone.id ? -1 : 1));
     if (home) held.get(home.zone.id).push(column);
   }
   return zones.map(zone => ({ zone, columns: held.get(zone.id).sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : 1)) }));

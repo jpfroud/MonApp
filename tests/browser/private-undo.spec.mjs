@@ -63,3 +63,20 @@ test('le dernier geste se défait le premier, qu’il soit commun ou privé', as
   await f.redo();
   await expect.poll(f.common).toEqual([]);
 });
+
+test('deux « Annuler » à la suite : la suppression commune, puis la note privée d’avant', async ({ page }) => {
+  const f = await open(page);
+  await page.mouse.click(...f.at(180, 80));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await f.series(['Secret']);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...f.at(180, 80));
+  await page.keyboard.press('Delete');
+  await expect.poll(f.common).toEqual([]);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(f.common).toEqual(['Commun']);
+  await expect.poll(f.notes).toEqual([]);
+});
