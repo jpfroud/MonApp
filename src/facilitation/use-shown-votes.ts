@@ -212,7 +212,6 @@ export function useShownVotes({ access, voting, changes, spread, interval, memor
     keepHidden(memory, hidden.current);
     setShown(undefined);
     setWithheld(undefined);
-    setFinished(undefined);
     voting.dismissEnded();
     // Des totaux en cours de lecture ne reviennent pas après ce geste ; un vote fini entre-temps se montrera.
     read();
@@ -233,7 +232,6 @@ export function useShownVotes({ access, voting, changes, spread, interval, memor
     closePage: () => {
       setPage(undefined);
       setWithheld(undefined);
-      setFinished(undefined);
       // Des votes sans confirmation se disent encore une fois la page fermée.
       if (!ended?.unconfirmed) voting.dismissEnded();
     },

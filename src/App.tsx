@@ -6949,7 +6949,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function connect(renewed = false) {
       waitingRetry = false;
       if (!alive || !proofCurrent()) return;
-      setWorkshopTimer(null);
+      // Le minuteur continue ici : la page se tait sinon au moment où il finit. Le retour le remet à l’heure.
       state.ready = false;
       state.readyPublished = false;
       updateReplicationAccess({ connected: false });
@@ -7201,7 +7201,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           updateReplicationAccess({ renewingSession: true });
           setRenewingSession(true);
         }
-        setWorkshopTimer(null);
+        if (sessionRenewed) setWorkshopTimer(null);
         clearSyncedCopies();
         closeSyncedAction();
         updateReplicationAccess({ connected: false });

@@ -3558,14 +3558,14 @@ export function createCanevifServer({
         if (action.action === 'publish' && quizPublisher) {
           const result = await quizPublisher.publish({ boardId, id: action.id, userId: user.id, principal,
             readContext: context, checkSession: () => requirePrincipalSession(request, principal) });
-          live.activitiesChanged(boardId);
           return json(response, 200, result);
         }
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
           return store.presentationQuizzes.change(boardId, user.id, principal, context, action);
         });
-        if (action.action !== 'answer') live.activitiesChanged(boardId);
+        // Un quiz est une activité : qui ne suit pas la présentation apprend aussi son ouverture.
+        if (action.action === 'open') live.activitiesChanged(boardId);
         if (action.action === 'abandon') quizPublisher?.warm();
         return json(response, 200, snapshot);
       }

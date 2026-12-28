@@ -1306,3 +1306,17 @@ test('only a contribution link learns the avatar theme, and no link may change i
   const reader = await visitWith();
   assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
 });
+
+test('prolonger un lien plusieurs fois ne porte jamais une visite au-delà de sept jours', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 100)).data;
+  const guest = await redeem(f, token);
+  for (const durationHours of [150, 200, 300]) {
+    assert.equal((await f.call(`${linkPath(board.id)}/${link.id}`, { cookie: owner.cookie, account: owner.id, method: 'PATCH', body: { durationHours } })).status, 200);
+    const { data } = await f.call(visitorBoard, { cookie: guest.cookie, visit: link.id });
+    const left = Date.parse(data.expiresAt) - Date.now();
+    assert.ok(left > 99 * 3_600_000 && left <= 168 * 3_600_000, `${durationHours} h : ${left / 3_600_000}`);
+  }
+});

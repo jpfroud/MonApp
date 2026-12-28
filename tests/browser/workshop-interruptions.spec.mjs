@@ -30,14 +30,17 @@ const startRound = async page => {
   await expect(region(page, 'Mode privé en cours')).toBeVisible();
 };
 
-test('Échap ferme les notes avant la présentation, qui survit à une coupure et dit sa fin aux membres', async ({ browser, baseURL }) => {
-  const { host, member, contexts, close } = await room(browser, baseURL);
-  try {
-    await presentTogether(host);
-    await button(member, 'Rejoindre la présentation').click();
-    await expect(presentation(member)).toContainText('1 / 2');
-    if (await host.evaluate(() => document.fullscreenElement !== null)) await host.evaluate(() => document.exitFullscreen());
+const presentedTo = async (host, member) => {
+  await presentTogether(host);
+  await button(member, 'Rejoindre la présentation').click();
+  await expect(presentation(member)).toContainText('1 / 2');
+  if (await host.evaluate(() => document.fullscreenElement !== null)) await host.evaluate(() => document.exitFullscreen());
+};
 
+test('E46 · Échap ferme les notes avant la présentation', async ({ browser, baseURL }) => {
+  const { host, member, close } = await room(browser, baseURL);
+  try {
+    await presentedTo(host, member);
     const command = button(presentation(host), 'Notes du présentateur');
     if (!await command.count()) await button(host, 'Autres commandes de présentation').click();
     await command.or(host.getByRole('menuitemcheckbox', { name: 'Notes du présentateur', exact: true })).click();
@@ -49,31 +52,52 @@ test('Échap ferme les notes avant la présentation, qui survit à une coupure e
     await expect(notes).toHaveCount(0);
     await expect(presentation(host)).toBeVisible();
     await expect(presentation(member)).toBeVisible();
+  } finally { await close(); }
+});
 
-    // Le navigateur annonce une coupure brève : la place est gardée.
+test('E30 · une coupure brève annoncée par le navigateur garde la présentation de tous', async ({ browser, baseURL }) => {
+  const { host, member, close } = await room(browser, baseURL);
+  try {
+    await presentedTo(host, member);
     await host.evaluate(() => window.dispatchEvent(new Event('offline')));
     await host.waitForTimeout(400);
+    await expect(presentation(member)).toBeVisible();
     await host.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(host.locator('#connection-status')).toContainText('En direct');
     await button(presentation(host), 'Zone suivante').click();
     await expect(presentation(member)).toContainText('2 / 2');
-
-    await host.reload();
-    await expect(presentation(member)).toHaveCount(0);
-    await expect(member.getByText('La présentation est terminée.', { exact: true })).toBeVisible();
-    expect(contexts).toHaveLength(2);
   } finally { await close(); }
 });
 
-test('qui n’a pas rejoint une présentation range encore ses post-it, et chacun retrouve sa vue à la fin', async ({ browser, baseURL }) => {
+test('E15 · recharger la page qui présente dit aux membres que c’est fini', async ({ browser, baseURL }) => {
+  const { host, member, close } = await room(browser, baseURL);
+  try {
+    await presentedTo(host, member);
+    await host.reload();
+    await expect(presentation(member)).toHaveCount(0);
+    await expect(member.getByText('La présentation est terminée.', { exact: true })).toBeVisible();
+  } finally { await close(); }
+});
+
+test('une présentation arrêtée par le mode privé ne s’annonce pas comme terminée', async ({ browser, baseURL }) => {
+  const { host, member, board, close } = await room(browser, baseURL);
+  try {
+    await presentedTo(host, member);
+    // La fin et la manche arrivent l’une après l’autre : le message ne doit pas passer entre les deux.
+    await member.evaluate(() => new MutationObserver(() => { if (document.body.textContent.includes('La présentation est terminée.')) document.documentElement.dataset.said = 'oui'; })
+      .observe(document.body, { childList: true, subtree: true, characterData: true }));
+    const account = { 'X-Canevif-Account': (await (await host.request.get('/api/auth/me')).json()).user.id };
+    expect((await host.request.post(`/api/boards/${board}/private-workshop`, { headers: account, data: { action: 'start', anonymous: true, allowOthersToClose: false } })).status()).toBe(200);
+    await expect(region(member, 'Mode privé en cours')).toBeVisible();
+    await member.waitForTimeout(800);
+    await expect(member.locator('html')).not.toHaveAttribute('data-said', 'oui');
+  } finally { await close(); }
+});
+
+test('E12 · qui n’a pas rejoint une présentation range encore ses post-it', async ({ browser, baseURL }) => {
   const { host, member, board, close } = await room(browser, baseURL, [object('frame', 'Ouverture', 0, { h: 600 }), object('frame', 'Bilan', 500, { h: 600 })]);
   try {
-    await host.keyboard.press('+');
-    await host.waitForTimeout(500);
-    const zoom = host.getByRole('button', { name: /^Niveau de zoom/u });
-    const before = await zoom.textContent();
     await presentTogether(host);
-    await expect(member.getByText('Camille Atelier présente ce tableau.')).toBeVisible();
     await button(member, 'Masquer l’invitation à présenter').click();
     const canvas = await member.getByTestId('board-canvas').boundingBox();
     await member.keyboard.press('0');
@@ -89,13 +113,23 @@ test('qui n’a pas rejoint une présentation range encore ses post-it, et chacu
       const note = objects.find(({ text }) => text === 'Rangé');
       return note && objects.find(({ id }) => id === note.frameParentId)?.text;
     }).toBe('Ouverture');
-    if (await host.evaluate(() => document.fullscreenElement !== null)) await host.evaluate(() => document.exitFullscreen());
+  } finally { await close(); }
+});
+
+test('E14 · la vue d’avant la présentation revient à sa fin', async ({ browser, baseURL }) => {
+  const { host, close } = await room(browser, baseURL);
+  try {
+    await host.keyboard.press('+');
+    await host.waitForTimeout(500);
+    const zoom = host.getByRole('button', { name: /^Niveau de zoom/u });
+    const before = await zoom.textContent();
+    await presentInWindow(host);
     await button(presentation(host), 'Terminer la présentation').click();
     await expect(zoom).toHaveText(before);
   } finally { await close(); }
 });
 
-test('une activité qui s’ouvre invite à répondre, sans redemander ensuite', async ({ browser, baseURL }) => {
+test('E43 · une activité qui s’ouvre invite à répondre, sans redemander ensuite', async ({ browser, baseURL }) => {
   const { host, member, close } = await room(browser, baseURL);
   try {
     await openFacilitation(host, 'Activités');
@@ -112,7 +146,6 @@ test('une activité qui s’ouvre invite à répondre, sans redemander ensuite',
     await button(member, 'Répondre').click();
     const answers = region(member, 'Activités');
     const box = answers.getByRole('checkbox').first();
-    expect((await box.boundingBox()).width).toBeLessThan(40);
     await box.check();
     await button(answers, 'Envoyer ma réponse').click();
     await expect(answers.getByText('Votre réponse a été enregistrée.')).toBeVisible();
@@ -121,13 +154,22 @@ test('une activité qui s’ouvre invite à répondre, sans redemander ensuite',
   } finally { await close(); }
 });
 
-test('en privé, un collage trop long se dit et la bande se termine à droite', async ({ browser, baseURL }) => {
-  const { host, member, close } = await room(browser, baseURL, []);
+test('E29 · les cases d’un sondage laissent la place à leurs libellés', async ({ browser, baseURL }) => {
+  const { host, board, close } = await room(browser, baseURL);
+  try {
+    const account = { 'X-Canevif-Account': (await (await host.request.get('/api/auth/me')).json()).user.id };
+    expect((await host.request.post(`/api/boards/${board}/activities`, { headers: account, data: { action: 'start', id: crypto.randomUUID(), kind: 'poll', prompt: 'Quel jour ?',
+      settings: { options: ['Le premier lundi du mois', 'Le dernier vendredi du mois'], maxSelections: 2 } } })).status()).toBe(200);
+    await openFacilitation(host, 'Activités');
+    const box = region(host, 'Activités').getByRole('checkbox').first();
+    expect((await box.boundingBox()).width).toBeLessThan(40);
+  } finally { await close(); }
+});
+
+test('E47 · en privé, un collage trop long se dit', async ({ browser, baseURL }) => {
+  const { host, member, board, close } = await room(browser, baseURL, []);
   try {
     await startRound(host);
-    const bar = region(host, 'Mode privé en cours');
-    const end = await button(bar, 'Terminer').boundingBox();
-    expect(end.x + end.width).toBeGreaterThan(1400);
     await privateModeRead(member);
     await armTool(member, 'n');
     await member.mouse.click(700, 450);
@@ -141,6 +183,37 @@ test('en privé, un collage trop long se dit et la bande se termine à droite', 
     await expect(member.getByText(/^Collage coupé/u)).toBeVisible();
     await member.keyboard.press('Escape');
     await expect(member.getByText(/^Collage coupé/u)).toHaveCount(0);
+
+    // Depuis la liste aussi, et le message ne passe pas à la manche suivante.
+    await button(region(member, 'Mode privé en cours'), 'Mes objets en liste').click();
+    const listed = member.getByRole('textbox', { name: 'Texte du post-it 1', exact: true });
+    await listed.press('ControlOrMeta+v');
+    await expect(member.getByText(/^Collage coupé/u)).toBeVisible();
+    await member.keyboard.press('Escape');
+    await expect(listed).toHaveCount(0);
+    await expect(member.getByText(/^Collage coupé/u)).toHaveCount(0);
+    const account = { 'X-Canevif-Account': (await (await host.request.get('/api/auth/me')).json()).user.id };
+    const path = `/api/boards/${board}/private-workshop`;
+    await member.getByRole('group', { name: /^Mon post-it privé/u }).press('Enter');
+    await field.press('ControlOrMeta+v');
+    await expect(member.getByText(/^Collage coupé/u)).toBeVisible();
+    const { round } = await (await host.request.get(path, { headers: account })).json();
+    expect((await host.request.post(path, { headers: account, data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    await expect(region(member, 'Mode privé en cours')).toHaveCount(0);
+    expect((await host.request.post(path, { headers: account, data: { action: 'start', anonymous: true, allowOthersToClose: false } })).status()).toBe(200);
+    await expect(region(host, 'Mode privé en cours')).toBeVisible();
+    await member.waitForTimeout(800);
+    await expect(member.getByText(/^Collage coupé/u)).toHaveCount(0);
+  } finally { await close(); }
+});
+
+test('K69 · le mode privé se termine à droite de sa bande, comme un vote', async ({ browser, baseURL }) => {
+  const { host, close } = await room(browser, baseURL, []);
+  try {
+    await startRound(host);
+    const bar = region(host, 'Mode privé en cours');
+    const end = await button(bar, 'Terminer').boundingBox();
+    expect(end.x + end.width).toBeGreaterThan(1400);
   } finally { await close(); }
 });
 
@@ -153,19 +226,31 @@ test('en présentant pour soi, le début du mode privé se dit', async ({ browse
   } finally { await close(); }
 });
 
-test('un membre coupé voit la fin du minuteur, et changer le son ne l’efface pas', async ({ browser, baseURL }) => {
+test('E11, D48 · un membre coupé voit la fin du minuteur', async ({ browser, baseURL }) => {
   const { host, member, board, close } = await room(browser, baseURL);
   try {
     const account = { 'X-Canevif-Account': (await (await host.request.get('/api/auth/me')).json()).user.id };
     const send = data => host.request.post(`/api/boards/${board}/workshop`, { headers: account, data });
     expect((await send({ action: 'timer-start', durationSeconds: 4 })).status()).toBe(200);
-    const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
-    await expect(timer(member)).toBeVisible();
-    await member.evaluate(() => window.dispatchEvent(new Event('offline')));
-    await expect(timer(member)).toBeVisible();
+    const timer = member.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
+    await expect(timer).toBeVisible();
+    // Une vraie coupure, qui dure jusqu’après la fin.
+    await member.context().setOffline(true);
+    await expect(member.locator('#connection-status')).not.toContainText('En direct');
+    await expect(timer).toBeVisible();
     await expect(member.getByText('Temps écoulé', { exact: true })).toBeVisible();
+  } finally { await close(); }
+});
+
+test('E19 · changer le son n’efface pas « Temps écoulé »', async ({ browser, baseURL }) => {
+  const { host, member, board, close } = await room(browser, baseURL);
+  try {
+    const account = { 'X-Canevif-Account': (await (await host.request.get('/api/auth/me')).json()).user.id };
+    const send = data => host.request.post(`/api/boards/${board}/workshop`, { headers: account, data });
+    expect((await send({ action: 'timer-start', durationSeconds: 4 })).status()).toBe(200);
+    await expect(member).toHaveURL(/board=/u);
     await expect(host.getByText('Temps écoulé', { exact: true })).toBeVisible();
-    expect((await send({ action: 'timer-sound', sound: 'none' })).status()).toBeLessThan(500);
+    expect((await send({ action: 'timer-sound', sound: 'none' })).status()).toBe(200);
     await host.waitForTimeout(500);
     await expect(host.getByText('Temps écoulé', { exact: true })).toBeVisible();
   } finally { await close(); }
