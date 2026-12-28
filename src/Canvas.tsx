@@ -11844,7 +11844,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           onCompositionEnd={event => {
             if (plainComposition.current) {
               plainComposition.current = false;
-              if (editing.current) updateEdit({ ...editing.current });
+              // Firefox finit la composition avant de signaler le texte écrit : la valeur se lit dans le champ, sinon l’ancienne y reviendrait.
+              const { value } = event.currentTarget;
+              if (editing.current) updateEdit({ ...editing.current, value: fieldText(editing.current.object, value) });
               return;
             }
             const composition = richComposition.current;
