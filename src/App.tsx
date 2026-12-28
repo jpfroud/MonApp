@@ -481,6 +481,7 @@ import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from '
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
+import { refusalsWhileLeaving } from './leaving-page';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
@@ -6101,9 +6102,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice(t('La sauvegarde locale est indisponible. Gardez cet onglet ouvert jusqu’à la synchronisation.'));
   }, []);
 
+  const [departure] = useState(refusalsWhileLeaving);
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
+      departure.leaves();
       if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
         && !gridAreaWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
@@ -6111,7 +6114,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, registerLeaveGuard, sync]);
+  }, [canLeave, departure, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, hasSketch, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
@@ -7641,11 +7644,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         gridStickyCommit.current?.();
       }
 
-      connection.addEventListener('message', event => {
+      const receive = (event: MessageEvent) => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
         try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
+        if (!data.type.startsWith('call-') && departure.holds(data.type === 'error' || data.type === 'batch-error', () => receive(event))) return;
         switch (data.type) {
           case 'sticky-reaction-counts':
           case 'sticky-reaction-counts-changed':
@@ -8658,7 +8662,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         }
         refresh();
-      });
+      };
+      connection.addEventListener('message', receive);
       connection.addEventListener('close', leave, { once: true });
     }
 

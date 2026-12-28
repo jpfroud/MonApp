@@ -23,6 +23,7 @@ Trois agents neufs en lecture seule, page, serveur et sécurité, sur tout ce qu
 | Droit d’écrire retiré au milieu d’un mot : la fenêtre rendait le début du mot sans la fin. Banc, graines 3307 et 3308 | Non établi | `slow-results` |
 | Plusieurs `Ctrl+Z` donnés pendant que des déplacements s’enregistrent : l’un d’eux pouvait viser le plus ancien, être refusé et l’ôter de l’historique. Un rendu relisait la file pendant le départ du geste et lui prenait son numéro. Banc au hasard, graine 4410 : 11 rejeux rouges sur 12 avant, 12 verts sur 12 après | Même code de file | `command-queue` |
 | Annulation d’un texte refusée parce que le mode privé commence : la page la prenait pour du texte tapé et posait une copie du texte commun, mots des autres compris. Banc, graine 3604 | Non établi | `late-private-writing` |
+| Page rechargée ou fermée juste avant l’arrivée d’un refus : le texte quittait la file gardée pour une page qui disparaissait. Le refus attend, et la page suivante renvoie la modification. Banc, graine 3406 | Non établi | `late-private-writing`, `leaving-page` |
 | Propriétés : mon propre envoi, pas encore affiché, passait pour le texte d’une autre personne | Non | `unsaved-writing`, vu une fois sous WebKit |
 | Message repris d’une file : le bail du tableau se vérifie comme à l’arrivée | Oui | – |
 | La restauration dit que mots de passe et identités associées reviennent aussi | Oui | – |
@@ -76,15 +77,26 @@ Joué sur la 1.0.3 en ligne, passe `52250633130` : **réussi**. GitHub répond 3
 | Banc, sur `6ccd6954` | Graines | Résultat |
 |---|---|---|
 | Plusieurs personnes, avec pannes | 3301 à 3308 | 6 sans défaut ; 3307 et 3308 : fin de mot perdue, corrigé |
-| Annulations sans arrêt | 3401 à 3408 | 6 sans défaut ; 3402 : corrigé ; 3406 : artefact du banc, expliqué dessous |
+| Annulations sans arrêt | 3401 à 3408 | 6 sans défaut ; 3402 : corrigé ; 3406 : corrigé |
 | Gestes au hasard, 0 et 30 objets | 4401 à 4412 | 23 parties sur 24 ; 4410 : corrigé |
 | Croquis | 71 à 78 | Sans défaut |
 | Versions 1.0.3 et 1.0.4 mêlées | 3501 à 3506 | Sans défaut |
 
-Sur `d8863ba3`, les graines 3307, 3308 et 3402 sont vertes. Graines neuves : 3601 à 3604 (3604 : corrigé), 3701 à 3704, 3801 à 3803 et 4501 à 4512 sans autre défaut de la page. Deux rouges viennent du banc :
+Sur `d8863ba3`, les graines 3307, 3308 et 3402 sont vertes. Graines neuves : 3601 à 3604 (3604 : corrigé), 3701 à 3704, 3801 à 3803 et 4501 à 4512 sans autre défaut de la page. Restent deux rouges :
 
-- 3406 : la réponse arrivait entre la question « la page retient-elle le départ ? » et le rechargement. Le banc pose maintenant la question juste avant de partir.
-- 4504 : un texte tourné, importé avec une hauteur qui ne suit pas son contenu. Dès qu’on l’écrit, elle le suit ; « Annuler » ne rend pas la hauteur importée.
+- 3406, un vrai défaut, corrigé : le refus d’un texte arrivait pendant que la page se rechargeait.
+- 4504, un artefact : un texte tourné, importé avec une hauteur qui ne suit pas son contenu. Dès qu’on l’écrit, elle le suit ; « Annuler » ne rend pas la hauteur importée.
+
+Sur `5c28e320`, 3604 est verte, ainsi que dix graines neuves : 3901 à 3905 et 3911 à 3915.
+
+120 personnes qui écrivent ensemble sur 2 000 objets, deux essais par version, sur la même machine de quatre cœurs. Rien n’est perdu, et les deux versions se valent :
+
+| | 1.0.3 | 1.0.4 |
+|---|---|---|
+| Modifications enregistrées | 64 946 et 65 059 | 66 172 et 66 415 |
+| Délai médian, pendant un vote | 1,9 et 2,0 s | 1,5 et 1,9 s |
+| Délai médian, en présentation | 2,6 et 2,9 s | 2,6 et 3,0 s |
+| Délai médian, en suivi | 1,8 et 1,7 s | 1,7 et 1,7 s |
 
 Sur machine chargée, `slow-results` peut rougir sous WebKit à la pose d’une vidéo : l’essai retient la réponse plus de 8 secondes, et la page abandonne la commande en le disant.
 

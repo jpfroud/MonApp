@@ -132,6 +132,42 @@ test('l’annulation d’un texte, arrivée quand le mode privé commence, ne po
   expect(await texts()).toEqual(['Commun de trop']);
 });
 
+test('un texte refusé pendant que la page se recharge n’est pas perdu : la page suivante le garde', async ({ page }) => {
+  let slow = false, refused = 0;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (slow) waiting.push(() => server.send(raw)); else server.send(raw); });
+    server.onMessage(raw => { if (String(raw).includes('text_private_workshop')) refused++; route.send(raw); });
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Au départ', objects: [{ id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  const path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' gardé');
+  slow = true;
+  await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 200);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
+  // La modification est à l’abri : la page peut partir sans rien demander.
+  await expect.poll(() => page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  // Le refus arrive entre cette demande et la page suivante.
+  slow = false;
+  for (const send of waiting.splice(0)) send();
+  await expect.poll(() => refused).toBe(1);
+  await page.waitForTimeout(300);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+  await expect.poll(() => refused).toBe(2);
+  await expect(page.getByText('la suite de votre texte est dans un post-it privé, à côté.', { exact: false })).toBeVisible();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  await expect.poll(async () => (await (await page.request.get(path)).json()).objects.map(({ text }) => text).sort()).toEqual(['Commun', 'gardé']);
+});
+
 test('un stockage local qui ne répond plus ne retient pas l’enregistrement', async ({ page }) => {
   await registerByApi(page, 'Anne Écrit');
   const id = randomUUID();

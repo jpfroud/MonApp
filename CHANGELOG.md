@@ -31,6 +31,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Écrire à deux dans le même post-it juste après l’avoir déplacé** : vos deux textes sont réunis, au lieu d’un brouillon refusé.
 - **`Ctrl+Z` plusieurs fois de suite, pendant un enregistrement** : les derniers gestes s’annulent dans l’ordre, sans en oublier un.
 - **Liaison coupée ou droit retiré au milieu d’un mot** : le mot entier s’enregistre au retour, ou vous revient.
+- **Page rechargée au moment où un texte est refusé** : le texte ne disparaît plus avec elle.
 - **« Texte non ajouté »** : cette fenêtre attend que vous ayez fini votre phrase avant de s’ouvrir.
 - **Annuler, rétablir, ou supprimer une ligne de tableau avec son contenu** : ce qu’une autre personne vient d’y changer reste aussi.
 - **Connexion renouvelée pendant que vous remplissez les Propriétés** : le brouillon d’une grille ou d’une description d’image reste sous vos yeux.
