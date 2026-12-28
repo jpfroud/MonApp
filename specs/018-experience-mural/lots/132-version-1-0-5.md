@@ -67,7 +67,7 @@ Laissé : un texte privé tapé dans les cinq secondes qui précèdent une gross
 
 ### Cinquième passage : lot 117, et sa rencontre avec 114, 115, 116 et 121
 
-Un agent neuf. **Aucun bloquant** : quatre importants, nouveaux depuis la 1.0.4, reproduits puis corrigés.
+Un agent neuf. **Aucun bloquant** : quatre importants, nouveaux depuis la 1.0.4, reproduits puis corrigés. Deux autres sont venus ensuite.
 
 | Corrigé | Essai, rouge sans le correctif |
 |---|---|
@@ -75,6 +75,8 @@ Un agent neuf. **Aucun bloquant** : quatre importants, nouveaux depuis la 1.0.4,
 | Objet choisi à la souris, puis un bandeau qui s’en va : `Suppr` effaçait l’objet sans l’attente annoncée | `focus-kept` |
 | Bouton cliqué à la souris puis éteint : le raccourci suivant (`N`) ne faisait rien. C’était le rouge de `private-workshop:882` | `focus-kept` |
 | Pincer sur une note privée pendant qu’on y écrit fermait son texte | `pinch-over-objects` |
+| Recadrage validé par Entrée : `Suppr` ne faisait plus rien avant une autre touche ou un clic. Signalé par le lot 136 | `canvas-image-crop` |
+| Firefox, fenêtre très basse : une couleur rejointe au clavier restait à moitié cachée | `visitor-tools:719` |
 
 ### Sixième passage : lot 119, et une séance entière
 

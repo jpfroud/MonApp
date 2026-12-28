@@ -19,6 +19,11 @@ const firstIn = (element: Element | null | undefined) => element ? usable(elemen
 const nobody = () => !document.activeElement || document.activeElement === document.body;
 const board = () => [...document.querySelectorAll<HTMLElement>('.canvas-area canvas[tabindex="0"]')].find(visible);
 
+/** Le clavier vient d’arriver ici sans que la personne l’ait demandé : effacer, couper, dupliquer et une touche restée enfoncée attendent son prochain geste. */
+let unasked = false;
+/** Elle vient de fermer une fenêtre pour revenir au tableau : `Suppr` y vaut aussitôt. */
+export const boardAsked = () => { unasked = false; };
+
 /** `dimmed` : éteint depuis qu’il a le clavier, même le temps d’une réponse immédiate. */
 interface Kept { element: HTMLElement; dimmed?: boolean; path: { parent: Element; index: number }[] }
 
@@ -28,8 +33,8 @@ export function keepFocus() {
   /** Bouton désactivé qui reprendra le clavier, et ce qui le tient en attendant. */
   let waiting: { element: HTMLElement; holder: HTMLElement | null; timer: number } | undefined;
   let frame = 0;
-  /** Le clavier vient d’arriver ici sans que la personne l’ait demandé : effacer, couper, dupliquer et une touche restée enfoncée attendent son prochain geste. */
-  let unasked = false;
+  /** Ce module déplace lui-même le clavier. */
+  let holding = false;
 
   const forget = () => { window.clearTimeout(waiting?.timer); waiting = undefined; };
   function remember(element: EventTarget | null) {
@@ -48,7 +53,9 @@ export function keepFocus() {
       element.tabIndex = -1;
       element.dataset.holdsFocus = '';
     }
+    holding = true;
     element.focus({ preventScroll: true });
+    holding = false;
     unasked = !element.matches(typing);
   }
   /** Voisin de ce qui est parti : ce qui a pris sa place, puis ce qui le précédait, puis le reste du même endroit. */
@@ -107,6 +114,8 @@ export function keepFocus() {
   window.addEventListener('focusin', event => {
     // Dans un champ, effacer ne touche que son texte. Le champ d’attente du tableau, lui, rend ses touches au tableau.
     if (event.target instanceof Element && event.target.matches(typing) && !event.target.hasAttribute(restingField)) unasked = false;
+    // La page rend elle-même le clavier au tableau, une fois finie la commande demandée.
+    else if (!holding && event.target instanceof HTMLCanvasElement) unasked = false;
     remember(event.target);
   }, true);
   window.addEventListener('keydown', event => {
