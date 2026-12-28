@@ -247,7 +247,7 @@ test('franchir 840 px dans les deux sens ferme le Plan et restitue son point dâ€
   const row = button(plan, 'Cadrer ' + board.area.text);
   await expect(row).toBeVisible();
   await row.focus();
-  await page.setViewportSize({ width: 839, height: 720 });
+  await page.setViewportSize({ width: 740, height: 720 });
   await expect(plan).toHaveCount(0);
   // Sous 840 px, le Plan sâ€™ouvre depuis Â« Plus de commandes Â».
   const more = page.getByRole('button', { name: /^Plus de commandes/u });
@@ -262,7 +262,7 @@ test('franchir 840 px dans les deux sens ferme le Plan et restitue son point dâ€
   await page.setViewportSize({ width: 840, height: 720 });
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await page.setViewportSize({ width: 839, height: 720 });
+  await page.setViewportSize({ width: 740, height: 720 });
   await expect(more).toHaveAttribute('aria-haspopup', 'menu');
   await openFromMore();
   await button(dialog, 'Cadrer ' + board.area.text).press('Enter');

@@ -13,7 +13,7 @@
 }
 .first-steps[data-aside] { opacity: 0; pointer-events: none; }
 /* La bulle posée sur la barre du bas laisse voir le nom de ses boutons. */
-@media (min-width: 840px) { .first-steps[data-side='above'] { z-index: 3; } }
+@media (min-width: 840px), (min-width: 744px) and (min-height: 600px) { .first-steps[data-side='above'] { z-index: 3; } }
 .first-steps:is([hidden], [data-lost]), .first-steps__ring:is([hidden], [data-lost]) { display: none; }
 .first-steps::before { position: absolute; width: 14px; height: 14px; border-radius: 3px; background: inherit; content: ''; rotate: 45deg; }
 .first-steps[data-side='right']::before { top: calc(var(--arrow) - 7px); left: -6px; }

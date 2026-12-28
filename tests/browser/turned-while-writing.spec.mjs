@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi } from './support.mjs';
+import { chooseOutlineAction, openAtStartView, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 const upright = { width: 390, height: 844 }, lying = { width: 844, height: 390 };
 test.use({ viewport: upright, hasTouch: true, serviceWorkers: 'block', actionTimeout: 10_000, reducedMotion: 'reduce', locale: 'fr-FR' });
@@ -51,3 +51,32 @@ test('tourner pendant la saisie d’un post-it neuf : toucher le vide rend la vu
 
   await expect.poll(async () => { const [x, y, zoom] = await view() ?? []; return Math.abs(x) < 12 && Math.abs(y) < 40 && Math.abs(zoom - 1) < .01; }).toBe(true);
 });
+
+for (const [action, field, words] of [['Renommer', 'Titre de l’étape', 'Un autre titre'], ['Ajouter la consigne', 'Texte de la consigne', 'Écrivez vos idées']]) {
+  test(`tourner pendant « ${action} » dans le plan garde le champ et son texte (H21, H55)`, async ({ page }) => {
+    // Une petite tablette : la disposition d’un ordinateur couchée, celle d’un téléphone droite.
+    await page.setViewportSize({ width: 960, height: 700 });
+    const area = { id: randomUUID(), type: 'frame', text: 'Accueil', x: -200, y: -120, w: 400, h: 240 };
+    const { id } = await board(page, [area]);
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const headers = { 'X-Canevif-Account': user.id, 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Paragraphs': '1' };
+    const { revision, draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const endpoint = `/api/boards/${id}/presentation-outline`;
+    const { outline } = await (await page.request.get(endpoint, { headers })).json();
+    expect((await page.request.patch(endpoint, { headers, data: { action: 'add', kind: 'frame', objectId: area.id, expectedVersion: outline.version, observedRevision: revision, draftScope } })).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Plan de présentation', exact: true }).click();
+    const plan = presentationOutlinePanel(page);
+    await chooseOutlineAction(plan, 'Accueil', action);
+    const input = page.getByRole('textbox', { name: field });
+    await input.fill(words);
+    for (const size of [{ width: 600, height: 960 }, { width: 960, height: 700 }, { width: 600, height: 960 }]) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+      await expect(input).toBeVisible();
+      expect(await input.evaluate(element => element.value ?? element.textContent)).toBe(words);
+      const box = await input.boundingBox();
+      expect(box.x >= 0 && box.x + box.width <= size.width).toBe(true);
+    }
+    await expect(page.getByRole('dialog', { name: 'Texte non ajouté' })).toHaveCount(0);
+  });
+}

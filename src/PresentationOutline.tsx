@@ -51,6 +51,8 @@ function OutlineIcon({ name }: { name: keyof typeof tools }) {
 }
 
 type Props = {
+  /** Un titre ou une consigne s’écrit : le plan garde sa forme. */
+  writing?: (open: boolean) => void;
   /** Volet ouvert à côté du tableau ; sinon, une fenêtre par-dessus. */
   panel?: { closeButton: RefObject<HTMLButtonElement | null> };
   currentId?: string;
@@ -144,7 +146,7 @@ function EditorSlot({ host }: { host: HTMLElement }) {
   return <div ref={place} className="outline-editor-slot"/>;
 }
 
-export default function PresentationOutline({ panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ writing, panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry, additions, covers, onPresent }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
@@ -205,6 +207,14 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleStatus, setTitleStatus] = useState('');
+  const written = useRef(writing);
+  useLayoutEffect(() => { written.current = writing; });
+  const editing = Boolean(instruction || titleTarget);
+  useLayoutEffect(() => {
+    if (!editing) return;
+    written.current?.(true);
+    return () => written.current?.(false);
+  }, [editing]);
   const listButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ key: string; trigger: HTMLButtonElement; scrolled: number | undefined }>();
   useLayoutEffect(() => {

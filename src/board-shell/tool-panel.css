@@ -124,7 +124,7 @@
 .placement-preview--area { border: 2px dashed var(--selection); border-radius: 6px; background: #2f66e814; }
 .placement-preview--emoji { display: grid; place-items: center; line-height: 1; }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .tool-panel { width: min(100%, 420px); animation-name: tool-panel-up; }
   .tool-panel__search input { font-size: 16px; }
 }

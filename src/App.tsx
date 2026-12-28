@@ -485,7 +485,7 @@ import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area
 import { touchHint } from './board-shell/touch-hint';
 import { useSpokenConnection, useSpokenHistory } from './keyboard/say-history';
 import { leaveOnceSaved, type LeaveGuard } from './leave-once-saved';
-import { isCompactBoard, useCompactBoard, usePhoneBoard, useTouchScreen } from './use-compact-board';
+import { isCompactBoard, useCompactBoard, useCompactHome, usePhoneBoard, useTouchScreen } from './use-compact-board';
 import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
@@ -1585,7 +1585,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   logout: () => Promise<void>; onSessionEnded: () => void; invitationError: string; inbox: InboxControls; initialOrganizationId: string | null; forgetInvitedOrganization: () => void; identity: IdentityConfig | undefined;
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
-  const compact = useCompactBoard();
+  const compact = useCompactHome();
   const [place, setPlace] = useState<HomePlace>(() => {
     if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     const page = pageFromUrl();
@@ -6112,9 +6112,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [voteBand, setVoteBand] = useState<HTMLElement | null>(null);
   const voteBoundary = useMemo(() => voteBand && { current: voteBand }, [voteBand]);
   const presentationBoundary = useMemo(() => presentationDock && { current: presentationDock }, [presentationDock]);
-  const desktopOutlineOpen = panel === 'presentation-outline' && !compactBoard && !canvasOnly && outlineAvailable && !remoteOutline;
+  // Tourner l’appareil pendant l’écriture d’un titre ou d’une consigne ne change pas la forme du plan : il se fermerait, et la saisie avec lui.
+  const [writtenPlan, setWrittenPlan] = useState<{ compact: boolean }>();
+  const compactPlan = writtenPlan?.compact ?? compactBoard;
+  const desktopOutlineOpen = panel === 'presentation-outline' && !compactPlan && !canvasOnly && outlineAvailable && !remoteOutline;
   const dialogOutlineRequested = dialog === 'presentation-outline';
-  const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactBoard || remoteOutline);
+  const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactPlan || remoteOutline);
   const outlineOpen = desktopOutlineOpen || dialogOutlineOpen || planPresentation;
   const outlineParagraphs = sync.presentationOutlineParagraphs && (!remoteOutline || sync.presentationOutlineParagraphFocus);
   const outlineFrames = outlineParagraphs && sync.presentationOutlineFrames && (!remoteOutline || sync.presentationOutlineFrameFocus);
@@ -6156,7 +6159,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         loadedOutlineScope.current = undefined;
         setPresentationOutline(undefined);
       }
-      if (outlineAvailable && !compactBoard) {
+      if (outlineAvailable && !compactPlan) {
         // Fenêtre élargie : « Plus de commandes » a disparu, le bouton du Plan reprend le focus.
         presentationOutlineOriginIsNav.current = true;
         presentationOutlineFocus.current = 'origin';
@@ -6177,7 +6180,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!controller.signal.aborted && outlineScope.current === activeOutlineScope) setOutlineError(errorText(error));
     });
     return () => controller.abort();
-  }, [activeOutlineScope, compactBoard, dialogOutlineOpen, dialogOutlineRequested, outlineAvailable, outlineOpen, outlineRefresh, readPresentationOutline]);
+  }, [activeOutlineScope, compactPlan, dialogOutlineOpen, dialogOutlineRequested, outlineAvailable, outlineOpen, outlineRefresh, readPresentationOutline]);
   const milestonePath = `/boards/${encodeURIComponent(initialBoard.id)}/timeline-milestones`;
   const readMilestones = useCallback(async (signal: AbortSignal) => {
     const epoch = milestoneReadEpoch.current;
@@ -22289,7 +22292,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && presentationOutlineSource(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
     add: addOutlineSteps,
   } : undefined;
-  const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
+  const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope} writing={open => setWrittenPlan(open ? { compact: !desktopOutlineOpen } : undefined)}
     panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? activeShared?.frameId ?? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
