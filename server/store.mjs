@@ -1932,7 +1932,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const recipients = notifications.discardCardAssignments(boardId, object.id);
           if (recipients.length) notificationRecipients = recipients;
         }
-        if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
+        if (object.type === 'pen' && object.groupId) {
+          const heir = presentationOutline.handOver(boardId, object, current.created_revision);
+          // Le lot avait déjà lu qui portait quelque chose.
+          if (heir !== undefined) recoveryRoom?.ids?.add(heir);
+        }
         voting.concealBeforeRemoval(boardId, object.id);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (object.type === 'document' && userId !== null) {
@@ -6834,6 +6838,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds)
         || gridChanges && new Set([...movedGrids || [], ...gridChanges.permits]) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
+      if (wholeReturns.settle(boardId, returnRoom)) returnedStep = true;
       coverGuard?.check();
       const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
       if (richCopy?.expected && (richCopy.expected.requireRecovery || richCopy.gridCut)) {

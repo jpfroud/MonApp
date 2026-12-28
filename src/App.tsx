@@ -4083,14 +4083,17 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 }
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
-function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
+function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>, revision: number) {
   // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
   // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
   for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
     if (!now) continue;
     const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
-    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) {
+      state.foreign.add(id);
+      state.others.miss(id, revision);
+    }
     if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
@@ -4146,7 +4149,7 @@ const arrangedWithOthers = ({ frameParentId, mindMapParentId }: BoardObject) => 
 
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
-function keepMissedLooks(state: SyncState, before: StoredLooks) {
+function keepMissedLooks(state: SyncState, before: StoredLooks, revision: number) {
   for (const name of ['richTextFormats', 'tableTextFormats', 'textBackgrounds', 'tableLayouts'] as const) {
     const was = before[name] as ReadonlyMap<string, unknown> | undefined;
     if (!was) continue;
@@ -4155,6 +4158,7 @@ function keepMissedLooks(state: SyncState, before: StoredLooks) {
       if (!state.objects.has(id) || state.pendingByObject.has(id) || JSON.stringify(was.get(id)) === JSON.stringify(look)) continue;
       state.foreign.add(id);
       state.foreignLook.add(id);
+      state.others.miss(id, revision);
     }
   }
 }
@@ -8162,7 +8166,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 immediatePublicationPending.current = true;
               }
               const received = objectIndex(data.objects);
-              keepMissedChanges(state, received);
+              keepMissedChanges(state, received, data.revision);
               // Ce que personne n’a changé pendant la coupure est encore ce que l’auteur voyait.
               for (const [opId, held] of state.held) {
                 const id = operationObjectId(state.pending.get(opId)!);
@@ -8170,7 +8174,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 if (state.others.since([id], held.revision) || held.at === undefined && state.elsewhere.since([id], held.revision)) continue;
                 if (stillSeen(state.objects.get(id), received.get(id), JSON.stringify(former.get(id)) === JSON.stringify(lookOf(state, id)))) held.revision = data.revision;
               }
-              keepMissedLooks(state, looks);
+              keepMissedLooks(state, looks, data.revision);
               state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
@@ -12401,10 +12405,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
     // Supprimé, converti ou récrit par quelqu’un d’autre depuis, un objet reste tel quel : les autres reprennent leur type.
-    // Une conversion à confirmer repart telle quelle. Le serveur refuse tout le lot pour un seul objet touché, même déplacé. Après une
-    // reconnexion, la page ne sait plus quand un objet a changé : tout objet touché par quelqu’un d’autre reste.
+    // Une conversion à confirmer repart telle quelle. Le serveur refuse tout le lot pour un seul objet touché, même déplacé.
     const since = history?.afterRevision ?? 0;
-    const rewritten = (id: string) => sync.others.knows(since) ? sync.others.since([id], since) : sync.foreign.has(id) || sync.foreignLook.has(id);
+    const rewritten = (id: string) => sync.others.touched(id, since);
     const kept = history && targets.length > 1 && !conversionAttempt.current ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !rewritten(id)) : targets;
     const left = targets.length - kept.length;
     const plan = kept.flatMap(({ id, type }) => {

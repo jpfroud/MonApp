@@ -38,7 +38,8 @@ export function createParkedRemains(db) {
     AND NOT EXISTS (SELECT 1 FROM board_objects cut WHERE cut.board_id = ${table}.board_id AND cut.id = '${cutRow}' || ${table}.object_id
       AND cut.deleted = 1 AND json_extract(cut.payload, '$.until') > ?)`));
   const cutOfBoard = parked.map(table => db.prepare(`DELETE /* board :boardId */ FROM ${table} WHERE board_id = :boardId
-    AND object_id IN (SELECT substr(id, ${cutRow.length + 1}) FROM board_objects WHERE board_id = :boardId AND ${cutKeys})`));
+    AND object_id IN (SELECT substr(id, ${cutRow.length + 1}) FROM board_objects WHERE board_id = :boardId AND ${cutKeys})
+    AND object_id NOT IN (SELECT id FROM board_objects WHERE board_id = :boardId AND deleted = 0)`));
   const cuts = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND ${cutKeys}`);
   const each = (statements, ...values) => { for (const statement of statements) statement.run(...values); };
   const any = db.prepare(`SELECT /* board :boardId */ 1 AS one WHERE ${parked.map(table => `EXISTS (SELECT 1 FROM ${table} WHERE board_id = :boardId)`).join(' OR ')}`);
@@ -123,7 +124,7 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
     },
     /**
      * Avant de remettre l’objet : `verified` si le serveur le recrée lui-même depuis sa copie. Rend de quoi rattacher, à appeler une fois
-     * l’objet remis ; rien s’il n’avait rien ou si ce n’est pas lui. `room` appartient à un lot qui ne fait que créer.
+     * l’objet remis ; rien s’il n’avait rien ou si ce n’est pas lui. `room` appartient à un lot qui ne fait que créer, et qui finit par `settle`.
      * `cut` : une grille coupée revient, et son reçu vient de prouver que chaque objet est celui qui est parti.
      */
     recognize(boardId, object, former, verified = false, room, cut = false) {
@@ -135,14 +136,18 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
       const source = followed.get(boardId, object.id, former);
       if (!copy && !source && !['background', 'sharedView', 'crop', 'notes', 'step'].some(name => found[name])) return undefined;
       if (!verified && found.payload !== undefined && content(object) !== content(JSON.parse(found.payload))) return undefined;
-      const crop = found.crop ? imageCrops.saved(boardId, object.id, former) : undefined;
-      const metadata = found.step ? outline.saved(boardId, object.id, former) : undefined;
+      if (room) room.remains ??= deletedObjects.remains.any(boardId);
+      const remains = !room || room.remains;
+      const crop = remains && found.crop ? imageCrops.saved(boardId, object.id, former) : undefined;
+      const metadata = remains && found.step ? outline.saved(boardId, object.id, former) : undefined;
       return (userId, generation) => {
         const own = remover(boardId, found.deletion) === (userId ?? null);
         if (crop) imageCrops.keep({ ...crop, generation, source_revision: generation + 1, crop_revision: generation + 1 });
         if (found.sharedView && (own || mayShareView(boardId, userId))) moveView.run(generation, boardId, object.id, former);
         if (found.notes) notes.restoreCut(boardId, object.id, found.deletion, cutoff);
-        const returnedStep = Boolean(found.step) && (own || mayPlan(boardId, userId)) && outline.rejoin(boardId, object.id, former, generation, metadata);
+        const planned = Boolean(found.step) && (own || mayPlan(boardId, userId)) && { id: object.id, former, generation, saved: metadata };
+        if (planned && room) (room.steps ??= []).push(planned);
+        const returnedStep = planned && !room && outline.rejoin(boardId, [planned]);
         if (copy && (own || mayLink(copy.source, userId))) syncedCopies.rejoin(boardId, object.id, former, generation);
         if (source && (own || mayLink(boardId, userId))) syncedCopies.rejoinSource(boardId, object, former, generation);
         const step = returnedStep && { returnedStep };
@@ -153,5 +158,7 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
         return { returnedBackground: paint.color, ...step };
       };
     },
+    /** Fin d’un lot : les étapes de tous ses objets reviennent ensemble. Vrai si le plan a changé. */
+    settle: (boardId, room) => Boolean(room?.steps) && outline.rejoin(boardId, room.steps),
   };
 }

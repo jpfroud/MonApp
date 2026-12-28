@@ -895,3 +895,15 @@ test('seules les écritures des autres, ou un auteur inconnu, retiennent un gest
   assert.equal(changes.since(['b'], 12), true);
   assert.equal(changes.since(['a'], 20), false);
 });
+
+test('après une reconnexion, seul ce qu’un autre a écrit depuis le geste compte', () => {
+  const others = new ForeignChanges(10);
+  others.touch('a', 11);
+  others.miss('b', 20);
+  others.reset(20);
+  assert.equal(others.touched('a', 15), false, 'écrit avant le geste');
+  assert.equal(others.touched('b', 15), true, 'manqué pendant la coupure');
+  assert.equal(others.touched('c', 15), false, 'jamais écrit');
+  others.touch('a', 21);
+  assert.equal(others.touched('a', 15), true);
+});

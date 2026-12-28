@@ -197,6 +197,9 @@ test('après une coupure, changer de type s’annule encore pour tous', async ({
   const other = item('sticky', 350, -80, 160, 160, { text: 'Ailleurs' });
   const f = await pair({ page, browser, baseURL }, [...objects, other]);
   try {
+    // Déplacé par quelqu’un d’autre avant la conversion : ce n’est pas une raison de le laisser au retour.
+    await f.write({ kind: 'update', objectId: objects[0].id, patch: { y: -90 } });
+    await expect.poll(async () => (await f.read()).find(({ id }) => id === objects[0].id).y).toBe(-90);
     for (const [index, { x }] of objects.entries()) { if (index) await page.keyboard.down('Shift'); await page.mouse.click(...f.at(x + 80, 0)); }
     await page.keyboard.up('Shift');
     await button(page, 'Changer de type').click();

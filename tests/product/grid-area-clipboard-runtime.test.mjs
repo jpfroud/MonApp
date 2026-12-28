@@ -536,6 +536,29 @@ test('what waits for a cut grid is unreadable, leaves no trace outside, returns 
   }
 });
 
+test('the step of a sketch cut with its grid returns with its instruction', async t => {
+  const stroke = (id, x) => ({ id, type: 'pen', x, y: 300, w: 60, h: 40, groupId: 'sketch', frameParentId: frame.id, points: [{ x: 0, y: 0 }, { x: 60, y: 40 }] });
+  const strokes = [stroke('stroke-1', 120), stroke('stroke-2', 200)];
+  const source = { objects: [{ ...frame, h: 260 }, ...strokes, first, second], gridAreas, textFormats: [] };
+  for (const planned of strokes) {
+    const f = await fixture(t, { source });
+    const { client: author, snapshot } = await f.connect(undefined, cutCapabilities);
+    const inspect = read => { const sql = new DatabaseSync(f.database.path); try { return read(sql); } finally { sql.close(); } };
+    inspect(sql => {
+      const { created_revision: generation } = sql.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.board.id, planned.id);
+      sql.prepare('INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)').run(f.board.id, JSON.stringify([{ id: planned.id, generation }]));
+      sql.prepare('INSERT INTO board_outline_instructions (board_id, object_id, generation, version, text) VALUES (?, ?, ?, ?, ?)').run(f.board.id, planned.id, generation, randomUUID(), 'Consigne du croquis');
+    });
+    const deleted = await publish(author, cut(snapshot.draftScope, snapshot.revision, source));
+    const back = await publish(author, create(snapshot.draftScope, source, deletionReceipts(deleted)));
+    const [step] = inspect(sql => JSON.parse(sql.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?').get(f.board.id).steps));
+    assert.ok(strokes.some(({ id }) => id === step?.id), planned.id);
+    assert.equal(step.generation, back.find(({ op }) => op.object.id === step.id).revision);
+    const kept = inspect(sql => sql.prepare('SELECT object_id, generation, text FROM board_outline_instructions WHERE board_id = ?').all(f.board.id));
+    assert.deepEqual(kept.map(row => ({ ...row })), [{ object_id: step.id, generation: step.generation, text: 'Consigne du croquis' }]);
+  }
+});
+
 function fullGrid() {
   const notes = Array.from({ length: 199 }, (_, index) => ({ id: `note-${index}`, type: 'sticky', text: '',
     frameParentId: frame.id, x: 120 + 114 * (index % 2), y: 120 + 89 * Math.floor(index / 2), w: 90, h: 65 }));

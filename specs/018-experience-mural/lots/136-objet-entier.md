@@ -2,7 +2,7 @@
 
 **But.** Un objet supprimé puis remis par Ctrl+Z ou par le journal retrouve ce qui lui était lié. Ensuite, les constats laissés par les lots [112](112-annuler.md) et [126](126-annuler-fin.md). Une seule garde, une seule mécanique.
 
-**État.** Parties 1 et 2 enregistrées en local et relues. Rien de poussé avant « DÉGEL ».
+**État.** Parties 1 et 2 enregistrées en local et relues cinq fois. Rien de poussé avant « DÉGEL ».
 
 ## Partie 1 : la racine commune
 
@@ -18,7 +18,8 @@
 | G53 | Un recadrage s’annule après un déplacement défait : l’état réel est comparé |
 | G39, G43 | Le lien d’une copie, que la copie ou l’original ait été supprimé |
 
-- **Sans schéma.** Ce qu’un déclencheur efface (original, titre, consigne) est réécrit dans sa table sous l’ancienne création, où aucune lecture ne le trouve. Il part avec la copie de secours : expiration, éviction, archivage, et une passe au démarrage.
+- **Sans schéma.** Ce qu’un déclencheur efface (original, titre, consigne) est réécrit dans sa table sous l’ancienne création, où aucune lecture ne le trouve. Il part avec la copie de secours : expiration, éviction, archivage, et une passe toutes les cinq minutes.
+- **Grille coupée.** Son contenu revient par le reçu de la coupe, sans copie de secours. Une ligne `:cut:` de `board_objects`, cachée comme `:hold:`, dit alors qu’un objet est attendu, et jusqu’à quand. Retour impossible après trente minutes, effacement cinq minutes plus tard au plus.
 - **1.0.5 et 1.0.4 sur la même base** : elles ignorent ces lignes, et leurs déclencheurs les effacent au retour de l’objet.
 - **Droits** : aucun n’est donné ni gardé ici. Chaque lecture vérifie les siens.
 - **Pas repris** : « Remplacer l’image » puis Ctrl+Z ne rend pas l’original (G29, second cas) : l’effacement est voulu quand l’image est remplacée. Réactions d’un post-it et suggestions d’un document : effacement voulu, voir G76.
@@ -70,7 +71,7 @@ Un agent neuf, sur la partie 2 et les corrections de sécurité : aucun bloquant
 | Deux Ctrl+Z rapides en mode privé sautaient le geste privé | Corrigé, essai `private-undo` |
 | Colonne dupliquée dont les étiquettes changent à la pose | Corrigé, essai `planner-undo` |
 | Bandeau « pas enregistré » montré à un éditeur pendant un vote | Corrigé, **sans essai** |
-| Couper une **grille** puis annuler ne rend pas les étapes de ses post-it | **Pas corrigé** : ils ne laissent aucune copie de secours |
+| Couper une **grille** puis annuler ne rend pas les étapes de ses post-it | Corrigé ensuite, avec le fond des textes et la consigne : `whole-return.spec`, `grid-area-clipboard-runtime` |
 
 ### Troisième relecture, sur ces corrections
 
@@ -80,7 +81,24 @@ Un agent neuf : aucun bloquant, trois importants, deux mineurs, tous corrigés.
 - Mode privé, réponses lentes : un geste commun encore en route n’était pas compté, une annulation en route l’était deux fois : `private-undo`.
 - Étiquettes comparées sans la casse (`planner-undo`) ; collage par le menu du navigateur (**sans essai**).
 
-**Ces cinq dernières corrections n’ont pas été relues à leur tour.**
+### Quatrième relecture, sur ces cinq corrections et la grille coupée
+
+Un agent neuf : aucun bloquant, un important, trois mineurs, tous corrigés.
+
+- **Important** : après une reconnexion, un objet déplacé par quelqu’un **avant** le changement de type restait converti. La page retient maintenant quand chaque objet a été écrit par un autre : `undo-rest`.
+- Croquis dans une grille coupée : son étape perdait sa consigne (`grid-area-clipboard-runtime`).
+- Une ligne `:cut:` oubliée effaçait, à l’archivage, la consigne d’un objet présent (`whole-return.test`).
+- TM-029 ne parlait pas de la grille coupée.
+
+**Mesure** : grille de 199 post-it, coupée puis annulée. Le plan est maintenant écrit une fois par lot.
+
+| Contenu | Couper | Annuler, avant | Annuler, après |
+|---|---:|---:|---:|
+| Hors du plan | 0,3 s | 1,5 s | 1,5 s |
+| Tous au plan | 0,3 s | non mesuré | 2,1 s |
+| Tous au plan, chacun avec sa consigne | 0,7 s | 5,0 s | 3,7 s |
+
+Pendant ce temps, seul ce tableau attend.
 
 Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir » en mode privé ; une coupe en attente garde l’ancien texte si quelqu’un le récrit au même instant ; pendant une mise à jour pod par pod, l’annulation d’un dépôt dans un planificateur peut être refusée par un pod en 1.0.5.
 

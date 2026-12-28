@@ -301,7 +301,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         },
       };
     },
-    /** Le trait qui tient l’étape d’un croquis disparaît : un autre la reprend, avec son titre et sa consigne. Une étape masquée garde les règles des rideaux. */
+    /** Le trait qui tient l’étape d’un croquis disparaît : un autre la reprend, avec son titre et sa consigne, et son identifiant est rendu. Une étape masquée garde les règles des rideaux. */
     handOver(boardId, stroke, generation) {
       const stored = storedSteps.get(boardId)?.steps;
       if (!stored?.includes(stroke.id)) return;
@@ -315,20 +315,28 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       const kept = [titles, instructions].map(metadata => [metadata, metadata.saved(boardId, stroke.id, generation)]);
       saveOutline(boardId, steps.map(step => step === held ? { ...held, ...heir } : step));
       for (const [metadata, row] of kept) if (row) metadata.keep(boardId, heir, row);
+      return heir.id;
     },
     /** Titre et consigne d’une étape, objet présent ou supprimé : seulement pour les garder d’une suppression à son retour. */
     saved: (boardId, id, generation) => [titles, instructions].map(metadata => metadata.saved(boardId, id, generation)),
     keep(boardId, step, saved = []) {
       for (const [index, metadata] of [titles, instructions].entries()) if (saved[index]) metadata.keep(boardId, step, saved[index]);
     },
-    /** L’objet d’une étape revient tel quel : elle le suit, à son rang, masquée si elle l’était. */
-    rejoin(boardId, id, former, generation, saved) {
-      const steps = JSON.parse(storedSteps.get(boardId)?.steps ?? '[]');
-      const step = steps.find(step => step.id === id && (step.generation === former || step.generation === generation));
-      if (!step) return false;
-      if (step.generation === former) writeSteps(boardId, steps.map(item => item === step ? { ...step, generation } : item));
-      this.keep(boardId, { id, generation }, saved);
-      return true;
+    /** Des objets reviennent tels quels : leur étape les suit, à son rang, masquée si elle l’était. Le plan ne s’écrit qu’une fois. */
+    rejoin(boardId, returned) {
+      const byId = new Map(returned.map(item => [item.id, item]));
+      const back = [];
+      let moved = false;
+      const steps = JSON.parse(storedSteps.get(boardId)?.steps ?? '[]').map(step => {
+        const item = byId.get(step.id);
+        if (!item || step.generation !== item.former && step.generation !== item.generation) return step;
+        back.push(item);
+        moved ||= step.generation === item.former;
+        return { ...step, generation: item.generation };
+      });
+      if (moved) writeSteps(boardId, steps);
+      for (const item of back) this.keep(boardId, item, item.saved);
+      return back.length > 0;
     },
     /** Étapes que suit une présentation commune, dans l’ordre du plan. */
     sharedDeck: boardId => transaction(() => {

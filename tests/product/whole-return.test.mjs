@@ -218,6 +218,14 @@ test('l’expiration, l’archivage et la perte de l’accès emportent ce qui a
   assert.notEqual((await revoked.call(revoked.owner, revoked.notePath)).note.text, null);
 });
 
+test('l’archivage laisse sa consigne à un objet présent qu’une coupe ancienne attendait encore', async t => {
+  const f = await staged(t);
+  f.inspect(sql => sql.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)')
+    .run(f.id, `:cut:${f.frame.id}`, JSON.stringify({ generation: 1, deletion: 2, until: Date.now() + halfHour })));
+  await f.call(f.owner, pathOf(f.id), 'DELETE');
+  assert.equal(f.kept().consignes, 1);
+});
+
 test('rien de ce qui attend un objet supprimé ne sort par une version, une archive ou une copie du tableau', async t => {
   const f = await staged(t);
   await removed(f.client, f.frame.id);
