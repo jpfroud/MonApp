@@ -4734,11 +4734,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         animate ? 'command' : undefined);
       return;
     }
-    const box = enclosingObjectBounds(orderedObjects.current, objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
-    const minZoom = current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : MIN_ZOOM;
+    // Comme la vue d’ensemble : ses objets privés et les étapes masquées comptent, sinon la vue s’ouvrirait sur du vide.
+    const box = enclosingObjectBounds([...orderedObjects.current, ...(current.current.worldObjects ?? []).filter(object => canvasObjectNavigable(object))], objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
     const area = freeArea();
     const [marginX, marginY] = area.framed ? [64, 64] : [160, 150];
-    const zoom = toScale ?? clamp(Math.min((area.width - marginX) / Math.max(1, box.width), (area.height - marginY) / Math.max(1, box.height)), minZoom, 1);
+    const zoom = toScale ?? clamp(Math.min((area.width - marginX) / Math.max(1, box.width), (area.height - marginY) / Math.max(1, box.height)), MIN_FRAME_ZOOM, 1);
     setCamera({ x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom, y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom, zoom },
       animate ? 'command' : undefined);
   }
@@ -4890,7 +4890,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = cameraTarget(kind);
     // Accumulate wheel input at the target scale, with the point the user can see as the anchor.
     const world = toWorld(point, kind === 'wheel' ? viewport.current : camera);
-    const zoom = clamp(scale, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    // Une vue d’ensemble peut descendre plus bas que le zoom à la main : réduire ne doit pas agrandir.
+    const zoom = clamp(scale, navigationMinimumZoom(Math.min(camera.zoom, MIN_ZOOM)), MAX_ZOOM);
     if (zoom === camera.zoom) return;
     setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
   }
@@ -4908,7 +4909,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const factor = Math.max(1, Math.min(availableWidth / Math.max(1, box.width), availableHeight / Math.max(1, box.height)));
     const camera = viewport.current;
     const center = toWorld({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, camera);
-    const zoom = clamp(camera.zoom * (out ? 1 / factor : factor), navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    const zoom = clamp(camera.zoom * (out ? 1 / factor : factor), navigationMinimumZoom(Math.min(camera.zoom, MIN_ZOOM)), MAX_ZOOM);
     setCamera({ x: width / 2 - center.x * zoom, y: height / 2 - center.y * zoom, zoom }, 'command');
   }
 
@@ -5694,7 +5695,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (command.action === 'fit') {
       fit(undefined, true);
       if (command.hold) heldFit.current = cameraTarget('command');
-    } else if (command.action === 'reset') fit(1, true);
+    } else if (command.action === 'reset') {
+      const { width, height } = dimensions.current;
+      if (current.current.navigationFrame ?? activeBoardBounds()) fit(1, true);
+      else zoomAtScale({ x: width / 2, y: height / 2 }, 1, 'command');
+    }
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
     } else zoomAt(selectionZoomPoint() ?? { x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');

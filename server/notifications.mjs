@@ -315,7 +315,8 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       ...(choices() && { choices: Object.fromEntries(notificationChoices.map(kind => [kind, !refused.has(kind)])) }) };
   }
 
-  function recipientsFor(board, authorId, { mentions, mentionBoard }) {
+  /** `withheld` : personnes trop souvent mentionnées par cet auteur ; le commentaire part, sans nouvel avis pour elles. */
+  function recipientsFor(board, authorId, { mentions, mentionBoard }, withheld = []) {
     if (mentionBoard && !canEdit(board.role)) {
       throw new RequestError(403, 'forbidden', 'Seuls les éditeurs peuvent mentionner le tableau.');
     }
@@ -330,7 +331,8 @@ export function createNotifications(db, { canEdit, transaction, ssoVisibilityFor
       statement.removeExpiredDirectLimits.run(time);
       for (const userId of directRecipients) {
         if (!statement.directMention.run(authorId, userId, time + directMentionInterval, repeatedDirectMentions).changes) {
-          throw new RequestError(429, 'rate_limited', 'Trop de mentions directes vers la même personne. Réessayez plus tard.');
+          recipients.delete(userId);
+          withheld.push(userId);
         }
       }
     }
