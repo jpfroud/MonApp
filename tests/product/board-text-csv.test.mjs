@@ -32,11 +32,13 @@ test('board CSV preserves item order, accents and literal spreadsheet cells with
   ]);
   const csv = boardTextCsv(objects);
   assert.ok(csv.startsWith('\uFEFF"Identifiant","Type","Texte","Description","Lien","Étiquettes"\r\n'));
+  // L’export protège les formules ; relu tel quel, il rend le texte.
+  assert.ok(csv.includes('"\' =1+2') && csv.includes('"\'@Relire'));
   assert.deepEqual(parseTableCsv(csv), [
     header,
-    ['note', 'Post-it', '\' =1+2, "Équipe"\nDécision', '', '', 'Équipe, À faire'],
+    ['note', 'Post-it', ' =1+2, "Équipe"\nDécision', '', '', 'Équipe, À faire'],
     ['image-with-link', 'Image', '', '', 'https://example.test/guide', ''],
-    ['card', 'Carte', '', '\'@Relire à deux', 'https://example.test/dossier?vue=%C3%A9quipe', ''],
+    ['card', 'Carte', '', '@Relire à deux', 'https://example.test/dossier?vue=%C3%A9quipe', ''],
     ['tagged', 'Post-it', '', '', '', 'Priorité'],
     ['legacy-link', 'Texte', 'Libellé conservé', '', '', ''],
   ]);
@@ -85,7 +87,7 @@ test('sticky notes CSV exports the rendered fill and measured dimensions without
   ]);
   assert.deepEqual(parseTableCsv(csv), [
     ['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes'],
-    ['styled', "'=Du texte, « ici »\nDeuxième ligne", '#35cf87', '80.5', '142', 'https://example.test/guide', "'+Action, Équipe"],
+    ['styled', '=Du texte, « ici »\nDeuxième ligne', '#35cf87', '80.5', '142', 'https://example.test/guide', '+Action, Équipe'],
     ['legacy', '', '#f11234', '210', '120', '', ''],
     ['blank', '', '#fff1a5', '210', '120', '', ''],
   ]);

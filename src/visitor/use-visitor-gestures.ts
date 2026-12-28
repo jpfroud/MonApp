@@ -1,5 +1,5 @@
 import type { Landing } from '../use-unaimed-landing';
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
@@ -32,6 +32,7 @@ import { isTouchScreen } from '../use-compact-board';
 import { roomForText } from '../canvas-object-style';
 import { canvasSize, fitToView, keepInView, type PhoneView } from '../view-fit';
 import type { VisitorEditing } from './use-visitor-edits';
+import { usePatientPlacement } from '../images/use-patient-placement';
 import { t } from '../i18n/text.ts';
 
 type CanvasModule = typeof import('../Canvas');
@@ -64,7 +65,7 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ landing, editing, objects, covered, selection, module, say, select, type, show, reveal, holdView, view, sketch, connectorStyle }: {
+export function useVisitorGestures({ landing, editing, objects, covered, selection, module, say, select, type, show, reveal, holdView, view, sketch, connectorStyle, busy }: {
   landing: Landing;
   sketch: RefObject<Sketch | undefined>;
   connectorStyle: CanvasProps['connectorStyle'];
@@ -86,6 +87,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   holdView: () => void;
   /** Cadre visible, sur un petit écran seulement. */
   view: () => PhoneView | undefined;
+  /** Une saisie est ouverte, ou un vote ferme les modifications : une image lue attend. */
+  busy: () => 'typing' | 'closed' | undefined;
 }) {
   const [kept, setKept] = useState<Copied>();
   const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
@@ -307,8 +310,31 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     } catch { return; }
   }
 
-  async function importImages(files: readonly File[], point: Point, valid: () => boolean = () => true) {
-    if (!files.length || reading) return;
+  const waitingImages = useRef(0);
+  const placeReadImages = usePatientPlacement<{ images: BoardObject[]; point: Point }>({
+    state: () => !editing.tools?.images ? 'refused' : editing.scope === null ? 'closed' : busy() ?? 'open',
+    place: ({ images, point }) => {
+      const { made, show } = landing.land(point, at => placeImageDropBatch(images, at), laid => laid);
+      if (placed.current(made)) show();
+    },
+    waiting: state => say(state === 'typing' ? t('Les images ajoutées se poseront à la fin de votre saisie.') : t('Les images ajoutées se poseront dès que le tableau sera de nouveau modifiable.')),
+    refused: () => say(t('Les images n’ont pas été ajoutées : vous ne pouvez plus modifier ce tableau.')),
+    count: waitingImages,
+  });
+  // Quitter la page perdrait une image en préparation.
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!reading && !waitingImages.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [reading]);
+
+  async function importImages(files: readonly File[], point: Point) {
+    if (!files.length) return;
+    if (reading) return say(t('Attendez la fin de l’ajout en cours, puis recommencez.'));
     if (!editing.tools?.images) return say(workshopToolUnavailable);
     if (!acceptsLocalImages(files)) return say(localImageBatchNotice);
     setReading(true);
@@ -316,10 +342,7 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
       const images: BoardObject[] = [];
       for (const file of files) images.push(await imageFromFile(file, point, undefined, true));
       if (images.some(isStilledGif)) say(stilledGifNotice);
-      if (valid()) {
-        const { made, show } = landing.land(point, at => placeImageDropBatch(images, at), laid => laid);
-        if (placed.current(made)) show();
-      }
+      placeReadImages({ images, point });
     } catch (error) { say(text(error)); }
     finally { setReading(false); }
   }

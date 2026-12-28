@@ -227,6 +227,11 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         return current(boardId, time);
       });
     },
+    /** Refuse un code inconnu, sans rien écrire. */
+    requireCode(value) {
+      const hash = digest('code', codeInput(value));
+      transaction(() => { const time = now(); if (!allowed(statement.byCode.get(hash, time), time)) throw notAvailable(); }, 'DEFERRED');
+    },
     join(value, previousSessionHash) {
       const hash = digest('code', codeInput(value));
       return transaction(() => {

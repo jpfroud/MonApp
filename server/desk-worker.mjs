@@ -29,6 +29,7 @@ try {
     // Une salle vit dans le fil principal : aucun travail d’un poste ne doit en dépendre.
     visitorBreakoutActive() { throw new Error('Un poste ne connaît pas les sous-groupes en cours.'); },
   });
+  store.onRights(token => news.push(['withdrawn', token]));
   store.onPodNews(() => news.push(['wake']));
   store.onDatabaseLost(error => answer({ lost: sentError(error) }));
   answer({ ready: true });

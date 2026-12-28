@@ -25,6 +25,10 @@ const reviewIntervalMs = 250;
 const renewalMs = 15_000;
 const keepaliveIntervalMs = 20_000;
 const projectionDeadlineMs = 8_000;
+/** Rien n’a bougé : la pile d’une visite se relit seulement à ce rythme, pour ce que le temps seul y périme ; `stir` prévient du reste. */
+const calmIntervalMs = 5_000;
+/** Au-delà, les autres visiteurs attendent que le serveur ait répondu à ce qui est arrivé entre-temps. */
+const longestPassMs = 40;
 const joinedMessageLimit = 120;
 const maximumProjectionBudget = 16 * 1024 * 1024;
 
@@ -73,8 +77,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   const pulse = setInterval(standstill.beat, 100).unref();
   let timer;
   let immediate = false;
+  /** Visiteurs que le passage en cours n’a pas encore servis : { clients, boards, delay }. `again` : il faudra repasser chez tous. */
+  let rest;
+  let again = false;
 
   function schedule(soon = false, delay = reviewIntervalMs) {
+    if (rest && soon) again = true;
     if (closed || !clients.size || (timer && (!soon || immediate))) return;
     clearTimeout(timer);
     immediate = soon;
@@ -299,6 +307,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
 
     if (held.has(state.boardId)) return now + reviewIntervalMs;
     const { basis, caps } = projection.active;
+    // Droit, révision et réglages déjà comparés à cette même base : rien de neuf à lire. L’accès, lui, vient d’être relu.
+    const { calm } = projection.active;
+    const seen = JSON.stringify([state.revision, state.contribution, state.comments, state.writable, state.scope, state.expiresAt, state.settings]);
+    if (calm?.basis === basis && calm.seen === seen && calm.until > now) return null;
     let result;
     try { result = projectionDelta(client.sessionHash, client.linkId, caps, basis); }
     catch (error) {
@@ -310,7 +322,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       end(client);
       return null;
     }
-    if (result?.kind === 'unchanged') return null;
+    if (result?.kind === 'unchanged') {
+      if (state.settings !== undefined && state.revision === basis.revision) projection.active.calm = { basis, seen, until: now + calmIntervalMs };
+      return null;
+    }
     if (result?.kind !== 'delta' || !matchesBasis(projection, result.basis) || result.basis.revision <= basis.revision
       || result.basis.writable !== state.writable || !Array.isArray(result.projection?.objects) || !result.projection.history) {
       resetProjection(client, true);
@@ -345,8 +360,14 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   function refresh() {
     timer = undefined;
     immediate = false;
-    const joined = [...clients].filter(client => client.linkId);
-    if (!joined.length) return;
+    const pass = rest;
+    rest = undefined;
+    if (!pass) again = false;
+    const joined = pass ? pass.clients.filter(client => clients.has(client)) : [...clients].filter(client => client.linkId);
+    if (!joined.length) {
+      if (again) { again = false; schedule(true); } else if (pass && clients.size) schedule(false, Math.max(1, pass.delay));
+      return;
+    }
     let states;
     try { states = readStates(joined); }
     catch {
@@ -357,10 +378,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return;
     }
 
-    const boards = new Map();
+    const boards = pass?.boards ?? new Map();
     const admitted = [];
     const time = Date.now();
-    let delay = reviewIntervalMs;
+    let delay = pass?.delay ?? reviewIntervalMs;
     for (const [index, client] of joined.entries()) {
       const state = states[index];
       if (!state || state.expiresAt <= time) {
@@ -386,7 +407,17 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       admitted.push({ client, state });
       delay = Math.min(delay, state.expiresAt - time);
     }
-    for (const { client, state } of admitted) {
+    const began = performance.now();
+    for (const [index, { client, state }] of admitted.entries()) {
+      // La suite reprendra après ce qui attend, sur des droits relus.
+      if (index && performance.now() - began > longestPassMs) {
+        rest = { clients: admitted.slice(index).map(waiting => waiting.client), boards, delay };
+        if (timer) again = true; // Un départ, pendant ce passage, change le nombre de présents.
+        clearTimeout(timer);
+        immediate = true;
+        timer = setTimeout(refresh, 1).unref();
+        return;
+      }
       const { revision, writable, scope, contribution } = state;
       const participants = boards.get(state.boardId).size;
       const previous = client.lastNotice;
@@ -415,7 +446,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
           ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }) }));
       }
     }
-    if (admitted.length) schedule(false, Math.max(1, delay));
+    if (again) { again = false; schedule(true); } else if (admitted.length || pass) schedule(false, Math.max(1, delay));
   }
 
   return {
@@ -492,10 +523,16 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return { ...snapshot, projectionBasis: token };
     },
     invalidate() { schedule(true); },
+    /** La pile de cette visite a changé sans que le tableau change. */
+    stir(sessionHash) {
+      for (const client of clients) if (client.sessionHash === sessionHash && client.projection?.active) client.projection.active.calm = undefined;
+      schedule(true);
+    },
     /** Relit aussitôt ce que valent ces visites, et ferme les autres avant de revenir (pod-rights.mjs). */
     review() {
       if (closed) return;
       clearTimeout(timer);
+      rest = undefined; // Tous, pas seulement ceux qui attendaient.
       refresh();
     },
     /** Une révélation par parts : les visiteurs relisent le tableau une fois à la fin, et non à chaque part. Rend de quoi reprendre. */

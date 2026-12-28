@@ -388,7 +388,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       event.preventDefault();
       const below = neighbourCell(table.cells, cell, 0, 1);
       if (below) go(below, true);
-      else { void save(); change({ id: object.id, chosen: true, anchor: cell, focus: cell }); }
+      // Dernière ligne : la cellule reste ouverte, curseur au bout. Choisie, elle céderait son texte à la frappe suivante.
+      else { void save(); change({ id: object.id, anchor: cell, focus: cell }); }
       return;
     }
     if (key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {

@@ -14,7 +14,7 @@ interface Props {
   create: (name: string, objects: BoardObject[], importId: string) => Promise<void>;
 }
 
-type ImportScene = { objects: BoardObject[]; titles: string[]; omitted: number; approximated: number };
+type ImportScene = { objects: BoardObject[]; titles: string[]; omitted: number; approximated: number; hiddenSlides?: number; hiddenItems?: number };
 type Preview = ImportScene & { image: string };
 
 async function readPowerPointImport(bytes: Uint8Array, signal: AbortSignal): Promise<ImportScene> {
@@ -26,7 +26,7 @@ async function readPowerPointImport(bytes: Uint8Array, signal: AbortSignal): Pro
   signal.throwIfAborted();
   const scene = parsePowerPointScene(archive);
   const { objects, omitted } = await powerPointBoardObjects(scene, archive, signal);
-  return { objects, omitted, approximated: 0, titles: scene.slides.map(slide => slide.title) };
+  return { objects, omitted, approximated: 0, hiddenSlides: scene.hiddenSlides, hiddenItems: scene.hiddenItems, titles: scene.slides.map(slide => slide.title) };
 }
 
 const officeFormats = {
@@ -166,6 +166,8 @@ export default function OfficeBoardImport({ format, close, create, setImporting 
       <div><h3>{source.order}</h3><ol>{preview.titles.map((title, index) => <li key={index}>{title}</li>)}</ol></div>
     </div>}
     {preview && preview.omitted > 0 && <p className="field-hint" role="status">{plural(preview.omitted, '{count} élément non pris en charge a été écarté.', '{count} éléments non pris en charge ont été écartés.', { count: preview.omitted })}</p>}
+    {!!preview?.hiddenSlides && <p className="field-hint" role="status">{plural(preview.hiddenSlides, '{count} diapositive masquée dans PowerPoint n’est pas importée.', '{count} diapositives masquées dans PowerPoint ne sont pas importées.', { count: preview.hiddenSlides })}</p>}
+    {!!preview?.hiddenItems && <p className="field-hint" role="status">{plural(preview.hiddenItems, '{count} objet masqué dans PowerPoint n’est pas importé.', '{count} objets masqués dans PowerPoint ne sont pas importés.', { count: preview.hiddenItems })}</p>}
     {preview && preview.approximated > 0 && <p className="field-hint" role="status">{plural(preview.approximated, '{count} élément a été simplifié.', '{count} éléments ont été simplifiés.', { count: preview.approximated })}</p>}
     {phase && <p className="field-hint" role="status">{phase === 'reading' ? source.reading : t('Création du tableau…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

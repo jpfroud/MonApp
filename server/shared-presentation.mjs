@@ -522,7 +522,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
 
   return {
     commentContext,
-    handle(client, input, bytes, time) {
+    /** Ce qui se refuse sans rien attendre : la forme du message et le droit de l’envoyer. */
+    admit(client, input, bytes) {
       if (bytes > 1024) throw invalid('Commande de présentation invalide.');
       const { type, draftScope } = input;
       // Commencer à l’étape déjà affichée : seule une page qui suit le plan le demande.
@@ -531,6 +532,10 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (Object.keys(input).length !== commandFields.get(type) + Number(startsAt) + Number(restores)) throw invalid('Commande de présentation invalide.');
       const scope = identifier(draftScope);
       verifyEditor(client, scope);
+      return { type, startsAt, restores, scope };
+    },
+    handle(client, input, bytes, time) {
+      const { type, startsAt, restores, scope } = this.admit(client, input, bytes);
       const { room, boardId } = client;
       if (client.closed) return;
       flushOperations(room);

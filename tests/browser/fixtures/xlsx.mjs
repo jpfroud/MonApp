@@ -31,7 +31,7 @@ export function syntheticXlsx({ sheets, shared, styles, date1904 = false, strict
     sheetsXml.push('<sheet name="' + escapeXml(sheet.name) + '" sheetId="' + (sheet.id ?? position) + '" r:id="' + id + '"'
       + (sheet.state ? ' state="' + sheet.state + '"' : '') + '/>');
     workbookRelations.push(rel(id, kind, path));
-    const body = kind === 'worksheet' ? '<sheetData>' + (sheet.rows ?? '') + '</sheetData>' : '';
+    const body = kind === 'worksheet' ? (sheet.cols ? '<cols>' + sheet.cols + '</cols>' : '') + '<sheetData>' + (sheet.rows ?? '') + '</sheetData>' : '';
     part('xl/' + path, kind, '<' + kind + ' xmlns="' + spreadsheet + '">' + body + '</' + kind + '>');
   }
   if (shared !== undefined) {

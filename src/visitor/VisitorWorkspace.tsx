@@ -279,7 +279,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
   const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
+    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView,
+    busy: () => voting.joined ? 'closed' : drafting.current || placement.current?.writing() ? 'typing' : undefined });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const searching = useVisitorSearch({ available: !voting.joined && !presenting, objects, formats: editing.shownFormats, background, selectedIds,
@@ -716,8 +717,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onMindMapBranch={tools?.mindMaps ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
           onOpenImage={image => setViewedImageId(image.id)}
-          onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
-          onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
+          onDropLocalFiles={canEdit && tools?.images ? (files, point) => point ? void gestures.importImages(files, point)
+            : say(t('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.')) : undefined}
           prepareObjectDragCopy={canEdit ? gestures.prepareCopy : undefined}
           notePlacement={placed} onNotePlacementDone={source => { setPlacing(undefined); return placed === source; }}
           selectionToolbar={placed || tapSelection.active || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}

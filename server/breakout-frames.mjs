@@ -254,7 +254,8 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
   }
 
   return {
-    handle(client, input, rawLength, time = Date.now()) {
+    /** Ce qui se refuse sans rien attendre : la forme du message et le droit de l’envoyer. */
+    admit(client, input, rawLength) {
       const type = input?.type;
       let expected = fields.get(type);
       if (type === 'breakout-start' && Object.hasOwn(input, 'lockNavigation')) {
@@ -264,12 +265,18 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
       if (!Number.isSafeInteger(rawLength) || rawLength < 0 || rawLength > maximumBytes || !exactKeys(input, expected)) throw malformed();
       const scope = id(input.draftScope);
       const role = editorRole(client, scope);
-      if (client.closed) return;
+      if (client.closed) return undefined;
       if (!canEdit(role)) throw breakoutError(403, 'editor_required', 'Vous devez pouvoir modifier le tableau pour participer.');
       const ownerCommand = type === 'breakout-start' || type === 'breakout-assign' || type === 'breakout-stop';
       if (ownerCommand && !facilitates(client)) {
         throw breakoutError(403, 'owner_required', 'Les personnes qui animent le tableau gèrent les sous-groupes.');
       }
+      return { type, scope, role, ownerCommand };
+    },
+    handle(client, input, rawLength, time = Date.now()) {
+      const admitted = this.admit(client, input, rawLength);
+      if (!admitted) return;
+      const { type, scope, role, ownerCommand } = admitted;
       const { room, boardId } = client;
       if (room.privateRoundActive) {
         stop(room);
