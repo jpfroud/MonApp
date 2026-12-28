@@ -304,6 +304,7 @@ Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec
 - Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.
 - Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.
 - Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.
+- Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.
 - Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.
 
 **S’en servir**

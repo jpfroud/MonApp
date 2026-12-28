@@ -304,6 +304,7 @@ An area marks out part of the board. What it contains moves with it.
 - In “Tables and areas”, “Planner” adds three columns: to do, in progress and done. Double-click in a column to add a sticky note to it.
 - Drag a sticky note from one column to another: its tag takes the name of the new one. Double-click a column’s title to rename it, and the tags follow.
 - Select the planner or a column: “Add a column” is in the toolbar. Drag a column by its title to change the order.
+- The “Properties” panel, which opens when you place the planner, also sets the title and the names and order of the columns.
 - If you delete a column and keep its content, its sticky notes land under the planner.
 
 **Use it**
