@@ -24,6 +24,9 @@ export const typedWithin = (delay: number) => performance.now() - last < delay;
 /** Vrai au milieu d’une phrase : un champ ouvert a reçu une lettre à l’instant. */
 export const writingNow = () => typedWithin(pause) && takesText(document.activeElement);
 
+/** Vrai si la personne est encore dans ce champ : ouvert ou en cours de frappe, et non quitté par une commande comme Ctrl+Z. */
+export const stillWriting = (element: Element | null) => element !== null && element === writing;
+
 function endTail() {
   const ended = tail;
   if (!ended) return;

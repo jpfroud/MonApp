@@ -1020,7 +1020,8 @@ export interface CanvasProps {
   /** L’écriture est fermée un instant et va se rouvrir : le champ ouvert reste ouvert, la frappe continue, rien ne part d’ici là. */
   writingReturns?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
-  onDraftKept?: (text: string, object?: BoardObject) => void;
+  /** `replaces` : le début de ce texte, déjà rendu. */
+  onDraftKept?: (text: string, object?: BoardObject, replaces?: string) => void;
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
   readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;

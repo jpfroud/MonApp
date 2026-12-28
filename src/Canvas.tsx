@@ -151,6 +151,7 @@ import { clickedText } from './typing/clicked-text';
 import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
+import { catchTypedTail, stillWriting } from './typing/unasked-close.ts';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
@@ -8288,14 +8289,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
   function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
     if (rich?.saving) interruptedSaves.current.add(rich.session);
+    const writing = stillWriting(editor.current);
     clearRichComposition();
     stopEditing(false);
-    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
+    if (rich?.saving) return;
     const { onDraftKept, ownWrites } = props;
-    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    const typed = value !== fieldText(object) && value.trim() !== '';
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
-    surface.current?.focus({ preventScroll: true });
-    ownWrites.returnText(value, reason, true);
+    if (writing || typed && !onDraftKept) surface.current?.focus({ preventScroll: true });
+    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true);
+    else {
+      if (typed) onDraftKept?.(value, object);
+      // Rien d’écrit encore : ce qui se tape maintenant visait ce champ, et revient avec le texte qu’il montrait.
+      if (writing) catchTypedTail(value, whole => {
+        if (whole.trim() === value.trim()) return;
+        if (onDraftKept) onDraftKept(whole, object, typed ? value : undefined);
+        else ownWrites?.returnText(whole, reason);
+      });
+    }
   }
 
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
