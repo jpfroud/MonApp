@@ -57,8 +57,19 @@ test('creations are played one at a time, account by account, behind the gesture
   running.shift()();
   assert.equal(await first, 'ana');
   assert.equal(running.length, 0);
-  const heavy = () => ({ request: { headers: {} }, response: new EventEmitter() });
-  const held = Array.from({ length: 10 }, (_, n) => ask(`p${n}`, undefined, heavy()));
+  const heavy = () => ({ request: { headers: { 'transfer-encoding': 'chunked' } }, response: new EventEmitter() });
+  const held = Array.from({ length: 10 }, (_, n) => ask(`p${n % 5}`, undefined, heavy()));
+  await assert.rejects(ask('p0', undefined, heavy()), { status: 429 });
   await assert.rejects(ask('zoe', undefined, heavy()), { status: 429 });
-  for (const wait of held) { running.shift()(); await wait; }
+  held.push(ask('ana')); // Une demande légère passe quand même.
+  while (running.length) running.shift()();
+  await Promise.all(held);
+  const last = ask('ana');
+  const never = ask('ben');
+  creating.close();
+  await assert.rejects(never, { status: 503 });
+  running.shift()();
+  assert.equal(await last, 'ana');
+  assert.equal(running.length, 0);
+  await assert.rejects(ask('ben'), { status: 503 });
 });

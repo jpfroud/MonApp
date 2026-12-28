@@ -7670,7 +7670,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     pruneExpiredBoardBatchImports() {
       for (let skip = 0, failure; ; skip++) {
         if (!importStaging.hasExpired(skip)) { if (failure) throw failure; return false; }
-        try { return transaction(() => importStaging.prune(skip)); } catch (error) { failure = error; }
+        try { return transaction(() => importStaging.prune(skip)); } catch (error) { failure = error; console.error('Canevif import cleanup:', error.code ?? error.name); }
       }
     },
     access,

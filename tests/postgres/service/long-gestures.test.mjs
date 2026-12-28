@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { defaultPrivateNoteStyle, packPrivateNote } from '../../../server/private-note-style.mjs';
@@ -220,6 +221,10 @@ test('a copy stopped midway, or whose right is withdrawn midway, never appears a
   await query(f.base, 'DROP TRIGGER sortie ON board_batch_import_stage_boards');
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM boards WHERE archived = 0'))[0].n, before);
   assert.ok((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2'))[0].n, 'mise en forme comprise');
+  // Avant un retour de version, le texte du guide d’exploitation enlève ce que l’ancien ménage ne sait pas retirer.
+  const [, back] = /De la 1\.0\.5[\s\S]*?```sql\r?\n([\s\S]*?)```/u.exec(await readFile(new URL('../../../docs/operations/runbook.md', import.meta.url), 'utf8'));
+  await query(f.base, back.replace('COMMIT;', `SELECT 1 / (CASE WHEN EXISTS (SELECT 1 FROM library_search_documents d JOIN boards b ON b.id = d.board_id WHERE b.archived = 2)
+    OR EXISTS (SELECT 1 FROM board_rich_text t JOIN boards b ON b.id = t.board_id WHERE b.archived = 2) OR EXISTS (SELECT 1 FROM board_batch_import_stages WHERE retiring = 0) THEN 0 ELSE 1 END); ROLLBACK;`));
   // Une préparation abîmée, la plus ancienne, ne retient pas le ménage des autres ; la version d’avant n’en voit aucune d’échue.
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_batch_import_stages WHERE retiring = 1 OR expires_at < 1e14'))[0].n, 0);
   const broken = randomUUID();

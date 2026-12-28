@@ -11,7 +11,7 @@
 | Importer, dupliquer, rouvrir une version, reprendre un tableau de Mural | Dans un poste (`server/board-creations.mjs`), un seul à la fois par pod, chaque compte à son tour, quatre demandes par compte au plus. Au-delà de 256 objets ou 256 Kio, le contenu et sa recherche s’enregistrent par parts courtes dans un tableau caché, qui paraît d’un coup, droits relus |
 | Corps d’un import | Lu et vérifié dans le poste (`server/board-import-input.mjs`) |
 | Import par lot | La recherche se range avec chaque part, plus à la publication. Une préparation par compte. Une préparation sans progrès depuis une minute se garde trente minutes pour sa reprise, sans prendre une place commune |
-| Mots clés, transcription | Une demande par compte ; les autres comptes attendent leur tour |
+| Mots clés, transcription | Deux analyses, une transcription par compte ; les autres comptes attendent leur tour |
 
 Une copie part derrière les gestes déjà reçus par son tableau. L’ordre « tout ce qui est reçu est écrit avant un changement de droit » ne change pas : `settle` et `board-desks.mjs` sont intacts. Aucun changement de schéma.
 
@@ -38,13 +38,13 @@ Tout premier import d’une base neuve, avant ses statistiques : 3,2 s avant, 16
 
 ## Relecture de sécurité
 
-Aucun bloquant. Corrigés : travail retiré de la file quand la page part ; ménage qu’une préparation abîmée ne bloque plus ; échéance prolongée à chaque part ; volume commun des corps borné ; copie refusée si l’origine change d’espace entre-temps ; réponse rendue à l’arrêt d’un poste.
+Aucun bloquant. Corrigés : travail retiré de la file quand la page part ; ménage qu’une préparation abîmée ne bloque plus ; échéance prolongée à chaque part ; volume commun des corps borné ; copie refusée si l’origine change d’espace entre-temps ; réponse rendue à l’arrêt d’un poste. Seconde relecture : aucun bloquant ; un important (retour de version avec une création abandonnée) et trois mineurs, corrigés aussi, sauf les corps envoyés au ralenti, qui relèvent des transferts lents.
 
 ## Décisions prises en autonomie
 
 - **Tableau caché puis publié d’un coup**, plutôt qu’une seule longue écriture dans un poste : celle-ci faisait encore attendre toute écriture du fil principal.
 - **Une création à la fois par pod** : elles prennent le même verrou. Retour en arrière : `server/board-creations.mjs`.
-- **Retour à une version plus ancienne** : un import par lot inachevé demande deux suppressions, écrites dans l’exploitation, non essayées avec l’ancienne version.
+- **Retour à une version plus ancienne** : un import par lot inachevé demande quelques lignes de SQL, écrites dans l’exploitation et jouées par un essai, mais pas suivies d’un démarrage de l’ancienne version.
 
 ## Reste
 

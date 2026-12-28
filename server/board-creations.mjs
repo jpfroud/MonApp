@@ -14,15 +14,20 @@ const mostOpen = 4;
 /** Corps gardés en mémoire pour ce pod, tous comptes réunis. */
 const mostBytes = 160 * 1024 * 1024;
 const largestBody = 16 * 1024 * 1024;
+const accountBytes = 2 * largestBody;
+/** Une demande aussi légère ne compte pas : de gros envois ne la font jamais refuser. */
+const lightBody = 64 * 1024;
+const stopping = () => Object.assign(new RequestError(503, 'service_stopping', 'Le service redémarre. Réessayez dans un instant.'), { retryAfter: 2 });
 const busy = () => Object.assign(new RequestError(429, 'rate_limited', 'Plusieurs contenus sont déjà en route. Réessayez dans une minute.'), { retryAfter: 2 });
 
 export function createBoardCreations({ desks, lead, told = error => error }) {
   const lines = new Map(); // Compte → { open, jobs } ; l’ordre des comptes est celui des tours.
+  let closed = false;
   let held = 0;
   let active; // Le compte servi.
 
   function next() {
-    if (active) return;
+    if (active || closed) return;
     for (const [userId, line] of lines) {
       const job = line.jobs.shift();
       if (!job) continue;
@@ -44,24 +49,28 @@ export function createBoardCreations({ desks, lead, told = error => error }) {
    * `demand` : { request, response } ; une page partie retire son travail s’il attend encore, et un corps sans taille compte pour le plus grand.
    * `boardId` : le tableau dont on part ; la copie passe derrière les gestes qu’il a déjà reçus.
    */
-  return async function creating(member, { request, response }, work) {
+  async function creating(member, { request, response }, work) {
     const { userId } = member;
-    const line = lines.get(userId) ?? { open: 0, jobs: [] };
-    const weight = Math.min(largestBody, Number(request?.headers['content-length'] ?? largestBody));
-    if (line.open >= mostOpen || held + weight > mostBytes) throw busy();
+    const line = lines.get(userId) ?? { open: 0, bytes: 0, jobs: [] };
+    const { 'content-length': announced, 'transfer-encoding': unsized } = request?.headers ?? {};
+    const size = Math.min(largestBody, unsized ? largestBody : Number(announced ?? 0));
+    const weight = size <= lightBody ? 0 : size;
+    if (line.open >= mostOpen || weight && (line.bytes + weight > accountBytes || held + weight > mostBytes)) throw busy();
     held += weight;
+    line.bytes += weight;
     line.open++;
     lines.set(userId, line);
     const language = pageLanguage();
     const create = (name, args, boardId) => {
       const { promise, resolve, reject } = Promise.withResolvers();
       const writer = asker() ?? member;
-      const gone = () => {
+      const leave = error => {
         const rank = line.jobs.indexOf(job);
         if (rank < 0) return; // Déjà parti : il va à son terme.
         line.jobs.splice(rank, 1);
-        reject(new DOMException('La demande est terminée.', 'AbortError'));
+        reject(error);
       };
+      const gone = () => leave(new DOMException('La demande est terminée.', 'AbortError'));
       const job = () => askedBy(writer, () => {
         response?.off('close', gone);
         try {
@@ -74,12 +83,19 @@ export function createBoardCreations({ desks, lead, told = error => error }) {
           desks.turn(boardId, start);
         } catch (error) { finished(); reject(error); }
       });
+      job.leave = leave;
       line.jobs.push(job);
       response?.once('close', gone);
-      if (response?.destroyed) gone(); else next();
+      if (closed) leave(stopping()); else if (response?.destroyed) gone(); else next();
       return promise;
     };
     try { return await work(create); }
-    finally { held -= weight; if (!--line.open && !line.jobs.length && lines.get(userId) === line) lines.delete(userId); }
+    finally { held -= weight; line.bytes -= weight; if (!--line.open && !line.jobs.length && lines.get(userId) === line) lines.delete(userId); }
+  }
+  /** À l’arrêt, ce qui attend encore ne part plus. */
+  creating.close = () => {
+    closed = true;
+    for (const { jobs } of [...lines.values()]) for (const { leave } of [...jobs]) leave(stopping());
   };
+  return creating;
 }

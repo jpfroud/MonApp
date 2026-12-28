@@ -4041,6 +4041,7 @@ export function createCanevifServer({
       live.close();
       podRights?.close();
       lastingAnswers?.close();
+      creating.close();
       const deskShutdown = desks.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();
