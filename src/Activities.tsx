@@ -6,6 +6,7 @@ import { participationLink } from './activity-participation';
 import { getApiError, type Point, type Role } from './model';
 import './activities.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 type Kind = 'scale' | 'text' | 'words' | 'rank' | 'matrix' | 'quiz' | 'poll';
 type MatrixValue = { row: number; column: number };
@@ -346,6 +347,9 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
   const scoringDescription = useId();
   const [error, setError] = useState('');
   const attempt = useRef<{ signature: string; id: string } | null>(null);
+  // Le volet fermé ou une activité ouverte par quelqu’un d’autre n’emporte pas ce qui est écrit.
+  const written = [prompt, ...(kind === 'scale' ? [scale.minLabel, scale.maxLabel].filter(text => text !== defaultScale.minLabel && text !== defaultScale.maxLabel) : kind === 'poll' ? pollOptions : kind === 'matrix' ? [...rows, ...columns] : options)];
+  const writing = useUnsavedWriting(written.filter(text => text.trim()).join('\n'));
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -387,7 +391,9 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
     const signature = JSON.stringify([question, details, quizOptions]);
     const id = attempt.current?.signature === signature ? attempt.current.id : crypto.randomUUID();
     attempt.current = { signature, id };
+    writing.done();
     if (await write({ action: 'start', id, prompt: question, ...details }, quizOptions)) finish();
+    else writing.again();
   }
 
   return <form className="activity-form" onSubmit={start}>
@@ -446,7 +452,7 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
       </>}
       {error && <p className="workshop-error" role="alert">{error}</p>}
       <div className="activity-actions">
-        <button className="button button-secondary" type="button" onClick={cancel}>{t('Annuler')}</button>
+        <button className="button button-secondary" type="button" onClick={() => { writing.done(); cancel(); }}>{t('Annuler')}</button>
         <button className="button button-primary" type="submit">{t('Démarrer l’activité')}</button>
       </div>
     </fieldset>
@@ -582,10 +588,15 @@ export function OpenActivity({ activity, facilitator, busy, write, renderBeforeA
   const saved = !!activity.myResponse && JSON.stringify(response) === JSON.stringify(activity.myResponse.value);
   const conflict = draft !== null && draft.version !== version && !saved;
 
+  const typed = typeof draft?.value === 'string' ? [draft.value] : Array.isArray(draft?.value) ? draft.value.filter(item => typeof item === 'string') : [];
+  const writing = useUnsavedWriting(saved ? '' : typed.filter(text => text.trim()).join('\n'));
+
   async function answer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (response === null || conflict || saved || busy || activityResponseExpired(activity)) return;
+    writing.done();
     if (await write({ action: 'answer', id: activity.id, expectedResponseVersion: draft?.version ?? version, value: response })) setDraft(null);
+    else writing.again();
   }
 
   return <>

@@ -1,6 +1,6 @@
 import type { BoardObject } from './model';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
-import { frameContentSelection } from './frame-layout.ts';
+import { areaContentSelection } from './frame-layout.ts';
 import { isPlanner, plannersOf } from '../server/planner.mjs';
 import type { PageArea } from './pdf-page-tiles.ts';
 import { withOutsideLabel } from './shape-geometry.ts';
@@ -57,7 +57,7 @@ export function objectsOutsideBranches(objects: readonly BoardObject[], frames: 
 /** Objets posés sur des zones choisies sans en faire partie : l’export de ces zones ne les prend pas. */
 export function objectsLaidOver(objects: readonly BoardObject[], frames: readonly BoardObject[]): BoardObject[] {
   const indexed = new Map(objects.map(object => [object.id, object]));
-  const content = new Set(frameContentSelection(objects, frames.map(frame => frame.id)).map(object => object.id));
+  const content = new Set(areaContentSelection(objects, frames.map(frame => frame.id)).map(object => object.id));
   const pages = frames.map(frame => frameBox(frame));
   return objects.filter(object => {
     if (!visible(object) || object.type === 'frame' || content.has(object.id)) return false;

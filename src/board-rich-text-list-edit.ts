@@ -138,6 +138,24 @@ export function changeBoardRichTextListWithKey(text: string, format: BoardLabelT
     repairBoardRichTextList(changed.value, [...(changed.format?.label.list ?? []), updated]), changed.selection);
 }
 
+/** Les numéros collés sont ceux que la liste montrerait, ou tous 1 comme l’écrit Markdown. « 12. mars » reste une date. */
+function numberedLikeList(lines: readonly string[]) {
+  const counts: number[] = [];
+  let ones = true;
+  let counted = true;
+  for (const line of lines) {
+    const [, indentation, symbol] = marker.exec(line) ?? [];
+    if (!symbol) { counts.length = 0; continue; }
+    const depth = indentation.replace(/ {2}|\t/gu, ' ').length;
+    counts.length = Math.min(counts.length, depth + 1);
+    if (!symbol.endsWith('.')) { counts[depth] = 0; continue; }
+    counts[depth] = (counts[depth] ?? 0) + 1;
+    ones &&= symbol === '1.';
+    counted &&= Number.parseInt(symbol, 10) === counts[depth];
+  }
+  return ones || counted;
+}
+
 export function pasteBoardRichTextList(text: string, format: BoardLabelTextFormat | null, selection: Selection,
   clipboardText: string, { lists = true, links = false } = {}): ListResult | undefined {
   const value = normalizeBoardRichTextLines(text);
@@ -151,8 +169,12 @@ export function pasteBoardRichTextList(text: string, format: BoardLabelTextForma
   const runs: BoardRichTextRun[] = [];
   let offset = selection.start;
   let previousDepth = 0;
-  for (const line of normalizeBoardRichTextLines(clipboardText).split('\n')) {
-    const match = lists && standalone ? marker.exec(line) : null;
+  const lines = normalizeBoardRichTextLines(clipboardText).split('\n');
+  const numbered = numberedLikeList(lines);
+  for (const line of lines) {
+    const found = lists && standalone ? marker.exec(line) : null;
+    // Sous un numéro resté dans le texte, une puce en retrait n’a plus de liste où entrer : elle reste du texte aussi.
+    const match = found && (numbered || !found[2].endsWith('.') && (!found[1] || previousDepth)) ? found : null;
     if (match) {
       const [, indentation, symbol] = match;
       const depth = indentation.replace(/ {2}|\t/gu, ' ').length + 1;

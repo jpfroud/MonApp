@@ -217,6 +217,13 @@ function clipboardGridAreas(scene: ClipboardScene, objects = scene.objects) {
   return objects === scene.objects ? areas : requireClipboardGridAreas(areas, objects);
 }
 
+/** Les grilles décrites à part, comme une copie les demande. Une grille incomplète devient une zone libre et garde ses objets. */
+export function describedGrids(objects: readonly BoardObject[]): { objects: BoardObject[]; gridAreas?: NativeGridArea[] } {
+  const gridAreas = nativeGridAreasFromObjects(objects);
+  const described = new Set(gridAreas.map(({ objectId }) => objectId));
+  return { objects: objects.map(object => described.has(object.id) ? staticGridArea(object) : freedGridArea(object)), ...(gridAreas.length && { gridAreas }) };
+}
+
 type ClipboardFormatOptions = { shapeLabels?: boolean };
 
 export function containsStickySketch(objects: readonly BoardObject[]) {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import CardDependencyEditor from './CardDependencyEditor';
 import { isCardDependency, type CardDependency, type ChangeDependency } from './card-dependencies';
 import { cardDates, cardFields, cardStatuses, cardStatusLabels, type CardDates, type CardStatus } from './card-fields';
@@ -9,6 +9,7 @@ import TimelineMilestones, { TimelineMilestoneRail, useTimelineMilestoneState } 
 import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
 import { drawTimelineConnections } from './timeline-connections';
 import type { TimelineMilestoneAccess } from './timeline-milestone';
+import { wholeDay } from './typed-day.ts';
 import './timeline.css';
 import { locale, plural, t } from './i18n/text.ts';
 
@@ -157,9 +158,22 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
     setNotice('');
   }
 
+  /** « 27 » devient 2027 en quittant le champ, ou par Entrée avant l’envoi. */
+  function finishing(field: keyof DateDraft['dates']) {
+    const finish = () => {
+      const typed = draft?.dates[field], day = typed && wholeDay(typed);
+      if (draft && day && day !== typed) setDraft({ ...draft, dates: { ...draft.dates, [field]: day } });
+    };
+    return { onBlur: finish, onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter') finish(); } };
+  }
+
   function save(candidate: DateDraft) {
     if (pending || sameDates(candidate.dates, candidate.expected)) return;
     const { cardStartDate, cardDueDate } = candidate.dates;
+    if ([['cardStartDate', cardStartDate], ['cardDueDate', cardDueDate]].some(([field, day]) => day && day !== candidate.expected[field as keyof DateDraft['dates']] && !wholeDay(day))) {
+      setFailure(t('Écrivez l’année en entier, comme 2027.'));
+      return;
+    }
     if (cardStartDate && cardDueDate && cardStartDate > cardDueDate) {
       setFailure(t('Le début doit précéder ou égaler l’échéance.'));
       return;
@@ -328,9 +342,9 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
       </div>
       {selected && <><div className="timeline-edit-dates">
         <label>{t('Début')}<input type="date" min={minimumDate} max={draft.dates.cardDueDate ?? maximumDate} value={draft.dates.cardStartDate ?? ''}
-          readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardStartDate: event.currentTarget.value || null } })}/></label>
+          readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardStartDate: event.currentTarget.value || null } })} {...finishing('cardStartDate')}/></label>
         <label>{t('Échéance')}<input type="date" min={draft.dates.cardStartDate ?? minimumDate} max={maximumDate} value={draft.dates.cardDueDate ?? ''}
-          readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardDueDate: event.currentTarget.value || null } })}/></label>
+          readOnly={!canChange || !!pending} onChange={event => setDraft({ ...draft, dates: { ...draft.dates, cardDueDate: event.currentTarget.value || null } })} {...finishing('cardDueDate')}/></label>
       </div>
       {conflict && currentDates && <div className="timeline-conflict" role="alert"><p>{t('Les dates enregistrées ont changé pendant votre saisie.')}</p>
         <div className="timeline-nav"><button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: currentDates, dates: currentDates })}>{t('Reprendre les dates enregistrées')}</button>

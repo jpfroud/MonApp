@@ -135,7 +135,7 @@ import { previewTable, scaledTable, settleTable, squeezedTable } from './table-s
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -145,6 +145,8 @@ import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kin
 import { cameFromBoard } from './keyboard/board-keys';
 import { awaitingField, restingField, writesInField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
+import { createDraftHistory } from './typing/draft-history';
+import type { KeptText } from './typing/kept-typing';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
@@ -2814,6 +2816,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const restoreSurfaceFocus = useRef(false);
   const beforeTextInput = useRef<TextSelection | null>(null);
   const editorChanged = useRef(false);
+  const draftSteps = useRef<ReturnType<typeof createDraftHistory>>(undefined);
   const richInputSelection = useRef<TextSelection | null>(null);
   const richComposition = useRef<RichComposition | null>(null);
   const notifiedRichDraftDirty = useRef(false);
@@ -4963,7 +4966,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      if (activeEdit.value !== (activeEdit.object.text ?? '')) props.onDraftKept?.(activeEdit.value);
+      keepDraft(activeEdit);
       stopEditing(false);
     }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
@@ -5688,14 +5691,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       current.current.onInteractionError?.(t('Le post-it suivant a été confirmé. Ouvrez-le dans la grille s’il est encore disponible.'));
       return;
     }
-    if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
+    if (!note || !props.canEdit || !props.appendSticky && !props.appendStickyOffline || note.type !== 'sticky' || note.locked
       || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) { catchFocus(); return; }
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
       && ownerDocument.activeElement !== editor.current && ownerDocument.activeElement !== nextField.current) return;
     revealBox(note, true);
     openAtOnce(() => beginEditing(note));
-  }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
+  }, [props.appendSticky, props.appendStickyOffline, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
   useLayoutEffect(() => {
     if (!props.appendSticky) stickyContinuation.current?.abort();
@@ -5774,7 +5777,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useLayoutEffect(() => {
     const textarea = editor.current;
     if (!textarea || !editing.current?.rich) return;
-    const rememberSelection = () => {
+    const rememberSelection = (event: InputEvent) => {
+      // « Annuler » du menu du navigateur ou du téléphone.
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        event.preventDefault();
+        stepDraft(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+        return;
+      }
       if (!richComposition.current) beforeTextInput.current = textSelection(textarea);
     };
     textarea.addEventListener('beforeinput', rememberSelection);
@@ -7383,7 +7392,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Une case se coche d’un clic ou par Espace ; faux si cette cellule n’en est pas une. */
   function toggleCheck(object: BoardObject, cell: TableCell) {
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
-    if (picked?.kind !== 'check') return false;
+    // Un texte écrit dans une colonne de cases se modifie comme un texte : le cocher l’effacerait.
+    if (picked?.kind !== 'check' || !isCheckValue(picked.text)) return false;
     openTableCell(object, cell, 'choose');
     // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
     const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
@@ -7402,6 +7412,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const table = selection ? objectsById.current.get(selection.id) : undefined, dynamic = dynamicStyleOf(table);
     const cell = selection && table && dynamic && pickedCell(table, dynamic, selection);
     if (!cell || event.ctrlKey || event.metaKey) return false;
+    if (cell.kind === 'check' && !isCheckValue(event.target instanceof HTMLTextAreaElement ? event.target.value : cell.text)) return false;
     if (cell.kind === 'check' ? event.key !== ' ' && event.key !== 'Enter' : !(event.altKey && event.key === 'ArrowDown')) return false;
     event.preventDefault();
     if (event.repeat) return true;
@@ -7706,8 +7717,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       shapeRichTextSave.current = null;
     }
     editing.current = next;
+    // Une composition ne fait qu’une étape, une fois finie.
+    if (next?.rich && !next.rich.composing && !richComposition.current) (draftSteps.current ??= createDraftHistory())
+      .follow(next.rich.session, { value: next.value, format: next.rich.format, selection: next.rich.selection });
     setEdit(next);
-    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format, savedFormat: next.rich.session.expectedFormat }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && (rich ? rich.saving || richDraftChanged(next, rich) : heldByCut(next))));
@@ -7790,14 +7804,37 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const active = editing.current;
-    if (event.type !== 'copy' || !active?.rich?.format || richComposition.current) return;
+    if (!active?.rich?.format || richComposition.current) return;
+    const cut = event.type === 'cut';
+    if (cut && (event.currentTarget.readOnly || active.rich.saving)) return;
     const result = createBoardRichTextFragment(active.value, active.rich.format, selection);
     if (!result.ok) {
       event.preventDefault();
-      current.current.onInteractionError?.(t('Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.'));
+      current.current.onInteractionError?.(cut ? t('Ce passage ne peut pas être coupé avec sa mise en forme. Essayez une sélection plus courte.')
+        : t('Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.'));
       return;
     }
-    if (result.fragment && writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
+    if (!result.fragment) return;
+    if (!cut) {
+      if (writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
+      return;
+    }
+    // La page écrit elle-même le presse-papiers : le navigateur ne retire alors plus le passage.
+    const value = active.value.slice(0, selection.start) + active.value.slice(selection.end);
+    const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format, { before: selection, caret: selection.start });
+    if (!rebased.ok || !writeRichTextFragment(event.clipboardData, result.fragment)) return;
+    event.preventDefault();
+    applyRichInputChange({ value, format: rebased.format, selection: { start: selection.start, end: selection.start } });
+  }
+
+  /** « Annuler » et « Rétablir » d’un champ mis en forme, texte et mise en forme ensemble. Faux s’il ne reste aucune étape. */
+  function stepDraft(direction: 'undo' | 'redo') {
+    const active = editing.current;
+    if (!active?.rich || active.rich.saving || richComposition.current) return false;
+    const state = draftSteps.current?.[direction]();
+    if (!state) return false;
+    caretColumn.current = undefined;
+    return applyRichInputChange({ value: state.value, format: state.format, selection: state.selection });
   }
 
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
@@ -7930,6 +7967,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       && !linkedCopyIds?.has(note.id) && !readOnlyTexts?.has(note.id) && !richTextFormats?.has(note.id));
   }
 
+  /** Sans liaison, Tab enregistre sur l’appareil et ouvre le suivant tout de suite : aucun reçu à attendre. */
+  function continueStickyOffline() {
+    const active = editing.current;
+    if (!active) return;
+    const { object: { id } } = active;
+    const blank = blankNoteAfter(id);
+    stopEditing(true, { explicit: true });
+    if (editing.current) return; // Le champ reste ouvert et dit ce qu’il attend.
+    const next = blank ?? current.current.appendStickyOffline?.(id);
+    if (!next) {
+      catchFocus();
+      current.current.onInteractionError?.(t('Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.'));
+      return;
+    }
+    stickyToOpen.current = { id: next.id, from: id };
+    flushSync(() => current.current.onSelection([next.id]));
+  }
+
   async function saveAndContinueSticky() {
     const active = editing.current;
     const rich = active?.rich;
@@ -8007,7 +8062,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Une saisie que le rechargement de la page avait interrompue reprend dans son champ, curseur à la fin. */
-  function resumeText(id: string, text: string) {
+  function resumeText(id: string, text: string, kept?: Pick<KeptText, 'format' | 'savedFormat'>) {
     if (!dimensions.current.width || !initialViewEstablished.current || !current.current.canEdit) return undefined;
     const object = objectsById.current.get(id);
     if (!object || editing.current) return false;
@@ -8016,7 +8071,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       beginEditing(object, { passage: { start: text.length, end: text.length } });
       const active = editing.current as Edit | null;
       if (active?.object.id !== id) return;
-      const rebased = rebaseBoardRichTextDraft(active.value, text, active.rich?.format ?? null);
+      // La mise en forme de la saisie revient avec elle, si personne n’a changé celle de l’objet entre-temps.
+      const same = active.rich && kept?.format !== undefined && JSON.stringify(kept.savedFormat ?? null) === JSON.stringify(active.rich.format)
+        && (kept.format === null || kept.format.label.basis === normalizeBoardRichTextLines(text));
+      const rebased = same ? { ok: true as const, format: kept!.format! } : rebaseBoardRichTextDraft(active.value, text, active.rich?.format ?? null);
       if (rebased.ok) updateEdit({ ...active, value: text, ...(active.rich && { rich: { ...active.rich, format: rebased.format } }) });
       else stopEditing(false);
     });
@@ -10492,6 +10550,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.clickSelection && still) onSelection(action.clickSelection);
         return;
       }
+      // Rien ne suit le pointeur : le geste dit pourquoi il est refusé, comme au clavier.
+      if (!action.ids.length && action.frameLayout && !action.frameLayout.ok) return current.current.onInteractionError?.(action.frameLayout.error.message);
       if (!action.ids.some(id => objectsById.current.has(id))) return false;
       if (selectedIds.some(id => action.ids.includes(id))) tellLockedStayed(selectedIds, new Set(action.ids));
       if (action.branch?.target) {
@@ -11230,7 +11290,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return toWorld({ x: clientX - (bounds?.x ?? 0), y: clientY - (bounds?.y ?? 0) }, viewport.current);
   }, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
-    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), writing: () => editing.current !== null, takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);
@@ -11745,20 +11805,30 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const { key, shiftKey } = event;
             if (active?.rich && movePaintedCaret(event)) return;
             const { onUndo } = current.current;
-            const undoing = !editorChanged.current && !event.currentTarget.readOnly
-              && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z';
+            const letter = (event.ctrlKey || event.metaKey) && !event.altKey && !event.currentTarget.readOnly ? key.toLowerCase() : undefined;
+            const stepping = letter === 'z' ? shiftKey ? 'redo' : 'undo' : letter === 'y' && !shiftKey ? 'redo' : undefined;
+            const undoing = !editorChanged.current && stepping === 'undo';
             if (undoing && active?.rich?.typing) {
               // Gras choisi pour la frappe à venir.
               event.preventDefault();
               updateRichEdit({ typing: undefined });
               return;
             }
-            if (undoing && active?.rich && richDraftChanged(active, active.rich)) {
-              // Mise en forme, liste ou collage, sans frappe : le champ n’en garde pas trace, le texte revient tel qu’à l’ouverture.
+            if (stepping && active?.rich && stepDraft(stepping)) {
+              event.preventDefault();
+              return;
+            }
+            if (stepping === 'undo' && active?.rich && richDraftChanged(active, active.rich)) {
+              // Saisie rouverte ou commencée avant le champ : aucune étape ne reste, le texte revient tel qu’à l’ouverture.
               event.preventDefault();
               const value = active.object.text ?? '';
               applyRichInputChange({ value, format: active.rich.session.expectedFormat,
                 selection: value === active.value ? textSelection(event.currentTarget) : { start: value.length, end: value.length } });
+              return;
+            }
+            if (stepping && active?.rich && !undoing) {
+              // L’historique du navigateur ne connaît pas ce que la page a écrit ici : il rendrait un texte abîmé.
+              event.preventDefault();
               return;
             }
             if (onUndo && undoing) {
@@ -11804,6 +11874,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               if (stickySequence && !event.currentTarget.readOnly && active?.value.trim()) {
                 event.preventDefault();
                 if (!event.repeat) void saveAndContinueSticky();
+                return;
+              }
+              if (!props.appendSticky && props.appendStickyOffline && !event.currentTarget.readOnly && active?.object.type === 'sticky' && active.value.trim()
+                && props.selectedIds.length === 1 && props.selectedIds[0] === active.object.id) {
+                event.preventDefault();
+                if (!event.repeat && !event.nativeEvent.isComposing) continueStickyOffline();
                 return;
               }
             }

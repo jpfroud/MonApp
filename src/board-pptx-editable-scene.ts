@@ -13,7 +13,7 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
 import { centersShapeLabel } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
-import { frameContentSelection } from './frame-layout.ts';
+import { areaContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardPaper } from './board-background';
 import type { BoardObject } from './model';
@@ -181,6 +181,7 @@ export function buildEditablePowerPointScene(
   linkedCopyIds: ReadonlySet<string>,
   textFormats?: readonly EditablePowerPointTextFormat[],
   plannerColumnIds?: ReadonlySet<string>,
+  gridIds?: ReadonlySet<string>,
 ): EditableBoardPresentationSlide[] {
   const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
   if (formats && formats.size !== textFormats?.length) throw new Error(t('Un format de texte est présent plusieurs fois.'));
@@ -188,6 +189,11 @@ export function buildEditablePowerPointScene(
   const frames = orderedPresentationFrames(objects.filter(object => object.frameParentId == null), sequence);
   if (!frames.length) throw new Error(t('Aucune zone principale incluse dans la présentation à exporter.'));
   if (frames.length > limits.slides) throw new Error(t('Réduisez la présentation à {slides} zones pour l’export PowerPoint modifiable.', { slides: limits.slides }));
+
+  // Une grille posée dans une zone ne lui est pas rattachée : elle se retrouve par sa place, et se dessine comme une colonne.
+  const byId = new Map(objects.map(object => [object.id, object]));
+  const laid = objects.map(object => gridIds?.has(object.id) && object.frameParentId == null ? { ...object, gridArea: { version: 1 as const, noteIds: [] } } : object);
+  const drawnColumn = ({ id }: BoardObject) => Boolean(plannerColumnIds?.has(id) || gridIds?.has(id));
 
   let count = 0;
   return frames.map((frame, index) => {
@@ -202,14 +208,14 @@ export function buildEditablePowerPointScene(
     // Une diapositive a un fond plein : une couleur translucide prend celle que l’on voit sur du blanc.
     const fill = frame.fill === undefined ? null : normalizedColor(frame.fill, refuse);
     const background = fill === null ? '#ffffff' : overlaidColor(fill)!;
-    const branch = frameContentSelection(objects, [frame.id]);
+    const branch = areaContentSelection(laid, [frame.id]).map(({ id }) => byId.get(id)!);
     count += branch.length;
     if (count > limits.objects) refuse(t('la présentation dépasse {objects} objets, zones comprises.', { objects: limits.objects }));
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse(t('la hiérarchie de la zone est invalide.'));
-    const areas = paintedAreas(branch.filter(object => object.id === frame.id || plannerColumnIds?.has(object.id)));
+    const areas = paintedAreas(branch.filter(object => object.id === frame.id || drawnColumn(object)));
     const slide = { ...frameBox(frame), paperOf: (object: BoardObject) => paperUnder(object, areas, { surface: '#ffffff' }) };
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
-      .flatMap(object => plannerColumnIds?.has(object.id) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
+      .flatMap(object => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
         : projectShape(object, slide, linkedCopyIds, formats, refuse));
     const heading = projectTitle(frame, slide, formats, refuse);
     return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
@@ -222,7 +228,8 @@ export async function prepareEditablePowerPointScene(
   linkedCopyIds: ReadonlySet<string>,
   textFormats?: readonly EditablePowerPointTextFormat[],
   plannerColumnIds?: ReadonlySet<string>,
+  gridIds?: ReadonlySet<string>,
 ) {
   if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
-  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds);
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds);
 }
