@@ -28,13 +28,19 @@ let receive: ((text: string) => void) | undefined;
 /** Session finie dans un autre onglet : plus aucun tableau n’est là pour les recevoir. Elles restent en mémoire, le temps de les rendre. */
 let waiting: readonly string[] = [];
 const watchers = new Set<() => void>();
-function keepWaiting(next: readonly string[]) { waiting = next; watchers.forEach(watcher => watcher()); }
+/** Personne n’est là pour les reprendre : après une déconnexion voulue, jusqu’à l’entrée d’un compte. */
+let closed = false;
+function keepWaiting(next: readonly string[]) { waiting = closed ? [] : next; watchers.forEach(watcher => watcher()); }
 /** L’écran de connexion rend ces textes ; une déconnexion voulue les oublie. */
 export const lostWriting = {
   read: () => waiting,
   add: (texts: readonly string[]) => { const written = texts.filter(text => text.trim()); if (written.length) keepWaiting([...waiting, ...written]); },
   watch: (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; },
   forget: () => { if (waiting.length) keepWaiting([]); },
+  /** Déconnexion voulue : ce qui se ferme ensuite, tableau démonté compris, s’oublie aussi. */
+  close: () => { closed = true; lostWriting.forget(); },
+  /** Un compte entre : il ne reçoit rien de ce qui précède. */
+  open: () => { lostWriting.forget(); closed = false; },
 };
 /** Le tableau ouvert reçoit les saisies fermées par autre chose que leur auteur. */
 export function receiveWriting(next: (text: string) => void) {

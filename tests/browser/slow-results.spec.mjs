@@ -381,7 +381,7 @@ test('un bouton pressé pendant un déplacement n’écrase pas ce qu’une autr
   } finally { await peer.close(); }
 });
 
-test('annuler une suppression rend aussi ce qu’une autre personne venait de changer', async ({ browser, page }) => {
+test('supprimer ce qu’une autre personne venait de changer : l’objet reste avec son changement, et la page le dit', async ({ browser, page }) => {
   const peer = await browser.newContext();
   try {
     const guest = await peer.newPage();
@@ -397,16 +397,14 @@ test('annuler une suppression rend aussi ce qu’une autre personne venait de ch
     await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
     await canvas.press('Delete');
     receipts.resume();
-    await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+    await expect(page.getByText('Cet objet a changé depuis votre geste : il reste tel quel.')).toBeVisible();
     await everythingConfirmed(page);
-    await undoReady(page);
-    await canvas.press('Control+z');
-    await expect.poll(() => noted('À part')).toMatchObject({ fill: '#fecaca', x: apart.x + 10, y: apart.y });
+    expect(await noted('À part')).toMatchObject({ fill: '#fecaca', x: apart.x + 10, y: apart.y });
   } finally { await peer.close(); }
 });
 
 for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au retour du direct', true]]) {
-  test(`annuler une suppression rend le texte d’autrui, même si le mien est refusé, quand son changement ${how}`, async ({ browser, page }) => {
+  test(`une suppression ne retire pas le texte d’autrui, même si le mien est refusé, quand son changement ${how}`, async ({ browser, page }) => {
     const peer = await browser.newContext();
     try {
       const guest = await peer.newPage();
@@ -432,24 +430,79 @@ for (const [how, offline] of [['arrive entre-temps', false], ['s’apprend au re
       await expect(page.locator('.object-bar')).toBeVisible();
       await canvas.press('Delete');
       await expect(page.locator('.object-bar')).toHaveCount(0);
-      if (offline) receipts.up();
-      else {
-        await expect.poll(shown).toBeUndefined();
-        receipts.resume();
-      }
+      if (offline) receipts.up(); else receipts.resume();
       const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
       await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('De moi');
       await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
       await expect(returned).toHaveCount(0);
-      await expect.poll(shown).toBeUndefined();
       await everythingConfirmed(page);
-      await undoReady(page);
-      await canvas.press('Control+z');
-      await expect.poll(shown).toMatchObject({ text: 'De Bruno', fill: '#fecaca' });
+      expect(await shown()).toMatchObject({ text: 'De Bruno', fill: '#fecaca' });
       expect(await noted('De moi')).toBeUndefined();
     } finally { await peer.close(); }
   });
 }
+
+test('un texte refusé pendant que j’écris ailleurs : la fenêtre attend la fin de ma phrase', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, at, id, noted, receipts } = await openBoard(page, member);
+    await guest.goto('/');
+    const editor = page.locator('.canevif-canvas__editor');
+    receipts.hold();
+    await writeAs(guest, id, { kind: 'delete', objectId: apart.id });
+    await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('Refusé');
+    await page.mouse.click(...at(0, 300));
+    await expect.poll(() => receipts.waiting('error')).toBe(1);
+    await page.mouse.dblclick(...at(-240, 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Ma phrase');
+    receipts.resume();
+    await page.keyboard.type(' toute la suite', { delay: 90 });
+    const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(/Refusé/u);
+    await returned.locator('.dialog-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect.poll(() => noted('Ma phrase toute la suite')).toBeTruthy();
+  } finally { await peer.close(); }
+});
+
+for (const formatted of [false, true]) test(`mot ajouté pendant qu’un déplacement s’enregistre, texte changé ailleurs entre-temps : ${formatted ? 'mis en forme, il reste sous les yeux de son auteur' : 'les deux textes sont réunis'}`, async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, at, id, left, read, receipts, step } = await openBoard(page, member);
+    await guest.goto('/');
+    const editor = page.locator('.canevif-canvas__editor');
+    const text = async () => (await read()).find(object => object.id === left.id).text;
+    // Deux post-it groupés partent en un lot, dont la réponse tarde.
+    receipts.hold();
+    await step('Shift+ArrowRight', [10, 0]);
+    await page.mouse.dblclick(...at(left.x + 70, left.y + 60));
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+End');
+    if (formatted) await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.type(' neuve');
+    // Elle quitte le champ ; son texte attend la réponse au déplacement.
+    await page.mouse.click(...at(-300, 300));
+    await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { text: 'Bruno. Gauche' }, expectedText: 'Gauche' });
+    receipts.resume();
+    if (!formatted) {
+      await expect.poll(text).toBe('Bruno. Gauche neuve');
+      await expect(editor).toHaveCount(0);
+      return;
+    }
+    await expect(page.getByRole('button', { name: 'Fermer le brouillon', exact: true })).toBeVisible();
+    // Un geste ailleurs ne le ferme pas.
+    await page.mouse.dblclick(...at(apart.x + 60, apart.y + 60));
+    await expect(editor).toHaveValue('Gauche neuve');
+    expect(await text()).toBe('Bruno. Gauche');
+  } finally { await peer.close(); }
+});
 
 test('annuler une suppression rend aussi ce que la même personne venait de changer dans un autre onglet', async ({ page }) => {
   const { apart, canvas, id, noted, pick, receipts } = await openBoard(page);

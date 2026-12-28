@@ -52,4 +52,4 @@ SQL
 echo "Sauvegarde rendue : $name. L’ancienne base reste sous le nom $former."
 echo "Fermés : $closed."
 echo "Chacun se reconnecte ; recréer les liens, invitations et jetons encore utiles. L’ancienne base permet de les comparer."
-echo "Droits et SSO obligatoire reviennent à la date de l’archive : les relire avant de relancer Canevif (docs/operations/postgresql.md)."
+echo "Mots de passe, comptes, identités associées, droits et SSO obligatoire reviennent à la date de l’archive : les relire avant de relancer Canevif (docs/operations/postgresql.md)."

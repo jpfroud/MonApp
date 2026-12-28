@@ -4,7 +4,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.4 · à venir
 
-**À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.
+**À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire. Ce que vous avez fait pendant l’arrêt s’enregistre après votre reconnexion.
 
 ### Corrigé
 
@@ -28,6 +28,10 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
 - **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
 - **Après une coupure** : supprimer un objet n’efface plus ce qu’une autre personne y a écrit ou verrouillé entre-temps. Il reste, et la page le dit. Même règle pour les visiteurs.
+- **Écrire à deux dans le même post-it juste après l’avoir déplacé** : vos deux textes sont réunis, au lieu d’un brouillon refusé.
+- **« Texte non ajouté »** : cette fenêtre attend que vous ayez fini votre phrase avant de s’ouvrir.
+- **Annuler, rétablir, ou supprimer une ligne de tableau avec son contenu** : ce qu’une autre personne vient d’y changer reste aussi.
+- **Connexion renouvelée pendant que vous remplissez les Propriétés** : le brouillon d’une grille ou d’une description d’image reste sous vos yeux.
 - **Page fermée avec des modifications en attente** : un autre de vos onglets sur ce tableau les enregistre aussitôt, sans passer sur un travail plus récent.
 - **Droit de modifier retiré pendant l’envoi** : toute modification perdue se dit, même un simple déplacement.
 - **Grandes sélections** : déplacer 1 000 objets s’enregistre en 3 secondes environ, au lieu de 15. Au-delà de 600 objets avec une zone, la page dit pourquoi rien ne bouge.
@@ -50,6 +54,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Nouvelles commandes** `identity` et `address` : voir ou retirer une identité associée, lister et libérer une adresse que rien ne prouve. [Guide](docs/operations/sso-installation.md).
 - **Annuaire Microsoft Entra** : une suspension envoyée en texte est acceptée.
 - **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés, même en changeant seulement de machine. La commande l’annonce, puis les compte. Recréer les liens utiles.
+- **Plusieurs pods** : sur une machine très chargée, les pages reviennent plus vite quand un pod est remplacé.
+- **API par jeton et participation aux activités** : chaque réseau a sa propre part de demandes.
 - **Installation sous Windows** : le mot de passe d’un proxy ne s’affiche plus dans la fenêtre.
 
 ## 1.0.3 · 28 décembre 2026

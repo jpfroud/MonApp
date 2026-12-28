@@ -51,7 +51,7 @@ async function studio(t) {
       const { draftScope } = await live.next(({ type }) => type === 'snapshot');
       return { live, frames, draftScope };
     },
-    /** Pendant que `table` est verrouillée, le geste attend ; le service, lui, répond. `meanwhile` se termine avant que la table se libère. */
+    /** Pendant que `table` est verrouillée, le geste attend ; le service, lui, répond. `meanwhile` se joue pendant cette attente, avant qu’elle finisse. */
     async stalled(table, gesture, meanwhile = () => {}) {
       const client = new pg.Client({ host: folder, user: 'canevif', database: base });
       await client.connect();
@@ -62,8 +62,8 @@ async function studio(t) {
         running.catch(() => {});
         await until(async () => (await query(base, "SELECT 1 FROM pg_locks WHERE NOT granted AND relation IS NOT NULL AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).length);
         for (let n = 0; n < 3; n++) assert.equal((await fetch(`${app.url}/api/health`, { signal: AbortSignal.timeout(3000) })).status, 200);
-        assert.equal(over, false, 'le geste attend encore');
         await meanwhile();
+        assert.equal(over, false, 'le geste attend encore');
         await client.query('COMMIT');
         return await running;
       } finally { await client.end(); }

@@ -79,18 +79,22 @@ test('a known code refused at the door counts as well, and any other refusal doe
   await assert.rejects(right(limit, 'porte'), denied);
 });
 
-test('the admission budget retains both the address cap and the installation cap', async () => {
+test('admissions are capped per network, and no network takes the share of another', async () => {
   let time = 0;
   const limit = audience(() => time);
   for (let i = 0; i < 2_400; i++) await limit('join', 'first-address');
   await assert.rejects(limit('join', 'first-address'), denied);
-  for (let address = 0; address < 4; address++) {
-    for (let i = 0; i < 2_400; i++) await limit('join', `other-${address}`);
-  }
-  await assert.rejects(limit('join', 'fresh-address'), denied);
-  await assert.rejects(limit('join', 'fresh-address'), denied);
+  // Un abonné IPv6 dispose d’un /64 entier : ses adresses comptent ensemble.
+  for (let i = 0; i < 2_400; i++) await limit('join', `2001:db8:0:1::${(i % 9000).toString(16)}`);
+  await assert.rejects(limit('join', '2001:db8:0:1:ffff::1'), denied);
+  for (let i = 0; i < 9_600; i++) await limit('join', `2001:db8:0:${(2 + i % 4).toString(16)}::1`);
+  await assert.rejects(limit('join', '2001:db8:0:9::1'), denied);
+  await limit('join', 'fresh-address');
+  await limit('join', '2001:db8:1::1');
   await right(limit, 'fresh-address');
   await limit('answer', 'fresh-address');
+  for (let i = 0; i < 30; i++) await assert.rejects(wrong(limit, `2001:db8:5::${i}`), invalidCode);
+  await assert.rejects(wrong(limit, '2001:db8:5::ffff'), denied);
   time += 60_000;
-  await limit('join', 'fresh-address');
+  await limit('join', 'first-address');
 });
