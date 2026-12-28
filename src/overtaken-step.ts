@@ -39,7 +39,8 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
     if (body.kind === 'delete') {
       // L’objet que cette page a créé, ou remis, tel qu’elle l’a laissé.
       if (before?.kind !== 'create') return false;
-      return dressed(id) || changedObject(before.object, object, arranged(before.object) && arranged(object));
+      return dressed(id) || changedObject(before.object, object, arranged(object)
+        && same(before.object.frameParentId, object.frameParentId) && same(before.object.mindMapParentId, object.mindMapParentId));
     }
     const layout = body.expectedFrameLayout;
     if (layout && Object.keys(layout).some(key => !bare.has(key))) return false;

@@ -16,7 +16,8 @@ export function walkChoices(event: KeyboardEvent<HTMLElement>, close: () => void
   items[(next + items.length) % items.length]?.focus({ preventScroll: true });
 }
 
-export function ChoiceMenu({ label, choices, close }: { label: string; choices: readonly Choice[]; close: () => void }) {
+/** `leave` : fermé par Échap, le menu rend le clavier à son bouton. */
+export function ChoiceMenu({ label, choices, close, leave }: { label: string; choices: readonly Choice[]; close: () => void; leave: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const latest = useRef(close);
   latest.current = close;
@@ -26,7 +27,7 @@ export function ChoiceMenu({ label, choices, close }: { label: string; choices: 
     document.addEventListener('pointerdown', press, true);
     return () => document.removeEventListener('pointerdown', press, true);
   }, []);
-  return <div className="dynamic-table__menu" role="menu" aria-label={label} ref={list} onKeyDown={event => walkChoices(event, close)}>
+  return <div className="dynamic-table__menu" role="menu" aria-label={label} ref={list} onKeyDown={event => walkChoices(event, () => { close(); leave(); })}>
     {choices.map(({ id, label: name, current, danger, run }) => <button type="button" key={id} role={current === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={current} data-danger={danger || undefined} onClick={() => { close(); run(); }}><span>{name}</span>{current && <Check aria-hidden="true"/>}</button>)}
   </div>;

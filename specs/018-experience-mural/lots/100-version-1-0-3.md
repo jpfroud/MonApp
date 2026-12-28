@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 98 et 99, corriger, puis geler la 1.0.3 avec la rigueur de la [1.0.2](97-version-1-0-2.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** Étape 1 finie, trouvailles des enquêtes comprises, sauf E7. **Prochaine étape** : passe verte de la tête, une nuit de bancs avec des graines neuves, puis gel sur « GÈLE ». Rien n’est gelé : le gel attend le message du pilotage.
+**État.** Gelée sur `46bd670c`, prête au bouton du propriétaire dès que la tête de la PR nº 16 est verte et fusionnée.
 
 ## Relecture de `71273bfd..679a75ff`
 
@@ -116,6 +116,12 @@ Un agent neuf. Un bloquant, corrigé avant tout envoi : la page pouvait se recha
 
 **Suite produit entière, en local** : 3 889 essais réussis. Les autres rouges, `note-clusters`, `note-cluster-large-receipt`, `oidc` et `pod-trials`, venaient d’une machine surchargée : verts rejoués seuls. Les cinq écarts sur des tournures propres à SQLite sont attendus et listés par la suite.
 
+**Deux intermittents signalés par les lots 101 et 102, causes établies.** `undo-keeps-others`, « agrandi », WebKit : la copie était enregistrée, mais sa réponse s’était perdue dans la coupure ; la page ne voyait pas que quelqu’un l’avait changée, et l’annulation la retirait. Corrigé dans la page, avec un essai qui échoue à chaque fois sans la correction ; 42 sur 42 sous WebKit. `unasked-close`, lettre tenue, Firefox : l’agrandissement de X s’affiche puis disparaît dès les premières millisecondes, déjà sur `f9c0c06d` (5 fois sur 12). Rien ne se perd ; pour la version suivante. L’essai juge la même règle avec C, le connecteur : 25 sur 25.
+
+**Bancs de nuit sur `48da994b`.** À plusieurs, annuler et rétablir sans cesse : 2301 à 2306 ; ordinaire : 2311 à 2316 ; 0 défaut. À deux au hasard, 4201 à 4212 : un rouge, **4201**, dû au banc, qui lisait l’historique pendant que la page enregistrait encore ; il attend maintenant. Croquis, 51 à 56 : un vrai défaut, **54**. Le post-it change à l’instant où le doigt se lève : le trait en cours était jeté. Corrigé, essai `sketch-kept` rouge sans la correction, vert sous trois moteurs ; 54 rejouée huit fois, verte. Sur le code corrigé : croquis 61 à 68 et hasard 4301 à 4308, 0 défaut.
+
+**Passe 52198662790, `48da994b`, entièrement verte** sous les trois moteurs.
+
 **Correctif du lot 103** : image ou CSV préparés pendant une manche et prêts après elle, gardés pour leur auteur (`private-objects`).
 
 **Graines neuves, 0 défaut** : à plusieurs sur le banc lent corrigé, 2201 à 2212 ; à deux au hasard, 4101 à 4110, tableau vide et 30 objets.
@@ -147,3 +153,27 @@ Hors d’EXC-07. **Acceptée par le propriétaire, par écrit, le 27 décembre 2
 - **Mots** : « post-it » partout en français, « sticky note » partout en anglais.
 
 À retirer de la page de la 1.0.2 : « Se perd encore : les traits d’un croquis ». À ajouter : CVE-2026-155333, acceptée (EXC-08), donc 18 failles pour l’image PostgreSQL, 17 hautes et une critique.
+
+## Gel, `46bd670c`
+
+- Passe `52205603294`, **verte entière du premier coup** : 3 084 parcours sous Chromium, 3 044 sous Firefox, 3 046 sous WebKit ; serveur, 4 001 réussis et cinq écarts attendus.
+- Image `sha256:bf695a6558a116c378ae9ac7d64d916d3ede160e40369a573e17ddcf3f451a4c`, passe `52212424642`.
+- **Failles.** CVE-2026-146838 seule, couverte par EXC-06. L’image de PostgreSQL n’a pas changé : EXC-07 et EXC-08 s’appliquent telles quelles.
+
+| Depuis | Docker | Un pod | Plusieurs pods |
+|---|---|---|---|
+| 1.0.2, ligne à coller, retour et reprise | Réussi | Réussi | Réussi, 0 refus |
+| 1.0.2, `-MettreAJour`, retour et reprise | Réussi | Réussi | Réussi, 0 refus |
+| 1.0.2, tables comparées à chaque passage | 211 identiques | 228 identiques | 228 identiques |
+| Plus longue attente à la mise à jour | environ 15 s | 7 à 25 s | 0,2 s |
+| 1.0.0, `-MettreAJour`, retour et reprise | Réussi | – | – |
+
+Aussi réussis : installation neuve, page restée ouverte pendant la mise à jour et le retour, clic droit, HTTPS, lien visiteur sous connexion d’organisation imitée, commandes OpenShift imitées.
+
+**Renommage.** La lecture des versions et le téléchargement, avec les fonctions du ZIP réel de la 1.0.2, ont suivi la redirection sur le vrai GitHub. La mise à jour entière n’y sera jouée qu’une fois la 1.0.3 en ligne.
+
+**Passe `52212428692`, tête `1c9dc296`**, qui ne change que `version.json` : un rouge, `link-cards:201`, Firefox. **Cause établie, l’essai** : il attendait un réseau calme, et Playwright manquait la fin d’une demande que la page avait bien reçue, en 20 ms. Revu 3 fois en local. Il attend maintenant la liaison et le contenu.
+
+**Pas prouvé.** Vrai Windows avec Docker Desktop, vrai OpenShift, plusieurs nœuds, vrais Safari et téléphone. Depuis la 1.0.1 et les versions d’avant la 1.0.0, et 120 personnes avec pannes : pas rejoué. **Une relecture humaine reste à faire.**
+
+**Pour la fusion** : **Create a merge commit**, jamais « Squash » : le bouton refuserait, le commit gelé n’étant plus dans l’histoire de `main`.

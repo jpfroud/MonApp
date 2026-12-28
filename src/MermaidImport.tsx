@@ -4,6 +4,7 @@ import { boardDiagramLimit } from './mermaid-flowchart';
 import { prepareMermaidScene, readMermaidSource } from './mermaid-scene';
 import type { BoardObject } from './model';
 import { t } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 import { rich } from './i18n/rich';
 
 type Props = {
@@ -32,6 +33,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
   const [phase, setPhase] = useState<'reading' | 'importing' | null>(null);
   const [error, setError] = useState('');
   const working = useRef(false);
+  const writing = useUnsavedWriting(source);
   const previewUrl = useRef('');
   const attempt = useRef<{ id: string; name: string; preview: Preview } | undefined>(undefined);
   const alive = useRef(true);
@@ -96,6 +98,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
     setImporting(true);
     setPhase('importing');
     setError('');
+    writing.done();
     try {
       if (insert) await insert(preview.objects);
       else {
@@ -105,6 +108,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
         await create(boardName, preview.objects, attempt.current.id);
       }
     } catch (cause) {
+      writing.again();
       setError(cause instanceof Error ? cause.message : insert ? t('Le diagramme n’a pas pu être inséré.') : t('Le tableau n’a pas pu être créé.'));
     } finally {
       working.current = false;
@@ -133,7 +137,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
     {phase && <p className="field-hint" role="status">{phase === 'reading' ? t('Lecture du fichier…') : insert ? t('Insertion du diagramme…') : t('Création du tableau…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>{t('Annuler')}</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={() => { writing.done(); close(); }}>{t('Annuler')}</button>
       <button type="button" className="button button-secondary" disabled={phase !== null || !source.trim()} onClick={showPreview}>{t('Prévisualiser')}</button>
       <button type="submit" className="button button-primary" disabled={phase !== null || !preview || (!!create && !name.trim())}>{insert ? t('Insérer le diagramme') : t('Créer le tableau')}</button>
     </div>

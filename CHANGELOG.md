@@ -2,9 +2,29 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.4 · à paraître
+## 1.0.4 · à venir
 
 **À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.
+
+### Corrigé
+
+- **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
+- **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
+- **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
+- **Fenêtres** : Échap, la croix ou un clic à côté ne jettent plus une longue saisie ; la page demande d’abord. Un clic à côté ne jette plus non plus un nom commencé.
+- **Texte rendu** : si une autre personne supprime l’objet, retire votre accès ou lance un mode privé pendant que vous écrivez, votre texte revient dans « Texte non ajouté ». De même si le serveur le refuse après coup ou si la session se termine.
+- **Propriétés et description du tableau** : elles n’écrasent plus ce qu’une autre personne vient d’écrire.
+- **Commentaires** : la suite se tape sans attendre la réponse du serveur, et une réponse revient si son fil est supprimé.
+- **Archiver pendant un mode privé** : la fenêtre dit combien d’objets privés seront perdus et le fait confirmer.
+- **Photos** : ajoutées pendant que vous écrivez, présentez ou perdez la liaison, elles se posent ensuite. Si votre droit de modifier est retiré, la page le dit.
+- **Recadrage** : il reste ouvert si quelqu’un déplace l’image, et dit pourquoi il se ferme.
+- **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
+- **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
+- **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
+
+### Changé
+
+- **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
 
 ### Amélioré
 
@@ -29,7 +49,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 **Dessins et textes perdus**
 
-- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.

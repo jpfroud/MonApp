@@ -3,6 +3,7 @@
  * place derrière les gestes déjà reçus : elles n’endorment plus le fil principal jusqu’à la fin des autres travaux.
  * Sans poste, chacune se joue sur place, comme avant.
  */
+import { currentRequest, unasked } from './asker.mjs';
 import { boardLeaseLost } from './postgres/codes.mjs';
 import { pageLanguage } from './board-words.mjs';
 import { RequestError } from './validation.mjs';
@@ -11,6 +12,9 @@ const batchWaitMs = 6;
 const batchLimit = 128;
 /** Demandes d’une personne ou d’une visite qui attendent déjà : au-delà, elle retiendrait les autres, et leurs contenus la mémoire. */
 const mostWaiting = 32;
+/** Participations du public qui attendent, toutes activités réunies. */
+const mostGuests = 2048;
+const tooMany = () => Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessayez dans une minute.'), { retryAfter: 1 });
 
 /**
  * `lead(boardId)` fait partir les gestes qui attendent encore dans la salle ; le travail suivant passe donc derrière eux.
@@ -31,7 +35,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   /** Prend une place pour `who` et rend de quoi la rendre ; refuse sans rien mettre en file. */
   function reserve(who) {
     const count = waiting.get(who) ?? 0;
-    if (count >= mostWaiting) throw Object.assign(new RequestError(429, 'rate_limited', 'Trop de requêtes. Réessayez dans une minute.'), { retryAfter: 1 });
+    if (count >= mostWaiting) throw tooMany();
     waiting.set(who, count + 1);
     return () => {
       const left = waiting.get(who) - 1;
@@ -81,5 +85,46 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
     if (batch.entries.length >= batchLimit) sendBallots(boardId);
     return promise;
   }
-  return { write, visit, vote, told, get parallel() { return desks.parallel; } };
+  /** Un post-it écrit avec un jeton (board-note-grants.mjs). */
+  const tokenNote = (boardId, token, action, args, publish) => send(token, boardId, 'tokenNote', [action, token, ...args], publish);
+
+  /** Entrer ou partir. `boardId`, si ce pod tient ce tableau : derrière ce que la visite lui a déjà envoyé. Sinon, dans une file à part. */
+  function pass(boardId, name, sessionHash, args, publish) {
+    if (ballots.has(boardId)) sendBallots(boardId);
+    return send(sessionHash ? `${name} ${sessionHash}` : Symbol(name), boardId, 'visit', [name, ...args], publish);
+  }
+
+  let guests = []; // Les participations arrivées ensemble s’enregistrent d’un coup.
+  let guestTimer;
+  let underway = 0;
+  let guestsWaiting = 0;
+  function sendGuests() {
+    clearTimeout(guestTimer);
+    guestTimer = undefined;
+    if (!guests.length) return;
+    const entries = guests;
+    guests = [];
+    underway++;
+    unasked(() => desks.run('audience', 'audience', [entries.map(({ name, args }) => [name, args])], (error, outcomes) => {
+      underway--;
+      guestsWaiting -= entries.length;
+      for (const [index, { resolve, reject }] of entries.entries()) {
+        const outcome = outcomes?.[index];
+        if (error || !outcome.ok) reject(error ?? outcome.error); else resolve(outcome.value);
+      }
+    }, 'write'), entries.map(({ request }) => request));
+  }
+  /** Le public d’une activité ne dépend que de la base : ce qu’il envoie a sa propre file. */
+  async function guest(name, args) {
+    if (guestsWaiting >= mostGuests) throw tooMany();
+    guestsWaiting++;
+    const { promise, resolve, reject } = Promise.withResolvers();
+    guests.push({ name, args, resolve, reject, request: currentRequest() });
+    guestTimer ??= setTimeout(sendGuests, batchWaitMs);
+    if (guests.length >= batchLimit) sendGuests();
+    return promise;
+  }
+  /** Fait partir les participations qui attendent ; vrai s’il en reste en cours. */
+  function flushGuests() { sendGuests(); return underway > 0; }
+  return { write, visit, vote, told, tokenNote, pass, guest, flushGuests, get parallel() { return desks.parallel; } };
 }

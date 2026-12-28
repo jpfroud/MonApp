@@ -81,6 +81,33 @@ test('Excel Strict, système 1904 et formats nommés usuels', async ({ page }) =
   expect(rows).toEqual([['1904-01-01', '36:00:00', '12:00:00', 'FALSE', '2026-11-30T08:30:01Z']]);
 });
 
+test('Excel garde les zéros des codes et le pourcentage, et écarte ce qui est masqué en le comptant', async ({ page }) => {
+  const cell = (ref, value, style = 0) => `<c r="${ref}" s="${style}"><v>${value}</v></c>`;
+  const source = syntheticXlsx({
+    sheets: [
+      { name: 'Clients', cols: '<col min="2" max="3" hidden="1"/><col min="5" max="5" width="9"/><col min="7" max="16384" hidden="1"/>',
+        rows: '<row r="2">' + cell('A2', 1000, 1) + cell('B2', 7) + cell('D2', 612345678, 2) + cell('E2', 0.075, 3) + cell('F2', 0.5, 4) + '</row>'
+          + '<row r="3" hidden="1">' + cell('A3', 2) + '</row><row r="4" hidden="1"/><row r="5" hidden="true">' + cell('A5', 3) + '<c r="D5"><f>1+1</f></c></row>'
+          + '<row r="6">' + cell('A6', 75011, 1) + cell('D6', 12.5) + cell('H6', 9) + '</row>' },
+      { name: 'Tout masqué', rows: '<row r="1" hidden="1">' + cell('A1', 1) + '</row>' },
+      { name: 'Brouillon', state: 'hidden', rows: tiny },
+    ],
+    styles: '<numFmts count="3"><numFmt numFmtId="164" formatCode="00000"/><numFmt numFmtId="165" formatCode="0#&quot; &quot;##&quot; &quot;##&quot; &quot;##&quot; &quot;##"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts>'
+      + '<cellXfs count="5"><xf/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="9"/></cellXfs>',
+  });
+  const read = await page.evaluate(async bytes => {
+    const workbook = await window.TestCanevifExcel.openExcelWorkbook(Uint8Array.from(bytes), new AbortController().signal);
+    let refusal;
+    try { workbook.readSheet('2'); } catch (error) { refusal = error.message; }
+    return { hidden: workbook.hiddenSheets, names: workbook.sheets.map(({ name }) => name), sheet: workbook.readSheet('1'), refusal };
+  }, Array.from(source));
+  expect(read.names).toEqual(['Clients', 'Tout masqué']);
+  expect(read.hidden).toBe(1);
+  expect(read.sheet.rows).toEqual([['01000', '06 12 34 56 78', expect.stringMatching(/^7[,.]5 ?%$/u), expect.stringMatching(/^50 ?%$/u)], ['75011', '12.5', '', '']]);
+  expect(read.sheet).toMatchObject({ hiddenRows: 2, hiddenColumns: 2, uncachedFormulas: 0 });
+  expect(read.refusal).toMatch(/masqué/u);
+});
+
 test('Excel rejette les éléments ambigus, actifs et hors capacité', async ({ page }) => {
   const cases = [
     [ordinary('<row><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'), /adresses.*répétées/u],
