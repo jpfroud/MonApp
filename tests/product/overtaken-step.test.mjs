@@ -35,6 +35,15 @@ test('création reprise : une mise en forme ajoutée par quelqu’un compte ; un
   assert.equal(step(update({ fill: '#111111' }), update({ fill: '#222222' }), { ...frame, fill: '#222222', locked: true }), 'locked');
 });
 
+test('dans une grille, retirer un post-it que le rangement a déplacé reste possible ; pas s’il a changé', () => {
+  const note = { id: 'z', type: 'sticky', x: 0, y: 0, w: 10, h: 10, text: 'a', frameParentId: 'g' };
+  const judge = (now, arranged) => overtakenStep([{ kind: 'delete', objectId: 'z' }], [{ kind: 'create', object: note }], () => now, () => true, () => false, arranged);
+  assert.equal(judge({ ...note, x: 40 }, () => true), undefined);
+  assert.equal(judge({ ...note, x: 40, text: 'b' }, () => true), 'changed');
+  assert.equal(judge({ ...note, x: 40 }, ({ frameParentId }) => Boolean(frameParentId)), undefined);
+  assert.equal(judge({ ...note, x: 40, frameParentId: null }, ({ frameParentId }) => Boolean(frameParentId)), 'changed', 'sorti de la grille par quelqu’un');
+});
+
 test('la place donnée par une grille n’est pas un changement de contenu', () => {
   assert.equal(changesContent({ x: 1, y: 2, w: 3 }), false);
   assert.equal(changesContent({ x: 1, text: 'a' }), true);

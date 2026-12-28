@@ -34,7 +34,7 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
 - **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
-- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière et l’objet en cours vous reviennent, au lieu de partir sur le tableau.
+- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière, l’objet en cours, une image ou un CSV encore en chargement vous reviennent, au lieu de partir sur le tableau.
 - **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
 - **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
 - **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.

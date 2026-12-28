@@ -24,9 +24,11 @@ export const changedObject = (before: BoardObject, now: BoardObject, content = f
  * laissé. Seuls comptent les objets que quelqu’un d’autre a touchés : seul sur un tableau, tout s’annule comme avant.
  * Ce qu’une étape annonce au serveur est jugé par lui, avec un message plus précis : le texte par `expectedText`, la place par `expectedFrameLayout`.
  * Sans autre précision, celui-ci ne dit rien de la taille ; avec une (couleur, taille du texte…), il couvre tout le changement.
+ * `arranged` : cet objet se range avec d’autres, qui le déplacent en entrant ou en sortant ; sa place ne compte pas.
  * « locked » : un verrou posé par quelqu’un d’autre arrête un changement ; l’étape reste, pour après. Le serveur refuse lui-même de retirer un objet verrouillé.
  */
-export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean, dressed: (id: string) => boolean = () => false): 'changed' | 'locked' | undefined {
+export function overtakenStep(next: readonly Body[], last: readonly Body[], current: (id: string) => BoardObject | undefined, foreign: (id: string) => boolean, dressed: (id: string) => boolean = () => false,
+  arranged: (object: BoardObject) => boolean = () => false): 'changed' | 'locked' | undefined {
   const left = new Map(last.map(body => [body.kind === 'create' ? body.object.id : body.objectId, body]));
   let locked = false;
   const changed = next.some(body => {
@@ -37,7 +39,7 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
     if (body.kind === 'delete') {
       // L’objet que cette page a créé, ou remis, tel qu’elle l’a laissé.
       if (before?.kind !== 'create') return false;
-      return dressed(id) || changedObject(before.object, object);
+      return dressed(id) || changedObject(before.object, object, arranged(before.object) && arranged(object));
     }
     const layout = body.expectedFrameLayout;
     if (layout && Object.keys(layout).some(key => !bare.has(key))) return false;

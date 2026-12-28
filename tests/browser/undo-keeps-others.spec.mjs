@@ -271,3 +271,23 @@ test('une image remplacée par moi, puis par quelqu’un d’autre : annuler gar
     expect(await url()).toBe(theirs);
   } finally { await f.close(); }
 });
+
+test('un nœud de carte mentale décalé quand quelqu’un en ajoute un autre : annuler son ajout le retire', async ({ page, browser, baseURL }) => {
+  const f = await pair({ page, browser, baseURL }, []);
+  try {
+    await page.getByRole('button', { name: 'Carte mentale', exact: true }).click();
+    await page.mouse.click(...f.at(-200, 0));
+    await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+    await page.keyboard.type('Sujet');
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('canvas-text-editor')).toHaveValue('');
+    await page.keyboard.press('Escape');
+    const child = async () => (await f.read()).find(({ mindMapParentId }) => mindMapParentId);
+    await expect.poll(child).toBeTruthy();
+    const { id, x, y } = await child();
+    await f.write({ kind: 'update', objectId: id, patch: { x, y: y + 60 } });
+    await f.undo();
+    await expect.poll(child).toBeUndefined();
+    expect((await f.read()).map(({ text }) => text)).toEqual(['Sujet']);
+  } finally { await f.close(); }
+});
