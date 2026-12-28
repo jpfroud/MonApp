@@ -1,7 +1,7 @@
 // Croquis de post-it qui se referme sans son auteur : manche privée, enregistrement refusé ou coupure. Aucun trait ne se perd, aucun ne se montre.
 import { expect, test } from '@playwright/test';
 import { atelier, bar, button, drawings, ends, held, near, note, tools } from './sketch-support.mjs';
-import { grantByApi, privateModeRead } from './support.mjs';
+import { grantByApi, privateModeRead, writeAs } from './support.mjs';
 
 test.use({ actionTimeout: 10_000 });
 
@@ -211,3 +211,35 @@ for (const [name, key, type] of [['un trait', 'd', 'pen'], ['un rectangle', 'r',
     } finally { await close(); }
   });
 }
+
+test('le post-it change à l’instant où le doigt se lève : le trait en cours reste à son auteur', async ({ browser, baseURL }) => {
+  const f = await atelier(browser, baseURL);
+  try {
+    await f.open();
+    await f.draw([200, 500], [800, 500], false);
+    // Le doigt se lève juste après l’arrivée du changement, avant que la page ait refermé le croquis.
+    await f.member.evaluate(() => {
+      const dispatch = EventTarget.prototype.dispatchEvent;
+      EventTarget.prototype.dispatchEvent = function (event) {
+        const result = dispatch.call(this, event);
+        if (event.type === 'message' && String(event.data).includes('#a7d8f0') && !window.lifted) {
+          window.lifted = true;
+          const canvas = document.querySelector('[data-testid="board-canvas"]');
+          const { x, y } = window.finger;
+          dispatch.call(canvas, new PointerEvent('pointerup', { bubbles: true, pointerId: window.finger.id, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: y }));
+        }
+        return result;
+      };
+      window.addEventListener('pointermove', ({ pointerId, clientX, clientY }) => { window.finger = { id: pointerId, x: clientX, y: clientY }; }, true);
+    });
+    await f.member.mouse.move(...f.at([802, 500]));
+    await writeAs(f.host, f.id, { kind: 'update', objectId: note.id, patch: { color: '#a7d8f0' } });
+    await expect.poll(() => f.member.evaluate(() => window.lifted)).toBe(true);
+    await expect(tools(f.member)).toHaveCount(0);
+    await f.member.mouse.up();
+    await button(f.member, 'Poser mon dessin').click();
+    await expect.poll(async () => drawings(await f.objects()).length).toBe(1);
+    const [[from], [to]] = ends(drawings(await f.objects())[0]);
+    expect(Math.abs(to - from - 602)).toBeLessThan(25);
+  } finally { await f.close(); }
+});

@@ -2,6 +2,18 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.4 · à venir
+
+### Corrigé
+
+- **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
+- **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
+- **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
+
+### Changé
+
+- **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
+
 ## 1.0.3 · 28 décembre 2026
 
 Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
@@ -10,12 +22,12 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 **Dessins et textes perdus**
 
-- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
 - **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
-- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière et l’objet en cours vous reviennent, au lieu de partir sur le tableau.
+- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière, l’objet en cours, une image ou un CSV encore en chargement vous reviennent, au lieu de partir sur le tableau.
 - **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
 - **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
 - **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.
