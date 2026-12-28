@@ -64,7 +64,7 @@ import { facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-c
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
-import { createAccountProfile } from './account-profile.mjs';
+import { createAccountProfile, createUnprovenAddresses } from './account-profile.mjs';
 import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
@@ -1365,7 +1365,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
-  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation), previousPayload) {
+  function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation),
+    // Enregistrée par un pod de la 1.0.3, qui ignore la mise en forme jointe des cellules, puis renvoyée ici faute d’accusé : c’est la même.
+    previousPayload = operation.cellFormats === undefined ? undefined : operationSignature({ ...operation, cellFormats: undefined })) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
     if (previous && previous.payload !== payload && previous.payload !== previousPayload) {
@@ -7300,6 +7302,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    unprovenAddresses: createUnprovenAddresses(db),
     accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
     boardInvitees: createBoardInvitees(db, {
       requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
@@ -7364,6 +7367,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // Un mot de passe changé pendant sa vérification n’ouvre plus rien.
         if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
           throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+        }
+        // Une identité retirée pendant le retour du fournisseur n’ouvre plus rien.
+        if (oidcProof?.subject !== undefined && statement.oidcUser.get(oidcProof.issuer, oidcProof.subject)?.id !== userId) {
+          throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
         }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };

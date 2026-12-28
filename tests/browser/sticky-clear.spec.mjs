@@ -330,7 +330,10 @@ test('après la perte de la confirmation, le rejeu conserve l’annulation même
   await canvas.press('Control+Backspace');
   await expect.poll(() => sends.length).toBe(2);
   expect(interrupted).toBe(true);
-  expect(sends[1]).toEqual(sends[0]);
+  // Le renvoi ajoute seulement ce que son auteur voyait.
+  const { seen, ...replayed } = sends[1];
+  expect(seen.writes.map(([id]) => id)).toEqual(sends[0].operations.map(({ id }) => id));
+  expect(replayed).toEqual(sends[0]);
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await expect(undo).toBeEnabled();
   await undo.click();

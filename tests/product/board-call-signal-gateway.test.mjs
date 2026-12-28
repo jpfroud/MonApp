@@ -6,7 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createBoardCallSignalGateway } from '../../server/board-call-signal-gateway.mjs';
 
 const publicOrigin = 'https://canevif.test';
-const headers = { host: new URL(publicOrigin).host, origin: publicOrigin, cookie: 'canevif_session=synthetic' };
+const headers = { host: new URL(publicOrigin).host, origin: publicOrigin, cookie: '__Host-canevif_session=synthetic' };
 const roomName = 'synthetic-room';
 
 function signalPath(ticket, validation = false) {

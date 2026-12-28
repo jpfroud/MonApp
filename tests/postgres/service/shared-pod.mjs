@@ -22,9 +22,9 @@ const fetchFromParent = (url, { method, headers, body }) => new Promise(resolve 
 const store = createStore(address, {}, {}, undefined, { processSecret: secret, visitorLinksEnabled: true, desk: { epoch: process.env.POD_EPOCH, slot: Number(process.env.POD_SLOT) } });
 const state = openShared(address);
 const limits = createSharedLimits({ state, secret: createProcessKeys(secret)('limits') });
-const auth = createAuth(store, { secureCookies: true, authRateLimit: true, limits, clientAddress: request => request.address });
+const auth = createAuth(store, { secureCookies: true, authRateLimit: true, limits, clientAddress: request => request.address, deviceKey: createProcessKeys(secret)('known-device') });
 const config = oidcOptions(process.env, true, { fetch: fetchFromParent, now: () => Date.now() + ahead });
-const oidc = createOidc(config, auth, store, state);
+const oidc = createOidc(config, auth, store, state, createProcessKeys(secret)('oidc-start'));
 
 /** Une demande de navigateur : ses témoins entrent, ceux qu’on lui remet ressortent. */
 function browser({ cookies = {}, address: from = '192.0.2.1' }) {

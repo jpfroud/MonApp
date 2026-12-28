@@ -29,7 +29,7 @@ import { organizationVisitorPolicyInput } from './organization-visitor-policy.mj
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue, createBoardWriteQueues } from './activity-write-queue.mjs';
 import { reads, visits } from './asker.mjs';
-import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
+import { createAuth, passwordRegistrationOpen, publicSessionId, sessionCookieName, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -107,7 +107,7 @@ import { facilitatorInput } from './facilitation.mjs';
 import { generalAccessInput } from './general-access.mjs';
 import { heldBodyLimit } from './private-held-content.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
-import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
+import { createPublicIngress, encryptedOf, requireCanonicalOrigin } from './public-ingress.mjs';
 import { createResponseProgress } from './response-progress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
 import { createScimHandler, scimOptions } from './scim-http.mjs';
@@ -205,6 +205,9 @@ function departurePrincipal(request, user, sessionHash) {
 }
 
 /** Son propre compte : l’en-tête évite qu’une page ouverte change celui qui l’a remplacé. */
+/** Une identité associée depuis moins longtemps se signale à la personne. */
+const identityNoticePeriod = 30 * 24 * 60 * 60 * 1000;
+
 function accountPrincipal(request, user, sessionHash) {
   const principal = organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin: true });
   if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
@@ -409,7 +412,7 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : 'canevif_session'}=`;
+    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : sessionCookieName(secureCookies || encryptedOf(request))}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -540,13 +543,18 @@ export function createCanevifServer({
     onLost: error => databaseLost(error), pods,
   });
   if (pods) store.onPodNews(pods.wake);
+  // Un nombre, jamais une adresse.
+  const unproven = oidcConfig?.autoLogin ? store.unprovenAddresses.count() : 0;
+  if (unproven) console.error(`Canevif sign-in: ${unproven} compte(s) à mot de passe réservent une adresse que rien ne prouve ; la personne qui la possède ne pourrait pas entrer par l’organisation. Les lister et les libérer : docs/operations/sso-installation.md`
+    + (passwordRegistration ? '. L’inscription par mot de passe est encore ouverte : la fermer avec CANEVIF_PASSWORD_REGISTRATION=0.' : ''));
   for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const sharedState = openShared(dbPath);
   const sharedLimits = createSharedLimits({ state: sharedState, secret: createProcessKeys(storeRules.processSecret)('limits') });
   const assistant = createAssistant(aiOptions?.env ?? env, { ...aiOptions, ...pods && { limits: sharedLimits } });
   if (assistant.config.problems.length) console.error('Canevif AI: incomplete settings, run node server/ai/check.mjs');
-  const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration });
+  const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration,
+    deviceKey: createProcessKeys(storeRules.processSecret)('known-device'), formerCookie: Boolean(pods) });
   const nativeArchiveTransfers = new Map();
   // Ce que le public a déjà envoyé passe avant ce qu’une personne qui anime décide ensuite.
   const commitActivities = (...asked) => { boardRequests.flushGuests(); return store.commitActivityRequests(...asked); };
@@ -558,7 +566,7 @@ export function createCanevifServer({
     queue: { write: activityWrites.write, flush() { activityWrites.flush(); if (boardRequests.flushGuests() && desks.parallel) desks.settle(); } },
     report: phase => console.error('Canevif quiz publication cleanup:', phase), enter: pods?.enter,
   });
-  const oidc = createOidc(oidcConfig, auth, store, sharedState);
+  const oidc = createOidc(oidcConfig, auth, store, sharedState, createProcessKeys(storeRules.processSecret)('oidc-start'));
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
   // Chaque commentaire part à toute la salle et revient à chaque ouverture ; une version ou un contenu gardé se relit en entier.
@@ -608,7 +616,7 @@ export function createCanevifServer({
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const previousRoot = previousStaticRoot(previousStaticDir);
-  const limitVisitors = visitorOrigin ? createVisitorRateLimits(sharedLimits, 'visitors', { reads: 1200 }) : null;
+  const limitVisitors = visitorOrigin ? createVisitorRateLimits(sharedLimits, 'visitors', { reads: 1200, open: true }) : null;
   const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
@@ -638,10 +646,10 @@ export function createCanevifServer({
     },
   });
   let scheduledDiscovery = startDiscovery();
-  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds') : null;
-  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds') : null;
+  const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'embeds', { open: true }) : null;
+  const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits(sharedLimits, 'live-embeds', { open: true }) : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
-  const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants');
+  const limitBoardReadGrants = createVisitorRateLimits(sharedLimits, 'board-read-grants', { open: true });
   const limitReadTokens = createVisitorRateLimits(sharedLimits, 'board-read-tokens');
   const limitPeople = createVisitorRateLimits(sharedLimits, 'people', { reads: 120 });
   const limitPeoplePage = createVisitorRateLimits(sharedLimits, 'people-page', { reads: 120 });
@@ -654,7 +662,7 @@ export function createCanevifServer({
   const limitInvitations = createVisitorRateLimits(sharedLimits, 'invitations', { reads: 60 });
   const limitStickyReactions = createVisitorRateLimits(sharedLimits, 'sticky-reactions');
   const limitObjectActivity = createObjectActivityRateLimit();
-  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-grants') : undefined;
+  const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-grants', { open: true }) : undefined;
   const limitNoteTokens = allowsBoardNoteGrants ? createVisitorRateLimits(sharedLimits, 'board-note-tokens') : undefined;
   // Un jeton inconnu ne prend rien au compte des autres : le magasin le refuse ensuite.
   const countToken = async (limit, action, grants, token, boardId) => { const id = grants.counted(token, boardId); if (id) await limit(action, id); };
@@ -686,6 +694,12 @@ export function createCanevifServer({
       console.error('Canevif live board embed cleanup:', errorName(error));
     }
   }, 60_000).unref() : undefined;
+
+  /** Cette session vient-elle de prouver son identité auprès du fournisseur ? Relu dans la transaction qui s’en sert. */
+  const freshIdentity = (userId, sessionHash) => () => {
+    const expiresAt = oidc.enabled ? store.sessionInfo(sessionHash)?.expiresAt : undefined;
+    return expiresAt !== undefined && oidc.verificationOwner({ userId, sessionHash, expiresAt }).status === 'fresh';
+  };
 
   function endSessions(hashes, { renewed = false } = {}) {
     const ended = hashes.filter(Boolean);
@@ -994,7 +1008,8 @@ export function createCanevifServer({
     }
     if (method === 'GET' && path === '/api/auth/me') {
       const user = auth.readSession(request)?.user ?? null;
-      return json(response, 200, { user, ...(user && store.applicationAdministration.isAdministrator(user.id) && { applicationAdministrator: true }) });
+      const linked = user && store.accountProfile.recentIdentity(user.id, Date.now() - identityNoticePeriod);
+      return json(response, 200, { user, ...(linked && { identityLinked: linked }), ...(user && store.applicationAdministration.isAdministrator(user.id) && { applicationAdministrator: true }) });
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
       return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
@@ -1050,12 +1065,15 @@ export function createCanevifServer({
         await limitVisitors('redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
         const previous = visitorSessionHash(request);
+        const counted = store.visitorLinks.recognized(token, previous);
+        if (counted) await limitVisitors('redeem-link', counted);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          await limitVisitors('password-ip', address);
-          await limitVisitors('password-link', challenge.linkId);
-          if (!await visitorVerifier.verify(passphrase, challenge)) throw visitorPassphraseRequired();
+          if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, async before() {
+            await limitVisitors('password-ip', address);
+            await limitVisitors('password-link', challenge.linkId);
+          } })) throw visitorPassphraseRequired();
           if (response.destroyed) return;
         }
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
@@ -1336,7 +1354,7 @@ export function createCanevifServer({
     }
     if (path === '/api/auth/profile' && !url.search) {
       const principal = accountPrincipal(request, user, hash);
-      if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash));
+      if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash, freshIdentity(user.id, hash)));
       if (method === 'PATCH') {
         await signedIn(limitPeople('issue', user.id));
         const name = profileInput(await readJson(request, false, 1024));
@@ -1352,7 +1370,13 @@ export function createCanevifServer({
     }
     if (path === '/api/auth/password' && method === 'PUT' && !url.search) {
       accountPrincipal(request, user, hash);
-      const ended = await auth.changePassword(request, await readJson(request, false, 4096));
+      const ended = await auth.changePassword(request, await readJson(request, false, 4096), freshIdentity(user.id, hash));
+      endSessions(ended);
+      return json(response, 200, { endedCount: ended.length });
+    }
+    if (path === '/api/auth/oidc/unlink' && method === 'POST' && !url.search) {
+      accountPrincipal(request, user, hash);
+      const ended = await auth.removeIdentity(request, await readJson(request, false, 1024), freshIdentity(user.id, hash));
       endSessions(ended);
       return json(response, 200, { endedCount: ended.length });
     }
@@ -2616,7 +2640,7 @@ export function createCanevifServer({
           let expectedBasis;
           if (passphrase !== null) {
             expectedBasis = store.visitorLinks.prepareIssue(boardId, user.id, role, principal);
-            secret = await visitorVerifier.derive(passphrase);
+            secret = await visitorVerifier.derive(passphrase, { address: ingress.clientAddress(request) });
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
@@ -2637,7 +2661,7 @@ export function createCanevifServer({
           }
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
           store.visitorLinks.requireLink(boardId, user.id, linkId, principal);
-          const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
+          const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase, { address: ingress.clientAddress(request) }) : passphrase;
           if (response.destroyed) return;
           requirePrincipalSession(request, principal);
           const link = store.visitorLinks.change(boardId, user.id, linkId, { end, secret }, principal);

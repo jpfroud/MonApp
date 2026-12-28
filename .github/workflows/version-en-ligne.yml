@@ -1,0 +1,38 @@
+name: Version en ligne, vue de Windows
+# Après « Publier une version » : sur un vrai Windows, la ligne à coller et la mise à jour trouvent la version sur le vrai GitHub, sous le nom
+# d’aujourd’hui du dépôt et sous l’ancien. Rien ne s’installe. Un échec ne retire pas la version : il dit qu’une personne ne pourra pas la prendre.
+# Sur une PR qui modifie cet essai, il se joue sur la dernière version en ligne.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Numéro que la dernière version doit porter.
+        required: true
+        type: string
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/version-en-ligne.yml
+      - tests/windows/en-ligne.ps1
+permissions: {}
+jobs:
+  windows:
+    name: Windows, ${{ matrix.shell }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/windows
+      - run: '& $env:PROGRAMME -NoProfile -ExecutionPolicy Bypass -File tests/windows/en-ligne.ps1 -Attendue "$env:VERSION"; exit $LASTEXITCODE'
+        shell: pwsh
+        env:
+          PROGRAMME: ${{ matrix.shell }}
+          VERSION: ${{ inputs.version }}

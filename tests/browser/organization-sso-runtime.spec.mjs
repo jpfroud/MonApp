@@ -173,7 +173,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
     expect(deniedAudit.headers()['cache-control']).toBe('no-store');
     expect(await deniedAudit.json()).toMatchObject({ code: 'organization_sso_required' });
 
-    const session = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
+    const session = (await browserContext.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session');
     expect(Boolean(session)).toBe(true);
     const endpoint = new URL(livePath, origin);
     endpoint.protocol = 'wss:';
@@ -197,7 +197,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       return url.protocol === 'wss:' && url.searchParams.get('account') === owner.id;
     })).toBe(true);
 
-    const verifiedSession = (await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
+    const verifiedSession = (await browserContext.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session');
     expect(verifiedSession).toBeDefined();
     expect(verifiedSession.value === session.value).toBe(false);
     const auditWindow = await browserContext.request.get(auditPath, { headers: pin });
@@ -261,7 +261,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
         new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
         return seen;
       })));
-      const [before, opened] = [(await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session').value, boardSockets.length];
+      const [before, opened] = [(await browserContext.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session').value, boardSockets.length];
 
       const other = await browserContext.newPage();
       await other.goto('/');
@@ -270,7 +270,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
         return (await response.json()).authorizationUrl;
       }, owner.id);
       await Promise.all([other.waitForResponse(response => response.url() === origin + '/api/auth/oidc/complete-verification' && response.ok()), other.goto(target)]);
-      expect((await browserContext.cookies(origin)).find(cookie => cookie.name === 'canevif_session').value === before).toBe(false);
+      expect((await browserContext.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session').value === before).toBe(false);
       await expect.poll(() => boardSockets.length).toBeGreaterThan(opened);
       await expect(page.locator('#connection-status')).toContainText('En direct');
       // La même présentation, encore commandée par le même onglet.
@@ -337,7 +337,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       expect(proofSession).toMatchObject({ current: true, authMethod: 'oidc', id: expect.any(String) });
       const other = await newContext();
       expect((await other.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } })).status()).toBe(200);
-      const renewed = (await other.cookies(origin)).find(cookie => cookie.name === 'canevif_session');
+      const renewed = (await other.cookies(origin)).find(cookie => cookie.name === '__Host-canevif_session');
       expect(renewed).toBeDefined();
       expect(renewed.value === verifiedSession.value).toBe(false);
 

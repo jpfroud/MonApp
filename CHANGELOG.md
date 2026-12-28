@@ -4,6 +4,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.4 · à venir
 
+**À savoir avant de mettre à jour** : en HTTPS, chacun se reconnecte une fois. À plusieurs pods, cela peut arriver deux fois pendant la mise à jour, le temps que le dernier pod soit remplacé, et une connexion par l’organisation commencée à ce moment peut être à refaire.
+
 ### Corrigé
 
 - **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
@@ -34,6 +36,21 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 ### Changé
 
 - **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
+
+### Amélioré
+
+**Comptes et connexions**
+
+- **Mon compte** montre l’identité d’organisation associée et permet de la retirer. Une association récente se signale sur l’accueil. Changer de mot de passe propose aussi ce retrait, coché d’avance.
+- **Connexion** : plusieurs personnes d’une même salle entrent ensemble, y compris par un lien protégé par une phrase. Un appareil déjà utilisé garde sa propre part d’essais.
+
+### Exploiter
+
+- **Mot de passe provisoire** (`manage-accounts.mjs password`) : il retire aussi l’identité associée. `--keep-identity` la garde.
+- **Nouvelles commandes** `identity` et `address` : voir ou retirer une identité associée, lister et libérer une adresse que rien ne prouve. [Guide](docs/operations/sso-installation.md).
+- **Annuaire Microsoft Entra** : une suspension envoyée en texte est acceptée.
+- **Restauration** : les sessions, liens de visite, intégrations, jetons, invitations et accès général par lien de la sauvegarde sont fermés, même en changeant seulement de machine. La commande l’annonce, puis les compte. Recréer les liens utiles.
+- **Installation sous Windows** : le mot de passe d’un proxy ne s’affiche plus dans la fenêtre.
 
 ## 1.0.3 · 28 décembre 2026
 

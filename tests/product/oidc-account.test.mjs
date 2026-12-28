@@ -16,10 +16,12 @@ const unavailable = { status: 401, code: 'unauthorized' };
 
 function browser() {
   const request = { headers: {} };
+  const jar = new Map(); // La session, puis le témoin d’appareil.
   const response = {
     appendHeader(key, value) {
       assert.equal(key, 'Set-Cookie');
-      request.headers.cookie = value.split(';')[0];
+      jar.set(value.split('=')[0], value.split(';')[0]);
+      request.headers.cookie = [...jar.values()].join('; ');
     },
   };
   return { request, response };
@@ -140,7 +142,7 @@ test('OIDC association and ordinary login share the password attempt limit', asy
   const claims = identity();
   const { confirmation } = await local(claims.email);
   const client = browser();
-  for (let attempt = 0; attempt < 11; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     await assert.rejects(complete(claims, { ...confirmation, password: randomUUID() }, client), unavailable);
   }
   await assert.rejects(complete(claims, confirmation, client), { status: 429, code: 'rate_limited' });

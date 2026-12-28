@@ -418,6 +418,8 @@ test('Entrée envoie, Maj+Entrée va à la ligne, une composition n’envoie rie
   await page.keyboard.press('Enter');
   await expect(pins(page)).toHaveCount(1);
   await expect.poll(comments).toMatchObject([{ text: 'Première ligne\nDeuxième ligne', position: place }]);
+  // La pastille du brouillon compte déjà pour une : tant que la bulle est là, elle couvre le point du clic suivant.
+  await expect(bubble(page)).toHaveCount(0);
   await compose({ x: 60, y: 160 });
   await expect(field(bubble(page))).toHaveValue('');
   // Un clic ailleurs ferme une bulle vide, sans rien poser.

@@ -1,4 +1,5 @@
 import { audienceSessionHash } from './activity-audience.mjs';
+import { networkBudget, networksOf } from './networks.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
 const cookieName = '__Host-canevif_activity';
@@ -9,6 +10,8 @@ const budgets = Object.freeze({
   issue: [12, 144], join: [2400, 12_000], invalid: [30], read: [64_000, 240_000], answer: [12_000, 48_000],
   leave: [2400, 12_000], member: [120, 24_000],
 });
+/** Comptés par réseau : aucun ne prend la part des autres. */
+const byNetwork = new Set(['join', 'read', 'answer', 'leave']);
 const windowMs = 60_000;
 const rateLimited = () => new RequestError(429, 'rate_limited', 'Réessayez dans une minute.');
 
@@ -61,7 +64,9 @@ export function audienceCookie(token, maxAgeSeconds) {
 
 /** `limits` : celles de tous les pods (shared-limits.mjs). */
 export function createAudienceRateLimits(limits) {
-  const actions = Object.fromEntries(Object.entries(budgets).map(([action, [perKey, installation]]) => [action, {
+  const actions = Object.fromEntries(Object.entries(budgets).map(([action, [perKey, installation]]) => [action, byNetwork.has(action) ? {
+    own: networkBudget(limits, `audience:${action}`, { most: perKey, wide: installation, window: windowMs, refuse: rateLimited }),
+  } : {
     own: limits.budget(`audience:${action}`, { most: perKey, window: windowMs, refuse: rateLimited }),
     all: installation && limits.budget(`audience:${action}:all`, { most: installation, window: windowMs, refuse: rateLimited }),
   }]));
@@ -69,13 +74,14 @@ export function createAudienceRateLimits(limits) {
     const { own, all } = actions[action];
     all?.check(''); // Plafond commun atteint : une adresse de plus n’écrit plus rien.
     const waited = await own.take(key);
-    return await all?.take('') || waited; // Vrai s’il a fallu attendre la base.
+    return all && await all.take('') || waited; // Vrai s’il a fallu attendre la base.
   }
   /**
    * Compte les codes refusés, et eux seuls. `check` lit le code et le refuse aussitôt, avec un essai en main : deux codes faux ne passent jamais
    * pour le même essai. `work`, ensuite, entre avec un code connu ; il peut encore être refusé.
    */
-  limit.guess = async (key, check, work) => {
+  limit.guess = async (address, check, work) => {
+    const key = networksOf(address).near;
     const { own } = actions.invalid;
     do await own.ready(key); while (!own.has(key));
     try {

@@ -146,7 +146,7 @@ test('a person renames their account, and colleagues on an open board see it', {
   const live = connectBoard(app.url, board.id, owner.cookie);
   t.after(() => live.close());
   await live.open;
-  assert.deepEqual(await ok(zoe, '/api/auth/profile'), { name: zoe.name, email: zoe.email, canRename: true, canChangePassword: true });
+  assert.deepEqual(await ok(zoe, '/api/auth/profile'), { name: zoe.name, email: zoe.email, canRename: true, canChangePassword: true, identities: [], identityRemoval: 'password' });
   assert.equal((await call(zoe, '/api/auth/profile', 'PATCH', { name: 'Z' }, { 'X-Canevif-Account': owner.id })).status, 403);
   for (const body of [{ name: '  ' }, { name: 'Zoé', email: 'autre@example.test' }]) assert.equal((await call(zoe, '/api/auth/profile', 'PATCH', body)).status, 400);
   const seen = live.next(message => message.type === 'members' && message.members.some(member => member.name === 'Zoé L.'));
