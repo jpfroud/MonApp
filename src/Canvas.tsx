@@ -8121,10 +8121,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Le champ va se fermer sans pouvoir s’enregistrer : la personne retrouve ce qu’elle a tapé. */
-  function keepDraft({ object, value }: { object: BoardObject; value: string }) {
+  function keepDraft({ object, value }: { object: BoardObject; value: string }, closing = true) {
     if (value === (object.text ?? '')) return;
     if (props.onDraftKept) props.onDraftKept(value, object);
-    else props.ownWrites?.returnText(value, 'context');
+    else props.ownWrites?.returnText(value, 'context', closing);
   }
 
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
@@ -8182,7 +8182,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { session, format } = rich;
       const shape = isRichShapeEdit(active);
       const needsRich = Boolean(afterSave || format || session.expectedFormat || current.current.richTextFormats?.has(object.id)
-        || current.current.ownWrites?.awaits(object.id));
+        // Sans mise en forme, le texte attend dans la file commune, qui survit à une coupure et ne l’envoie jamais sous deux numéros.
+        || (shape || current.current.placePrivateNote) && current.current.ownWrites?.awaits(object.id));
       if (richDraftChanged(active, rich) && needsRich) {
         const task = shape ? new AbortController() : undefined;
         if (task) shapeRichTextSave.current = task;
@@ -8190,7 +8191,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
           // Le champ s’est fermé avec les droits, pendant l’envoi : sans enregistrement confirmé, le texte revient à son auteur.
           if (interruptedSaves.current.delete(session)) {
-            if (result !== true) keepDraft({ object, value });
+            if (result !== true) keepDraft({ object, value }, false);
             return;
           }
           if (task?.signal.aborted || editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
@@ -8202,12 +8203,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             afterSave?.();
           });
           else if (!editing.current.rich.conflicted) {
-            // Aucune mise en forme en jeu : le texte suit le chemin ordinaire, qui réunit les deux textes ou rend le sien à la personne.
-            if (result === 'conflict' && !afterSave && !shape && !format && !session.expectedFormat && !current.current.richTextFormats?.has(object.id)
-              && current.current.canEdit && !current.current.placePrivateNote) {
-              updateEdit({ ...editing.current, rich: undefined });
-              stopEditing(true, { explicit });
-            } else if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true,
+            if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true,
               error: shape ? t('Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.')
                 : object.type === 'text' ? t('La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.')
                 : t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') });
@@ -8227,10 +8223,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!sameScope || !save) return;
     if (fieldText(object) === value) { afterSave?.(); return; }
     const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
+    let waited = false;
     /** Ce qui ne peut pas s’enregistrer revient toujours à son auteur, par le brouillon de la page ou par la fenêtre du tableau. */
     const giveBack = (reason: DropReason) => {
       if (onDraftKept) onDraftKept(value);
-      else if (value.trim()) current.current.ownWrites?.returnText(value, reason);
+      else if (value.trim()) current.current.ownWrites?.returnText(value, reason, !waited);
     };
     if (!canEdit) { giveBack('context'); return; }
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
@@ -8240,13 +8237,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch, expectedText: object.text ?? null };
     const returnText = (reason: DropReason) => current.current.ownWrites?.returnText(value, reason);
     const [before, since] = [receivedText(object.id), current.current.ownWrites?.revision()];
-    let waited = false;
     whenWritable({ ids: [object.id], alone: true, typed: true, dropped: returnText }, () => {
       if (waited) {
-        // Pendant l’attente, l’objet a pu disparaître, être verrouillé, ou recevoir le texte d’une autre personne : le sien reste.
+        // Pendant l’attente, l’objet a pu disparaître, être verrouillé, ou recevoir la mise en forme d’une autre personne : le sien lui revient.
+        // Un autre texte, lui, fait refuser l’envoi, et la page réunit les deux.
         const latest = receivedText(object.id);
         const overtaken = since !== undefined && current.current.ownWrites?.changedByOthers(object.id, since);
-        if (!latest || latest.locked && !before?.locked || overtaken && (latest.text !== before?.text || latest.format !== before?.format)) {
+        if (!latest || latest.locked && !before?.locked || overtaken && latest.format !== before?.format) {
           returnText(overtaken ? 'object' : 'unable');
           return;
         }
