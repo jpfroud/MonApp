@@ -33,6 +33,12 @@ test('la zone créée avant attend l’objet verrouillé qu’elle contient ; sa
   assert.deepEqual(orders({ locks: [], revision: 5 }, 6), [1, 2, 3]);
 });
 
+test('une suite automatique attend avec son geste', () => {
+  const step = (order, id, follows) => ({ order, ...(follows && { follows }), undo: [{ kind: 'update', objectId: id, patch: { x: 0 } }], redo: [] });
+  const history = [step(1, 'x'), { ...step(2, 'g'), undo: [...step(2, 'g').undo, ...step(2, 'a').undo] }, step(3, 'a', 2), step(4, 'g')];
+  assert.deepEqual(freeSteps(history, new Map([[4, { locks: ['g'], revision: 0 }]]), 0, id => ({ id, locked: id === 'g' })).map(({ order }) => order), [1]);
+});
+
 test('beaucoup d’objets au même rang se calculent vite, et l’objet rendu ne les cache pas', () => {
   const many = Array.from({ length: 5000 }, (_, index) => box(`n${index}`, index * 20));
   const start = performance.now();
@@ -44,9 +50,14 @@ test('beaucoup d’objets au même rang se calculent vite, et l’objet rendu ne
 test('une zone verrouillée ne reprend pas un objet ; une grille garde sa règle', () => {
   const scene = area => id => ({ zone: { id: 'zone', type: 'frame', locked: true, ...area }, a: box('a') })[id];
   const body = { kind: 'update', objectId: 'a', patch: { x: 5, frameParentId: 'zone' }, expectedFrameLayout: { x: 0 } };
-  assert.deepEqual(outsideLockedAreas([body], scene()), [{ kind: 'update', objectId: 'a', patch: { x: 5 } }]);
-  assert.deepEqual(outsideLockedAreas([body], id => id === 'a' ? box('a', 0, { frameParentId: 'autre' }) : scene()(id))[0].patch, { x: 5, frameParentId: null });
-  assert.equal(outsideLockedAreas([body], scene({ gridArea: {} })), undefined);
+  assert.deepEqual(outsideLockedAreas([body], [], scene()).bodies, [{ kind: 'update', objectId: 'a', patch: { x: 5 } }]);
+  const guard = (x, parentId) => ({ x, y: 0, parentId, drop: { w: 1 } });
+  const step = outsideLockedAreas([{ ...body, expectedFrameLayout: guard(90, null) }, { kind: 'update', objectId: 'b', patch: { x: 6 }, expectedFrameLayout: guard(91, null) }],
+    [{ kind: 'update', objectId: 'a', patch: { x: 90, frameParentId: null }, expectedFrameLayout: guard(5, 'zone') }, { kind: 'update', objectId: 'b', patch: { x: 91 }, expectedFrameLayout: guard(6, null) }], scene());
+  assert.deepEqual(step.bodies.map(({ patch, expectedFrameLayout }) => [patch, expectedFrameLayout]), [[{ x: 5 }, { x: 90, y: 0, parentId: null }], [{ x: 6 }, { x: 91, y: 0, parentId: null }]]);
+  assert.deepEqual(step.back.map(({ patch, expectedFrameLayout }) => [patch, expectedFrameLayout]), [[{ x: 90 }, { x: 5, y: 0, parentId: null }], [{ x: 91 }, { x: 6, y: 0, parentId: null }]]);
+  assert.deepEqual(outsideLockedAreas([body], [], id => id === 'a' ? box('a', 0, { frameParentId: 'autre' }) : scene()(id)).bodies[0].patch, { x: 5, frameParentId: null });
+  assert.equal(outsideLockedAreas([body], [], scene({ gridArea: {} })), undefined);
 });
 
 test('un objet rendu passe entre ce qu’il couvrait et ce qui le couvrait', () => {

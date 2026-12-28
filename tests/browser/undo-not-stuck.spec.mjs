@@ -161,3 +161,47 @@ test('la zone créée avant l’objet que quelqu’un verrouille attend avec lui
     expect(await find('frame')).toBeFalsy();
   } finally { await f.close(); }
 });
+
+test('deux objets sortis ensemble, l’un d’une zone verrouillée : une annulation les rend, un rétablissement les ressort', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -500, -200, 300, 400, { text: 'Zone', locked: true });
+  const inside = item('sticky', -400, -100, 120, 120, { text: 'Dedans', frameParentId: zone.id }), beside = item('sticky', -160, -100, 120, 120, { text: 'Dehors' });
+  const f = await pair({ page, browser, baseURL }, [zone, inside, beside]);
+  const places = async () => [await placeOf(f, inside.id)(), await placeOf(f, beside.id)()];
+  try {
+    await page.mouse.click(...f.at(-340, -40));
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.at(-100, -40)); await page.keyboard.up('Shift');
+    await drag(page, f.at(-100, -40), f.at(300, 60));
+    await expect.poll(async () => (await places())[0][0]).toBeGreaterThan(-100);
+    const out = await places();
+    await f.undo();
+    await expect.poll(places).toEqual([[-400, -100], [-160, -100]]);
+    await expect(page.getByText(/zone est verrouillée/u)).toBeVisible();
+    await f.redo();
+    await expect.poll(places).toEqual(out);
+    await f.undo();
+    await expect.poll(places).toEqual([[-400, -100], [-160, -100]]);
+  } finally { await f.close(); }
+});
+
+test('un texte que quelqu’un verrouille laisse annuler le geste d’avant', async ({ page, browser, baseURL }) => {
+  const witness = item('sticky', -500, -80, 120, 120, { text: 'Témoin' }), written = item('sticky', 100, -80, 160, 160, { text: 'Avant' });
+  const f = await pair({ page, browser, baseURL }, [witness, written]);
+  const text = async () => (await f.read()).find(({ id }) => id === written.id).text;
+  try {
+    await drag(page, f.at(-440, -20), f.at(-440, 200));
+    await expect.poll(placeOf(f, witness.id)).not.toEqual([-500, -80]);
+    await page.keyboard.press('Escape');
+    await page.mouse.dblclick(...f.at(180, 0));
+    await page.keyboard.press('Control+a'); await page.keyboard.press('Control+b');
+    await page.keyboard.insertText('Après');
+    await page.mouse.click(...f.at(400, 300));
+    await expect.poll(text).toBe('Après');
+    await f.write({ kind: 'update', objectId: written.id, patch: { locked: true } });
+    await f.undo();
+    await expect(page.getByText(/verrouillé/u).first()).toBeVisible();
+    expect(await placeOf(f, witness.id)()).not.toEqual([-500, -80]);
+    await f.undo();
+    await expect.poll(placeOf(f, witness.id)).toEqual([-500, -80]);
+    expect(await text()).toBe('Après');
+  } finally { await f.close(); }
+});

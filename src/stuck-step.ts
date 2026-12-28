@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 
 type Body = { kind: 'create'; object: BoardObject } | { kind: 'update'; objectId: string; patch: object; expectedFrameLayout?: object } | { kind: 'delete'; objectId: string };
-type Step = { order: number; undo: readonly Body[]; redo: readonly Body[] };
+type Step = { order: number; follows?: number; undo: readonly Body[]; redo: readonly Body[] };
 type Read = (id: string) => BoardObject | undefined;
 
 /** Refus qui peuvent cesser : le mode privé se termine, un droit, un outil ou la liaison revient, un verrou se lève. */
@@ -14,7 +14,7 @@ export const stepLost = (code?: string) => code !== undefined && !passing.test(c
 const idOf = (body: Body) => body.kind === 'create' ? body.object.id : body.objectId;
 const uuid = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu;
 /** Les objets d’une étape. Une commande particulière les nomme à sa façon : tout identifiant d’objet qu’elle porte compte. */
-function touches(step: Step, read: Read) {
+export function touches(step: Step, read: Read) {
   const bodies = [...step.undo, ...step.redo];
   return new Set(bodies.length ? bodies.map(idOf) : (JSON.stringify(step).match(uuid) ?? []).filter(id => read(id)));
 }
@@ -41,36 +41,53 @@ export function locksOf(step: Step, read: Read): string[] {
  */
 export function freeSteps<T extends Step>(history: readonly T[], held: ReadonlyMap<number, Held>, revision: number, read: Read): readonly T[] {
   if (!held.size) return history;
-  const waiting = new Set<string>();
-  const free = [...history].reverse().filter(step => {
-    const own = touches(step, read), reason = held.get(step.order);
-    const stopped = reason && (reason.locks.length ? reason.locks.some(id => read(id)?.locked) : reason.revision === revision) || [...own].some(id => waiting.has(id));
-    if (stopped) for (const id of [...own, ...leansOn(step, read)]) waiting.add(id);
-    return !stopped;
-  });
+  const stopped = new Set<number>();
+  let free: T[];
+  // Une suite automatique attend avec son geste, plus ancien qu’elle : la passer peut en arrêter d’autres.
+  for (let before = -1; ;) {
+    const waiting = new Set<string>();
+    free = [...history].reverse().filter(step => {
+      const own = touches(step, read), reason = held.get(step.order);
+      if (reason && (reason.locks.length ? reason.locks.some(id => read(id)?.locked) : reason.revision === revision)
+        || step.follows !== undefined && stopped.has(step.follows) || [...own].some(id => waiting.has(id))) stopped.add(step.order);
+      if (!stopped.has(step.order)) return true;
+      for (const id of [...own, ...leansOn(step, read)]) waiting.add(id);
+      return false;
+    });
+    if (stopped.size === before) break;
+    before = stopped.size;
+  }
   return free.length ? free.reverse() : history;
 }
 
+const barePlace = new Set(['x', 'y', 'parentId', 'drop']);
+/** La même garde de place, sans dépôt : `parentId` dit la zone où l’objet se trouve avant l’écriture. */
+const plainGuard = (guard: object | undefined, parentId?: string | null) => {
+  const { x, y, parentId: known } = guard as { x: number; y: number; parentId: string | null };
+  return { x, y, parentId: parentId === undefined ? known : parentId };
+};
+
 /**
  * Une zone verrouillée laisse sortir ce qu’elle contient et n’accueille rien : l’objet reprend sa place sans entrer dans la zone.
- * Rend `undefined` si l’étape n’y range rien. Une grille a déjà sa règle : l’objet revient à côté d’elle. Les objets d’une zone que l’étape rend elle-même y restent.
+ * Rend `undefined` si l’étape n’y range rien. Une grille a déjà sa règle : l’objet revient à côté d’elle. `back` : l’étape inverse, à rejouer
+ * ensuite. À plusieurs, chaque écriture garde sa garde de place ; un dépôt et une écriture simple ne partent pas ensemble.
  */
-export function outsideLockedAreas<T extends Body>(bodies: readonly T[], read: Read): T[] | undefined {
+export function outsideLockedAreas<T extends Body>(bodies: readonly T[], back: readonly T[], read: Read): { bodies: T[]; back: T[] } | undefined {
   const closed = (id: string, parent: string | null | undefined) => Boolean(parent && read(parent)?.locked && !read(parent)?.gridArea && read(id)?.frameParentId !== parent);
-  let changed = false;
-  const next = bodies.map(body => {
-    if (body.kind === 'create' && closed(body.object.id, body.object.frameParentId)) {
-      changed = true;
-      return { ...body, object: { ...body.object, frameParentId: null } };
-    }
+  const outside = new Set(bodies.flatMap(body => body.kind !== 'delete' && closed(idOf(body), (body.kind === 'create' ? body.object : body.patch as Partial<BoardObject>).frameParentId) ? [idOf(body)] : []));
+  if (!outside.size) return undefined;
+  const several = bodies.length > 1;
+  const rewrite = (body: T, freed: (patch: Partial<BoardObject>, id: string) => object, parentId?: null): T => {
+    if (body.kind === 'create') return outside.has(body.object.id) ? { ...body, object: { ...body.object, frameParentId: null } } : body;
     if (body.kind !== 'update') return body;
-    const patch = body.patch as Partial<BoardObject>;
-    if (!closed(body.objectId, patch.frameParentId)) return body;
-    changed = true;
-    const { frameParentId: _area, ...rest } = patch;
-    const { expectedFrameLayout: _guard, ...plain } = body;
+    const own = outside.has(body.objectId), { expectedFrameLayout: guard, ...plain } = body;
+    const simple = guard && Object.keys(guard).every(key => barePlace.has(key));
+    if (!own) return several && simple ? { ...body, expectedFrameLayout: plainGuard(guard) } : body;
+    return { ...plain, patch: freed(body.patch, body.objectId), ...(several && guard && { expectedFrameLayout: plainGuard(guard, parentId) }) } as T;
+  };
+  return {
     // Rangé ailleurs depuis, il quitte cette autre zone : sinon elle l’emporterait de loin.
-    return { ...plain, patch: read(body.objectId)?.frameParentId ? { ...rest, frameParentId: null } : rest };
-  });
-  return changed ? next as T[] : undefined;
+    bodies: bodies.map(body => rewrite(body, ({ frameParentId: _area, ...patch }, id) => read(id)?.frameParentId ? { ...patch, frameParentId: null } : patch)),
+    back: back.map(body => rewrite(body, ({ frameParentId, ...patch }) => frameParentId ? { ...patch, frameParentId } : patch, null)),
+  };
 }

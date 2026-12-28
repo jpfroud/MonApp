@@ -482,7 +482,7 @@ import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { painted, returningInOrder, returnRanks } from './paint-order';
-import { freeSteps, locksOf, outsideLockedAreas, stepLost, type Held } from './stuck-step';
+import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, type Held } from './stuck-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -3123,7 +3123,7 @@ interface SyncState {
   pendingCompletions: Map<string, PendingCompletion>;
   /** Objets que rendra l’annulation de suppressions encore sans réponse, par identifiant d’opération. */
   /** Étapes d’historique arrêtées par un verrou. */
-  lockedSteps: Map<number, Held>;
+  lockedSteps: Record<'undo' | 'redo', Map<number, Held>>;
   removals: Map<string, { body: OperationBody & { kind: 'create' }; fields: Set<string> }>;
   historyOrder: number;
   lockHistory: SelectionLockHistory;
@@ -5505,7 +5505,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false, privateRound: Boolean(initialSnapshot.privateRoundActive), privateWrites: new Set(), privateWritesKnown: false, colorBatches: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
-    pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: new Map(), historyOrder: 0,
+    pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), lockedSteps: { undo: new Map(), redo: new Map() }, historyOrder: 0,
     createdRevisions: new Map(), removed: new Set(), held: new Map(), connectedAt: 0, seenWrites: false, operationLists: false, textShifts: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), foreign: new Set(), foreignLook: new Set(), foreignContent: new Set(), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, gridAreaBlocks: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), departed: new Set(), withdrawn: new Map(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
@@ -8827,9 +8827,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       breakoutNavigation.current, Boolean(liveBreakoutSession.current), diagramPresentation.current, activeDiagram.current?.frameId]),
     calm: () => !requestInFlight() && !sync.pendingBatches.size && !sync.pendingCompletions.size,
     lastOrder: () => sync.historyOrder,
-    steps: () => freeSteps(undoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id)).map(({ order }) => order),
+    steps: () => freeSteps(undoHistory, sync.lockedSteps.undo, sync.revision, id => getProjectedObject(sync, id)).map(({ order }) => order),
     absorbed: order => [...undoHistory, ...redoHistory].some(({ absorbed }) => absorbed?.includes(order)),
-    undone: () => freeSteps(redoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id)).at(-1),
+    undone: () => freeSteps(redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id)).at(-1),
     // Un refus garde son explication, suivie de ce que devient l’annulation. Une commande sans effet a parfois déjà dit pourquoi.
     report: reason => setNotice(current => reason === 'refused' && current ? `${current} ${dropNotices.refused}`
       : reason === 'unable' && current !== notice ? current : dropNotices[reason]),
@@ -11110,7 +11110,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const readHeld = useCallback((id: string) => getProjectedObject(sync, id), [sync]);
   /** L’étape refusée quitte l’historique, ou attend le verrou qui l’arrête en laissant passer celles qui n’y touchent pas. */
   const settleRefused = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo', code?: string) => {
-    if (code === 'object_locked') sync.lockedSteps.set(entry.order, { locks: locksOf(entry, readHeld), revision: sync.revision });
+    if (code === 'object_locked') sync.lockedSteps[direction].set(entry.order, { locks: locksOf(entry, readHeld), revision: sync.revision });
     else if (stepLost(code)) (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.filter(candidate => candidate !== entry));
   }, [readHeld, sync]);
   /** Un objet supprimé depuis ne retient pas les autres objets du même geste : il quitte l’étape, et la page le dit. */
@@ -11126,23 +11126,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : plural(gone.size, 'Un objet supprimé depuis n’a pas pu changer ; les autres suivent.', '{gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.', { gone: gone.size }));
     return next;
   }, [readHeld]);
-  /** Une zone verrouillée depuis ne reprend rien : l’étape y renonce, pour rendre au moins la place, et la page le dit. */
-  const besideLockedArea = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
-    const bodies = entry.richSelection || entry.gridArea || entry.area && releasesAreas(entry.redo) ? undefined : outsideLockedAreas(entry[direction], readHeld);
-    if (!bodies) return entry;
-    const back = direction === 'undo' ? 'redo' : 'undo';
-    const moved = new Set(bodies.flatMap((body, index) => body !== entry[direction][index] && body.kind === 'update' ? [body.objectId] : []));
-    const beside = { ...entry, [direction]: bodies, [back]: entry[back].map(body => {
-      if (body.kind !== 'update' || !moved.has(body.objectId)) return body;
-      const { expectedFrameLayout: _guard, ...plain } = body;
-      const { frameParentId, ...patch } = body.patch;
-      return { ...plain, patch: frameParentId ? body.patch : patch };
-    }) };
-    (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.map(candidate => candidate === entry ? beside : candidate));
-    setNotice(t('La zone est verrouillée : l’objet reprend sa place sans y entrer.'));
-    return beside;
+  /** Une zone verrouillée depuis ne reprend rien : l’étape envoyée y renonce, pour rendre au moins la place. Refusée, elle reste comme avant. */
+  const besideLockedArea = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo'): HistoryEntry => {
+    if (entry.richSelection || entry.gridArea || entry.strokeCut || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
+    const inverse = direction === 'undo' ? 'redo' : 'undo';
+    const beside = outsideLockedAreas(entry[direction], entry[inverse], readHeld);
+    if (!beside) return entry;
+    const several = beside.bodies.length > 1 && beside.bodies.every(body => body.kind === 'update');
+    return { ...entry, [direction]: beside.bodies, [inverse]: beside.back, ...(several && { area: true as const, atomic: true }) };
   }, [readHeld]);
-
+  /** Ces étapes passent par une commande à part, dont le refus ne dit pas toujours pourquoi : le verrou se lit avant de l’envoyer. */
+  const stoppedByLock = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    const ids = [entry.richText?.objectId, entry.richCell?.op.objectId, entry.imageCrop?.objectId, ...(entry.stickyClear?.guard.items ?? []).map(({ objectId }) => objectId),
+      ...(entry.richSelection?.scene.objects ?? []).map(({ id }) => id), ...(entry.strokeCut ? touches(entry, readHeld) : [])];
+    if (!ids.some(id => id && readHeld(id)?.locked)) return false;
+    settleRefused(entry, direction, 'object_locked');
+    setNotice(t('Cet objet est verrouillé : il reste tel quel. Déverrouillez-le pour reprendre cette étape.'));
+    return true;
+  }, [readHeld, settleRefused]);
   const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const draftScope = gridAreaScope();
     if (!entry.gridArea || !draftScope || entry.gridArea.draftScope !== draftScope || gridAreaWriting.current
@@ -12967,6 +12968,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const present = withoutRemoved(aimed, 'undo');
     if (!present) return;
+    if (stoppedByLock(present, 'undo')) return;
     const entry = besideLockedArea(present, 'undo');
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
@@ -13003,10 +13005,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
     const accept = (revision?: number) => {
+      if (entry !== present) setNotice(t('La zone est verrouillée : l’objet reprend sa place sans y entrer.'));
       // Un post-it sorti d’un tableau dynamique vient de renaître : le geste qui l’y avait déposé vise ce retour, sinon le serveur le refuse.
       const returned = entry.follows || entry.sequel ? entry.undo.flatMap(body => body.kind === 'create' ? [body.object] : []) : [];
       setUndoHistory(history => {
-        const rest = history.filter(candidate => candidate !== entry);
+        const rest = history.filter(candidate => candidate !== present);
         return returned.length ? followPlacement(rest, returned, { created: sync.createdRevisions, series: new Map() }, revision ?? sync.revision, undefined, 'undo') : rest;
       });
       const restored = revision !== undefined && entry.undo.some(isConnectionStyle) ? connectionStyleHistory(entry, revision)
@@ -13021,20 +13024,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (cursorChatPrivate.current && entry.undo.some(writesText)) { setNotice(t('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.')); return; }
     if (cutUnavailable(entry, 'undo')) return;
     if (restyledSince(entry.redo, id => getProjectedObject(sync, id))) {
-      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setUndoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.'));
       return;
     }
     if (reshapedSince(entry.redo, id => getProjectedObject(sync, id))) {
-      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setUndoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.'));
       return;
     }
     const branched = branchedByOthers(sync, entry.undo);
     const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id) || branched.has(id), id => sync.foreignLook.has(id) || branched.has(id), arrangedWithOthers);
-    if (overtaken === 'locked') { settleRefused(entry, 'undo', 'object_locked'); setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken === 'locked') { settleRefused(present, 'undo', 'object_locked'); setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
-      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setUndoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être annulée.'));
       return;
     }
@@ -13050,14 +13053,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
-      if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      if (code === 'object_locked') settleRefused(present, 'undo', code);
+      else if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop' || code === 'mind_map_link_unavailable' || code === 'text_private_workshop' && operations.some(isMindMapLink)
         || code === 'pictogram_unavailable') return;
-      if (code === 'object_locked' || !retireOnConflict && !entry.connectedShape) { settleRefused(entry, 'undo', code); return; }
+      if (code === 'object_locked' || !retireOnConflict && !entry.connectedShape) { settleRefused(present, 'undo', code); return; }
       if (guardedLayout && !stepLost(code)) return;
       if (!entry.connectedShape || code === 'object_replaced') {
-        setUndoHistory(history => history.filter(candidate => candidate !== entry));
+        setUndoHistory(history => history.filter(candidate => candidate !== present));
       }
     };
     const completion = { accept, reject, area, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, waitForCommit: Boolean(entry.connectedShape) };
@@ -13101,15 +13105,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!queued && isDiagramMove(operations[0])) setNotice(t('Rouvrez le tableau en édition pour annuler ce déplacement.'));
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, sendTableCopy,
-    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory, besideLockedArea, settleRefused, withoutRemoved]);
+    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory, besideLockedArea, settleRefused, stoppedByLock, withoutRemoved]);
 
   const redoStep = useCallback(() => {
-    const aimed = freeSteps(redoHistory, sync.lockedSteps, sync.revision, readHeld).at(-1);
+    const aimed = freeSteps(redoHistory, sync.lockedSteps.redo, sync.revision, readHeld).at(-1);
     if (!canEdit || !aimed || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || lockLevelChanging.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
     const present = withoutRemoved(aimed, 'redo');
     if (!present) return;
+    if (stoppedByLock(present, 'redo')) return;
     const entry = besideLockedArea(present, 'redo');
     const tableCopy = tableCopyAttempt.current;
     if (tableCopy) { if (tableCopy.timer === undefined) sendTableCopy(tableCopy); return; }
@@ -13163,20 +13168,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'redo'); return; }
     if (cursorChatPrivate.current && entry.redo.some(writesText)) { setNotice(t('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.')); return; }
     if (restyledSince(entry.undo, id => getProjectedObject(sync, id))) {
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('L’aspect du tableau a changé depuis. Cette modification ne peut plus être rétablie.'));
       return;
     }
     if (reshapedSince(entry.undo, id => getProjectedObject(sync, id))) {
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être rétablie.'));
       return;
     }
     const branched = branchedByOthers(sync, entry.redo);
     const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id) || branched.has(id), id => sync.foreignLook.has(id) || branched.has(id), arrangedWithOthers);
-    if (overtaken === 'locked') { settleRefused(entry, 'redo', 'object_locked'); setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
+    if (overtaken === 'locked') { settleRefused(present, 'redo', 'object_locked'); setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => history.filter(candidate => candidate !== present));
       setNotice(t('Une autre personne a changé cet objet depuis : il reste tel quel. Cette étape ne peut plus être rétablie.'));
       return;
     }
@@ -13234,6 +13239,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const accept = (revision?: number) => {
+      if (entry !== present) setNotice(t('La zone est verrouillée : l’objet reprend sa place sans y entrer.'));
       if (creationBatch && revision !== undefined) {
         redone = historyForCreationBatch(redone, operations, revision);
         if (connectedShape && operations[0]?.kind === 'create') {
@@ -13247,7 +13253,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (entry.redo.some(isConnectionStyle)) redone = connectionStyleHistory(redone, revision);
       }
       setRedoHistory(history => {
-        const remaining = remainingRedoAfterCreation(history, entry, operations, revision);
+        const remaining = remainingRedoAfterCreation(history, present, operations, revision);
         if (!copies || revision === undefined) return copies ? followCopies(remaining, copies) : remaining;
         return followPlacement(remaining, [...copies.values()].map(id => ({ id })), { created: sync.createdRevisions, series: new Map() }, revision, copies);
       });
@@ -13258,14 +13264,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
-      if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      if (code === 'object_locked') settleRefused(present, 'redo', code);
+      else if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== present));
     } : (_message?: string, code?: string) => {
       if (connectedShape?.drop && code === 'connector_drop_out_of_bounds') return;
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop' || code === 'mind_map_link_unavailable' || code === 'text_private_workshop' && operations.some(isMindMapLink)
         || code === 'pictogram_unavailable') return;
-      if (code === 'object_locked' || !retireOnConflict && !entry.connectedShape) { settleRefused(entry, 'redo', code); return; }
+      if (code === 'object_locked' || !retireOnConflict && !entry.connectedShape) { settleRefused(present, 'redo', code); return; }
       if (guardedLayout && !stepLost(code)) return;
-      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setRedoHistory(history => history.filter(candidate => candidate !== present));
     };
     const completion = { accept, reject, area, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, connectedShape };
     if (entry.area && operations.every(({ kind }) => kind === 'delete') && removesLooseObjects(entry.undo)) completion.reject = (message, code) => {
@@ -13281,7 +13288,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!queued && isDiagramMove(operations[0])) setNotice(t('Rouvrez le tableau en édition pour rétablir ce déplacement.'));
   }, [canEdit, cutUnavailable, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
-    canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync, besideLockedArea, readHeld, settleRefused, withoutRemoved]);
+    canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync, besideLockedArea, readHeld, settleRefused, stoppedByLock, withoutRemoved]);
 
   /** Un déplacement simple se défait tout de suite, même hors ligne ; une étape gardée se rejoue sur l’état confirmé. */
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
@@ -13329,7 +13336,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const requestRedo = useCallback((from?: HistoryEntry) => {
     if (cursorChatPrivate.current && redoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
-    const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id));
+    const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps.redo, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
     commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && entry === from) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
