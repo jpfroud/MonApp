@@ -68,7 +68,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     await expect.poll(texts).toEqual(concurrent);
     hold = false;
     sendHeld();
-    await expect(page.getByText('Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Le texte d’un objet vient de changer. Relisez-le avant de réessayer.', { exact: true })).toBeVisible();
     await expect.poll(texts).toEqual(concurrent);
     await expect(undo).toBeDisabled();
     await expect(replacement).toHaveValue('Synthèse');
@@ -86,7 +86,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     const afterRedo = { ...replaced, [second.id]: 'Texte ajusté après remplacement' };
     await expect.poll(texts).toEqual(afterRedo);
     await undo.click();
-    await expect(page.getByText('Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Le texte d’un objet vient de changer. Relisez-le avant de réessayer.', { exact: true })).toBeVisible();
     await expect(undo).toBeDisabled();
     await expect.poll(texts).toEqual(afterRedo);
     await share(page, peerEmail, 'viewer');

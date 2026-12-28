@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeNativeRichTextFormats } from '../board-native-rich-text.mjs';
+import { normalizeMindMapArchive } from '../mind-map.mjs';
 import { archiveRecoveryWindow } from '../board-archive.mjs';
 import { RequestError } from '../validation.mjs';
 
@@ -39,7 +40,7 @@ function untouchedQuery(db) {
 const accessOf = people => digest(JSON.stringify(people.map(({ userId, role }) => [userId, role]).sort(([left], [right]) => left < right ? -1 : 1))).slice(0, 32);
 const nobody = accessOf([]);
 
-export function createMuralBulkImport(db, { transaction, requireOwner, requireCurrentSession, accountActive, organizations, spacePeople, createBoard, archiveBoard, now = Date.now }) {
+export function createMuralBulkImport(db, { transaction, requireOwner, requireCurrentSession, accountActive, organizations, spacePeople, createFilledBoard, archiveBoard, now = Date.now }) {
   const receipts = `FROM organization_boards l JOIN board_import_requests r ON r.board_id = l.board_id JOIN boards b ON b.id = l.board_id
     LEFT JOIN board_archive_dates a ON a.board_id = b.id
     WHERE l.organization_id = ? AND r.request_id`;
@@ -119,14 +120,14 @@ export function createMuralBulkImport(db, { transaction, requireOwner, requireCu
       }, 'DEFERRED');
     },
 
-    importOne(organizationId, principal, { passId, mural, ownerId, spaceId, spaceAccess, name, objects, textFormats, background, stickyTags }) {
+    importOne(organizationId, principal, { passId, mural, ownerId, spaceId, spaceAccess, name, objects, textFormats, background, stickyTags }, parts) {
       const formats = normalizeNativeRichTextFormats(textFormats, objects, { shapeLabels: true });
-      return transaction(() => {
+      const requestId = receiptId(organizationId, mural.id);
+      const earlier = () => statement.receipt.get(organizationId, requestId);
+      return createFilledBoard({ check() {
         requireImporter(organizationId, principal);
-        const requestId = receiptId(organizationId, mural.id);
-        const previous = statement.receipt.get(organizationId, requestId);
+        const previous = earlier();
         if (previous && !gone(previous)) return { created: false, already: passOf(previous) !== passId };
-        if (previous) statement.forget.run(previous.user_id, requestId);
 
         if (!organizations.roleOf(organizationId, ownerId) || !accountActive(ownerId)) {
           throw new RequestError(409, 'mural_owner_unavailable', 'Le propriétaire retrouvé n’est plus membre de cet espace. Refaites l’essai à blanc.');
@@ -140,13 +141,16 @@ export function createMuralBulkImport(db, { transaction, requireOwner, requireCu
             throw new RequestError(409, 'mural_space_changed', 'Les personnes d’un des salons choisis ont changé. Refaites l’essai à blanc.');
           }
         }
-        const board = createBoard(ownerId, name, objects, {
+        return undefined;
+      }, content: () => [ownerId, name, normalizeMindMapArchive(objects).map(object => JSON.stringify(object)), {
           placement: { organizationId, spaceId }, auditType: 'board.created', auditActorId: principal.accountId, allowMissingBranches: false,
           background, stickyTags, ...(formats.length && { richTextFormats: new Map(formats.map(({ objectId, format }) => [objectId, format])) }),
-        });
+        }], after(board) {
+        const previous = earlier();
+        if (previous) statement.forget.run(previous.user_id, requestId);
         statement.record.run(principal.accountId, requestId, `${passId} ${versionOf(mural.updatedOn)}`, board.id);
         return { created: true, already: false };
-      });
+      } }, parts);
     },
 
     /** Archive les tableaux d’un passage que personne n’a touchés. Chacun reste récupérable par son propriétaire. */

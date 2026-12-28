@@ -137,8 +137,9 @@ test('appearance stays independent of details and persists through portable impo
   assert.deepEqual(preview.objects, [sticky]);
   assert.equal(Object.hasOwn(preview, 'background'), false);
   const historical = (await f.call(f.owner, `${path}/versions/${version.id}`, 'POST')).data.board;
-  assert.equal(Object.hasOwn(historical, 'background'), false);
-  assert.deepEqual((await f.read(historical.id)).data, { background: 'mist' });
+  // La copie d’une version reprend le fond qu’avait le tableau (1.0.5) ; l’aperçu ne l’annonce qu’à une page qui le demande.
+  assert.equal(historical.background, 'mint');
+  assert.deepEqual((await f.read(historical.id)).data, { background: 'mint' });
 
   assert.equal((await f.call(f.owner, path, 'DELETE')).status, 200);
   assert.equal((await f.read(id)).status, 404);

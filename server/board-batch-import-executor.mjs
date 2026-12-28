@@ -1,7 +1,10 @@
+import { asker } from './asker.mjs';
 import { boardBatchImportBodyLimit, prepareBoardBatchImport } from './board-batch-import-plan.mjs';
 import { RequestError } from './validation.mjs';
 
-const maximumWaiting = 2;
+/** Préparations qui attendent, un compte n’en ayant qu’une : assez de places pour que plusieurs comptes attendent chacun leur tour. */
+const maximumWaiting = 8;
+const maximumUnnamed = 2;
 const deadlineMs = 5_000;
 const unavailable = () => new RequestError(503, 'board_batch_import_unavailable', 'La préparation de l’import est indisponible. Réessayez.');
 const busy = () => new RequestError(503, 'board_batch_import_busy', 'Des imports sont déjà en préparation. Réessayez dans un instant.');
@@ -9,12 +12,14 @@ const abortReason = signal => signal.reason instanceof Error ? signal.reason : n
 
 export function createBoardBatchImportExecutor() {
   const queue = [];
+  const accounts = new Set();
   let active;
   let closed = false;
   let closing;
 
   function settle(job, error, result) {
     clearTimeout(job.timer);
+    accounts.delete(job.account);
     job.signal?.removeEventListener('abort', job.abort);
     if (error) job.reject(error);
     else job.resolve(result);
@@ -57,14 +62,15 @@ export function createBoardBatchImportExecutor() {
   }
 
   return {
-    async prepare(bytes, { signal } = {}) {
+    async prepare(bytes, { signal, account = asker()?.userId } = {}) {
       if (signal?.aborted) throw abortReason(signal);
       if (closed) throw unavailable();
-      if (queue.length >= maximumWaiting) throw busy();
+      if (accounts.has(account) || queue.length >= (account ? maximumWaiting : maximumUnnamed)) throw busy();
       if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > boardBatchImportBodyLimit) throw unavailable();
       const deadline = performance.now() + deadlineMs;
       return new Promise((resolve, reject) => {
-        const job = { bytes, signal, deadline, resolve, reject, controller: new AbortController() };
+        if (account) accounts.add(account);
+        const job = { account, bytes, signal, deadline, resolve, reject, controller: new AbortController() };
         job.abort = () => cancel(job, abortReason(signal));
         job.timer = setTimeout(() => cancel(job, unavailable()), deadlineMs).unref();
         signal?.addEventListener('abort', job.abort, { once: true });

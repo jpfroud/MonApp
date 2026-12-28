@@ -2,7 +2,7 @@
 
 Dans les options du tableau, ouvrez **Jetons de lecture API**. Choisissez un nom et une durée de 1 h ou 24 h. Copiez le secret à sa création et conservez-le dans le gestionnaire de secrets de votre script. La liste du tableau affiche ensuite le nom et la date d’expiration. Depuis cette même liste, le propriétaire peut confirmer une révocation.
 
-Utilisez l’en-tête `Authorization: Bearer <jeton>`. Une installation partagée utilise l’origine HTTPS configurée. Pour un essai en boucle locale, l’adresse de démarrage par défaut est `http://127.0.0.1:4173`.
+Utilisez l’en-tête `Authorization: Bearer <jeton>`. Une installation partagée utilise l’origine HTTPS configurée. Avec Docker, l’API demande HTTPS et une adresse publique : démarrer avec `compose.https.yaml`. Sans eux, les jetons sont grisés et l’API répond 404. Lancé sans conteneur, pour un essai, Canevif l’ouvre aussi sur `http://127.0.0.1:4173`.
 
 | Requête | Réponse |
 | --- | --- |
@@ -49,6 +49,7 @@ Configurez votre client MCP pour lancer `node` avec le chemin du script `scripts
 
 | Variable | Valeur |
 | --- | --- |
+| `NODE_EXTRA_CA_CERTS` | Avec le certificat fabriqué par Canevif, que Node ne connaît pas : le chemin de ce certificat, exporté depuis le navigateur. Sans lui, « La lecture Canevif a échoué ou a expiré. » |
 | `CANEVIF_MCP_ORIGIN` | L’origine HTTPS Canevif sans chemin. Pour une instance locale, utilisez l’adresse HTTP de boucle locale `127.0.0.1` ou `[::1]` avec son port. |
 | `CANEVIF_MCP_BOARD_ID` | L’identifiant du tableau autorisé à la création du jeton. |
 | `CANEVIF_MCP_READ_TOKEN` | Le jeton de lecture injecté depuis votre gestionnaire de secrets. |

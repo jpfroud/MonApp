@@ -283,6 +283,28 @@ describe('droits entre pods', { concurrency: 2 }, () => {
     assert.ok(stopped.took > 2500 && stopped.took < 15_000, `${stopped.took} ms`);
   });
 
+  test('un tableau préparé par parts paraît sans passer pour un retrait de droit', options, async t => {
+    const f = await scene(t, { contracts: ['application-administration'] });
+    await query(f.base.name, `CREATE TABLE annonces (kind text, detail text);
+      CREATE FUNCTION noter() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN INSERT INTO annonces VALUES (NEW.kind, NEW.detail); RETURN NULL; END';
+      CREATE TRIGGER noter AFTER INSERT ON cv_news FOR EACH ROW EXECUTE FUNCTION noter()`);
+    const taken = async () => Number((await f.sql("SELECT count(*) AS total FROM annonces WHERE kind = 'rights' AND detail IS NOT NULL"))[0].total);
+    const s = await f.board();
+    const { data: { organization } } = await done(f.a, '/api/organizations', { method: 'POST', person: s.owner, body: { name: 'Atelier' } });
+    const objects = Array.from({ length: 700 }, (_, n) => ({ ...sticky(`n${n}`).object, x: n * 90 }));
+    const before = await taken();
+    const { data: { board } } = await done(f.a, '/api/boards/import', { method: 'POST', person: s.owner, body: { name: 'Reprise', objects } });
+    await done(f.b, `/api/boards/${board.id}/duplicate`, { method: 'POST', person: s.owner, body: { organizationId: organization.id } });
+    // Un reste, que le ménage efface.
+    await f.sql(`INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived) SELECT $2, '', owner_id, created_at, '1970-01-01T00:00:00.000Z', thumbnail_color, 2 FROM boards WHERE id = $1`, [board.id, randomUUID()]);
+    await until(async () => !(await f.sql('SELECT 1 FROM boards WHERE archived = 2')).length, 45_000);
+    assert.equal(await taken(), before);
+    assert.equal((await call(f.b, `/api/boards/${board.id}`, { person: s.owner })).data.objects.length, 700);
+    // Un vrai retrait se voit toujours.
+    await done(f.a, `/api/boards/${board.id}/archive`, { method: 'POST', person: s.owner });
+    assert.ok(await taken() > before);
+  });
+
   for (const [what, fail, act] of [
     // Porté au pod du tableau (D4), qui ne peut plus répondre : la page redemande, et l’autre pod prend le tableau à la fin du bail.
     ['isolé de la base', async f => { await f.link.cut(); return () => f.link.restore(); }, (f, s) => until(async () => {

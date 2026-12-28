@@ -42,12 +42,27 @@ export function pasteInCell(table: BoardObject, cell: TableCell, text: string, h
 
 const quoted = (text: string) => /[\t\n\r"]/u.test(text) ? `"${text.replace(/"/gu, '""')}"` : text;
 
-/** Texte des cellules choisies, prêt pour un tableur ou un autre tableau. Un rang masqué ne part pas sans se voir. */
-export function copiedCells(table: BoardObject, selection: Pick<TableCellSelection, 'anchor' | 'focus' | 'more'>): string {
+type Chosen = Pick<TableCellSelection, 'anchor' | 'focus' | 'more'>;
+
+/** Cellules choisies ; une cellule seule ou fusionnée rend son texte. Un rang masqué ne part pas sans se voir. */
+function pickedCells(table: BoardObject, selection: Chosen): string | TableRows {
   const { rows, style, hidden } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   const [{ row, column, rows: height, columns: width }] = selectedRanges(style, selection);
   const picked = rows.slice(row, row + height).filter((_, index) => !hidden.rows.has(row + index))
     .map(cells => cells.slice(column, column + width).filter((_, index) => !hidden.columns.has(column + index)));
   if (style.merges.some(merge => merge.row === row && merge.column === column && merge.rows === height && merge.columns === width)) return rows[row][column];
-  return picked.length === 1 && picked[0].length === 1 ? picked[0][0] : picked.map(cells => cells.map(quoted).join('\t')).join('\n');
+  return picked.length === 1 && picked[0].length === 1 ? picked[0][0] : picked;
+}
+
+/** Texte des cellules choisies, prêt pour un tableur ou un autre tableau. */
+export function copiedCells(table: BoardObject, selection: Chosen): string {
+  const picked = pickedCells(table, selection);
+  return typeof picked === 'string' ? picked : picked.map(cells => cells.map(quoted).join('\t')).join('\n');
+}
+
+const escaped = (text: string) => text.replace(/[&<>"]/gu, sign => `&#${sign.charCodeAt(0)};`).replace(/\n/gu, '<br>');
+/** La même plage en HTML : sans elle, une seule colonne copiée ne se distinguerait pas d’un texte de plusieurs lignes. */
+export function copiedCellsHtml(table: BoardObject, selection: Chosen): string | undefined {
+  const picked = pickedCells(table, selection);
+  return typeof picked === 'string' ? undefined : `<table><tbody>${picked.map(cells => `<tr>${cells.map(cell => `<td>${escaped(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }

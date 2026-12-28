@@ -46,3 +46,22 @@ export default function ConnectorControls({ line, branch, shapes, labels, looks,
     </BarGroup>
   </>;
 }
+
+/** Style, bouts et trajet de plusieurs lignes choisies ensemble. Des réglages différents ne cochent aucun choix. */
+export function LineGroupControls({ lines, looks, busy, change }: {
+  lines: readonly BoardObject[]; looks?: boolean; busy?: boolean;
+  change: (patchFor: (line: BoardObject) => ConnectionAppearancePatch | undefined) => void;
+}) {
+  const common = <T,>(read: (line: BoardObject) => T) => {
+    const value = read(lines[0]);
+    return lines.every(line => read(line) === value) ? value : null;
+  };
+  const routed = lines.filter(line => !line.fromId || line.fromId !== line.toId);
+  const route = common(line => connectionStyle(line).lineRoute);
+  return <BarGroup>
+    <PatternControl label={t('Style du trait')} value={common(dashOf)} choices={looks ? allDashes : undefined} busy={busy} change={dash => change(line => dashPatch(line, dash))}/>
+    <EndControl end="start" value={common(line => endOf(line, 'start'))} choices={looks ? allEnds : undefined} busy={busy} change={tip => change(line => endPatch(line, 'start', tip))}/>
+    <EndControl end="finish" value={common(line => endOf(line, 'finish'))} choices={looks ? allEnds : undefined} busy={busy} change={tip => change(line => endPatch(line, 'finish', tip))}/>
+    {routed.length > 0 && <RouteControl value={route} busy={busy} change={lineRoute => change(line => routed.includes(line) ? { lineRoute } : undefined)}/>}
+  </BarGroup>;
+}

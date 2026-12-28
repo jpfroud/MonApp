@@ -12,3 +12,4 @@ export function normalizeNativeTableTextFormats(input: unknown, objects: readonl
   type: string;
   text?: string;
 }[], tableFields?: Readonly<TableFieldArchive>): { objectId: string; format: BoardCellTextFormat }[];
+export function normalizeNativeTextBackgrounds(input: unknown, objects: readonly { id: string; type: string }[]): { objectId: string; color: string }[];

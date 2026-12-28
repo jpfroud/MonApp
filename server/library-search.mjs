@@ -6,6 +6,8 @@ import { invalid, requiredText, RequestError } from './validation.mjs';
 
 const schemaVersion = 7;
 const resultLimit = 30;
+/** Relu une seule fois, si des résultats ont été écartés : assez pour en trouver d’autres sans parcourir une grande installation. */
+const widerLimit = 300;
 const termLimit = 8;
 const termPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const visibleTextObjects = new Set(['sticky', 'rect', 'ellipse', 'text', 'code', 'document', 'chart', 'frame', 'card', 'table', 'line', 'arrow', 'connector']);
@@ -180,6 +182,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     version: 'SELECT version FROM library_search_state WHERE id = 1',
     setVersion: 'INSERT INTO library_search_state (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
     document: 'SELECT document_id FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
+    indexedObjects: "SELECT source_id FROM library_search_documents WHERE board_id = ? AND kind = 'object'",
+    adoptObjects: "UPDATE library_search_documents SET board_id = ? WHERE board_id = ? AND kind = 'object'",
     addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
     addText: `INSERT INTO library_search_fts (rowid, body)
       SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
@@ -317,6 +321,13 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     setBoard(boardId, name, description) { setDocument(boardId, 'board', boardId, boardText(name, description)); },
     setObject: (boardId, object) => setObjectDocument(boardId, object.id, objectText(object)),
     addNewObjects,
+    /** Les objets rangés sous un tableau caché passent sous celui qui paraît. */
+    adoptObjects(from, to) {
+      const { changes } = statement.adoptObjects.run(to, from);
+      if (changes) statement.advanceObjectGeneration.run(to, changes);
+    },
+    /** Les objets de ce tableau déjà rangés. */
+    indexedObjects: boardId => new Set(statement.indexedObjects.all(boardId).map(({ source_id: id }) => id)),
     /** `removeObject` pour un geste entier. */
     removeObjects(boardId, objectIds) {
       const ids = JSON.stringify(objectIds);
@@ -341,13 +352,20 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    search(userId, query, allowedOrganizations = null) {
+    search(userId, query, allowedOrganizations = null, shown = results => results) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
       const expression = matchExpression(terms);
       const account = { userId };
-      const rows = allowedOrganizations === null ? statement.search.all(account, expression, resultLimit)
-        : statement.ssoSearch.all(account, expression, allowedOrganizations, resultLimit);
+      const read = limit => allowedOrganizations === null ? statement.search.all(account, expression, limit)
+        : statement.ssoSearch.all(account, expression, allowedOrganizations, limit);
+      const keep = found => {
+        const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
+        return found.filter(row => kept.has(row));
+      };
+      const first = read(resultLimit);
+      let rows = keep(first);
+      if (first.length === resultLimit && rows.length < first.length) rows = keep(read(widerLimit)).slice(0, resultLimit);
       return rows.flatMap((row) => {
         const text = row.kind === 'board' ? boardExcerpt(row.name, row.description, terms)
           : excerpt(row.kind === 'comment' ? row.body : (objectText(JSON.parse(row.payload)) ?? ''), terms);

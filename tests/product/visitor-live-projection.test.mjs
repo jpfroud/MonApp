@@ -484,3 +484,22 @@ test('nothing moves: only access is read again, and every change still reaches t
   f.revoke(peer.actor);
   await peer.next(isType('ended'), 500);
 });
+
+test('a visitor’s control frames count as messages, before and after joining', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  for (const silent of [true, false]) {
+    const calm = await f.connect(undefined, silent);
+    for (let round = 0; round < 2; round++) {
+      for (let index = 0; index < 60; index++) calm.ws.ping();
+      await delay(1_050);
+    }
+    assert.equal(calm.ws.readyState, WebSocket.OPEN);
+    const ended = once(calm.ws, 'close', { signal: AbortSignal.timeout(3_000) });
+    // Par petites salves, chacune répondue : la file de réponses ne déborde pas, seul le compte ferme la liaison.
+    for (let round = 0; round < 20 && calm.ws.readyState === WebSocket.OPEN; round++) {
+      for (let index = 0; index < 20; index++) calm.ws.ping();
+      await delay(50);
+    }
+    await ended;
+  }
+});

@@ -90,6 +90,39 @@ const visitorPath = '/api/visitors/voting';
 const opening = () => ({ action: 'start', id: randomUUID(), name: 'Priorités', votes: 2, closers: 'editors', kinds: ['sticky'], objectIds: null });
 const ballot = (id, votes, expectedVersion = 0) => ({ action: 'vote', id, expectedVersion, votes });
 
+test('visitors who come, vote for nothing and leave never close a vote to the room', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner);
+  f.object(board, 'alpha');
+  const issued = await f.link(owner, board, 'contribute');
+  const voting = body => f.call(`/api/boards/${board}/voting`, { ...owner, method: 'POST', body });
+  const session = opening();
+  assert.equal((await voting(session)).status, 200);
+  const rows = () => f.db.prepare('SELECT count(*) AS total FROM board_activity_guest_responses').get().total;
+  const cast = async (...ballots) => {
+    const visitor = await f.visitor(issued);
+    const answers = [];
+    for (const body of ballots) answers.push(await f.call(visitorPath, { ...visitor, method: 'POST', body }));
+    return answers;
+  };
+  assert.equal((await cast(ballot(session.id, [])))[0].status, 200);
+  assert.equal(rows(), 0);
+  assert.deepEqual((await cast(ballot(session.id, ['alpha']), ballot(session.id, [], 1))).map(({ status }) => status), [200, 200]);
+  const [kept] = f.db.prepare('SELECT * FROM board_activity_guest_responses').all();
+  const { ordinal, participant_id, ...common } = kept;
+  const fill = value => {
+    const fields = Object.keys(common);
+    const insert = f.db.prepare(`INSERT INTO board_activity_guest_responses (participant_id, ${fields.join(', ')}) VALUES (?, ${fields.map(() => '?').join(', ')})`);
+    for (let count = rows(); count < 2000; count += 1) insert.run(randomUUID(), ...Object.values({ ...common, value }));
+  };
+  fill('""');
+  assert.equal((await cast(ballot(session.id, ['alpha'])))[0].status, 200, 'les bulletins vides rendent la place');
+  fill('"alpha"');
+  assert.equal((await cast(ballot(session.id, ['alpha'])))[0].data.code, 'voting_voter_limit');
+  assert.equal((await voting(ballot(session.id, ['alpha']))).status, 200, 'un membre vote encore');
+});
+
 test('a contributing visitor votes without running the session and nobody can trace the ballot', async t => {
   const f = await fixture(t);
   const [owner, other] = await Promise.all([f.account('Nour'), f.account('Robin')]);

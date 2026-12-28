@@ -7,6 +7,7 @@ import { phrase } from './phrase.mjs';
 
 export { attachmentId } from './validation.mjs';
 
+const mebibyte = 1024 * 1024;
 export const attachmentLimits = Object.freeze({
   fileBytes: 8 * 1024 * 1024, boardBytes: 40 * 1024 * 1024, serviceBytes: 512 * 1024 * 1024,
   boardFiles: 50, boardReceipts: 2000, serviceReceipts: 100_000, undoMs: 15 * 60 * 1000,
@@ -57,6 +58,18 @@ const wrongContent = phrase('Le contenu de ce fichier ne correspond pas à son t
 const missing = () => new RequestError(404, 'attachment_not_found', 'Fichier introuvable.');
 const conflict = (code, message) => new RequestError(409, code, message);
 const quotaExceeded = () => conflict('attachment_quota', 'La limite de stockage des fichiers a été atteinte.');
+const serviceFull = () => conflict('attachment_service_full', phrase('Le stockage des fichiers de cette installation est plein. Prévenez la personne qui l’administre.'));
+const shareFull = () => conflict('attachment_share_full', phrase('Cet espace ou ce compte a pris sa part du stockage des fichiers. Rien n’est retiré. Pour en ajouter, retirez des fichiers de ses tableaux, ou demandez à la personne qui administre Canevif d’augmenter la place.'));
+
+/** Place des fichiers pour toute l’installation. Au-delà du quart, un espace (ou un compte, hors espace) laisse le dernier quart aux autres, s’il y en a. */
+export function attachmentStorage(env = process.env) {
+  const given = env.CANEVIF_FILES_MAX_MIB || String(attachmentLimits.serviceBytes / mebibyte);
+  if (!/^\d{2,7}$/u.test(given) || Number(given) < 64 || Number(given) > 1024 * 1024) {
+    throw new Error('CANEVIF_FILES_MAX_MIB attend un nombre de Mio de 64 à 1048576 ; 512 sans réglage.');
+  }
+  const bytes = Number(given) * mebibyte;
+  return { bytes, share: bytes / 4, reserve: bytes / 4 };
+}
 const expired = () => conflict('attachment_expired', 'Le délai de rétablissement de ce fichier est dépassé.');
 const videoType = (type) => type === 'video/webm' || type === 'video/mp4';
 
@@ -96,7 +109,7 @@ const summary = row => ({
 });
 
 export function createBoardAttachments(db, { requireBoard, requireWriteBoard, requireReplication = () => {}, transaction, now = Date.now,
-  boardUnderRetentionHold = () => '0', requireUpload = () => {}, previews, blockedFor = () => () => false,
+  boardUnderRetentionHold = () => '0', requireUpload = () => {}, previews, blockedFor = () => () => false, storage = attachmentStorage(),
 }) {
   const columns = 'id, uploader_id, name, media_type, byte_length, digest, blob_id, version, created_at, deleted_at, undo_until';
   const statement = Object.fromEntries(Object.entries({
@@ -115,6 +128,17 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     receiptBoard: 'SELECT count(*) AS count FROM board_attachments WHERE board_id = ?',
     receiptService: 'SELECT count(*) AS count FROM board_attachments',
     byteService: 'SELECT coalesce(sum(byte_length), 0) AS bytes FROM board_attachment_blobs',
+    holder: `SELECT b.owner_id, o.organization_id FROM boards b LEFT JOIN organization_boards o ON o.board_id = b.id WHERE b.id = ?`,
+    // Seul espace, ou seul dont les tableaux portent des fichiers : il n’y a personne à qui garder une part.
+    otherSpace: `SELECT 1 FROM organizations g WHERE g.id <> ? AND EXISTS (SELECT 1 FROM organization_boards o
+      JOIN board_attachments f ON f.board_id = o.board_id WHERE o.organization_id = g.id AND f.blob_id IS NOT NULL) LIMIT 1`,
+    otherAccount: 'SELECT 1 FROM users WHERE id <> ? LIMIT 1',
+    // Un tableau copié partage ses fichiers avec l’original : ils ne comptent qu’une fois.
+    spaceBytes: `SELECT coalesce(sum(byte_length), 0) AS bytes FROM (SELECT DISTINCT f.blob_id, f.byte_length
+      FROM organization_boards o JOIN board_attachments f ON f.board_id = o.board_id WHERE o.organization_id = ? AND f.blob_id IS NOT NULL) files`,
+    ownerBytes: `SELECT coalesce(sum(byte_length), 0) AS bytes FROM (SELECT DISTINCT f.blob_id, f.byte_length
+      FROM boards b JOIN board_attachments f ON f.board_id = b.id WHERE b.owner_id = ? AND f.blob_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)) files`,
     purgeBoardRemoved: `UPDATE board_attachments SET blob_id = NULL
       WHERE board_id = ? AND deleted_at IS NOT NULL AND blob_id IS NOT NULL AND undo_until <= ?
       AND NOT ${boardUnderRetentionHold('board_attachments.board_id')}`,
@@ -136,6 +160,16 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     if (usage.files + extraFiles > usage.maxFiles || usage.bytes + extraBytes > usage.maxBytes
       || statement.receiptBoard.get(boardId).count + extraFiles > attachmentLimits.boardReceipts
       || statement.receiptService.get().count + extraFiles > attachmentLimits.serviceReceipts) throw quotaExceeded();
+  }
+
+  function requireStorage(boardId, extraBytes) {
+    const after = statement.byteService.get().bytes + extraBytes;
+    if (after > storage.bytes) throw serviceFull();
+    if (after <= storage.bytes - storage.reserve) return;
+    const { organization_id: space, owner_id: owner } = statement.holder.get(boardId);
+    if (!(space ? statement.otherSpace.get(space) : statement.otherAccount.get(owner))) return;
+    const { bytes } = space ? statement.spaceBytes.get(space) : statement.ownerBytes.get(owner);
+    if (bytes + extraBytes > storage.share) throw shareFull();
   }
 
   function change(boardId, userId, scope, inputId, inputVersion, restoring, principal) {
@@ -229,7 +263,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
         const time = now();
         statement.purgeBoardRemoved.run(boardId, time);
         checkCapacity(boardId, 1, data.length, time);
-        if (statement.byteService.get().bytes + data.length > attachmentLimits.serviceBytes) throw quotaExceeded();
+        requireStorage(boardId, data.length);
         const blobId = randomUUID();
         statement.insertBlob.run(blobId, data.length, data);
         statement.insertFile.run(boardId, id, userId, name, type, data.length, digest, blobId, time);

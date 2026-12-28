@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openAtStartView, openFacilitation, registerByApi } from './support.mjs';
 
 test('cursor chat reaches readers and keeps drafts outside the board and private workshop', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -85,5 +85,26 @@ test('cursor chat reaches readers and keeps drafts outside the board and private
     expect(after.objects).toEqual(initial.objects);
     const search = await page.request.post('/api/search', { data: { query: 'balise violette temporaire' } });
     expect(await search.json()).toEqual({ results: [] });
+  } finally { await context.close(); }
+});
+
+test('la bulle d’un curseur passé derrière la barre d’outils se lit à côté d’elle', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await registerByApi(page, 'Anne');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Bulles', objects: [] } })).json();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const other = await context.newPage();
+    await grantByApi(page, board.id, await registerByApi(other, 'Bruno'), 'editor');
+    await openAtStartView(page, board.id);
+    await openAtStartView(other, board.id, undefined, page);
+    await other.mouse.move(90, 840);
+    await other.mouse.move(12, 850, { steps: 3 });
+    await other.getByTestId('board-canvas').press(',');
+    await other.keyboard.type('Bonjour');
+    const bubble = page.locator('.cursor-chat-bubble').filter({ hasText: 'Bonjour' });
+    await expect(bubble).toBeVisible();
+    const bar = await page.locator('.board-toolbar').boundingBox();
+    await expect.poll(async () => (await bubble.boundingBox()).x).toBeGreaterThanOrEqual(bar.x + bar.width);
   } finally { await context.close(); }
 });

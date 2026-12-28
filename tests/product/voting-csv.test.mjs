@@ -21,5 +21,7 @@ test('the exported ranking shares ties, neutralizes formulas and names nobody', 
 test('a single voter is exported like any other result, and the warning stops at three voters', () => {
   assert.equal(votingCsv({ entries: [{ objectId: 'a', label: 'Seule idée', count: 2, voters: 1, kind: 'sticky' }] }),
     '\uFEFF"Rang","Votes","Votants","Texte","Type"\r\n"1","2","1","Seule idée","Post-it"\r\n');
+  const cut = votingCsv({ entries: [{ objectId: 'a', label: 'Première', count: 2, voters: 1, kind: 'sticky' }], omitted: 30 });
+  assert.match(cut, /"Les 100 premiers objets sont classés ; 30 autres ont reçu des votes\."/u, 'un classement coupé le dit dans le fichier');
   assert.deepEqual([0, 1, 2, 3, 120].map(fewVoters), [true, true, true, false, false]);
 });

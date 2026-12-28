@@ -38,6 +38,8 @@ node tools/mural-export/index.mjs --dossier ~/export-mural --conditions-lues
 
 `--espace <identifiant>` limite l’export à un espace Mural. Relancer avec le même dossier reprend où l’outil s’est arrêté et ne relit que ce qui a changé.
 
+**Proxy obligatoire.** Mettre `NODE_USE_ENV_PROXY=1` et `HTTPS_PROXY` avant la commande, sinon la connexion à Mural échoue.
+
 **Réseau.** Les images sont demandées directement à leur adresse, sans proxy ni redirection, et jamais à une machine interne. Derrière un proxy obligatoire, elles manquent : un cadre marque leur place.
 
 **Le dossier est confidentiel.** Il contient les textes, les images, les noms et les adresses, et aussi **le texte des éléments cachés dans Mural**, que Canevif n’importe pas. Aucun jeton n’y est écrit. Gardez-le sur un disque chiffré, ne l’envoyez pas par courriel et supprimez-le une fois l’import vérifié. Les comptes rendus téléchargés citent eux aussi des textes.

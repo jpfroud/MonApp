@@ -1,3 +1,4 @@
+import { watchPresence } from './live-health.mjs';
 import { randomBytes } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { databaseLinkLost } from './database.mjs';
@@ -263,13 +264,16 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     end(client);
   }
 
-  function receiveJoined(client, message, bytes) {
+  function tooMany(client) {
     const time = Date.now();
     if (time - client.messageWindow >= 1_000) {
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill)) return drop(client);
+    return ++client.messages > joinedMessageLimit && !standstill.forgives(client.standstill);
+  }
+  function receiveJoined(client, message, bytes) {
+    if (tooMany(client)) return drop(client);
     if (presence && isVisitorPresence(message)) {
       try { presence.receive(client, message, bytes); } catch { drop(client); }
       return;
@@ -388,7 +392,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         end(client);
         continue;
       }
-      if (client.socket.readyState !== WebSocket.OPEN || time - client.lastPong >= 2 * keepaliveIntervalMs) {
+      if (client.socket.readyState !== WebSocket.OPEN || client.health.silentFor() >= 2 * keepaliveIntervalMs) {
         client.socket.terminate();
         forget(client);
         continue;
@@ -399,7 +403,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       }
       if (time - client.lastPing >= keepaliveIntervalMs) {
         client.lastPing = time;
-        client.socket.ping();
+        client.health.beat();
       }
       let sessions = boards.get(state.boardId);
       if (!sessions) boards.set(state.boardId, sessions = new Set());
@@ -478,13 +482,17 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       if (place && (admission.boardId !== place.board || !place.current())) return reject(socket, 503, 'Service Unavailable');
       wss.handleUpgrade(request, socket, head, websocket => {
         const time = Date.now();
-        const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time, standstill: standstill.account(), leaveBoard: place?.hold() };
+        const client = { sessionHash, boardId: admission.boardId, socket: websocket, lastPing: time, messages: 0, messageWindow: time, standstill: standstill.account(), leaveBoard: place?.hold() };
         clients.add(client);
         connectionCounts.set(sessionHash, (connectionCounts.get(sessionHash) ?? 0) + 1);
         client.joinTimer = setTimeout(() => drop(client), joinDeadlineMs).unref();
         websocket.once('close', () => forget(client));
         websocket.on('error', () => { websocket.terminate(); forget(client); });
-        websocket.on('pong', () => { client.lastPong = Date.now(); });
+        client.health = watchPresence(websocket);
+        // Le serveur répond à chaque « ping » : ils comptent comme des messages.
+        const control = () => { if (clients.has(client) && tooMany(client)) drop(client); };
+        websocket.on('ping', control);
+        websocket.on('pong', control);
         websocket.on('message', (raw, binary) => {
           if (!clients.has(client)) return;
           const message = readMessage(raw, binary);

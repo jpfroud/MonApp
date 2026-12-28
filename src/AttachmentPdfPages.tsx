@@ -55,7 +55,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, getView
       let pending: LocalPdfImport | undefined;
       try {
         if (anchor && !anchor.authorize()) return;
-        const transfer = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+        const transfer = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
         const [engine, response] = await Promise.all([import('./pdf-import'), attachmentRequest(`${boardPath}/attachments/${fileId}`, {
           signal: transfer, headers: { 'X-Canevif-Account': accountId },
         }, t('Le PDF du tableau est indisponible.'))]);

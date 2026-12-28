@@ -82,3 +82,12 @@ test('unsupported and partial Visio selections fail before writing any file', ()
   ];
   for (const [selection, expected] of inputs) assert.throws(() => boardSelectionVisio(selection), expected);
 });
+
+test('a mind map leaves with its branches, and a label with the frame the board gives it', () => {
+  const node = (id, x, more) => ({ id, type: 'rect', shape: 'rounded-rectangle', text: id, x, y: 0, w: 160, h: 60, ...more });
+  const page = partText([node('racine', 0), node('fille', 300, { mindMapParentId: 'racine' }), node('autre', 300, { y: 200, mindMapParentId: 'racine' }), node('seule', 700, { mindMapParentId: 'absente' })]);
+  assert.equal((page.match(/<Connect FromSheet="\d+" FromCell="BeginX"/gu) ?? []).length, 2);
+  const diamond = partText([node('choix', 0, { shape: 'diamond', w: 192, h: 96 })]);
+  assert.match(diamond, /N="TxtWidth" V="(?!2")[^"]+" F="Width\*0\.\d+"/u);
+  assert.match(diamond, /N="LeftMargin"/u);
+});

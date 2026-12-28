@@ -1,9 +1,7 @@
 import { attachmentPreviewLimits } from './attachment-previews.mjs';
 import { attachmentLimits, attachmentName } from './board-attachments.mjs';
+import { createTransferPlaces, sendSteadily } from './steady-transfers.mjs';
 import { RequestError, invalid } from './validation.mjs';
-
-const transferLimit = 4;
-const transferTimeout = 20_000;
 
 function onlyHeader(request, name) {
   const values = request.headersDistinct[name];
@@ -49,61 +47,31 @@ export function attachmentWriteScope(request) {
   return onlyHeader(request, 'x-canevif-draft-scope');
 }
 
-export function createAttachmentTransfers() {
-  const active = { upload: new Map(), download: new Map(), publication: new Map(), preview: new Map() };
-  return function reserve(kind, accountId) {
-    const transfers = active[kind];
-    const current = transfers.get(accountId) ?? 0;
+const busy = () => new RequestError(429, 'attachment_transfer_busy', 'Trop de fichiers sont en cours de transfert. Réessayez.');
+
+/** `share` : l’espace du tableau. Un espace entier laisse toujours des places aux autres. */
+export function createAttachmentTransfers(options) {
+  const places = { upload: { account: 1 }, download: { account: 2 }, publication: { account: 2 },
     // Une vignette est petite, et plusieurs PDF ajoutés ensemble donnent chacun la leur.
-    const small = kind === 'preview';
-    const accountLimit = small ? 4 : kind === 'upload' ? 1 : 2;
-    if (current >= accountLimit || Array.from(transfers.values()).reduce((total, count) => total + count, 0) >= (small ? 32 : transferLimit)) {
-      throw new RequestError(429, 'attachment_transfer_busy', 'Trop de fichiers sont en cours de transfert. Réessayez.');
-    }
-    transfers.set(accountId, current + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      const remaining = transfers.get(accountId) - 1;
-      if (remaining) transfers.set(accountId, remaining);
-      else transfers.delete(accountId);
-    };
-  };
+    preview: { account: 4, total: 32, share: 24 } };
+  const takes = Object.fromEntries(Object.entries(places).map(([kind, limits]) => [kind, createTransferPlaces({ busy, ...limits, ...options })]));
+  return (kind, accountId, share) => takes[kind](accountId, share);
 }
 
-export async function withAttachmentReadDeadline(request, read) {
-  const timeout = setTimeout(() => request.destroy(), transferTimeout).unref();
-  try { return await read(); }
-  finally { clearTimeout(timeout); }
-}
-
-export function readAttachmentBytes(request, length) {
-  return withAttachmentReadDeadline(request, async () => {
-    const data = Buffer.allocUnsafe(length);
-    let received = 0;
-    for await (const part of request.iterator({ destroyOnReturn: false })) {
-      if (part.length > length - received) throw oversized();
-      data.set(part, received);
-      received += part.length;
-    }
-    if (!request.complete || received !== length) throw invalid('Le transfert du fichier est incomplet.');
-    return data;
-  });
-}
-
-export function finishAttachmentTransfer(response, release) {
-  const timeout = setTimeout(() => { response.destroy(); finish(); }, transferTimeout).unref();
-  function finish() {
-    clearTimeout(timeout);
-    response.off('close', finish);
-    response.off('finish', finish);
-    release();
+/** La mémoire se prend au fil des octets reçus, et non d’après la taille annoncée. */
+export async function readAttachmentBytes(request, length, place) {
+  place.cutWith(() => request.destroy());
+  const parts = [];
+  let received = 0;
+  for await (const part of request.iterator({ destroyOnReturn: false })) {
+    if (part.length > length - received) throw oversized();
+    parts.push(part);
+    received += part.length;
+    place.moved(part.length);
   }
-  response.once('close', finish);
-  response.once('finish', finish);
-  if (response.destroyed) finish(); // Partie pendant une attente : « close » est déjà passé et ne reviendra pas.
-  return finish;
+  place.cutWith(undefined); // Tout est lu : ce qui suit appartient au serveur.
+  if (!request.complete || received !== length) throw invalid('Le transfert du fichier est incomplet.');
+  return Buffer.concat(parts, received);
 }
 
 function disposition(name) {
@@ -112,7 +80,7 @@ function disposition(name) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-export function sendAttachment(response, file, bytes) {
+export function sendAttachment(response, file, bytes, place) {
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': file.byteLength,
@@ -123,7 +91,8 @@ export function sendAttachment(response, file, bytes) {
     'Content-Security-Policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
     ETag: `"${file.version}"`,
   });
-  response.end(bytes ?? undefined);
+  if (bytes) sendSteadily(response, bytes, place);
+  else response.end();
 }
 
 export function sendAttachmentPreview(response, bytes) {

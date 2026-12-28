@@ -1,3 +1,4 @@
+import { sharedLimit } from './adjustable-share.mjs';
 import { sealedName } from './former-name.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
@@ -40,6 +41,10 @@ const minute = 60_000;
 const audienceLimit = 512;
 const sessionLimit = 20_000;
 const audienceSessionLimit = 2000;
+/** Part d’un propriétaire, pour qu’il ne prenne pas toutes les places de l’installation. */
+const standardOwnerSessions = 4_000;
+const ownerFull = () => new RequestError(429, 'activity_audience_limit', 'Cette animation n’a plus de place libre. Prévenez la personne qui l’anime.');
+const ownerAudienceLimit = 64;
 const notAvailable = () => new RequestError(404, 'activity_audience_unavailable', 'Ce code de participation est indisponible.');
 const accessUnavailable = () => new RequestError(401, 'activity_audience_unavailable', 'Cette participation a expiré ou a été fermée.');
 const atCapacity = () => new RequestError(429, 'activity_audience_limit', 'La capacité de participation est atteinte.');
@@ -71,6 +76,7 @@ const summary = row => ({ id: row.id, activityId: row.activity_id, expiresAt: ex
 const remainingSeconds = (row, time) => Math.floor((row.expires_at - time) / 1000);
 
 export function createActivityAudience(db, { transaction, requireBoard, organization, activities, recordBoardEvent, now = Date.now, ranking }) {
+  const ownerSessionLimit = sharedLimit('CANEVIF_ACTIVITY_SEATS_PER_OWNER', standardOwnerSessions, sessionLimit);
   const activeOwner = 'NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = b.owner_id AND d.active = 0)';
   const scopeColumns = 'b.id AS board_id, b.owner_id, placement.organization_id, placement.space_id';
   const grantColumns = `a.id, a.activity_id, a.expires_at, ${scopeColumns},
@@ -100,6 +106,9 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
       SELECT id FROM board_activity_audiences WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 4)`,
     countGrants: 'SELECT count(*) AS total FROM board_activity_audiences',
     countSessions: 'SELECT count(*) AS total FROM board_activity_audience_sessions',
+    countOwnerGrants: 'SELECT count(*) AS total FROM board_activity_audiences WHERE owner_id = ? AND expires_at > ?',
+    countOwnerSeats: `SELECT count(*) AS total FROM board_activity_audience_sessions s JOIN board_activity_audiences a ON a.id = s.audience_id
+      WHERE a.owner_id = (SELECT owner_id FROM board_activity_audiences WHERE id = ?) AND s.token_hash IS NOT ? AND a.expires_at > ?`,
     countSeats: 'SELECT count(*) AS total FROM board_activity_audience_sessions WHERE audience_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
@@ -175,9 +184,10 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (previous) statement.deleteGrant.run(boardId, previous.id);
         statement.deleteExpiredBoardGrant.run(boardId, time);
-        if (statement.countGrants.get().total >= audienceLimit) {
+        const full = () => statement.countGrants.get().total >= audienceLimit || statement.countOwnerGrants.get(ownerId, time).total >= ownerAudienceLimit;
+        if (full()) {
           statement.prune.run(time);
-          if (statement.countGrants.get().total >= audienceLimit) throw atCapacity();
+          if (full()) throw atCapacity();
         }
         const id = randomUUID();
         const requestedExpiry = time + lifetimeMinutes * minute;
@@ -246,6 +256,10 @@ export function createActivityAudience(db, { transaction, requireBoard, organiza
         }
         if (maxAgeSeconds < 1 || !activities.audienceOpen(audience.board_id, audience.activity_id)) throw notAvailable();
         if (statement.countSeats.get(audience.id).total >= audienceSessionLimit) throw atCapacity();
+        if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null, time).total >= ownerSessionLimit) {
+          statement.prune.run(time);
+          if (statement.countOwnerSeats.get(audience.id, previousSessionHash ?? null, time).total >= ownerSessionLimit) throw ownerFull();
+        }
         const replacesSeat = previousSessionHash && statement.storedSession.get(previousSessionHash);
         if (!replacesSeat && statement.countSessions.get().total >= sessionLimit) {
           statement.prune.run(time);

@@ -297,3 +297,28 @@ test('a read-only guest sees the style and never receives the address of a link'
     await expect(editor(guest)).toHaveCount(0);
   });
 });
+
+test('un invité colle un texte avec un lien : les mots et le gras se posent sans l’adresse, et une mise en forme trop riche se dit', async ({ browser }) => {
+  await visit(browser, { objects: [sticky('Repère', -400)] }, async ({ board, guest, stage }) => {
+    const paste = (plain, html) => stage.canvas.evaluate((target, [plain, html]) => {
+      target.focus();
+      const data = new DataTransfer();
+      data.setData('text/plain', plain);
+      data.setData('text/html', html);
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      target.dispatchEvent(event);
+    }, [plain, html]);
+    const texts = async () => (await board.scene()).objects.filter(({ type }) => type === 'text');
+    await paste('Voir le guide\nFin', '<p><b>Voir</b> <a href="https://example.test/guide">le guide</a></p><p>Fin</p>');
+    await button(guest, 'Coller en paragraphes').click();
+    await expect.poll(async () => (await texts()).map(({ text }) => text).sort()).toEqual(['Fin', 'Voir le guide']);
+    const linked = (await texts()).find(({ text }) => text === 'Voir le guide');
+    expect(board.savedLabel(linked.id).runs).toEqual([{ start: 0, end: 4, bold: true }]);
+    const words = Array.from({ length: 300 }, (_, index) => `m${index}`);
+    await paste(`${words.join(' ')}\nSuite`, `<p>${words.map((word, index) => index % 2 ? word : `<b>${word}</b>`).join(' ')}</p><p>Suite</p>`);
+    await button(guest, 'Coller en paragraphes').click();
+    await expect(guest.getByText('Le texte est collé sans sa mise en forme, trop riche pour cette forme.', { exact: true })).toBeVisible();
+    await expect.poll(async () => (await texts()).length).toBe(4);
+  });
+});

@@ -1,11 +1,13 @@
 /** Ce qu’un poste sait faire (board-desks.mjs), le même travail dans un autre fil ou sur place, et le passage des erreurs d’un fil à l’autre. */
 import { askedBy } from './asker.mjs';
+import { boardImportInput } from './board-import-input.mjs';
 import { readFor } from './board-reads.mjs';
 import { withPageLanguage } from './board-words.mjs';
 import { databaseLinkLost, databaseTaken, isLeaseLost } from './database.mjs';
 import { readOpenings, readSessions } from './live-opening.mjs';
+import { muralBoardInput } from './mural/bulk-import-input.mjs';
 import { Phrase } from './phrase.mjs';
-import { RequestError } from './validation.mjs';
+import { invalid, requireRecord, RequestError } from './validation.mjs';
 
 /** Écritures d’un seul tableau qu’un poste accepte par leur nom. Chacune relit la session et les droits dans sa transaction, et ne demande rien à une salle. */
 const commands = new Set(['applyMemberOperation', 'applyOperation', 'applyDiagramMove', 'applyDocumentMerge', 'applyRichText', 'applyRichCell', 'applyTextBackground',
@@ -67,6 +69,20 @@ const audiences = {
   rank: (store, ...input) => store.activityAudience.enrollQuizRanking(...input),
   leave: (store, ...input) => store.activityAudience.leave(...input),
 };
+/** Un tableau créé déjà rempli (board-creations.mjs). `parts` : par parts courtes, pour que les autres écritures passent entre elles. */
+const creations = {
+  importBoard(store, userId, parts, bytes, headers, principal) {
+    const { requestId, name, objects, options } = boardImportInput(bytes, userId, headers);
+    return store.importBoard(userId, name, objects, options, requestId, principal, parts);
+  },
+  duplicateBoard: (store, userId, parts, boardId, ...rest) => store.duplicateBoard(boardId, userId, ...rest, parts),
+  restoreVersion: (store, userId, parts, boardId, ...rest) => store.versions.restore(boardId, userId, ...rest, parts),
+  importMural(store, _userId, parts, organizationId, principal, bytes) {
+    let input;
+    try { input = requireRecord(JSON.parse(Buffer.from(bytes).toString('utf8'))); } catch { throw invalid('Données JSON invalides.'); }
+    return store.muralBulkImport.importOne(organizationId, principal, muralBoardInput(input), parts);
+  },
+};
 function requireMember(store, { userId, sessionHash }) {
   if (store.sessionInfo(sessionHash)?.user.id !== userId) throw new RequestError(401, 'unauthorized', 'Connectez-vous pour continuer.');
 }
@@ -90,6 +106,11 @@ export const deskWork = {
       if (isLeaseLost(error) && !store.reaches(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
       throw error;
     }
+  },
+  create(store, _line, name, member, parts, ...args) {
+    if (!Object.hasOwn(creations, name)) throw new Error(`Création inconnue d’un poste : ${name}`);
+    requireMember(store, member);
+    return askedBy(member, () => withPageLanguage(member.language, () => creations[name](store, member.userId, parts, ...args)));
   },
   /** Sans poste, le tableau de la visite n’est pas toujours connu d’avance : l’écriture le trouve elle-même. */
   visit(store, boardId, name, ...input) {

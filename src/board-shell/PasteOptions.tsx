@@ -60,14 +60,17 @@ function Drawing({ kind, headers }: { kind: ExternalPasteKind; headers: boolean 
 }
 
 /** Choix de la forme d’un texte collé : une carte par format, celles que ce texte dépasse gardent leur place et disent pourquoi. */
-export default function PasteOptions({ plan, error, restoreFocus, choose, pasteImage, close }: {
+export default function PasteOptions({ plan, error, restoreFocus, choose, pasteImage, close, dynamic }: {
   plan: ExternalBoardPaste; error?: string; restoreFocus?: HTMLElement | null; choose: (mode: ExternalPasteMode) => void;
   /** Le presse-papiers porte aussi une image de ce contenu. */
   pasteImage?: () => void; close: () => void;
+  /** Ce tableau reçoit des tableaux dynamiques. */
+  dynamic?: boolean;
 }) {
   const id = useId();
   const first = useRef<HTMLButtonElement>(null);
   const [headers, setHeaders] = useState(true);
+  const [live, setLive] = useState(false);
   const offered = new Map(plan.modes.map(mode => [mode.kind, mode]));
   const refused = new Map(plan.refused.map(({ kind, reason }) => [kind, reason]));
   const table = offered.get('table');
@@ -78,7 +81,7 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
   const preferred = shown.find(kind => offered.has(kind));
 
   function pick(mode: ExternalPasteMode) {
-    choose(mode.kind === 'table' && !headers && mode.unheaded ? { ...mode, ...mode.unheaded } : mode);
+    choose(mode.kind === 'table' ? { ...mode, ...(!headers && mode.unheaded), ...(dynamic && live && { dynamic: true }) } : mode);
   }
 
   return <Dialog title={t('Options de collage')} icon="paste" wide initialFocus={first} restoreFocus={restoreFocus} onClose={close}>
@@ -94,12 +97,17 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, pasteI
         const { action, detail } = cards[kind];
         return <li key={kind} className={`paste-card${mode ? '' : ' is-refused'}`} data-kind={kind}>
           <Drawing kind={kind} headers={headers}/>
-          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && t(' Une ligne d’en-têtes en plus n’y tient pas.')}
+          <p id={`${id}-${kind}`}>{refused.get(kind) ?? (mode?.kind === 'paragraphs' && mode.grouped
+            ? t('Long document\u00a0: ses paragraphes se suivent dans {count} textes.', { count: mode.texts.length }) : detail)}{mode?.kind === 'table' && !unheaded && t(' Une ligne d’en-têtes en plus n’y tient pas.')}
             {mode && 'styles' in mode && mode.styles?.some(({ lost }) => lost) && t(' Sans la mise en forme, trop riche pour cette forme.')}</p>
           {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch">
             <span>{t('Première ligne comme en-têtes')}</span>
             <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
               aria-describedby={unheaded ? undefined : `${id}-${kind}`} onChange={event => setHeaders(event.target.checked)}/>
+          </label>}
+          {mode?.kind === 'table' && dynamic && <label className="tool-panel__switch paste-card__switch">
+            <span>{t('Tableau dynamique')}</span>
+            <input type="checkbox" role="switch" checked={live} onChange={event => setLive(event.target.checked)}/>
           </label>}
           <button type="button" className="button button-secondary" ref={kind === preferred ? first : undefined} disabled={!mode}
             aria-describedby={`${id}-${kind}`} onClick={() => { if (mode) pick(mode); }}>

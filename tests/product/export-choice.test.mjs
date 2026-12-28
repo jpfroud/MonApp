@@ -12,7 +12,7 @@ test('the window offers only what the board and the selection allow', () => {
   assert.deepEqual(offeredContents('pdf', { ...nothing, selection: 2, drawnSelection: true, zones: 3 }), ['board', 'selection', 'part', 'zones']);
   // Une sélection qui ne se dessine pas s’écrit encore en CSV.
   assert.deepEqual(offeredContents('svg', { ...nothing, selection: 2 }), ['board', 'part']);
-  assert.deepEqual(offeredContents('csv', { ...nothing, selection: 2 }), ['board', 'selection']);
+  assert.deepEqual(offeredContents('csv', { ...nothing, selection: 2 }), ['board', 'selection', 'part']);
 });
 
 test('a choice that no longer fits falls back to one the window shows', () => {

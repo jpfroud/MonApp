@@ -1,6 +1,6 @@
 import { normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
-import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
+import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats, normalizeNativeTextBackgrounds } from './board-native-rich-text.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { validateCardDependencyArchive } from './card-dependencies.mjs';
@@ -9,7 +9,6 @@ import { validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { normalizeMindMapArchive } from './mind-map.mjs';
 import { validatePrototypeArchive } from './prototype-targets.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
-import { isTextBackgroundColor } from './text-background.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 import { phrase } from './phrase.mjs';
 
@@ -20,17 +19,6 @@ import { phrase } from './phrase.mjs';
 export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 6 * 1024 * 1024 });
 
 const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds']);
-
-function textBackgroundList(value, objects) {
-  const texts = new Set(objects.flatMap(({ id, type }) => type === 'text' ? [id] : []));
-  if (!Array.isArray(value)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
-  return value.map(entry => {
-    const { objectId, color, ...rest } = requireRecord(entry);
-    // Chaque texte n’a qu’un fond.
-    if (Object.keys(rest).length || !texts.delete(objectId) || !isTextBackgroundColor(color)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
-    return { objectId, color };
-  });
-}
 
 /** Vérifie une scène comme une archive de tableau. Elle se suffit : aucun objet n’y dépend d’un objet absent. */
 export function portableScene(input) {
@@ -64,6 +52,6 @@ export function portableScene(input) {
     tableTextFormats: normalizeNativeTableTextFormats(scene.tableTextFormats ?? [], objects, tableFields),
     // Les couleurs des étiquettes que ces objets portent, et aucune autre étiquette de leur tableau.
     stickyTags: scene.stickyTags === undefined ? [] : carriedTagColors(boardTagsInput(scene.stickyTags), objects),
-    textBackgrounds: scene.textBackgrounds === undefined ? [] : textBackgroundList(scene.textBackgrounds, objects),
+    textBackgrounds: scene.textBackgrounds === undefined ? [] : normalizeNativeTextBackgrounds(scene.textBackgrounds, objects),
   };
 }

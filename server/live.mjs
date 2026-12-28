@@ -17,6 +17,7 @@ import { createObjectMotions, motionInput } from './object-motions.mjs';
 import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
 import { createLivePace, quickInterval } from './live-pace.mjs';
 import { latePrivateWriting } from './private-writing.mjs';
+import { createByteBudget, heavyMessage, liveBytes, watchPresence } from './live-health.mjs';
 import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
@@ -107,6 +108,9 @@ const sketchCutBatchKinds = new Map([
 const gridCutBatchType = 'op-batch-cut-grid-areas';
 const gridCopyBatchKinds = new Map([['op-batch-create-grid-areas', 'create'], ['op-batch-delete-grid-areas', 'delete'], [gridCutBatchType, 'delete']]);
 const heartbeatInterval = 25_000;
+const sessionCheckInterval = 5_000;
+/** Moins que le contrôle de présence : une liaison retenue doit pouvoir répondre. */
+const longestHold = 20_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
@@ -1392,13 +1396,42 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return Math.max(1, Math.min(waitingWriteLimit / tabs, waitingWorkLimit / client.writeTime));
   }
   const standstill = createStandstill(messagesPerSecond);
-  function intake(client, raw, binary) {
+  const received = createByteBudget();
+  function tooMany(client) {
     const time = Date.now();
     if (time - client.messageWindow >= 1000) {
       client.messageWindow = time;
       client.messages = 0;
     }
-    if (++client.messages > messagesPerSecond && !standstill.forgives(client.standstill)) return disconnect(client, 'Message limit exceeded');
+    if (++client.messages <= messagesPerSecond || standstill.forgives(client.standstill)) return false;
+    // Ce que l’autre bout a envoyé pendant une retenue arrive d’un coup.
+    if (!(client.heldCredit >= 1) || performance.now() > client.heldUntil) return true;
+    client.heldCredit--;
+    return false;
+  }
+  /** Budget épuisé : ce message se traite, les suivants attendent chez l’autre bout que le budget revienne. Rien n’est perdu. */
+  function hold(client, waitMs) {
+    if (!waitMs || client.held || client.closed) return;
+    const since = performance.now();
+    client.held = setTimeout(() => {
+      client.held = undefined;
+      // Une courte retenue s’ajoute à la précédente, dont la file n’est pas toujours lue ; sans suite, ce crédit s’oublie.
+      const now = performance.now();
+      const former = now > client.heldUntil ? 0 : client.heldCredit ?? 0;
+      client.heldCredit = Math.min(longestHold * messagesPerSecond / 1000, former + (now - since) * messagesPerSecond / 1000);
+      client.heldUntil = now + 10_000;
+      client.socket.resume();
+    }, Math.min(waitMs, longestHold)).unref();
+    client.socket.pause();
+  }
+  function intake(client, raw, binary) {
+    if (tooMany(client)) return disconnect(client, 'Message limit exceeded');
+    // Avant toute lecture. Un lecteur n’écrit rien : ses messages sont petits.
+    const now = performance.now();
+    if (canEdit(client.role)) client.editedAt = now;
+    // Ce qui était en route quand le rôle a baissé compte encore comme une écriture : la page doit lire son refus.
+    const weight = now - (client.editedAt ?? -Infinity) < 60_000 ? 1 : liveBytes.readerWeight;
+    hold(client, received.spend(client.session.user.id, raw.length * weight));
     // Le tableau part vers un autre pod : sans accusé, la page renverra ce geste là-bas.
     if (client.room.moving) return;
     if (!client.inbox) return receive(client, raw, binary);
@@ -2281,6 +2314,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (client.session.expiresAt <= time) return disconnect(client, 'Session expired');
     if (binary) return disconnect(client, 'Use JSON messages', 1003);
     client.lastSeen = time;
+    client.health.heard();
     client.lastMessageAt = time;
     renewCredit(client, time);
 
@@ -2289,6 +2323,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     try {
       let input;
       try { input = requireRecord(JSON.parse(raw.toString('utf8'))); } catch { throw invalid('Message JSON invalide.'); }
+      if (raw.length > liveBytes.light && !heavyMessage(input.type)) return disconnect(client, 'Message limit exceeded');
       if (organizationSsoActive && !leaseCurrent(client)) return;
       if (input.type === 'presence') {
         const active = input.active === undefined ? true : input.active;
@@ -2959,9 +2994,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       websocket.terminate();
     });
     websocket.once('close', code => leave(client, comesBack(code)));
-    websocket.on('pong', () => { client.lastSeen = Date.now(); });
+    client.health = watchPresence(websocket);
+    // Le serveur répond à chaque « ping » reçu : ils comptent comme des messages.
+    const control = () => { if (tooMany(client)) disconnect(client, 'Message limit exceeded'); };
+    websocket.on('ping', control);
+    websocket.on('pong', control);
     websocket.on('message', pods ? (raw, binary) => pods.guard(boardId, () => intake(client, raw, binary)) : (raw, binary) => intake(client, raw, binary));
     if (ssoLease) setSsoLease(client, ssoLease);
+    // Avant d’envoyer le tableau : une arrivée refusée ne laisse rien en attente, et sa page espace ses retours.
+    if (!relieve(user.id)) return disconnect(client, 'Account busy', 1013, true, true);
+    hold(client, received.spend(user.id, 0)); // Une liaison neuve n’efface pas la dette du compte.
     sendSnapshot(client, snapshot, opening);
     sendCursorChatPolicy(client);
     followControl.attach(client, animator);
@@ -2969,6 +3011,33 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     calls?.attach(client);
     if (room.sharedPresentation) presentations.attach(client);
     if (room.breakoutSession) breakouts.attach(client);
+  }
+
+  /**
+   * Au-delà de ce qu’un compte peut laisser en attente, ses liaisons arrêtées depuis un battement cèdent. Un envoi qui avance n’est jamais coupé :
+   * s’il ne reste que ceux-là, rend faux, et c’est la nouvelle arrivée qui reviendra plus tard.
+   */
+  function relieve(userId) {
+    const own = [...connectedUsers.get(userId) ?? []];
+    // Les liaisons déjà fermées dont la file n’est pas partie comptent encore, et cèdent d’abord.
+    const closing = [...unsent].filter(({ session }) => session.user.id === userId);
+    let waiting = [...own, ...closing].reduce((total, { socket }) => total + socket.bufferedAmount, 0);
+    if (waiting <= liveBytes.waiting) return true;
+    for (const { socket } of closing) {
+      waiting -= socket.bufferedAmount;
+      socket.terminate();
+      if (waiting <= liveBytes.waiting) return true;
+    }
+    for (const { health } of own) health.measure();
+    // Une page partie dont les écritures s’enregistrent encore reste : plus personne ne les renverrait.
+    const stopped = own.filter(({ socket, health, departing, held }) => socket.bufferedAmount && !departing && !held && health.silentFor() > heartbeatInterval * 1.5);
+    for (const client of stopped.sort((left, right) => left.health.aliveAt() - right.health.aliveAt())) {
+      waiting -= client.socket.bufferedAmount;
+      detach(client, true, true);
+      client.socket.terminate();
+      if (waiting <= liveBytes.waiting) return true;
+    }
+    return false;
   }
 
   /** `renewed` : la même personne vient de prouver de nouveau son identité. Sa page revient avec sa nouvelle session ; sa place l’attend, ses droits se relisent à son retour. */
@@ -2990,14 +3059,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       console.error('Canevif deleted-object recovery cleanup:', errorName(error));
     }
   }, 5000).unref();
+  // Une commande d’exploitation ferme des sessions sans passer par ce processus : une seule lecture pour toutes, donc souvent.
+  const sessionTimer = setInterval(() => {
+    if (!sessions.size) return;
+    try {
+      const open = store.openSessions([...sessions.keys()]);
+      for (const hash of [...sessions.keys()]) if (!open.has(hash)) endSession(hash);
+    } catch (error) { console.error('Canevif session check:', errorName(error)); }
+  }, sessionCheckInterval).unref();
   const heartbeat = setInterval(() => {
     const time = Date.now();
-    // Une commande d’exploitation ferme des sessions sans passer par ce processus.
-    try {
-      for (const hash of [...sessions.keys()]) {
-        if (!store.sessionInfo(hash)) endSession(hash);
-      }
-    } catch (error) { console.error('Canevif session check:', errorName(error)); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);
@@ -3010,13 +3081,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (time - lastReaction.at >= liveReactionLimits.confetti) room.reactionTimes.delete(userId);
       }
       for (const client of room.clients) {
-        if (time - client.lastSeen > heartbeatInterval * 3 || client.session.expiresAt <= time) {
+        client.lastSeen = Math.max(client.lastSeen, client.health.aliveAt());
+        if (client.health.silentFor() > heartbeatInterval * 3 || client.session.expiresAt <= time) {
           detach(client);
           client.socket.terminate();
           continue;
         }
         if (organizationSsoActive && !leaseCurrent(client)) continue;
-        client.socket.ping();
+        client.health.beat();
         if (client.presence.active && time - client.presence.changedAt >= 30_000) {
           client.presence.active = false;
           room.presenceDirty = true;
@@ -3434,6 +3506,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearInterval(operationTimer);
       clearInterval(recoveryTimer);
       clearInterval(heartbeat);
+      clearInterval(sessionTimer);
       clearInterval(callTimer);
       clearInterval(workshopTimer);
       livePace.close();

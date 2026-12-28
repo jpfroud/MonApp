@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { boardTables, Footprints, rightsTables } from '../../server/postgres/footprint.mjs';
+import { expiredLinkBatch } from '../../server/visitor-links.mjs';
 
 const folder = new URL('../../server/postgres/schema/', import.meta.url);
 const files = suffix => readdirSync(folder).filter(name => name.endsWith(suffix)).map(name => readFileSync(new URL(name, folder), 'utf8'));
@@ -42,7 +43,9 @@ test('le ménage de ce qui est échu ne passe pas pour un retrait', () => {
   const footprints = new Footprints([]);
   const server = new URL('../../server/', import.meta.url);
   const cleanings = ['visitor-links', 'activity-audience', 'live-board-embeds', 'version-embeds', 'board-note-grants', 'store'].flatMap(name =>
-    [...readFileSync(new URL(`${name}.mjs`, server), 'utf8').matchAll(/(['`])((?:DELETE|UPDATE)\b[^'`]*?(?:'expired'[^`]*?)?expires_at <= \?[^'`]*)\1/gu)].map(([, , sql]) => sql));
+    [...readFileSync(new URL(`${name}.mjs`, server), 'utf8').matchAll(/(['`])((?:DELETE|UPDATE)\b[^'`]*?(?:'expired'[^`]*?)?expires_at <= \?[^'`]*)\1/gu)]
+      // Le texte que reçoit la base : cette taille de part y est un nombre. Toute autre valeur insérée reste refusée.
+      .map(([, , sql]) => sql.replaceAll('${expiredLinkBatch}', String(expiredLinkBatch))));
   assert.equal(cleanings.length, 12);
   for (const sql of cleanings) assert.equal(footprints.rights(sql).change, undefined, sql);
 });
@@ -61,6 +64,10 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
     ['DELETE FROM users WHERE id = ?', 'taken'],
     ['DELETE FROM boards WHERE id = ?', 'taken'],
     ['UPDATE boards SET archived = 1 WHERE id = ?', 'taken'],
+    ['UPDATE boards SET archived = 2 WHERE id = ?', 'taken'],
+    ['UPDATE boards SET archived = 0 WHERE id = ? OR archived = 2', 'taken'],
+    ['UPDATE boards SET archived = 0 WHERE id = ? AND archived = 2', undefined],
+    ['DELETE FROM boards WHERE id = ? AND archived = 2', undefined],
     ['UPDATE boards SET name = ? WHERE id = ?', undefined],
     ['UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?', undefined],
     ['UPDATE users SET name = ? WHERE id = ?', undefined],
@@ -68,4 +75,8 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
     ['INSERT INTO comments (id, board_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)', undefined],
     ['WITH gone AS (SELECT ? AS id) DELETE FROM sessions WHERE user_id IN (SELECT id FROM gone)', 'taken'],
   ]) assert.equal(change(sql), expected, sql);
+  // Publié, un tableau préparé vaut un tableau qui naît : ses membres, écrits ensuite, ne s’annoncent pas non plus.
+  const born = sql => footprints.rights(sql).born;
+  assert.equal(born('UPDATE boards SET name = ?, archived = 0 WHERE id = ? AND owner_id = ? AND archived = 2'), 1);
+  assert.equal(born('UPDATE boards SET archived = 0 WHERE id = ?'), undefined);
 });

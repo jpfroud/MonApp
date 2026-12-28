@@ -10,8 +10,10 @@ export const boardAppearanceSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
+export const isBoardBackground = value => value === defaultBoardBackground || backgrounds.includes(value);
+
 export function boardBackgroundInput(value) {
-  if (value !== defaultBoardBackground && !backgrounds.includes(value)) throw invalid('Couleur de fond du tableau inconnue.');
+  if (!isBoardBackground(value)) throw invalid('Couleur de fond du tableau inconnue.');
   return value;
 }
 
