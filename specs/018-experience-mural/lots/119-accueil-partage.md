@@ -14,7 +14,6 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 | D17 | Au-delà de dix mentions d’une personne en dix minutes, le commentaire part, sans nouvel avis, et son auteur le lit |
 | D18, D19 | « Non lu » et le nom d’un compte renommé suivent dans les pages ouvertes |
 | D10 | Deux onglets du même compte : le message parle d’un autre onglet |
-| D25 | La perte était déjà réglée par le lot 102 ; le message « gardée en brouillon », faux, ne paraît plus |
 | D28 | La saisie retrouvée attend la fermeture de la fenêtre des textes rendus |
 | D29 | « Répondre » ne se propose plus sur un fil entièrement supprimé |
 | D39 | « Partager mon curseur » décoché tient par compte, dans ce navigateur et tous ses onglets |
@@ -33,6 +32,7 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 
 ## Écarté
 
+- D25 : non reproduit. La perte est réglée depuis le lot 102, et l’essai du message « gardée en brouillon » passe déjà sur le code d’avant ; la correction faite d’après la lecture est retirée.
 - D20 : l’auteur d’« @tableau » reçoit l’avis. Un essai du dépôt le fixe (`notifications.test.mjs`) : comportement voulu.
 
 ## Reste à faire
@@ -68,6 +68,6 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 - Navigateur, trois moteurs : treize fichiers, 83 parcours par moteur, tous passés ; `comment-situations` et `canvas-comment-threads` aussi, avant les corrections de la revue de sécurité.
 - Revue `enterprise-security-reviewer` : ni critique ni élevé. Points 1 à 6 corrigés ; le laser reste à confirmer.
 - Essais neufs : `invite-kept`, `fold-text`, `share-follow-search`, plus des cas ajoutés à `comment-reads`, `search-filters`, `notifications` et `canvas-view-controls`.
-- **Corrigé d’après la lecture du code, ni reproduit ni couvert par un essai propre** : D9, D10, D11, D15, D19, D25, D28, D29, K22, K37, K38, C23, C58, H23, H99. D12 et D18 n’ont pas d’essai à deux pages. À rejouer à la main.
+- Preuve rouge puis verte : `together-details` (D9, D10, D11, D12, D15, D18, D19, D28, D29, K22, K37) et `view-home-details` (C23, C58, K38, H23, H99). Leurs seize essais échouent sur `7b15e130`, chacun à la ligne qui décrit le défaut, et passent avec le lot sous les trois moteurs.
 - Menaces TM-010 et TM-063 : à relire et à mettre à jour.
 - Après fusion avec la 1.0.4 (`7b15e130`) : compilation, 113 essais produit touchés (110 passés, 2 ignorés, 1 écart attendu) et 53 parcours Chromium passés. Firefox et WebKit n’ont pas été rejoués après cette fusion.

@@ -82,8 +82,8 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
   shownCard.current = card;
   // Tableau quitté : une réponse tardive ne prend plus le clavier.
   useEffect(() => () => { shownCard.current = null; }, []);
-  // Un message supprimé, ou qui porte déjà ce texte, n’a plus de modification à rendre. Avant la fermeture de son formulaire, qui la dirait gardée.
-  useLayoutEffect(() => {
+  // Un message supprimé, ou qui porte déjà ce texte, n’a plus de modification à rendre.
+  useEffect(() => {
     for (const { id, text, deletedAt } of comments) {
       const draft = drafts.get(`edit:${id}`);
       if (!draft || !deletedAt && draft.text.trim() !== text) continue;
