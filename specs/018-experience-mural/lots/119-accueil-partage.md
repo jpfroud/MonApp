@@ -70,3 +70,4 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 - Essais neufs : `invite-kept`, `fold-text`, `share-follow-search`, plus des cas ajoutés à `comment-reads`, `search-filters`, `notifications` et `canvas-view-controls`.
 - **Corrigé d’après la lecture du code, ni reproduit ni couvert par un essai propre** : D9, D10, D11, D15, D19, D25, D28, D29, K22, K37, K38, C23, C58, H23, H99. D12 et D18 n’ont pas d’essai à deux pages. À rejouer à la main.
 - Menaces TM-010 et TM-063 : à relire et à mettre à jour.
+- Après fusion avec la 1.0.4 (`7b15e130`) : compilation, 113 essais produit touchés (110 passés, 2 ignorés, 1 écart attendu) et 53 parcours Chromium passés. Firefox et WebKit n’ont pas été rejoués après cette fusion.
