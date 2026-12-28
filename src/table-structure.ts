@@ -101,7 +101,7 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
   const at = (line: number, other: number) => row ? [line, other] as const : [other, line] as const;
   const inside = change.style!.merges.some(merge => row ? merge.row < index && merge.row + merge.rows > index : merge.column < index && merge.column + merge.columns > index);
   const rows = change.rows!.map(cells => [...cells]);
-  const fills = new Map(change.style!.fills), formats = new Map(change.style!.formats);
+  const fills = new Map(change.style!.fills), formats = new Map(change.style!.formats), words = new Map(change.style!.words);
   for (let other = 0; other < (row ? rows[0].length : rows.length); other++) {
     const [toRow, toColumn] = at(index, other), [fromRow, fromColumn] = at(source, other);
     // Une cellule déjà couverte par une fusion plus haute n’a pas de texte à elle.
@@ -111,8 +111,10 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
     if (fill) fills.set(cellKey(toRow, toColumn), fill);
     const format = change.style!.formats?.get(cellKey(fromRow, fromColumn));
     if (format) formats.set(cellKey(toRow, toColumn), format);
+    const word = change.style!.words?.get(cellKey(fromRow, fromColumn));
+    if (word && !covered) words.set(cellKey(toRow, toColumn), word);
   }
   const merges = [...change.style!.merges, ...style.merges.flatMap(merge => (row ? merge.row === source && merge.rows === 1 : merge.column === source && merge.columns === 1)
     ? [{ ...merge, ...(row ? { row: index } : { column: index }) }] : [])];
-  return { ...change, rows, style: withFormats({ ...change.style!, fills, merges }, formats), copied: { axis, source, index } };
+  return { ...change, rows, style: withFormats({ ...change.style!, fills, merges, ...(words.size && { words }) }, formats), copied: { axis, source, index } };
 }

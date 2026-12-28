@@ -40,7 +40,8 @@ export default function TableGrid({ name, text, rows, style, view, people, edita
     write(row, column, value, from);
   };
   const finish = (held: Draft | null, send: WriteCell) => {
-    const value = held && (held.kind === 'url' && completeWebAddress(held.value) || held.value);
+    // Ouverte puis quittée sans rien taper, une cellule ne se récrit pas.
+    const value = held && held.value !== held.before ? held.kind === 'url' && completeWebAddress(held.value) || held.value : held?.before;
     if (held && value !== held.before) send(held.row, held.column, value!, { base: held.base, before: held.own, typed: held.value });
   };
   const save = () => { const held = live.current; hold(null); finish(held, put); };

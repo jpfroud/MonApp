@@ -1,5 +1,5 @@
 import type { Point } from '../model';
-import { readTableExtras, tableExtrasLimit, writeTableExtras, type TableExtras } from '../../server/table-extras.mjs';
+import { readTableExtras, tableExtrasLimit, type TableExtras } from '../../server/table-extras.mjs';
 
 // Réglages d’un tableau dynamique, rangés dans `points` (voir table-style.ts) à des adresses qu’une version plus ancienne ignore :
 // elle montre alors un tableau ordinaire. Toujours x = adresse × 256 + 1.
@@ -44,8 +44,8 @@ export interface DynamicStyle {
   columns: readonly (DynamicColumn | undefined)[];
   /** Vues dans leur ordre ; absent tant que personne n’en a réglé. */
   views?: readonly TableView[];
-  /** Réglages d’une version plus récente : gardés tels quels. */
-  newer?: readonly Point[];
+  /** Une version plus récente a réglé ce tableau : ses choix et ses vues ne se changent pas ici. */
+  newer?: true;
 }
 
 /**
@@ -88,7 +88,7 @@ export function readDynamicStyle(points: readonly Point[]): DynamicStyle | undef
     columns[index] = { ...columns[index], kind, ...(options && { options }) };
   });
   const views = extras && readViews(extras.v, Boolean(marker & 4), group);
-  return { name: new TextDecoder().decode(new Uint8Array(bytes)), columns, ...(views?.length && { views }), ...(newer && { newer }),
+  return { name: new TextDecoder().decode(new Uint8Array(bytes)), columns, ...(views?.length && { views }), ...(newer && { newer: true as const }),
     ...(marker & 2 && { asking: true as const }), ...(marker & 4 && { lanes: true as const }), ...(group !== undefined && { group }) };
 }
 
@@ -124,7 +124,7 @@ function readViews(found: readonly unknown[], lanes: boolean, group: number | un
   return [...views.values()];
 }
 
-function extrasOf({ columns, views }: DynamicStyle): TableExtras {
+export function extrasOf({ columns, views }: DynamicStyle): TableExtras {
   return { c: Array.from(columns, column => {
     const added = addedKinds.some(kind => kind === column?.kind);
     return column && (added || column.options) ? { ...(added && { k: column.kind }), ...(column.options && { o: column.options.map(({ name, color }): [string, string] => [name, color]) }) } : null;
@@ -132,8 +132,8 @@ function extrasOf({ columns, views }: DynamicStyle): TableExtras {
     ...(sort && { s: [sort.column, sort.direction] as [number, 1 | -1] }), ...(filters.length && { f: filters.map(({ column, test, value }): [number, string, string] => [column, test, value]) }), ...(hidden.length && { h: [...hidden] }) })) };
 }
 
-/** Faux quand choix et vues dépassent la place réservée : à vérifier avant d’enregistrer. */
-export const extrasFit = (style: DynamicStyle) => new TextEncoder().encode(JSON.stringify(extrasOf(style))).length <= tableExtrasLimit;
+/** Faux quand choix, vues et mots mis en forme dépassent la place réservée : à vérifier avant d’enregistrer. */
+export const extrasFit = (extras: TableExtras) => new TextEncoder().encode(JSON.stringify(extras)).length + 40 <= tableExtrasLimit;
 
 export function writeDynamicStyle(style: DynamicStyle | undefined): Point[] {
   if (!style) return [];
@@ -147,7 +147,7 @@ export function writeDynamicStyle(style: DynamicStyle | undefined): Point[] {
   for (let index = 0; index < bytes.length; index += 3) {
     points.push(at(nameAddress + index / 3, (bytes[index] << 16) + ((bytes[index + 1] ?? 0) << 8) + (bytes[index + 2] ?? 0)));
   }
-  return [...points, ...style.newer ?? writeTableExtras(extrasOf(style))];
+  return points;
 }
 
 /** Nom tel qu’il s’enregistre : une ligne, sans caractère de contrôle, coupé sans casser un caractère. */

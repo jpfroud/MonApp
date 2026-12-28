@@ -1,7 +1,8 @@
 // Réglages ajoutés aux tableaux dynamiques par la 1.0.6 : types de colonnes nouveaux, choix réglés et vues.
 // Rangés dans `points` à partir de l’adresse 40000, qu’une page plus ancienne ignore. Toujours x = adresse × 256 + 1.
 // 40000 : y = version du format + 16 × longueur en octets. 40001 et plus : un JSON en UTF-8, trois octets par point.
-// { c: [null | { k: type, o: [[nom, couleur]] }], v: [{ i: identifiant, t: 't' | 'l', n: nom, g: colonne, s: [colonne, sens], f: [[colonne, test, valeur]], h: [colonnes] }] }
+// { c: [null | { k: type, o: [[nom, couleur]] }], v: [{ i: identifiant, t: 't' | 'l', n: nom, g: colonne, s: [colonne, sens], f: [[colonne, test, valeur]], h: [colonnes] }],
+//   w: [[ligne, colonne, empreinte du texte, [[début, fin, drapeaux, couleur, lien]]]] }
 import { parseTableText } from './table-text.mjs';
 import { RequestError } from './validation.mjs';
 
@@ -27,14 +28,14 @@ export function readTableExtras(points) {
     const found = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
     const record = value => value && typeof value === 'object' && !Array.isArray(value), list = value => Array.isArray(value) ? value : [];
     // Un bloc importé peut porter n’importe quoi : seules les formes attendues entrent.
-    return { extras: { c: list(found?.c).map(column => record(column) ? column : null), v: list(found?.v).filter(record).map(({ s, f, h, ...view }) => ({ ...view,
+    return { extras: { w: list(found?.w).filter(Array.isArray), c: list(found?.c).map(column => record(column) ? column : null), v: list(found?.v).filter(record).map(({ s, f, h, ...view }) => ({ ...view,
       ...(Array.isArray(s) && { s }), ...(Array.isArray(f) && { f: f.filter(Array.isArray) }), ...(Array.isArray(h) && { h }) })) } };
   } catch { return {}; }
 }
 
-export function writeTableExtras({ c = [], v = [] }) {
-  if (!c.some(Boolean) && !v.length) return [];
-  const bytes = new TextEncoder().encode(JSON.stringify({ c: Array.from(c, column => column ?? null), v }));
+export function writeTableExtras({ c = [], v = [], w = [] }) {
+  if (!c.some(Boolean) && !v.length && !w.length) return [];
+  const bytes = new TextEncoder().encode(JSON.stringify({ c: Array.from(c, column => column ?? null), v, ...(w.length && { w }) }));
   if (bytes.length > tableExtrasLimit) throw new RangeError('table_extras_full');
   const points = [at(first, version + 16 * bytes.length)];
   for (let index = 0; index < bytes.length; index += 3) points.push(at(first + 1 + index / 3, (bytes[index] << 16) + ((bytes[index + 1] ?? 0) << 8) + (bytes[index + 2] ?? 0)));
@@ -42,9 +43,9 @@ export function writeTableExtras({ c = [], v = [] }) {
 }
 
 /** Les réglages suivent leurs colonnes. `columns` : pour chaque colonne d’arrivée, son rang d’origine, ou null si elle est neuve. */
-export function reorderTableExtras({ c = [], v = [] }, columns) {
+export function reorderTableExtras({ c = [], v = [], w = [] }, columns) {
   const to = rank => columns.indexOf(rank);
-  return { c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
+  return { ...(w.length && { w: w.filter(cell => to(cell[1]) >= 0).map(([row, column, ...words]) => [row, to(column), ...words]) }), c: columns.map(from => from === null ? null : c[from] ?? null), v: v.map(({ g, s, f, h, ...view }) => ({ ...view,
     ...(to(g) >= 0 && { g: to(g) }), ...(Array.isArray(s) && to(s[0]) >= 0 && { s: [to(s[0]), s[1]] }),
     ...(Array.isArray(f) && { f: f.filter(entry => to(entry?.[0]) >= 0).map(([column, ...test]) => [to(column), ...test]) }),
     ...(Array.isArray(h) && { h: h.map(to).filter(rank => rank >= 0) }) })) };

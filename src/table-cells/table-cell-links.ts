@@ -4,7 +4,7 @@ import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
 import { layoutTable } from '../table-style.ts';
 import { t } from '../i18n/text.ts';
 import { readBoardRichTextLinks, type BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
-import { tableWordsOf } from './table-words.ts';
+import { shownWords, type TableWords } from './table-words.ts';
 
 /** Adresse web écrite dans une cellule ; `start` et `end` sont ses places dans le texte de la cellule. */
 export interface CellLink { start: number; end: number; href: string; label: string }
@@ -55,13 +55,12 @@ export function linkedLines(raw: string, lines: readonly string[], links: readon
   });
 }
 
-/** Une adresse écrite, ou un mot qui en porte une ; mis en forme, un texte n’ouvre que les liens de ses mots. */
-const linksOf = (text: string, format?: BoardLabelTextFormat) => format && format.label.basis === normalizeBoardRichTextLines(text) ? readBoardRichTextLinks(text, format) : cellLinks(text);
+/** Une adresse écrite, ou un mot qui en porte une. */
+const linksOf = (text: string, format?: BoardLabelTextFormat) => format ? readBoardRichTextLinks(text, format) : cellLinks(text);
 
 /** Tous les liens visibles d’un tableau, dans l’ordre de lecture. */
-export function tableCellLinks(table: BoardObject) {
-  const words = tableWordsOf(table.id);
-  if (!table.text?.includes('://') && !words?.size) return [];
-  return layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.flatMap(({ row, column, text }) => linksOf(text, words?.get(`${row}:${column}`)).map(link => ({ ...link,
-    key: `${row}:${column}:${link.start}`, context: t('Ligne {row}, colonne {column}', { row: row + 1, column: column + 1 }) })));
+export function tableCellLinks(table: BoardObject, server?: TableWords) {
+  if (!table.text) return [];
+  return layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.flatMap(cell => { const { row, column, text } = cell; return linksOf(text, shownWords(server, cell)).map(link => ({ ...link,
+    key: `${row}:${column}:${link.start}`, context: t('Ligne {row}, colonne {column}', { row: row + 1, column: column + 1 }) })); });
 }

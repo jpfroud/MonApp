@@ -14,7 +14,7 @@ const cellInks: [string | null, string][] = [[null, t('Couleur de la cellule')],
 export type CellMark = 'bold' | 'italic' | 'code';
 
 /** Petite barre au-dessus de la cellule en cours de saisie. Un clic laisse le curseur dans la cellule. */
-export default function CellTextBar({ ref, table, selection, left, top, below, stuck, mark, words, color, link, back }: {
+export default function CellTextBar({ ref, table, selection, left, top, below, stuck, mark, words, color, linked, link, back }: {
   ref: RefObject<HTMLDivElement | null>;
   table: BoardObject;
   selection: TableCellSelection;
@@ -29,7 +29,9 @@ export default function CellTextBar({ ref, table, selection, left, top, below, s
   words?: (mark: CellMark) => boolean;
   color: (color: string | null) => void;
   /** Écrit l’adresse dans la cellule, là où était le curseur. */
-  link: (href: string) => void;
+  link: (href: string | null) => void;
+  /** Adresse du passage choisi, à corriger ou à retirer. */
+  linked?: string;
   /** Rend le clavier à la cellule. */
   back: () => void;
 }) {
@@ -73,11 +75,12 @@ export default function CellTextBar({ ref, table, selection, left, top, below, s
     {inks ? <>{cellInks.map(([value, label]) => <button type="button" key={value ?? ''} aria-label={label} title={label} onClick={() => { setInks(false); color(value); back(); }}><span className="cell-text-bar__ink" style={{ background: value ?? 'transparent' }}/></button>)}</> : address === null ? <>
       {marks.map(({ id, label, icon, on }) => <button type="button" key={id} aria-label={label} title={label} aria-pressed={on} onClick={() => mark(id)}>{icon}</button>)}
       <button type="button" aria-label={t('Couleur des mots')} title={t('Couleur des mots')} aria-expanded={false} onClick={() => setInks(true)}><Baseline aria-hidden="true"/></button>
-      <button type="button" aria-label={t('Ajouter un lien')} title={t('Ajouter un lien')} onClick={() => { setWrong(''); setAddress(''); }}><Link aria-hidden="true"/></button>
+      <button type="button" aria-label={t('Ajouter un lien')} title={t('Ajouter un lien')} onClick={() => { setWrong(''); setAddress(linked ?? ''); }}><Link aria-hidden="true"/></button>
     </> : <form onSubmit={event => { event.preventDefault(); insert(); }}>
       <input autoFocus inputMode="url" aria-label={t('Adresse du lien')} placeholder={t('exemple.fr')} aria-invalid={Boolean(wrong) || undefined} value={address}
         onChange={event => { setWrong(''); setAddress(event.currentTarget.value); }}/>
-      <button type="submit">{t('Ajouter')}</button>
+      <button type="submit">{linked ? t('Modifier') : t('Ajouter')}</button>
+      {linked && <button type="button" onClick={() => { setAddress(null); link(null); back(); }}>{t('Retirer le lien')}</button>}
       {wrong && <small role="alert">{wrong}</small>}
     </form>}
   </div>;

@@ -1,8 +1,11 @@
 import { canvasInk, inkOnFill, objectBodyFill, overlaidColor } from './canvas-object-style.ts';
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { readTableExtras, writeTableExtras } from '../server/table-extras.mjs';
+import { placeStyledWords, readStyledWords, withWrittenLinks, wordsLabel, writeStyledWords, type StyledWords } from './table-cells/table-words.ts';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
-import { readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
+import { extrasOf, readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
@@ -27,11 +30,13 @@ export interface TableStyle extends TableViewStyle {
   fixed?: true;
   /** Nom, types des colonnes et vues d’un tableau dynamique ; absent d’un tableau simple. */
   dynamic?: DynamicStyle;
-  /** Réglages d’une version plus récente, aux adresses 40000 à 42047 : gardés sans être lus. */
+  /** Mots mis en forme dans des cellules. */
+  words?: StyledWords;
+  /** Bloc écrit par une version plus récente (server/table-extras.mjs) : gardé sans être lu. */
   later?: readonly Point[];
 }
 
-const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200, lowFillAddress = 30_000, laterAddress = 40_000, laterEnd = 42_048;
+const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200, lowFillAddress = 30_000;
 const fillAddress = (row: number, column: number) => row * 100 + column + (row >= 90 ? lowFillAddress : 0);
 
 export const emptyTableStyle: TableStyle = { fills: new Map(), merges: [] };
@@ -73,11 +78,11 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
     }
   }
   const dynamic = readDynamicStyle(points);
-  const later = points.filter(({ x, y }) => x % 256 === 1 && x >= laterAddress * 256 && x < laterEnd * 256 && Number.isInteger(y) && y >= 0 && y <= 0xffffff);
-  return { fills, merges, ...(later.length && { later }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
+  const { extras, newer: later } = readTableExtras(points), words = readStyledWords(extras?.w);
+  return { fills, merges, ...(later && { later }), ...(words && { words }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
-export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic, later = [] }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic, words, later }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
     list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
@@ -91,7 +96,7 @@ export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, 
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
     if (alpha) points.push({ x: fillAddress(row, column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
-  return [...points, ...writeFormatPoints(formats), ...later];
+  return [...points, ...writeFormatPoints(formats), ...later ?? writeTableExtras({ ...(dynamic && extrasOf(dynamic)), w: writeStyledWords(words) })];
 }
 
 export function rangesMeet(first: TableRange, second: TableRange) {
@@ -203,7 +208,7 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     }));
     return next;
   }
-  const fills = follow(style.fills), formats = follow(style.formats);
+  const fills = follow(style.fills), formats = follow(style.formats), words = follow(style.words);
   // Un axe reste fusionné tant que ses rangs se suivent ; un rang inséré au milieu entre dans la fusion.
   const span = (axis: readonly (number | null)[], start: number, size: number) => {
     const found = axis.flatMap((from, index) => from !== null && from >= start && from < start + size ? [index] : []);
@@ -220,7 +225,7 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
   const dynamic = reorderDynamicStyle(style.dynamic, order.columns);
   // Rangés par colonne, ils s’appliqueraient à une autre : ils ne restent que si chacune garde son rang.
   const settled = order.columns.every((from, index) => from === index || from === null && order.columns.slice(index).every(next => next === null));
-  return { fills, merges, ...(settled && style.later && { later: style.later }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
+  return { fills, merges, ...(settled && style.later && { later: style.later }), ...(words.size && { words }), ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
     ...(style.fixed && { fixed: true }), ...reorderTableView(style, order) };
 }
 
@@ -303,7 +308,7 @@ export function insertIndex(length: number, index: number): (number | null)[] {
   return order;
 }
 
-export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; /** Texte à peindre : une case vide se voit. */ shown: string; fill?: string; /** Couleur pleine sous le texte. */ paper: string; font: number; look: CellLook; padding: number }
+export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; /** Texte à peindre : une case vide se voit. */ shown: string; /** Mots mis en forme et adresses écrites. */ words?: BoardLabelTextFormat; fill?: string; /** Couleur pleine sous le texte. */ paper: string; font: number; look: CellLook; padding: number }
 export const tableCellPadding = 8;
 type TableBox = { x: number; y: number; width: number; height: number };
 
@@ -334,7 +339,8 @@ export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffff
     const rows = parseTableText(object.text);
     const style = readTableStyle(object.points);
     const inside = (range: TableRange) => range.row + range.rows <= rows.length && range.column + range.columns <= rows[0].length;
-    content = { rows, style: { ...style, merges: style.merges.filter(inside) }, placed: new Map() };
+    const { words: noted, ...plain } = style, words = placeStyledWords(rows, noted);
+    content = { rows, style: { ...plain, ...(words && { words }), merges: style.merges.filter(inside) }, placed: new Map() };
     layouts.set(object, content);
   }
   // Un grand tableau a 2 600 cellules, demandées plusieurs fois par image et à chaque mouvement du pointeur.
@@ -372,7 +378,8 @@ function placeTable(object: BoardObject, rows: TableRows, style: TableStyle, box
     const paper = fill && overlaidColor(fill, body) || body;
     const ink = written.color ?? inkOnFill(paper);
     const look = ink === canvasInk ? written : { ...written, color: ink };
-    return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
+    const words = rows[row][column] ? wordsLabel(rows[row][column], style.words?.get(cellKey(row, column))) : undefined;
+    return { ...range, ...(words && { words: withWrittenLinks(rows[row][column], words) }), x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
       text: rows[row][column], shown: rows[row][column] || (row && style.dynamic?.columns[column]?.kind === 'check' ? uncheckedMark : ''), fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
   const cells = hidden.rows.size || hidden.columns.size ? all.filter(({ row, column, rows, columns }) => ys[row + rows] > ys[row] && xs[column + columns] > xs[column]) : all;

@@ -79,8 +79,11 @@ test('gras, couleur et lien vont au mot choisi, se voient chez l’autre personn
   await other.context().close();
 });
 
-test('annuler retire le premier mot mis en forme, et rétablir le rend', async ({ page }) => {
+test('annuler remonte par-dessus un mot mis en forme jusqu’au texte d’avant, et rétablir rend tout', async ({ page }) => {
   await openBoard(page);
+  await openCell(page, 2, 1);
+  await page.keyboard.type('Bonjour');
+  await page.keyboard.press('Escape');
   const red = [179, 38, 30];
   await openCell(page, 1, 0);
   await choose(page, 0, 4);
@@ -90,7 +93,14 @@ test('annuler retire le premier mot mis en forme, et rétablir le rend', async (
   await expect.poll(() => painted(page, red)).toBeGreaterThan(20);
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(() => painted(page, red)).toBe(0);
-  await page.getByRole('button', { name: /^Rétablir/u }).click();
+  const note = async () => JSON.parse((await (await page.request.get(page.url().replace(/.*board=/u, '/api/boards/'))).json()).objects[0].text.slice(14))[2][1];
+  expect(await note()).toBe('Bonjour');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(note).toBe('');
+  const again = page.getByRole('button', { name: /^Rétablir/u });
+  await again.click();
+  await expect.poll(note).toBe('Bonjour');
+  await again.click();
   await expect.poll(() => painted(page, red)).toBeGreaterThan(20);
 });
 
@@ -161,4 +171,49 @@ test('deux vues ajoutées au même instant restent, même dans un tableau aux mo
   await Promise.all([page, other].map(one => one.getByRole('menuitem', { name: 'Tableau', exact: true }).click()));
   for (const one of [page, other]) await expect(one.getByRole('tab')).toHaveCount(3);
   await other.context().close();
+});
+
+test('un mot en gras laisse le tableau grandir au-delà de 24 lignes', async ({ page }) => {
+  const { id } = await openBoard(page, [['Tâche', 'Note'], ['Voir le guide ce soir', ''], ...Array.from({ length: 22 }, (_, row) => [`Ligne ${row}`, ''])]);
+  await page.getByTestId('dynamic-table').getByRole('tab').click();
+  const box = await page.getByTestId('dynamic-table').boundingBox();
+  await page.mouse.dblclick(box.x + box.width * 0.2, box.y + box.height * 1.5 / 24);
+  await choose(page, 8, 13);
+  await page.keyboard.press('Control+b');
+  await expect(page.getByRole('toolbar', { name: 'Mise en forme des mots choisis' }).getByRole('button', { name: 'Gras' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await button(page, 'Ajouter une vue').click();
+  await page.getByRole('menuitem', { name: 'Tableau', exact: true }).click();
+  await button(page, 'Ajouter une ligne').click();
+  await expect.poll(async () => JSON.parse((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].text.slice(14)).length).toBe(25);
+  await expect(page.getByTestId('table-rows').getByText('guide', { exact: true })).toHaveCSS('font-weight', '700');
+});
+
+test('un lien posé sur un mot se corrige et se retire, et l’adresse écrite à côté reste un lien', async ({ page }) => {
+  await openBoard(page, [['Tâche', 'Note'], ['Voir https://exemple.fr vite', ''], ['Affiche', '']]);
+  await openCell(page, 1, 0);
+  await choose(page, 24, 28);
+  const bar = page.getByRole('toolbar', { name: 'Mise en forme des mots choisis' }), address = page.getByRole('textbox', { name: 'Adresse du lien' });
+  await bar.getByRole('button', { name: 'Ajouter un lien' }).click();
+  await address.fill('faux.fr');
+  await page.keyboard.press('Enter');
+  await choose(page, 24, 28);
+  await bar.getByRole('button', { name: 'Ajouter un lien' }).click();
+  await expect(address).toHaveValue('https://faux.fr/');
+  await address.fill('juste.fr');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await button(page, 'Ajouter une vue').click();
+  await page.getByRole('menuitem', { name: 'Tableau', exact: true }).click();
+  const rows = page.getByTestId('table-rows');
+  await expect(rows.getByRole('link')).toHaveText(['https://exemple.fr', 'vite']);
+  await expect(rows.getByRole('link', { name: 'vite' })).toHaveAttribute('href', 'https://juste.fr/');
+  await page.getByRole('tab', { name: 'Tableau', exact: true }).click();
+  await openCell(page, 1, 0);
+  await choose(page, 24, 28);
+  await bar.getByRole('button', { name: 'Ajouter un lien' }).click();
+  await button(page, 'Retirer le lien').click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Tableau 2' }).click();
+  await expect(rows.getByRole('link')).toHaveText(['https://exemple.fr']);
 });

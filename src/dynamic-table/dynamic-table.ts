@@ -7,7 +7,8 @@ import type { TableContentChange } from '../table-structure';
 import { hiddenRanks } from '../table-view.ts';
 import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
 import { completeWebAddress } from '../links/web-address.ts';
-import { choiceLists, extrasFit, firstLanes, gridView, optionLimit, optionName, tableViewLimit, viewName, type ColumnKind, type ColumnOption, type DynamicColumn, type DynamicStyle, type TableView } from './dynamic-table-style.ts';
+import { choiceLists, extrasFit, extrasOf, firstLanes, gridView, optionLimit, optionName, tableViewLimit, viewName, type ColumnKind, type ColumnOption, type DynamicColumn, type DynamicStyle, type TableView } from './dynamic-table-style.ts';
+import { writeStyledWords } from '../table-cells/table-words.ts';
 import { language, plural, t, tc } from '../i18n/text.ts';
 
 export const kindLabels: Record<ColumnKind, string> = { text: t('Texte'), choice: t('Choix'), check: t('Case à cocher'), date: t('Date'), person: t('Personne'),
@@ -82,7 +83,7 @@ function changeDynamic(table: BoardObject, next: (dynamic: DynamicStyle) => Dyna
   if (!style.dynamic) return t('Ce tableau n’est plus dynamique.');
   const dynamic = next(style.dynamic);
   if (dynamic !== style.dynamic && style.dynamic.newer && (dynamic.views !== style.dynamic.views || dynamic.columns !== style.dynamic.columns)) return t('Rechargez la page : ce tableau a été réglé avec une version plus récente.');
-  return extrasFit(dynamic) ? { style: { ...style, dynamic } } : t('Ce tableau a trop de choix ou de vues.');
+  return extrasFit({ ...extrasOf(dynamic), w: writeStyledWords(style.words) }) ? { style: { ...style, dynamic } } : t('Ce tableau a trop de choix ou de vues.');
 }
 
 export const renameTable = (table: BoardObject, name: string) => changeDynamic(table, dynamic => ({ ...dynamic, name }));

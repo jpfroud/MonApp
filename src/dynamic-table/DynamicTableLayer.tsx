@@ -5,9 +5,9 @@ import { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines, t
 import { hideTableLines } from '../table-view';
 import { layoutTable, type TableCell } from '../table-style';
 import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
+import { shownWords } from '../table-cells/table-words';
 import { ChoiceMenu, walkChoices } from './Choices';
 import { ColumnOptions, ViewSettings } from './TablePanels';
-import { tableWordsOf } from '../table-cells/table-words';
 import TableGrid, { OptionBoxes } from './TableGrid';
 import { addLanes, addTextRows, addView, changeOptions, changeView, choiceOf, chooseValue, columnChoices, columnOptions, dynamicStyleOf, groupColumn, kindLabels, misfits, moveView, overlayView, removeLanes, removeView, renameTable, separated, setColumnKind, shownTableName, shownViewName, sortDirection, tableViews, viewGroup, sortRows, startDynamicTable, type TableStart, type ViewChange } from './dynamic-table';
 import { columnKinds, firstLanes, gridView, tableNameLimit, viewNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
@@ -25,9 +25,9 @@ const starts: { start: TableStart; title: string; text: string }[] = [
 ];
 
 /** `people` : personnes proposées dans une colonne « Personne ». */
-type DynamicTablesProps = Omit<NonNullable<CanvasProps['dynamicTables']>, 'covered'>;
+type DynamicTablesProps = Omit<NonNullable<CanvasProps['dynamicTables']>, 'covered'> & Pick<CanvasProps, 'tableWords'>;
 
-export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showView, select, menu, context, people, extended, expand, placed, leave, voting }: DynamicTablesProps & {
+export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showView, select, menu, context, people, extended, tableWords, expand, placed, leave, voting }: DynamicTablesProps & {
   layer: RefObject<HTMLDivElement | null>;
   tables: readonly BoardObject[];
   control?: TableCellsControl;
@@ -45,12 +45,12 @@ export default function DynamicTableLayer({ layer, tables, control, writable, zo
 }) {
   useEffect(placed, [tables, laneViews]);
   return <div ref={layer} className="dynamic-tables" data-voting={voting || undefined}>
-    {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showView, select, menu, context, people, extended, expand, leave }} control={control && writable(table) ? control : undefined}
+    {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showView, select, menu, context, people, extended, tableWords, expand, leave }} control={control && writable(table) ? control : undefined}
       chosen={selectedIds.length === 1 && selectedIds[0] === table.id} dynamic={dynamicStyleOf(table)!} shownId={laneViews.get(table.id)}/>)}
   </div>;
 }
 
-function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView, select, menu, context, people, extended, expand, leave }: DynamicTablesProps & {
+function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView, select, menu, context, people, extended, tableWords, expand, leave }: DynamicTablesProps & {
   table: BoardObject;
   dynamic: DynamicStyle;
   control?: TableCellsControl;
@@ -71,7 +71,8 @@ function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView
   const [panel, setPanel] = useState<{ options: number } | 'view' | 'views' | 'add' | null>(null);
   const [viewDraft, setViewDraft] = useState<{ id: string; name: string } | null>(null);
   // Lire le tableau et ses tris coûte : une fois par changement, pas à chaque rendu.
-  const { rows, style, xs, ys, hidden, frozen } = useMemo(() => layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), [table]);
+  const { rows, style, cells, xs, ys, hidden, frozen } = useMemo(() => layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), [table]);
+  const wordsIn = useMemo(() => new Map(cells.flatMap(cell => { const words = shownWords(tableWords?.get(table.id), cell); return words ? [[`${cell.row}:${cell.column}`, words] as const] : []; })), [cells, tableWords, table.id]);
   const directions = useMemo(() => rows[0].map((_, column) => sortDirection(table, column)), [table, rows]);
   const shown = overlayView(dynamic, shownId, rows[0].length), lanes = Boolean(shown), group = shown && viewGroup(dynamic, shown, rows[0].length);
   const views = tableViews(dynamic).filter(view => view.type === 'table' || viewGroup(dynamic, view, rows[0].length) !== undefined);
@@ -186,7 +187,7 @@ function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView
     </div>
 
     {dynamic.asking && control ? <StartQuestion choose={start => { void begin(start); }}/>
-      : shown?.type === 'table' ? <TableGrid name={activeName} words={tableWordsOf(table.id)} {...{ rows, style, people, tab }} view={shown} editable={Boolean(control)} add={addRow}
+      : shown?.type === 'table' ? <TableGrid name={activeName} words={wordsIn} {...{ rows, style, people, tab }} view={shown} editable={Boolean(control)} add={addRow}
         text={table.text} write={(row, column, value, { base, before, typed }) => {
           select(table.id);
           // Verrouillé pendant la saisie, le tableau refuse par le même chemin, qui rend le texte.
