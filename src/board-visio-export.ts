@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { connectionEndpoints, connectionGeometry, connectionLabelFontSize, connectionPairKey, connectionPointAt, connectionStyle } from './connection-line.ts';
 import { canvasInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import type { BoardObject, Point } from './model';
+import { shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { t } from './i18n/text.ts';
 
 const visio = 'http://schemas.microsoft.com/office/visio/2011/1/core';
@@ -113,6 +114,30 @@ function roundedGeometry(w: number, h: number, r: number) {
   }).join('');
 }
 
+/** Cadre du texte dans sa forme, comme à l’écran : sans lui, un losange écrit hors de son trait. */
+function textFrame(object: BoardObject, w: number, h: number) {
+  const area = shapeLabelArea(object);
+  const inset = shapeLabelInset(area, 15) / unitsPerInch;
+  const width = area.box.w / object.w;
+  const height = area.box.h / object.h;
+  const x = (area.box.x - object.x) / object.w + width / 2;
+  const y = 1 - (area.box.y - object.y) / object.h - height / 2;
+  return axis('TxtPinX', 'Width', w, x) + axis('TxtPinY', 'Height', h, y) + axis('TxtWidth', 'Width', w, width) + axis('TxtHeight', 'Height', h, height)
+    + cell('TxtLocPinX', w * width / 2, 'TxtWidth*0.5') + cell('TxtLocPinY', h * height / 2, 'TxtHeight*0.5')
+    + ['LeftMargin', 'RightMargin', 'TopMargin', 'BottomMargin'].map(name => cell(name, inset)).join('') + cell('VerticalAlign', 1);
+}
+
+/** Les branches d’une carte mentale, que ses nœuds seuls décrivent, en liens que Visio garde attachés. */
+function withBranches(selection: readonly BoardObject[]) {
+  const byId = new Map(selection.map(object => [object.id, object]));
+  const linked = new Set(selection.flatMap(({ type, fromId, toId }) => type === 'connector' && fromId && toId ? [connectionPairKey(fromId, toId)] : []));
+  return [...selection, ...selection.flatMap((node): BoardObject[] => {
+    const parent = byId.get(node.mindMapParentId ?? '');
+    return !parent || linked.has(connectionPairKey(parent.id, node.id)) ? [] : [{ id: `branch:${node.id}`, type: 'connector', x: 0, y: 0, w: 0, h: 0,
+      fromId: parent.id, toId: node.id, lineRoute: 'straight', lineStartArrow: 'none', lineEndArrow: 'none', ...(node.stroke && { stroke: node.stroke }) }];
+  })];
+}
+
 function emitNode(shape: Shape, movePoint: (point: Point) => Point) {
   const { id, object, kind, ports } = shape;
   const w = object.w / unitsPerInch;
@@ -130,6 +155,7 @@ function emitNode(shape: Shape, movePoint: (point: Point) => Point) {
     + cell('LocPinX', w / 2, 'Width*0.5') + cell('LocPinY', h / 2, 'Height*0.5')
     + lineFormat(object, false) + cell('FillPattern', Number(fill.alpha > 0)) + cell('FillForegnd', fill.rgb)
     + cell('FillForegndTrans', 1 - fill.alpha * (object.opacity ?? 1))
+    + (text.content ? textFrame(object, w, h) : '')
     + `${corners}<Section N="Geometry" IX="0">${geometry}</Section>${connectionPoints}${text.format}${text.content}</Shape>`;
 }
 
@@ -213,7 +239,7 @@ function pageXml(selection: readonly BoardObject[]) {
   if (!selection.length || selection.length > selectionLimit) {
     throw new Error(t('Sélectionnez entre 1 et {selectionLimit} éléments pour l’export Visio.', { selectionLimit }));
   }
-  const ordered = orderObjects(selection);
+  const ordered = orderObjects(withBranches(selection));
   const ids = new Map(ordered.map((object, index) => [object.id, index + 1]));
   if (ids.size !== ordered.length) throw new Error(t('La sélection contient un objet en double.'));
   const nodes = new Map<string, Shape>();
