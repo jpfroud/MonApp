@@ -69,5 +69,5 @@ Version visée : 1.0.5. Source : quatre enquêtes du 27 décembre 2026 sur `7ae1
 - Revue `enterprise-security-reviewer` : ni critique ni élevé. Points 1 à 6 corrigés ; le laser reste à confirmer.
 - Essais neufs : `invite-kept`, `fold-text`, `share-follow-search`, plus des cas ajoutés à `comment-reads`, `search-filters`, `notifications` et `canvas-view-controls`.
 - Preuve rouge puis verte : `together-details` (D9, D10, D11, D12, D15, D18, D19, D28, D29, K22, K37) et `view-home-details` (C23, C58, K38, H23, H99). Leurs seize essais échouent sur `7b15e130`, chacun à la ligne qui décrit le défaut, et passent avec le lot sous les trois moteurs.
-- Menaces TM-010 et TM-063 : à relire et à mettre à jour.
+- Menaces TM-010 et TM-063 mises à jour, contrôles inscrits dans `docs/security/controls.md`.
 - Après fusion avec la 1.0.4 (`7b15e130`) : compilation, 113 essais produit touchés (110 passés, 2 ignorés, 1 écart attendu) et 53 parcours Chromium passés. Firefox et WebKit n’ont pas été rejoués après cette fusion.
