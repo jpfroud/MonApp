@@ -2,7 +2,7 @@
 
 **But.** Une saisie se ferme parce que son auteur l’a voulu, ou elle lui revient. Version 1.0.4.
 
-**État.** Fini, enregistré en local seulement. Le push attend « DÉGEL » : fusionner, rejouer les essais touchés, pousser.
+**État.** Fini et poussé le 28 décembre 2026, après fusion de la 1.0.3 publiée et des lots 101, 103 et 106.
 
 ## Résultat
 
@@ -33,7 +33,8 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 - Écrans regardés à 1440 et 390 px. Ce regard a trouvé un défaut que les essais ne voyaient pas : « Fermer sans enregistrer » rendait quand même le texte d’une description. Corrigé, avec son essai.
 - `board-document-merge:185` échouait déjà sur `38503828` ; le correctif du lot 100 (`a01c70f6`) est repris par fusion.
 - Code fusionné avec `53624617`, trois moteurs, `unsaved-writing` et huit fichiers voisins : 287 verts, un rouge. `undo-keeps-others:147`, WebKit, message attendu absent ; six reprises vertes. **Cause non établie.**
-- Suite produit entière, avant la fusion : cinq échecs. Quatre passent rejoués seuls. **`access-matrix` échoue toujours** : l’adresse `/api/visitors`, citée dans `server/index.mjs` depuis `952cb87f` (lot 100), manque à sa table. Ce lot ne touche pas au serveur.
+- Suite produit entière, avant la fusion : cinq échecs. Quatre passent rejoués seuls. `access-matrix`, rouge depuis le lot 100, est vert après la fusion de la 1.0.3.
+- Le 28 décembre, après la 1.0.3 et le lot 101 : 600 essais sur 600 sous les trois moteurs. Après les lots 103 et 106 : 126 sur 126 sous les trois moteurs, puis 89 sur 89 sous Chromium. La suite entière revient à la CI.
 
 ## Décisions prises en autonomie
 
@@ -46,7 +47,6 @@ Un garde commun, `src/unsaved-writing.ts`. Un composant déclare sa saisie avec 
 
 ## Reste
 
-- `comment-preview:95` (« Fil suivant ») échoue sur `38503828` aussi. Confié au lot 100 par le pilotage.
 - **C74**, étape masquée pendant la frappe : le texte revient au lieu de s’enregistrer. Essai sous les trois moteurs.
 - Entre la dernière lecture du nombre d’objets privés et l’archivage, un objet peut encore s’ajouter : le fermer demande le serveur.
 - Un choix qui n’est pas du texte (type de graphique, nombre de votes) ne se rend pas ; seules les fenêtres de réglages demandent.
