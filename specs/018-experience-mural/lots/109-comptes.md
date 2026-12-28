@@ -35,3 +35,10 @@ Relecture indépendante du 27 décembre : aucun point bloquant, cinq importants,
 - **Un seul pod sans `CANEVIF_KEYS`** : un redémarrage oublie les appareils connus et les connexions en cours.
 - **File de calcul** : pas de limite commune à tous les réseaux ; durée non mesurée avec des milliers de réseaux.
 - **Codes d’accès des animations** : une restauration peut en ramener un encore valable, soixante minutes au plus après sa création.
+
+## Contrôles, 28 décembre 2026
+
+- Suite produit complète avant fusion : 4 046 essais, 58 ignorés, cinq écarts hors attendus. Quatre corrigés et rejoués ; le cinquième, l’épreuve à plusieurs pods, dépassait un délai sous charge et passe, jouée seule.
+- Après fusion de `497a8548` : fichiers touchés, 118 essais réussis. La suite entière n’est pas rejouée.
+- Huit parcours sous Chromium, Firefox et WebKit : 27 réussis par moteur, aucun ignoré, avant la fusion.
+- Suite Windows sous PowerShell 7 : 16 réussis, avec un Docker imité. Restauration par Compose non jouée : pas de Docker ici.
