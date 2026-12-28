@@ -15,9 +15,9 @@
 | Résultats de vote | L’export suit la classification, comme les autres ; la lecture reste | `hidden-content-exports` |
 | Images AVIF | Jugées sur la taille du flux lui-même ; refusées si elle ne se lit pas (`server/avif-size.mjs`) | `avif-size` |
 | Couleurs, adresses | Une couleur n’est jamais une adresse. Une adresse trop longue répond 404 | `strict-transport` |
-| Votes par lien | Un bulletin vide ne prend pas de place ; 1 500 visiteurs au plus sur 2 000 votants | `voting-visitors` |
-| Activités | 4 000 places et 64 codes au plus par propriétaire, sur 20 000 et 512 | `activity-audience-runtime` |
-| Journal | Accès donnés et transmissions ont leur propre réserve. Mille accès donnés par personne et par jour ; un retrait ne se refuse jamais | `organization-audit` |
+| Votes par lien | Un bulletin vide ne prend pas de place ; 2 000 membres et 2 000 visiteurs, comptés à part | `voting-visitors` |
+| Activités | 4 000 places et 64 codes au plus par propriétaire, sur 20 000 et 512 ; réglable | `activity-audience-runtime` |
+| Journal | Accès donnés et transmissions ont leur propre réserve. Mille accès donnés par personne et par jour, réglable ; un retrait ne se refuse jamais | `organization-audit` |
 | Transmission | Refusée vers un compte suspendu | `application-administration` |
 | Restriction de copie | Une analyse automatique ne la lève plus, sur toute installation | `board-classification-store` |
 | En-têtes | Liaisons en direct limitées à l’adresse de la page ; `Strict-Transport-Security` | `strict-transport` |
@@ -28,8 +28,9 @@
 - **Copies liées et boîte de réception : masqué pour tous**, animateurs compris. Un rideau est commun à tout le tableau. Autre option : le montrer à qui peut l’ouvrir. Retour : `curtains`, dans `server/store.mjs`.
 - **« Tout le tableau » coupé aux limites**, plutôt qu’un simple avertissement. JSON et CSV gardent tout ; les exports par zone gardent chaque zone.
 - **Apostrophe visible dans un CSV** après une virgule suivie d’un signe, par exemple « Bonjour, @Marie ». Les listes « - lait » n’en prennent pas.
-- **Mille accès par jour** : de quoi ranger 200 personnes dans cinq salons. Retour : `accessGrantsPerDay`.
-- **30 jours pour `Strict-Transport-Security`**, sans les sous-domaines. Réglable par `CANEVIF_HSTS_SECONDS`.
+- **Mille accès par jour** : de quoi ranger 200 personnes dans cinq salons. Un groupe compte pour un accès ; l’annuaire et les imports Mural, pour aucun. Réglage : `CANEVIF_ACCESS_GRANTS_PER_DAY`.
+- **Quatre mille places par propriétaire** : deux salles de 2 000 personnes à la fois. Réglage : `CANEVIF_ACTIVITY_SEATS_PER_OWNER`.
+- **30 jours pour `Strict-Transport-Security`**, sans les sous-domaines, et jamais pour `localhost`, une adresse IP ou un nom de réseau local. `CANEVIF_HSTS_SECONDS=0` fait oublier la règle.
 - **Attente changée dans `table-csv`** : une seconde apostrophe après une tabulation.
 - **« - mot » reste sans apostrophe dans un CSV** au milieu d’une cellule, si la ligne n’a ni parenthèse, ni référence de cellule.
 - **Hausse automatique vers un niveau qui permet la copie** : le niveau s’affiche, la restriction du précédent reste dessous.
@@ -48,6 +49,10 @@ Cinq choix, transmis au pilotage par message. Rien n’est construit pour eux.
 - **Pas commencés** : F12, F13, F17, F22, F34 (demande un accord sur le schéma), F40, F41, F57, F58.
 - **À compléter** : exports par zone et limites du canevas ; recherche au-delà de 300 résultats.
 - **Non essayé** : Excel et LibreOffice ; les images refusées dans un vrai navigateur ; les en-têtes derrière un vrai relais.
+
+## Preuve par l’échec
+
+Chaque correction a été retirée seule, puis son essai rejoué : F2, F11, F16, F19 (réserve), F23, F24, F25, F30, F31, F37, F38, F47, F48, G2, G31, G49, E31 et E33 échouent sans elle. F42 partage la règle et l’essai de F16.
 
 ## Contrôles, 28 décembre 2026
 
