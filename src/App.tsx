@@ -370,7 +370,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
 import { arrange, arrangementUnitCount, foldedBranches, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
-import { clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
+import { isWordlessSelection, wordlessPaste, clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import { fullPictureSides, largestImage } from './board-export/largest-image';
 import ExportAreaPicker from './board-export/ExportAreaPicker';
@@ -6797,7 +6797,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setLostChanges(message);
     }
 
+    /** Traits et images que le tableau n’aura jamais : ils n’ont pas de texte à rendre, la page les garde pour leur auteur. */
+    function keepPictures(objects: readonly BoardObject[]) {
+      const pictures = objects.filter(object => object.type === 'pen' || object.type === 'image' && object.url);
+      if (pictures.length) setHeldImages(held => holdImages(held, pictures));
+    }
+
     function giveBackPending() {
+      keepPictures([...state.pending.values()].flatMap(operation => operation.kind === 'create' ? getProjectedObject(state, operation.object.id) ?? [] : []));
       const { texts, silent } = unsavedTexts(state);
       for (const text of texts) returnTypedText(text, unsavedTextNotice('context'));
       if (silent) tellLoss(lostChangesNotice);
@@ -6848,6 +6855,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const { texts, silent } = strandedTexts(objects, entries);
         for (const text of texts) returnTypedText(text, strandedTextNotice);
         for (const { id } of entries) givenBack.add(id);
+        const operations = entries.flatMap(entry => entry.operations);
+        const removed = new Set(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []));
+        keepPictures(operations.flatMap(operation => operation.kind === 'create' && !removed.has(operation.object.id) ? [operation.object] : []));
         if (unreadable) tellLoss(strandedUnreadableNotice);
         else if (silent) tellLoss(strandedNotice);
         if (texts.length) forgetReturned.current.push(forget);
@@ -8457,6 +8467,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               backgroundChanges.current++;
               setBoard(current => ({ ...current, background: data.background }));
             }
+            return;
+          case 'document-suggestions-cleared':
+            // Effacées avec le document, elles ne reviennent pas avec lui : la personne qui supprime l’apprend.
+            if (Number.isSafeInteger(data.count) && data.count > 0) setNotice(plural(data.count, 'Le document portait une suggestion en attente. Elle est effacée, et « Annuler » ne la rendra pas.',
+              'Le document portait {count} suggestions en attente. Elles sont effacées, et « Annuler » ne les rendra pas.', { count: data.count }));
             return;
           case 'board-tags': {
             // Publié avec les post-it de l’opération qui suit, pour que nom et couleur changent ensemble.
@@ -11238,17 +11253,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const withoutRemoved = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
     if (entry.richSelection || entry.gridArea || entry.ranks || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
     const arriving = new Set(entry[direction].flatMap(body => body.kind === 'create' ? [body.object.id] : []));
-    const gone = new Set(entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : []));
+    // Un texte récrit par quelqu’un d’autre garde ses mots, sans retenir ceux du même geste.
+    const rewritten = entry.atomic && entry[direction].length > 1 ? entry[direction].flatMap(body => body.kind === 'update' && body.expectedText !== undefined && sync.foreign.has(body.objectId)
+      && readHeld(body.objectId) && (readHeld(body.objectId)!.text ?? null) !== body.expectedText ? [body.objectId] : []) : [];
+    const gone = new Set([...rewritten, ...entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : [])]);
     const replace = (next?: HistoryEntry) => (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
     const sized = withPresentImages(entry, readHeld);
     if (!gone.size) { if (sized !== entry) replace(sized); return sized; }
     const [kept] = historyWithout(gone)([sized]);
     const next = kept?.[direction].length ? loneStep(kept, readHeld, background) : undefined;
     replace(next);
-    setNotice(!next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
+    setNotice(rewritten.length ? plural(gone.size, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count: gone.size })
+      : !next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
       : plural(gone.size, 'Un objet supprimé depuis n’a pas pu changer ; les autres suivent.', '{gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.', { gone: gone.size }));
     return next;
-  }, [background, readHeld]);
+  }, [background, readHeld, sync]);
   /** Une zone verrouillée depuis ne reprend rien : l’étape envoyée y renonce, pour rendre au moins la place. Refusée, elle reste comme avant. */
   const besideLockedArea = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo'): HistoryEntry => {
     if (entry.richSelection || entry.gridArea || entry.strokeCut || entry.connectedShape || entry.area && releasesAreas(entry.redo)) return entry;
@@ -12241,13 +12260,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const saved = history?.objectConversion;
     const destination = options.destination ?? saved?.destination;
     const scope = sync.draftScope;
-    const plan = targets.flatMap(({ id, type }) => {
+    // Supprimé, converti ou récrit par quelqu’un d’autre depuis, un objet reste tel quel : les autres reprennent leur type.
+    const kept = history && targets.length > 1 ? targets.filter(({ id, type }) => sync.objects.get(id)?.type === type && !sync.others.since([id], history.afterRevision ?? 0)) : targets;
+    const left = targets.length - kept.length;
+    const plan = kept.flatMap(({ id, type }) => {
       const step = saved?.items.find(item => item.objectId === id);
       // Une copie remise par « Rétablir » a un nouvel identifiant : la preuve vise l’ancienne, le même choix se refait donc à neuf.
       const renewed = direction === 'redo' && step && step.proves !== conversionProof(step.requestId, id);
       const target = step?.previousType ?? (destination && (destination.look && isConversionShapeType(type) ? type : destination.type));
       return target ? [{ id, type, target, previousId: renewed ? undefined : step?.requestId }] : [];
     });
+    if (left && !kept.length) (direction === 'undo' ? setUndoHistory : setRedoHistory)(entries => entries.filter(item => item !== history));
+    if (left) setNotice(plural(left, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count: left }));
     if (!plan.length) return;
     const targetsShapes = isConversionShapeType(destination?.type) || Boolean(saved?.shapeTargetConversion);
     const shapeConversion = plan.some(({ type, target }) => isConversionShapeType(type) || isConversionShapeType(target));
@@ -15519,7 +15543,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return () => { saved.written = contextWriteSession.current === session; };
   }, [copiedContent, linkedCopyIds, noteClusterPath, selectionReplicationAccess, sync, user.id, withAskedGroup]);
 
-  const cutRichSelection = useMemo(() => commands.track(async (action, selection: BoardObject[]) => {
+  /** `written` : écrit au moment même de la touche : un collage qui suit aussitôt y trouve ce texte, et non le contenu d’avant. */
+  const cutRichSelection = useMemo(() => commands.track(async (action, selection: BoardObject[], written = false) => {
     const { origin } = commands;
     const cutSketch = containsStickySketch(selection);
     if (cutSketch && !sync.stickySketchClipboard) { setNotice(sketchCutUnavailable); return; }
@@ -15558,12 +15583,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const richSelection: RichSelectionBatch = { kind: 'delete', scene, observedRevision, requireRecovery: true, ...(cutSketch && { cutSketch: true }) };
       if (cutSketch && new TextEncoder().encode(atomicBatchMessage(operations[0].id, operations, scope, undefined, richSelection)).byteLength
         > atomicLifecycleMessageLimit) throw new Error(t('La coupe dépasse 512 Kio. Réduisez la sélection.'));
-      const clipboard = new DataTransfer();
-      writeBoardSelection(clipboard, selection, true);
-      try { await writeSystemClipboard(clipboard); }
-      catch {
-        setNotice(t('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La sélection est intacte.'));
-        return;
+      if (!written) {
+        const clipboard = new DataTransfer();
+        writeBoardSelection(clipboard, selection, true);
+        try { await writeSystemClipboard(clipboard); }
+        catch {
+          setNotice(t('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La sélection est intacte.'));
+          return;
+        }
       }
       if (!stillCurrent() || !matchesSelection()) {
         setNotice(t('La sélection a changé. La copie est dans le presse-papiers et le tableau est intact.'));
@@ -15655,13 +15682,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une grille choisie, ou posée dans une zone choisie : un planificateur est une zone dont les colonnes sont des grilles. */
   const carriesGrid = useCallback((selection: readonly BoardObject[]) => selection.some(isGridArea) || Boolean(areaGestures.current)
     && selection.some(object => object.type === 'frame') && areaContentSelection(projectObjects(sync), selection.map(object => object.id)).some(isGridArea), [sync]);
+  const copyHeld = async (objects: readonly BoardObject[]) => {
+    try {
+      const data = new DataTransfer();
+      const encoded = writeClipboardScene(data, selectionWithTextFormats([...objects], sync), { shapeLabels: supportsShapeLabels(sync) });
+      dressClipboard(data, encoded, objects, noBoardTags);
+      await writeSystemClipboard(data);
+      setNotice(plural(objects.length, 'Objet copié. Collez-le sur un tableau que vous pouvez modifier.', 'Objets copiés. Collez-les sur un tableau que vous pouvez modifier.'));
+    } catch (error) { setNotice(error instanceof DOMException ? t('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La sélection est intacte.') : errorText(error)); }
+  };
+  const cutGrid = useRef<{ id: string; box: { x: number; y: number; w: number; h: number } } | undefined>(undefined);
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
-  const cutConfirmed = useQueued(commands, useCallback(() => {
+  const cutConfirmed = useQueued(commands, useCallback((written: boolean = false) => {
     const selection = painted(withMindMapBranches(getSelection()), projectObjects(sync));
     const whole = areaGestures.current && selection.some(object => object.type === 'frame')
       ? areaContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection;
     if (whole.some(isGridArea)) void cutGridSelection(selection);
-    else void cutRichSelection(withTables(whole));
+    else void cutRichSelection(withTables(whole), written);
   }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches, withTables]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
@@ -15822,7 +15859,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const place = () => {
           let pasted = copyClipboardScene(selection, point, clipboardOptions);
           const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
-            ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point, landing.isUnderMouse(point)) : undefined;
+            ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point, landing.isUnderMouse(point), cutGrid.current) : undefined;
           const landed = ranged ? undefined : landing.land(point, at => at === point ? pasted : copyClipboardScene(selection, at, clipboardOptions), ({ objects }) => objects);
           if (landed) pasted = landed.made;
           const { objects: tiles, lost } = reattachTiles(ranged?.objects ?? pasted.objects, id => pasted.sources.get(id));
@@ -16000,6 +16037,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (cut && (!cutsOnBoard(event) || focusChosenCell(canvasArea.current))) return;
       const selection = painted(cut ? withMindMapBranches(getSelection()) : getSelection(), projectObjects(sync));
       if (!selection.length) return;
+      // Coupés d’une grille qui se raccourcit, des post-it recollés sans bouger y reviennent.
+      const home = cut && selection.every(object => object.type === 'sticky' && object.frameParentId === selection[0].frameParentId) ? getProjectedObject(sync, selection[0].frameParentId ?? '') : undefined;
+      cutGrid.current = isGridArea(home) ? { id: home.id, box: frameBox(home) } : undefined;
       if (!authorizeTextClipboardCopy()) {
         event.preventDefault();
         return;
@@ -16035,7 +16075,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Une zone et son contenu partent par la suppression ordinaire, qui sait déjà rendre ce qu’ils ont de mis en forme.
       if (cut && !filled && (containsStickySketch(content) || content.some(object => sync.richTextFormats.has(object.id)
         || sync.tableLayouts && sync.tableTextFormats.has(object.id)))) {
-        cutConfirmed();
+        if (copiedContent(selection).partial) { setNotice(coveredCutNotice); return; }
+        // Comme une copie : un déplacement encore en route n’y change rien.
+        try { writeBoardSelection(event.clipboardData, selection, false); }
+        catch (error) { setNotice(errorText(error)); return; }
+        cutConfirmed(true);
         return;
       }
       try {
@@ -16062,14 +16106,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (event.button === 1 && !(element instanceof Element && element.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),a[href]'))) event.preventDefault();
     }
 
+    // Dans un champ, une image ou un post-it vide copié du tableau y écrirait « Sélection Canevif : 1 objet ».
+    function pasteInField(event: ClipboardEvent) {
+      const field = event.target;
+      if (!event.clipboardData || !(field instanceof Element) || !field.closest('input,textarea,[contenteditable]:not([contenteditable="false"])') || !isWordlessSelection(event.clipboardData)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setNotice(wordlessPaste);
+    }
+
     window.addEventListener('copy', copy);
     window.addEventListener('cut', copy);
+    window.addEventListener('paste', pasteInField, true);
     window.addEventListener('paste', paste);
     window.addEventListener('pointerup', keepSelectedText, true);
     window.addEventListener('auxclick', keepSelectedText, true);
     return () => {
       window.removeEventListener('copy', copy);
       window.removeEventListener('cut', copy);
+      window.removeEventListener('paste', pasteInField, true);
       window.removeEventListener('paste', paste);
       window.removeEventListener('pointerup', keepSelectedText, true);
       window.removeEventListener('auxclick', keepSelectedText, true);
@@ -19902,6 +19957,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!stillCurrent()) return;
     // Dans une cellule, le texte s’y écrit ; une image s’y pose comme n’importe quel objet.
     const text = data.getData('text/plain');
+    if (cell && isWordlessSelection(data)) { setNotice(wordlessPaste); return; }
     if (cell && text) {
       const safe = withoutSecretLinks(text, window.location.origin);
       if (safe !== text) setNotice(maskedInvitationNotice);
@@ -23014,7 +23070,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             place={canEdit && status === 'live' && !privateRoundActive ? () => placeRecovered(heldImages, undefined, true, heldImagesRef, posed => {
               for (const { id } of posed) posedImages.current.add(id);
               setHeldImages(undefined);
-            }) : undefined} drop={() => { setHeldImages(undefined); focusBoardSurface(); }}/>}
+            }) : undefined} copy={canEdit || privateRoundActive ? undefined : () => void copyHeld(heldImages.scene.objects)} drop={() => { setHeldImages(undefined); focusBoardSurface(); }}/>}
           {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
             place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
             cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}

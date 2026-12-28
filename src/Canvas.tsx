@@ -1793,6 +1793,17 @@ function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, 
 }
 
 /** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
+/** Forme sans fond ni texte : elle entoure sans couvrir. */
+const isHollow = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse') && object.fill === 'transparent' && !object.text?.trim()
+  && !object.linkUrl && !bpmnObjectGeometry(object);
+const encloses = (outer: BoardObject, { x, y, w, h }: BoardObject) => x >= outer.x && y >= outer.y && x + w <= outer.x + outer.w && y + h <= outer.y + outer.h;
+/** Vrai loin de son contour, dans ce que la forme laisse voir. */
+function insideHollow(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>) {
+  const edge = 7 / zoom + (object.strokeWidth ?? 1.8);
+  const { x, y, w, h } = object;
+  return w > 2 * edge && h > 2 * edge && hitObject({ ...object, x: x + edge, y: y + edge, w: w - 2 * edge, h: h - 2 * edge }, point, Infinity, objects);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null,
   linking = false) {
   if (lineObject(object)) {
@@ -5918,14 +5929,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!pointReachable(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
+    // Une forme sans fond laisse prendre ce qu’elle entoure ; choisie, prise par son bord ou vide, elle se prend elle-même.
+    let around: BoardObject | undefined;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = projections ? presentedObject(objects[index], projections) : objects[index];
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
-      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) return object;
+      if (around && (object.type === 'frame' || !encloses(around, object))) continue;
+      if (!hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) continue;
+      if (!omitLines && isHollow(object) && !current.current.selectedIds.includes(object.id) && insideHollow(object, point, viewport.current.zoom, objectsById.current)) {
+        around ??= object;
+        continue;
+      }
+      return object;
     }
-    return undefined;
+    return around;
   }
 
   /** Le vide d'une zone lui appartient : un clic la sélectionne, un glisser la déplace. Une zone verrouillée reste un fond. */
@@ -7289,13 +7308,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false,
     known?: ReadonlySet<string>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    // Une grille emporte ses post-it : choisis avec elle, ils ne comptent pas à part.
+    const grids = new Set(ids.filter(id => isGridArea(objectsById.current.get(id))));
+    if (grids.size && !notePermissions && areaGesturesActive()) ids = ids.filter(id => !grids.has(objectsById.current.get(id)?.frameParentId ?? ''));
+    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && ids.length > 1;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
-      return object && (isGridArea(object) || gridAreaParent(object));
+      return object && (isGridArea(object) && !movable || gridAreaParent(object));
     })) {
       return current.current.onInteractionError?.(t('Déplacez la zone ou ses post-it individuellement.'));
     }
-    const area = prepared ? undefined : observeAreaDrag(ids, known);
+    const area = movable ? prepareAreaDrag(currentAreas(), ids, known) : prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }

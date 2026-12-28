@@ -654,6 +654,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; objectConversionLooks?: true; conversionTextSize?: true; conversionNoteFormats?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
+  | { type: 'document-suggestions-cleared'; count: number }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
   | { type: 'board-settings'; settings: BoardSettings }

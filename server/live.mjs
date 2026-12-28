@@ -1946,6 +1946,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }, publish, { batchId: id });
 
     function publish(result) {
+      publishCommits(result);
+      tellClearedSuggestions(client, result);
+    }
+    function publishCommits(result) {
       const { duplicate, revisions, tableFields, tableTextFormats, textFormats, returnedBackgrounds, notificationRecipients, settled = [], keptFormats = [] } = result;
       const backgrounds = returnedBackgrounds && new Map(returnedBackgrounds);
       client.atomicOperations += settled.length;
@@ -1998,7 +2002,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (boardTags) broadcast(room, { type: 'board-tags', ...boardTags });
   }
 
+  /** À la seule personne qui supprime : une page d’avant ignore ce message. */
+  function tellClearedSuggestions(client, { clearedSuggestions: count }) {
+    if (count) send(client, JSON.stringify({ type: 'document-suggestions-cleared', count }));
+  }
+
   function publishSingleOperation(client, operation, result) {
+    publishSingleCommit(client, operation, result);
+    tellClearedSuggestions(client, result);
+  }
+
+  function publishSingleCommit(client, operation, result) {
     client.atomicOperations += result.settled?.length ?? 0;
     broadcastBoardTags(client.room, result);
     if (result.duplicate) {
