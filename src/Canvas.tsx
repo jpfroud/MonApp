@@ -7752,7 +7752,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       .follow(next.rich.session, { value: next.value, format: next.rich.format, selection: next.rich.selection });
     else if (next && !next.rich && !plainComposition.current) (draftSteps.current ??= createDraftHistory())
       .follow(next.object.id, { value: next.value, format: null, selection: editor.current && editor.current.value === next.value ? textSelection(editor.current) : undefined });
-    else if (!next) draftSteps.current?.follow(null, { value: '', format: null });
+    else if (!next) {
+      plainComposition.current = false;
+      draftSteps.current?.follow(null, { value: '', format: null });
+    }
     setEdit(next);
     if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, ...(next.rich && richDraftChanged(next, next.rich) && { format: next.rich.format, savedFormat: next.rich.session.expectedFormat }), base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
@@ -8060,6 +8063,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     let saved: Awaited<ReturnType<typeof session.submit>>;
     try { saved = await session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task.signal); }
     catch { saved = false; }
+    // Le champ s’est fermé pendant l’envoi : sans enregistrement confirmé, le texte revient à son auteur.
+    if (interruptedSaves.current.delete(session) && saved !== true) keepDraft({ object, value });
     if (!sameDraft()) return;
     if (saved !== true) {
       stickyContinuation.current = null;
@@ -8164,7 +8169,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (rich?.saving) interruptedSaves.current.add(rich.session);
     clearRichComposition();
     stopEditing(false);
-    if (rich?.saving || value === (object.text ?? '')) return;
+    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
     const { onDraftKept, ownWrites } = props;
     if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.

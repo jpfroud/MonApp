@@ -15,9 +15,9 @@ import { drawLineMark, remember, writesText } from './distant-text.ts';
 import { graphemes, longestFit, plainCanvasLines, visibleLines, wholeLines } from './plain-text-lines.ts';
 import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import { fitsShapeText, smallestCommonWordSize, smallestShapeTextSize } from './shape-text-size.ts';
-import { lineTokens, mayBreak, paintedText, type WordBreaks } from './word-breaks.ts';
+import { lineTokens, mayBreak, paintedText, wrapsBetweenCharacters, type WordBreaks } from './word-breaks.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
-  stickyUnitNote, wrapsBetweenCharacters } from './sticky-text-layout.ts';
+  stickyUnitNote } from './sticky-text-layout.ts';
 
 export { plainCanvasLines };
 
@@ -195,8 +195,9 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     selectFont(style, size);
     return context?.measureText(text).width ?? [...text].length * size * 0.55;
   }
-  function measure(from: number, to: number, style: BoardRichTextSegmentStyle, size: number) {
-    return measureText(paintedText(source.slice(from, to)), style, size);
+  function measure(from: number, to: number, style: BoardRichTextSegmentStyle, size: number, last = true) {
+    const text = source.slice(from, to);
+    return measureText(last ? paintedText(text) : text.replaceAll('\t', '    '), style, size);
   }
   const ratio = sticky ? stickyTextLeading : 1.35;
   function wrap(size: number, breakWords: WordBreaks = true, strandSigns = true) {
@@ -225,7 +226,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
       sticky ? Math.max(1, Math.floor(box.height / (size * ratio))) : visibleLines(box.height, size * ratio), breakWords, strandSigns,
       (paragraph, from, to) => paragraph.segments.reduce((width, segment) => {
         const start = Math.max(from, segment.start), end = Math.min(to, segment.end);
-        return start < end ? width + measure(start, end, segment.style, size) : width;
+        return start < end ? width + measure(start, end, segment.style, size, end === to) : width;
       }, 0));
     return { ...wrapping, indent, markerWidth, gap };
   }
@@ -265,7 +266,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
       const from = Math.max(start, segment.start), to = Math.min(end, segment.end);
       if (from >= to) return [];
       const style = { ...segment.style, fontSize: size };
-      const advance = measure(from, to, style, size);
+      const advance = measure(from, to, style, size, to === end);
       accountForActiveFont();
       const result = { start: from, end: to, style, x: width, width: advance };
       width += advance;
@@ -416,7 +417,8 @@ export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanva
     const bottom = Math.min(lineTop + layout.leading, baseline + layout.descent);
     for (const { start, end, x, width, style } of line.segments) {
       const left = textLeft + x;
-      painter.text?.(paintedText(layout.source.slice(start, end)), left, baseline, style);
+      const words = layout.source.slice(start, end);
+      painter.text?.(end === line.segments.at(-1)!.end ? paintedText(words) : words.replaceAll('\t', '    '), left, baseline, style);
       if (style.underline || style.link) painter.rule?.(left, baseline + layout.size * .09, width, thickness, style.color);
       if (style.strikethrough) painter.rule?.(left, baseline - layout.size * .3, width, thickness, style.color);
       if (style.link) painter.link?.({ start, end }, { x: left, y: top, width, height: bottom - top });

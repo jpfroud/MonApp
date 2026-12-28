@@ -140,7 +140,7 @@ export function changeBoardRichTextListWithKey(text: string, format: BoardLabelT
   }
   const changed = replaceSelection(value, format, selection, '\n');
   if (!changed) return invalidList;
-  if (list.length >= boardRichTextLimits.list) return { ...changed, ok: true, full: true };
+  if ((changed.format?.label.list?.length ?? 0) >= boardRichTextLimits.list) return { ...changed, ok: true, full: true };
   const updated: Line = { start: changed.selection.start, kind: line.kind, depth: line.depth, ...(shift && { continuation: true }) };
   return writeList(changed.value, changed.format,
     repairBoardRichTextList(changed.value, [...(changed.format?.label.list ?? []), updated]), changed.selection);

@@ -67,6 +67,9 @@ test('Retour arrière au début d’une ligne en ôte la puce, et une liste plei
   assert.equal(next.ok && next.full, true);
   assert.equal(next.value, `${full}\n`);
   assert.equal(next.format.label.list.length, 64);
+  // Dix lignes remplacées : la liste a de nouveau de la place.
+  const roomy = changeBoardRichTextListWithKey(full, label(full, { list: bullets(...Array.from({ length: 64 }, (_, index) => index * 2)) }), at(0, 20), 'Enter');
+  assert.equal(roomy.full, undefined);
 });
 
 test('un mot courant rétrécit avant d’être coupé, une adresse se coupe toujours (K75)', () => {
@@ -80,6 +83,8 @@ test('un mot courant rétrécit avant d’être coupé, une adresse se coupe tou
   assert.ok(mixed.size >= 9);
   const shape = { id: 'forme', type: 'rect', shape: 'rounded-rectangle', x: 0, y: 0, w: 84, h: 90, text: 'Accompagnement' };
   assert.ok(textStyle(shape).fontSize < 10 && textStyle(shape).fontSize >= 7);
+  // Le japonais passe à la ligne entre deux signes : rien à rétrécir.
+  assert.equal(textStyle({ ...shape, id: 'ja', text: '会議の議事録と次の予定表' }).fontSize, 17);
 });
 
 test('en taille « Auto », la dernière ligne d’une forme se voit entière (A62)', () => {

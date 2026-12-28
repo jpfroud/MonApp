@@ -74,9 +74,9 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
   const written = requested && !text && viewKeys.has(key) && !altKey && !ctrlKey && !metaKey;
   if (written || isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
   if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || startsComposition(event)) return;
-  if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
   // Deux Échap ont tout refermé : les touches d’après étaient des raccourcis, elles ne s’écrivent nulle part.
   if (text.endsWith(leftBoard)) return text;
+  if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
   // Ctrl+Entrée finit le texte, comme Échap.
   if ((ctrlKey || metaKey) && !altKey && key === 'Enter') return /[\t\x1b]$/u.test(text) ? text : text + '\x1b';
   if (altKey || ctrlKey || metaKey) return;

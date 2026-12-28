@@ -1,0 +1,48 @@
+# Lot 116 · T143 — Écrire, mettre en forme, coller et étiqueter
+
+**But.** Version 1.0.5 : corriger ce que les enquêtes A, D, H et K ont relevé sur `7ae1d12c`. **État.** Première livraison faite ; le reste est dans « Reprise ».
+
+## Corrigé
+
+| Défaut | Maintenant |
+|---|---|
+| Objet verrouillé ou supprimé pendant la frappe (A66, A67, A83, D36) | Le texte revient aussitôt, avec la suite de la phrase |
+| Deux textes réunis se collent (A69) | Une espace les sépare |
+| Étiquette que l’autre vient de renommer (A27) | Refus expliqué, si le nouveau nom est déjà arrivé |
+| Ctrl+Z lettre par lettre (H94) | Un mot à la fois dans tous les champs du tableau |
+| Ctrl+Entrée, clic ou deux Échap juste après Tab (A51, A16) | Le second texte s’écrit, puis rien ne reste choisi |
+| Puces : Retour arrière, 64e ligne, gras avant « - » (A73, A32, A31) | La puce s’ôte ; la suite s’écrit hors liste, avec un message ; le gras reste |
+| Mots coupés (K75), dernière ligne rognée (A62), fondu (A40), guillemets (A63), thaï et tiret conditionnel (A37, A38) | Le texte rétrécit d’abord ; les autres coupes suivent les mots |
+| Étiquettes (K78, A9, A10, A11, A48) | Chacune a sa puce ; émojis entiers ; plus de doublon invisible ; couleur choisie appliquée et dite ; la recherche suit le nouveau nom |
+| Collage (A17, A57, A78, A18, A46, A47, A41, A55) | Puces ôtées s’il le faut, texte tel qu’il est écrit, niveaux gardés, signes de code gardés, image posée après la saisie, message en français |
+| Recherche (A35, A21, A22), nom de modèle (A39), clavier russe (A36) | Corrigés |
+
+Essais : `writing-and-tags` (produit) et `writing-together` (navigateur), tous rouges sur `7b15e13`. **Sans essai propre** : A27, A31, A48, A21, A39, A55, l’écran d’A11, et le texte rendu quand la portée change pendant l’enregistrement d’un post-it quitté par Tab.
+
+## Non reproduits, ou déjà corrigés
+
+- A74 : une mise en forme par le serveur pendant la frappe, une fois sous Chromium, sans perte. L’enquête la voyait par intermittence : non exclu.
+- D44, moitié « Tab entre post-it », et D46 : le code les traite déjà. Lu, pas rejoué.
+
+## Décisions prises en autonomie
+
+- **Mot courant** : 25 lettres au plus. Il rétrécit jusqu’à 9 unités sur un post-it et 7 px dans une forme, puis se coupe. Une adresse se coupe toujours. Revenir : `isCommonWord`, `src/word-breaks.ts`.
+- **Étiquettes sans couleur** : une puce chacune au lieu d’un bandeau « premier nom, +N ».
+- **`__mot__`** : un seul mot en minuscules ASCII garde ses signes ; `__Deux mots__` devient gras.
+- **Clic pendant l’attente** : il finit le texte, et ne fait que cela.
+- **Quatre niveaux de liste** : toujours refusés, avec le message exact ; une liste décalée d’un bloc est acceptée.
+- **Essais modifiés** : liste décalée, puce au milieu d’un mot, bandeau d’étiquettes et couleur d’une étiquette connue décrivaient l’ancien comportement.
+
+## Contrôles
+
+- Relecture indépendante : un important et huit mineurs, tous corrigés ; ces dernières corrections n’ont pas été relues.
+- `writing-together` : neuf sur neuf sous les trois moteurs, après ces corrections.
+- Écrans de 1440 et 390 px : non regardés.
+
+## Reprise
+
+- À plusieurs : D49, D52, D47, D24, D44 pour les cartes mentales.
+- Frappe : A30, A53 (un objet texte vide bloque encore l’export PowerPoint modifiable), A70, A72.
+- Tailles et collage : A58, A13, D8. K2, K54 et K60 : leur description n’a pas été retrouvée.
+- Exports : A54, A71, A81. Claviers et langues : A19, A42, A23, A44, A64, A85, A86.
+- Écriture de droite à gauche (A3, A4, A14) : ordre par ligne dans `visitRichCanvasText`, puis curseur et sélection, puis exports. Lot à part.

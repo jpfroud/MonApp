@@ -1,7 +1,7 @@
 import { createTextMeasure } from './text-measure.ts';
 import { keepTextSigns, signShrink } from './french-signs.ts';
 import { longestFit } from './plain-text-lines.ts';
-import { lineTokens, mayBreak, paintedText, type WordBreaks } from './word-breaks.ts';
+import { lineTokens, mayBreak, paintedText, wrapsBetweenCharacters, type WordBreaks } from './word-breaks.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -25,12 +25,7 @@ const smallestSize = 1;
 /** Le texte rétrécit jusqu’ici, sur une note de côté `unitSide`, plutôt que de couper un mot courant. */
 const smallestWholeWord = 9;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
 const textMeasure = createTextMeasure();
-
-export function wrapsBetweenCharacters(text: string) {
-  return characterWrappingScripts.test(text);
-}
 
 type TextLayout = {
   widths: number[];

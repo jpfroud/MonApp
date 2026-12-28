@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, registerByApi, writeAs } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, slowReceipts, writeAs } from './support.mjs';
 
 const viewport = { width: 1300, height: 840 };
 const field = page => page.getByTestId('canvas-text-editor');
@@ -10,6 +10,7 @@ const bold = (text, start, end) => ({ version: 1, label: { basis: text, runs: [{
 
 /** Anne et Bruno, éditeurs du même tableau ; Bruno n’agit que par le serveur. */
 async function shared(page, browser, baseURL, objects, textFormats = []) {
+  const network = await slowReceipts(page);
   await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Écrit');
@@ -29,7 +30,7 @@ async function shared(page, browser, baseURL, objects, textFormats = []) {
   const box = await page.getByTestId('board-canvas').boundingBox();
   const at = (x = 0, y = 0) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
   const scene = async () => (await (await page.request.get('/api/boards/' + id)).json()).objects;
-  return { id, items, at, scene, close: () => context.close(),
+  return { id, items, at, scene, network, close: () => context.close(),
     text: async (index = 0) => (await scene()).find(object => object.id === items[index].id)?.text,
     write: body => writeAs(other, id, body),
     async open(x, y) {
@@ -88,12 +89,15 @@ test('Ctrl+Z dans un champ défait un mot, pas une lettre (H94)', async ({ page,
 test('Ctrl+Entrée juste après Tab garde le second texte (A51)', async ({ page, browser, baseURL }) => {
   const board = await shared(page, browser, baseURL, [{ text: 'Un' }]);
   try {
-    await page.route('**/*', route => route.continue());
     await board.open();
+    await page.keyboard.type(' de plus');
+    board.network.hold();
     await page.keyboard.press('Tab');
+    await expect.poll(() => board.network.waiting()).toBeGreaterThan(0);
     await page.keyboard.type('Deux');
     await page.keyboard.press('ControlOrMeta+Enter');
-    await expect.poll(async () => (await board.scene()).map(({ text }) => text).sort()).toEqual(['Deux', 'Un']);
+    board.network.resume();
+    await expect.poll(async () => (await board.scene()).map(({ text }) => text).sort()).toEqual(['Deux', 'Un de plus']);
     await expect(returned(page)).toHaveCount(0);
     await expect(field(page)).toHaveCount(0);
   } finally { await board.close(); }
@@ -104,10 +108,14 @@ test('Ctrl+Entrée, un clic à côté ou deux Échap juste après Tab gardent le
   try {
     for (const [text, finish] of [['Clic', () => page.mouse.click(...board.at(-400, -250))], ['Deux échap', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }]]) {
       await board.open();
+      await page.keyboard.type('.');
+      board.network.hold();
       await page.keyboard.press('Tab');
+      await expect.poll(() => board.network.waiting()).toBeGreaterThan(0);
       await page.keyboard.type(text);
       await finish();
       await page.keyboard.type('vh');
+      board.network.resume();
       await expect.poll(async () => (await board.scene()).map(({ text }) => text)).toContain(text);
       await expect(returned(page)).toHaveCount(0);
       await expect(field(page)).toHaveCount(0);
@@ -141,9 +149,16 @@ test('un post-it copié se colle dans un texte ouvert tel qu’il est écrit (A1
   const board = await shared(page, browser, baseURL, [{ text: '+33 1 23\nlundi' }, { text: 'Tel ', x: 160 }]);
   try {
     await page.mouse.click(...board.at());
-    await page.keyboard.press('ControlOrMeta+c');
+    // Le presse-papiers du Firefox d’essai ne garde que le texte : copie et collage partagent ici leurs données.
+    const send = type => page.evaluate(name => {
+      window.keptClipboard ??= new DataTransfer();
+      const event = new Event(name, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: window.keptClipboard });
+      document.activeElement.dispatchEvent(event);
+    }, type);
+    await send('copy');
     await board.open(260, 0);
-    await page.keyboard.press('ControlOrMeta+v');
+    await send('paste');
     await expect(field(page)).toHaveValue('Tel +33 1 23\nlundi');
   } finally { await board.close(); }
 });

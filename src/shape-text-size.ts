@@ -4,7 +4,7 @@ import type { BoardObject } from './model.ts';
 import { keepSigns, signShrink } from './french-signs.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { graphemes, wholeLines } from './plain-text-lines.ts';
-import { isCommonWord, lineTokens, paintedText } from './word-breaks.ts';
+import { isCommonWord, lineTokens, paintedText, wrapsBetweenCharacters } from './word-breaks.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 
 /** Taille du texte d’une forme tant que personne n’en a choisi une et qu’il y tient. */
@@ -60,8 +60,9 @@ function wrap(paragraphs: Word[][], width: number, limit: number) {
       if (used > 0) { lines += 1; used = 0; }
       if (space) continue;
       if (word.width <= width) { used = word.width; continue; }
-      breaksWord = true;
-      breaksCommon ||= isCommonWord(word.text);
+      const splits = !wrapsBetweenCharacters(word.text);
+      breaksWord ||= splits;
+      breaksCommon ||= splits && isCommonWord(word.text);
       word.letters ??= Array.from(graphemes.segment(word.text), ({ segment }) => measureText(segment));
       for (const letter of word.letters) {
         if (used > 0 && used + letter > width) { lines += 1; used = 0; }

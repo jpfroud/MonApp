@@ -29,3 +29,7 @@ export function isCommonWord(token: string) {
 /** `false` : aucun mot ne se coupe ; `long` : les mots courants restent entiers. */
 export type WordBreaks = boolean | 'long';
 export const mayBreak = (token: string, breaks: WordBreaks) => breaks === 'long' ? !isCommonWord(token) : breaks;
+
+const characterWrappingScripts = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Yi}]+$/u;
+/** Écritures qui passent à la ligne entre deux signes : rien n’y est « coupé ». */
+export const wrapsBetweenCharacters = (text: string) => characterWrappingScripts.test(text);

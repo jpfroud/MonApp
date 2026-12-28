@@ -186,6 +186,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       composed = undefined;
       if (!input || !text) return;
       input.value = '';
+      if (ahead?.text?.endsWith(leftBoard)) return;
       // Rien n’est choisi : comme sur le canevas, ce texte ne va nulle part.
       if (from && to !== null) hold(from, to, (startedAhead(from, to)?.text ?? '') + text);
       else if (from && ahead?.from === from) hold(from, ahead.to, (ahead.text ?? '') + text);
@@ -378,7 +379,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       mouse = event.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches;
       pressed = true;
       // Un clic sur le tableau finit le texte qui attend l’objet suivant, et ne fait que cela : il s’y écrira, puis rien ne restera choisi.
-      finishing = Boolean(ahead?.text && !ahead.open && latest.current.edited()?.saving && event.target === latest.current.canvas.current);
+      finishing = event.button === 0 && Boolean(ahead?.text && !ahead.open && latest.current.edited()?.saving && event.target === latest.current.canvas.current);
       if (finishing && ahead) {
         ahead.text = ahead.text!.replace(/[\t\x1b]+$/u, '') + leftBoard;
         pressed = false;
