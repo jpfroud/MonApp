@@ -55,6 +55,7 @@ Laissé : une étape « avancer d’un niveau » peut se retirer après l’annu
 - **Banc à plusieurs**, deux pods. Ordinaire : 11201 et 11202. Annuler et rétablir sans cesse : 11211, 11212 et 11231 à 11236. Aucun défaut.
 - **Graine 11213, un rouge** : un texte tapé jamais enregistré. Rejouée ensuite sept fois sur ce code : verte. Sur `882e2c20`, trois rouges du même genre en six fois. Le défaut existait donc avant ; **sa cause n’est pas établie**, ni si le texte a été proposé à copier.
 - La dernière correction (message d’une cellule verrouillée) est postérieure aux trois moteurs : rejouée sous Chromium seulement. Écrans pas regardés à 1440 et 390 px : seuls des messages changent.
+- **Après fusion avec `6251081a` (1.0.4)** : 14 fichiers sous Chromium, 123 sur 123. Les trois moteurs, la suite produit et le banc n’ont pas été rejoués depuis la fusion.
 
 ## Reprise
 
