@@ -116,6 +116,7 @@ Laissés pour la 1.0.6, sans perte :
 | `people-follow:261`, WebKit | Non reproduit : 8 verts sur 8 sur la tête et autant avec la vraie 1.0.4, machine chargée. Cause non établie |
 | `pod-trials`, attente au-delà de 10 s | La charge de la machine. Trois passages côte à côte avec la vraie 1.0.4 : les deux versions passent deux fois et dépassent la troisième, 11,4 s ici et 11,0 s en 1.0.4. Rien de perdu ni de doublé |
 | `live-health`, compte en dette | L’essai : sur une machine lente, la retenue était presque finie avant d’être mesurée. Il envoie un tiers de plus, et la retenue dure 6,5 s pour 1,1 s exigée |
+| `facilitator-lock:567`, `sticky-quick-actions` | Message voulu du lot 115 : un membre lit que seules les personnes qui animent lèvent ce verrou |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
@@ -138,6 +139,7 @@ Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur 
 | Gestes au hasard, 0 et 30 objets | 14031 à 14036 | Sans défaut |
 | Deux pods de versions différentes, avec la vraie 1.0.4 | 14041 à 14043, puis 14051 à 14053 | Sans défaut |
 | Page d’une version, serveur de l’autre (`pages-croisees`) | | 5 parcours sur 5 |
+| 120 personnes qui écrivent, 5 000 objets, face à la vraie 1.0.4 | | Écriture confirmée en 139 ms pour 95 % (1.0.4 : 140), entrée en 1,4 s dans les deux |
 
 ## Page d’une version, serveur de l’autre
 
