@@ -21,6 +21,9 @@ function quit() { quitted = writing ?? quitted; writing = null; }
 /** Vrai si la personne écrivait encore dans un champ il y a moins de `delay`. */
 export const typedWithin = (delay: number) => performance.now() - last < delay;
 
+/** Vrai au milieu d’une phrase : un champ ouvert a reçu une lettre à l’instant. */
+export const writingNow = () => typedWithin(pause) && takesText(document.activeElement);
+
 function endTail() {
   const ended = tail;
   if (!ended) return;
