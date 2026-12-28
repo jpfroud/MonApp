@@ -225,3 +225,35 @@ test('déplacés sous un verrou d’animation, un supprimé par une autre person
     await expect.poll(state).toEqual([-200, 0, true]);
   });
 });
+
+for (const count of [3, 2]) for (const [name, act, during] of [
+  ['supprimée', async page => { await button(page, 'Supprimer').click(); await button(page.getByRole('alertdialog', { name: 'Supprimer l’étiquette Urgent', exact: true }), 'Supprimer').click(); }, []],
+  ['renommée', async page => { await button(page, 'Modifier').click(); await page.getByRole('textbox', { name: 'Nom de l’étiquette', exact: true }).fill('Suivi'); await button(page, 'Enregistrer').click(); }, [{ label: 'Suivi', color: '#d9413b' }]],
+]) test(`étiquette ${name} sur ${count} post-it, le premier supprimé par quelqu’un : annuler lui rend son nom et sa couleur`, async ({ page, browser, baseURL }) => {
+  const notes = Array.from({ length: count }, (_, rank) => note(-300 + rank * 160, -100, `n${rank}`, { tags: ['Urgent'] }));
+  await scene({ page, browser, baseURL }, notes, async f => {
+    const tags = async () => (await (await page.request.get(`/api/boards/${new URL(page.url()).searchParams.get('board')}`)).json()).boardTags.tags;
+    const tagged = async () => (await f.read()).filter(({ tags }) => tags?.length).map(({ text, tags }) => [text, ...tags]).sort();
+    await page.mouse.click(...f.at(-240, -40));
+    await button(page, 'Étiquettes du post-it').click();
+    const actions = async () => { await button(page, 'Modifier ou supprimer l’étiquette Urgent').click(); };
+    await actions();
+    await button(page, 'Modifier').click();
+    await page.getByRole('button', { name: /^Couleur de l’étiquette/u }).click();
+    await button(page.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Rouge').click();
+    await button(page, 'Enregistrer').click();
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+    await actions();
+    await act(page);
+    await expect.poll(tags).toEqual(during);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await f.remove(notes[0].id);
+    await f.undo();
+    await expect.poll(tagged).toEqual(notes.slice(1).map(({ text }) => [text, 'Urgent']));
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+    await f.redo();
+    await expect.poll(tags).toEqual(during);
+    await f.undo();
+    await expect.poll(tags).toEqual([{ label: 'Urgent', color: '#d9413b' }]);
+  });
+});

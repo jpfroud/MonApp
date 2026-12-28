@@ -3939,6 +3939,15 @@ function takeRefusedObjects(state: SyncState, ids: ReadonlySet<string>, finish: 
   return kept;
 }
 
+/** Le changement de la liste des étiquettes, porté par un objet disparu, passe au premier post-it qui change les siennes. */
+function tagsCarried(bodies: readonly OperationBody[], gone: ReadonlySet<string>): OperationBody[] {
+  type Change = Extract<OperationBody, { kind: 'update' }>;
+  const changes = bodies.filter((body): body is Change => body.kind === 'update');
+  const carried = changes.find(body => body.boardTags && gone.has(body.objectId))?.boardTags;
+  const next = carried && changes.find(body => body.expectedTags && !body.boardTags && !gone.has(body.objectId));
+  return bodies.map(body => next && body === next ? { ...next, boardTags: carried } : body);
+}
+
 /** Historique sans ces objets, que le tableau commun n’a jamais eus : les rétablir les y poserait en double. */
 function historyWithout(ids: ReadonlySet<string>) {
   const kept = (operation: OperationBody) => !ids.has(operation.kind === 'create' ? operation.object.id : operation.objectId);
@@ -11328,7 +11337,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const replace = (next?: HistoryEntry) => (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
     const sized = withPresentImages(entry, readHeld);
     if (!gone.size) { if (sized !== entry) replace(sized); return sized; }
-    const [kept] = historyWithout(gone)([sized]);
+    // Le changement de la liste des étiquettes voyage avec un seul objet : s’il est parti, un autre le porte.
+    const [kept] = historyWithout(gone)([{ ...sized, undo: tagsCarried(sized.undo, gone), redo: tagsCarried(sized.redo, gone) }]);
     const next = kept?.[direction].length ? loneStep(kept, readHeld, background) : undefined;
     replace(next);
     setNotice(!next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
