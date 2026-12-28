@@ -62,3 +62,10 @@ Conception proposée, rien n’est codé :
 4. **K12** : liste de choix par colonne (nom, couleur). Renommer récrit les cellules ; un choix encore utilisé ne se retire pas.
 5. **K13, K62** : plusieurs vues « Colonnes » nommées, avec regroupement et colonnes masquées propres. Garder l’adresse 9501 et le bit 4 de 9500 pour la première vue, que lit une page 1.0.4. Plusieurs vues en grille changeraient la largeur d’un objet partagé : à trancher.
 6. **K47, K48, K72** : partir de `cell-word-formats.ts` (lot 108). Ces mots mis en forme demandent des identifiants de lignes et de colonnes (`tableFields`), absents d’un tableau simple. K72 n’a pas été reproduit.
+
+## Contrôles
+
+- Après fusion : types bons, textes traduits, aucun secret ; 336 essais du produit sur les tableaux, collages et imports, 326 réussis, 10 ignorés.
+- `table-everyday` (nouveau) : 10 réussis sous chacun des trois moteurs. `dynamic-table`, `table-cells`, `table-tools` et `table-cell-menu` réussis sous les trois moteurs avant la correction de la relecture, puis sous Chromium après.
+- `new-area-table-typing.spec.mjs:206` échoue cinq fois sur cinq, à l’identique sur la branche commune sans ce lot : la lettre tapée pendant l’attente d’une note de grille y entre. Peut-être l’effet voulu de C64 (lot 108), à vérifier.
+- Suites entières non jouées, laissées à la CI. Écrans regardés à 1440 px seulement ; 390 px non regardé.
