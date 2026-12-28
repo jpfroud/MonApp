@@ -50,6 +50,9 @@ export function newDynamicTable(): Pick<BoardObject, 'text' | 'points' | 'stroke
     points: writeTableStyle({ ...emptyTableStyle, dynamic: { name: bornName, asking: true, columns: [] } }), stroke: '#c9ccd8', strokeWidth: 1 };
 }
 
+/** Réglages d’un tableau dynamique fait de cellules collées : leur première ligne nomme ses colonnes. */
+export const pastedDynamicPoints = () => writeTableStyle({ ...emptyTableStyle, dynamic: { name: bornName, columns: [] } });
+
 export function startDynamicTable(table: BoardObject, rows: TableRows, start: TableStart): TableContentChange | string {
   const style = readTableStyle(table.points);
   if (!style.dynamic?.asking) return t('Quelqu’un vient de commencer ce tableau.');

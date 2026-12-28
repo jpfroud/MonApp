@@ -4,6 +4,7 @@ import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
 import type { BoardObject, Point } from './model';
 import { cellOrder } from './cell-order.ts';
+import { fittedTable } from './table-size.ts';
 import { locale, t } from './i18n/text.ts';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
@@ -245,6 +246,20 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
 
 const csvDelimiters = [',', ';', '\t'];
 
+/** Cellules copiées d’un tableur : un guillemet n’y protège une cellule que s’il l’ouvre et la ferme ; sinon il s’est écrit tel quel (Écran 24"). */
+export function readSheetRows(text: string): TableRows | null {
+  const strict = readDelimitedRows(text, '\t');
+  if (strict || !text.includes('"')) return strict;
+  const rows: TableRows = [[]];
+  const cell = /(?:"((?:[^"]|"")*)"(?=[\t\r\n]|$)|([^\t\r\n]*))(\t|\r\n|\r|\n|$)/gyu;
+  for (let match = cell.exec(text); match; match = cell.exec(text)) {
+    rows[rows.length - 1].push(match[1]?.replaceAll('""', '"') ?? match[2]);
+    if (!match[3] || match[3] !== '\t' && cell.lastIndex >= text.length) break;
+    if (match[3] !== '\t') rows.push([]);
+  }
+  return rows;
+}
+
 export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];
   let row: string[] = [];
@@ -379,5 +394,5 @@ export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'
 function gridObject(rows: TableRows, text: string, center: Point): BoardObject {
   const w = Math.max(280, rows[0].length * 112);
   const h = Math.max(185, rows.length * 36);
-  return { id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text };
+  return fittedTable({ id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text });
 }

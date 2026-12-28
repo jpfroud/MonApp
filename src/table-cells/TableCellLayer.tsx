@@ -7,7 +7,7 @@ import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tab
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
-import { pastedRows, pasteRows } from './cell-clipboard';
+import { copiedCells, copiedCellsHtml, fillCells, pastedRows, pasteRows } from './cell-clipboard';
 import CellTextBar, { type CellMark } from './CellTextBar';
 import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
@@ -21,7 +21,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, redo, preview, typing, keys, menu, leave, eraser }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, redo, preview, typing, keys, menu, leave, eraser, mayCopy }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -41,6 +41,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Ouvre le menu de la cellule choisie, sous elle. */
   menu?: (field: HTMLElement) => void;
   leave: () => void;
+  /** Faux si ce tableau ne se copie pas ; la personne en est alors avertie. */
+  mayCopy: () => boolean;
   /** Suppr reçu par le canevas alors que des cellules sont choisies : elles se vident, le tableau reste. */
   eraser: RefObject<(() => void) | null>;
 }) {
@@ -199,6 +201,15 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     repaint(value => value + 1);
     // Le tableau peint peut arriver après le refus : la cellule n’existe alors qu’au rendu suivant.
   }, [selection, !cell]);
+  // La cellule vient d’arriver, et la personne écrivait déjà : ses lettres y entrent comme si elle les y avait tapées.
+  const taken = useRef<TableCellSelection>(undefined);
+  useLayoutEffect(() => {
+    if (!selection?.typed || !cell || taken.current === selection || draft.current) return;
+    taken.current = selection;
+    draft.current = { id: object.id, row: cell.row, column: cell.column, before: cell.text, text: selection.typed, base: object.text };
+    latestDraft.current?.(true);
+    repaint(value => value + 1);
+  }, [selection, !cell]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -252,11 +263,17 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const safe = withoutSecretLinks(plain, window.location.origin);
     if (safe !== plain) void control.edit(object.id, () => maskedInvitationNotice);
     const found = pastedRows(safe, event.clipboardData.getData('text/html'));
-    if (!found) {
-      if (safe === plain) return;
+    if (!found || 'cell' in found) {
+      const single = found?.cell ?? safe;
+      if (several && single) {
+        event.preventDefault();
+        editSame((current, _, fields) => fillCells(current, selection!, single, fields));
+        return;
+      }
+      if (single === plain) return;
       event.preventDefault();
       // Comme une frappe : la limite de longueur et l’annulation valent toujours.
-      document.execCommand('insertText', false, safe);
+      document.execCommand('insertText', false, single);
       return;
     }
     event.preventDefault();
@@ -271,6 +288,19 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
     awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
+  }
+
+  /** Des cellules choisies partent telles qu’on les voit ; dans une cellule ouverte, le navigateur copie le texte choisi. */
+  function copy(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!selection || !resting) return;
+    event.preventDefault();
+    if (!mayCopy()) return;
+    if (ranges.length > 1) { void control.edit(object.id, () => t('Ces cellules ne se suivent pas. Choisissez une seule plage à copier.')); return; }
+    const html = copiedCellsHtml(object, selection);
+    event.clipboardData.setData('text/plain', copiedCells(object, selection));
+    if (html) event.clipboardData.setData('text/html', html);
+    // Couper vide les cellules ; la ligne ou la colonne choisie par sa poignée reste.
+    if (event.type === 'cut') empty();
   }
 
   /** Un texte refusé et pas encore corrigé : une commande l’abandonnerait et toucherait celui de l’autre personne. */
@@ -314,10 +344,11 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       editSame(current => removeTableLines(current, axis, index, count));
       change(null);
       leave();
-    } else if (resting) {
-      void write(object.id, table.cells.filter(entry => entry.text && ranges.some(range => rangesMeet(range, entry)))
-        .map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
-    }
+    } else if (resting) empty();
+  }
+  function empty() {
+    void write(object.id, table.cells.filter(entry => entry.text && ranges.some(range => rangesMeet(range, entry)))
+      .map(({ row, column, text }) => ({ row, column, before: text, text: '' })));
   }
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -423,7 +454,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       erase();
     } else if (several && key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Écrire remplace le choix de plusieurs cellules par la première.
-      change({ id: object.id, anchor: cell, focus: cell });
+      change({ id: object.id, anchor: cell, focus: cell, selectText: true });
     }
   }
 
@@ -445,6 +476,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onCopy={copy}
+      onCut={copy}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => {
         composing.current = false;

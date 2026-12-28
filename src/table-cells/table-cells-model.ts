@@ -15,6 +15,8 @@ export interface TableCellSelection {
   axis?: TableAxis;
   /** Cellules ajoutées une à une par Ctrl+clic. */
   more?: readonly TableCell[];
+  /** Lettres tapées avant l’arrivée de cette cellule. */
+  typed?: string;
   /** Texte refusé par le serveur, rendu à la cellule pour ne pas le perdre. */
   refused?: string;
 }

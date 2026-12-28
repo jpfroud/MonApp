@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copiedCells, pastedRows, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
+import { copiedCells, copiedCellsHtml, fillCells, pastedRows, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { hideTableLines } from '../../src/table-view.ts';
 import { mergeCells, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
@@ -40,4 +40,22 @@ test('a merged cell takes a plain text, and still refuses a range', () => {
   const merged = { ...plain, points: writeTableStyle(mergeCells(readTableStyle(plain.points), { row: 1, column: 0, rows: 1, columns: 2 })) };
   assert.deepEqual(pasteInCell(merged, cell(1, 0), 'mot', '').rows, [['a', 'b', 'c'], ['mot', '', 'f']]);
   assert.equal(typeof pasteInCell(merged, cell(1, 0), 'x\ty', ''), 'string');
+});
+
+test('a spreadsheet cell keeps a quote it contains, and a lone cell loses the line break and quotes added around it', () => {
+  assert.deepEqual(pastedRows('Écran 24"\tUn\r\nClavier\t"deux\nlignes"\r\n', ''), { rows: [['Écran 24"', 'Un'], ['Clavier', 'deux\nlignes']] });
+  assert.deepEqual(pastedRows('"Grand" format\tx', ''), { rows: [['"Grand" format', 'x']] });
+  const html = '<table><tr><td>x</td></tr></table>';
+  assert.deepEqual(pastedRows('Accueil\r\n', html), { cell: 'Accueil' });
+  assert.deepEqual(pastedRows('"un ""mot""\ndeux"\r\n', html), { cell: 'un "mot"\ndeux' });
+  assert.equal(pastedRows('un\ndeux', ''), undefined);
+});
+
+test('one copied column comes back as a column, and a plain text fills every chosen cell', () => {
+  const source = table([['a', 'b'], ['c <1>', 'd'], ['e', 'f']]), column = { anchor: cell(0, 0), focus: cell(2, 0) };
+  assert.deepEqual(pastedRows(copiedCells(source, column), copiedCellsHtml(source, column)), { rows: [['a'], ['c <1>'], ['e']] });
+  assert.match(copiedCellsHtml(source, column), /c &#60;1&#62;/u);
+  assert.equal(copiedCellsHtml(source, { anchor: cell(0, 0), focus: cell(0, 0) }), undefined);
+  assert.deepEqual(fillCells(source, { anchor: cell(1, 0), focus: cell(1, 1), more: [cell(2, 1)] }, 'vu').rows, [['a', 'b'], ['vu', 'vu'], ['e', 'vu']]);
+  assert.deepEqual(fillCells(source, { anchor: cell(1, 0), focus: cell(1, 1) }, 'vu', [{}, { formula: [] }]).rows[1], ['vu', 'd']);
 });

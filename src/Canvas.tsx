@@ -3823,7 +3823,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Le nom et les vues d’un tableau dynamique tiennent entre lui et la barre.
     const named = toolbarAnchor && selected.size === 1 && dynamicStyleOf(objects.get([...selected][0])) ? { ...toolbarAnchor, y: toolbarAnchor.y - 38, height: toolbarAnchor.height + 38 } : toolbarAnchor;
     positionSelectionToolbar(named ?? undefined, parentTop, mindMapObstacles(selected, objects, camera) ?? plannerObstacles(selected, objects)?.map(({ x, y, w, h }) =>
-      ({ ...toScreen({ x, y }, camera), width: w * camera.zoom, height: h * camera.zoom })), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined);
+      ({ ...toScreen({ x, y }, camera), width: w * camera.zoom, height: h * camera.zoom })), selected.size === 1 ? stuckHeader([...selected][0], objects, camera) : undefined,
+      selected.size === 1 ? handlesOf([...selected][0], objects, camera) : undefined);
     const cornerShown = (!action || action.kind === 'move' || action.kind === 'spacing') && !editing.current && !touchGesture.current.navigating;
     // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
     if (!cornerShown || whole) positionSelectionCorner(cornerShown ? whole : null, camera);
@@ -4419,7 +4420,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { bottom: (table.y + stuck.dy + stuck.height) * camera.zoom + camera.y, cell: under };
   }
 
-  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>) {
+  /** Place des poignées et des « + » au-dessus d’un tableau de cellules, et la cellule choisie, en pixels de l’écran. */
+  function handlesOf(id: string, objects: ReadonlyMap<string, BoardObject>, camera: Viewport) {
+    const table = objects.get(id);
+    if (!canWriteCells(table) || dynamicStyleOf(table)) return;
+    const chosen = current.current.tableCells?.selection;
+    const { ys } = layoutTable(table, bounds(table));
+    const row = chosen?.id === id && ys[chosen.focus.row + 1] !== undefined ? chosen.focus.row : undefined;
+    return { reach: 28, cell: row === undefined ? undefined : { top: ys[row] * camera.zoom + camera.y, bottom: ys[row + 1] * camera.zoom + camera.y } };
+  }
+
+  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>, tableHandles?: ReturnType<typeof handlesOf>) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
     const { width, height } = dimensions.current;
@@ -4498,6 +4509,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (up >= minTop && (down > maxTop || above - up <= down - below)) y = up;
         else if (down <= maxTop) y = down;
       }
+    }
+    // Un tableau presque aussi haut que l’écran : la barre calée en haut cacherait ses poignées et ses « + ». Elle passe en bas, sauf sur la cellule choisie.
+    const handles = tableHandles && { top: anchor.y - tableHandles.reach, bottom: anchor.y };
+    if (handles && y < handles.bottom && y + size.height > handles.top) {
+      const { cell } = tableHandles;
+      y = cell && cell.top < maxTop + size.height && cell.bottom > maxTop ? Math.min(maxTop, handles.bottom + edge) : maxTop;
     }
     // L’en-tête figé reste lisible : la barre se range dessous, ou en bas quand la cellule choisie est là.
     if (header && y < header.bottom) {
@@ -11696,9 +11713,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const table = add ? objectsById.current.get(id) : undefined;
             props.onSelection(table ? selectTarget(table, current.current.selectedIds, true) : [id]);
             surface.current?.focus({ preventScroll: true });
-          }} menu={tableMenu} context={tableContext}/>}
+          }} menu={tableMenu} context={tableContext} open={(id, cell) => {
+            const table = objectsById.current.get(id);
+            if (table && canWriteCells(table) && !(cell.row && dynamicStyleOf(table)?.columns[cell.column]?.kind === 'check')) openTableCell(table, cell);
+          }}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
+        mayCopy={() => current.current.authorizeTextClipboardCopy?.() ?? true}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {typing.awaiting && <textarea ref={nextField} className="canevif-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"

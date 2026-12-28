@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { ChevronsLeftRight, ChevronsUpDown, GripHorizontal, GripVertical, Plus } from 'lucide-react';
 import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
 import type { BoardObject } from '../model';
@@ -22,7 +22,7 @@ type Drag = ({ kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; ind
 };
 
 /** Traits à tirer, « + » et poignées d’un tableau, posés sur le tableau peint au survol ou quand il est choisi. */
-export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, menu, context, placed }: {
+export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, menu, context, open, placed }: {
   handle: Ref<TableToolsHandle>;
   layer: Ref<HTMLDivElement>;
   objects: readonly BoardObject[];
@@ -37,6 +37,8 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   menu?: (id: string, button: HTMLElement) => void;
   /** Clic droit sur un trait, un bord ou un bouton : le menu que le tableau ouvre à cet endroit. */
   context?: (id: string, clientX: number, clientY: number) => void;
+  /** Ouvre cette cellule à la saisie. */
+  open: (id: string, cell: TableCell) => void;
   /** Le calque vient de changer de tableau ou de taille : le canevas le replace. */
   placed: () => void;
 }) {
@@ -50,6 +52,32 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     hover: next => setHovered(before => before?.id === next?.id && before?.row === next?.row && before?.column === next?.column ? before : next),
   }), []);
   const selection = control.selection;
+  /** Ligne ou colonne demandée par « + », pas encore dans le tableau : la frappe attend ici, au lieu de choisir un outil. */
+  const [born, setBorn] = useState<{ id: string; axis: TableAxis; index: number; count: number } | null>(null);
+  const ahead = useRef<HTMLTextAreaElement>(null);
+  /** La personne a fini d’écrire avant l’arrivée de la ligne : le texte s’y enregistrera sans la rouvrir. */
+  const written = useRef(false);
+  const leaveAhead = () => { if (ahead.current?.value.trim()) written.current = true; else setBorn(null); };
+  const bornTable = born ? objects.find(object => object.id === born.id) : undefined;
+  useLayoutEffect(() => {
+    written.current = false;
+    if (!ahead.current) return;
+    ahead.current.value = '';
+    ahead.current.focus({ preventScroll: true });
+  }, [born]);
+  useLayoutEffect(() => {
+    if (!born) return;
+    if (!bornTable) return setBorn(null);
+    const { rows, hidden } = layoutTable(bornTable, { x: 0, y: 0, width: bornTable.w, height: bornTable.h });
+    if ((born.axis === 'row' ? rows.length : rows[0].length) <= born.count) return;
+    const typed = ahead.current?.value;
+    setBorn(null);
+    const shown = (count: number, masked: ReadonlySet<number>) => Math.max(0, Array.from({ length: count }, (_, rank) => rank).findIndex(rank => !masked.has(rank)));
+    const cell = born.axis === 'row' ? { row: born.index, column: shown(rows[0].length, hidden.columns) } : { row: shown(rows.length, hidden.rows), column: born.index };
+    if (written.current) { if (typed) void control.write(born.id, [{ ...cell, before: '', text: typed }]); return; }
+    if (document.activeElement !== ahead.current && document.activeElement !== document.body) return;
+    control.change({ id: born.id, anchor: cell, focus: cell, ...(typed ? { typed } : { chosen: true }) });
+  }, [born, bornTable]);
   const id = drag?.table.id ?? hovered?.id ?? selection?.id ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
   const source = id === undefined ? undefined : objects.find(object => object.id === id);
   const table = source && writable(source) ? source : undefined;
@@ -77,7 +105,15 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   useEffect(() => { if (drag && !table) { latest.current(); setDrag(null); } }, [!table]);
   useEffect(() => () => latest.current(), []);
   useLayoutEffect(() => { if (table) placed(); }, [table]);
-  if (!table) return null;
+  const waiting = born && <textarea key="ahead" ref={ahead} className="sr-only" tabIndex={-1} aria-label={t('Nom à venir')} inputMode="none" data-testid="table-typed-ahead"
+    onBlur={leaveAhead} onKeyDown={event => {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing || !['Escape', 'Tab', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      leaveAhead();
+      select(born.id);
+    }}/>;
+  if (!table) return waiting || null;
 
   const shown = drag?.kind === 'size' && drag.change ? previewTable(table, settleTable(table, drag.change), writeTableStyle) : table;
   const { rows, style, columns, xs, ys, hidden } = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
@@ -182,7 +218,26 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   function insert(axis: TableAxis, index: number) {
     select(table!.id);
     control.change(null);
-    void control.edit(table!.id, current => tableAxisFull(current, axis) ? t('Ce tableau a atteint sa taille maximale.') : insertTableLine(current, axis, index));
+    const asked = { id: table!.id, axis, index, count: axis === 'row' ? rows.length : columns };
+    setBorn(asked);
+    let refused = false;
+    void Promise.resolve(control.edit(table!.id, current => {
+      refused = tableAxisFull(current, axis);
+      return refused ? t('Ce tableau a atteint sa taille maximale.') : insertTableLine(current, axis, index);
+    })).finally(() => {
+      // Refusée, la ligne n’arrivera pas : le clavier revient au tableau.
+      window.setTimeout(() => setBorn(now => now === asked ? null : now), refused ? 0 : 3000);
+    });
+  }
+  /** Deux clics sur un trait visaient la cellule d’à côté : elle s’ouvre. `at` : place du trait ; `from` : son début. */
+  function openBeside(event: MouseEvent<HTMLElement>, axis: TableAxis, at: number, from: number) {
+    event.stopPropagation();
+    const { offsetX, offsetY } = event.nativeEvent, { offsetWidth, offsetHeight } = event.currentTarget;
+    const [across, along] = axis === 'column' ? [offsetX - offsetWidth / 2, offsetY] : [offsetY - offsetHeight / 2, offsetX];
+    const rank = (lines: readonly number[], place: number) => Math.max(0, Math.min(lines.length - 2, lines.filter(line => line <= place).length - 1));
+    const column = rank(xs, axis === 'column' ? at + across : from + along), row = rank(ys, axis === 'column' ? from + along : at + across);
+    const merge = style.merges.find(merge => merge.row <= row && row < merge.row + merge.rows && merge.column <= column && column < merge.column + merge.columns);
+    open(table!.id, merge ? { row: merge.row, column: merge.column } : { row, column });
   }
   /** Parties d’un trait intérieur que n’interrompt aucune fusion. */
   function runs(axis: TableAxis, line: number) {
@@ -206,12 +261,12 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     return masked.has(index) || at[index + 1] >= at[at.length - 1] ? [] : runs(axis, index + 1).map(([from, to]) => <div key={`${axis}${index}:${from}`} className="table-tools__line" data-axis={axis} data-testid={`table-line-${axis}-${index}`}
       data-active={drag?.kind === 'size' && 'line' in drag.pull && drag.pull.axis === axis && drag.pull.line === index || undefined}
       style={place(axis === 'column' ? { '--at': xs[index + 1], '--from': ys[from], '--size': ys[to] - ys[from] } : { '--at': ys[index + 1], '--from': xs[from], '--size': xs[to] - xs[from] })}
-      onPointerDown={event => start(event, { kind: 'size', pull: { axis, line: index } })} {...gestures}/>);
+      onPointerDown={event => start(event, { kind: 'size', pull: { axis, line: index } })} onDoubleClick={event => openBeside(event, axis, at[index + 1], (axis === 'column' ? ys : xs)[from])} {...gestures}/>);
   }));
   const borders = ([['column', 'start'], ['column', 'end'], ['row', 'start'], ['row', 'end']] as const).map(([axis, edge]) =>
     <div key={`${axis}-${edge}`} className="table-tools__line" data-axis={axis} data-edge data-testid={`table-edge-${axis}-${edge}`}
       style={place({ '--at': edge === 'start' ? 0 : axis === 'column' ? shown.w : shown.h, '--from': 0, '--size': axis === 'column' ? shown.h : shown.w })}
-      onPointerDown={event => start(event, { kind: 'size', pull: { axis, edge } })} {...gestures}/>);
+      onPointerDown={event => start(event, { kind: 'size', pull: { axis, edge } })} onDoubleClick={event => openBeside(event, axis, edge === 'start' ? 0 : axis === 'column' ? shown.w : shown.h, 12 / scale)} {...gestures}/>);
 
   // Le milieu d’un côté appartient au point de départ des connecteurs : un bouton qui y tomberait se décale.
   const beside = (at: number, axis: TableAxis) => selectedIds.includes(table.id)
@@ -261,7 +316,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   return <div key={table.id} className="table-tools" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h, visibility: 'hidden' }}
     onContextMenu={context && (event => { event.preventDefault(); if (!live.current) context(table.id, event.clientX, event.clientY); })}
     onPointerLeave={event => { if (!drag && event.relatedTarget instanceof Element && !(event.relatedTarget instanceof HTMLCanvasElement)) setHovered(null); }}>
-    {large >= 12 && lines}{borders}
+    {waiting}{large >= 12 && lines}{borders}
     {drag?.kind !== 'size' && <>{adders}{reveals}{grips}</>}
     {drop && <div className="table-tools__drop" data-axis={drop.axis} style={place({ '--at': drop.at })}/>}
     {pulled && <output className="table-tools__value" style={place('line' in pulled
