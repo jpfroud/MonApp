@@ -66,6 +66,8 @@ Cinquième relecture, sécurité et données : huit constats, dont deux bloquant
 
 Sixième relecture : six constats, dont trois bloquants (annuler une saisie de texte seul, ou la reprendre après une coupure, effaçait le lien posé depuis ; de même pour un visiteur ; un tableau hostile pouvait occuper longtemps le serveur). Tous corrigés, avec leurs essais. Un modèle n’emporte plus de nom dans un filtre ni de lien dans une colonne « Personne », et un tableau blanc dupliqué redirige les liens de ses cellules.
 
+Septième relecture, chemin d’écriture par chemin d’écriture : six constats, dont deux bloquants (l’éditeur des propriétés effaçait un mot rangé avec le tableau ; la nouvelle garde des réglages levait la protection des écritures qui ont attendu). Tous corrigés, avec leurs essais. L’éditeur des propriétés refuse maintenant une cellule qui a déjà de tels mots, et dit où les modifier.
+
 ## Mesure
 
 Mise en page du plus grand tableau (100 × 26), hors navigateur, médiane de 40 : 2,2 ms sans mots, 13,6 ms avec 150 cellules en mots de 260 caractères. Une saisie y prend 28 ms de calcul, contre 5.

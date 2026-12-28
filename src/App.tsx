@@ -447,7 +447,7 @@ import { maximumSummaryNotes } from './note-summary';
 import { followPlacement } from './content-library/placement-history';
 import { prefixOf } from '../server/former-name.mjs';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
-import { tableExtrasMark } from '../server/table-extras.mjs';
+import { hasOwnWords, tableExtrasMark } from '../server/table-extras.mjs';
 import { placeTableWords, setCellWords, wordsLabel } from './table-cells/table-words';
 import { addTextRows, checkedCell, columnChoices, dynamicStyleOf, dynamicTableSize, overlayView, viewGroup, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
@@ -14696,11 +14696,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { text: object.text, revision: sync.revision, incarnation: identity.incarnation, connection, draftScope: sync.draftScope };
   }
 
+  /** Un style de tableau dit sur quels types, choix, vues et mots il est calculé : le serveur refuse d’écraser ceux qu’un autre vient de régler. */
+  const extrasGuard = (table: BoardObject, look: { points?: BoardObject['points'] } | undefined) => look?.points && sync.tableColumns ? { expectedTableExtras: tableExtrasMark(table.points) } : {};
+
   function updateTextFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, expectedDocumentRevision?: number,
     look?: ReturnType<typeof tableLookAfter>, followers: BoardOperation[] = []) {
     const object = getProjectedObject(sync, id);
     if (!canEdit || !object || !['code', 'document', 'chart', 'table'].includes(object.type) || object.locked) return false;
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, ...look }, expectedText,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, ...look }, ...extrasGuard(object, look), expectedText,
       ...(expectedDocumentRevision !== undefined && { expectedDocumentRevision }) }), ...followers], true, followers.length ? { ...completion, area: true } : undefined, completion);
   }
 
@@ -15129,7 +15132,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept?.(revision);
       enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: look })]);
     } };
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { ...together, text, tableFields: fieldChange.fields,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, ...extrasGuard(object, together), patch: { ...together, text, tableFields: fieldChange.fields,
       ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
       expectedText, expectedTableFields: fieldChange.expected,
       ...cellWords(id, fieldChange.expected, parseTableText(object.text), { rows: parseTableText(text), fields: fieldChange.fields,
@@ -23502,6 +23505,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           columnFields={selectedFields?.objectId === selectedTableId ? selectedFields?.state : undefined}
           richCells={selected?.type === 'table' && !selectedSyncedCopy && sync.richTextCells ? {
             formats: scene.tableTextFormats?.get(selected.id) ?? null,
+            ownWords: (row, column) => hasOwnWords(selected, row, column),
             lists: sync.richTextCellLists,
             links: sync.richTextCellLinks,
             ...(sync.richTextCellLinks && { authorizeLink: (cell, range) => authorizeCellLink(selected.id, cell, range) }),

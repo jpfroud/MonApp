@@ -260,3 +260,14 @@ test('un modèle n’emporte ni nom dans un filtre ni lien dans une colonne « P
   const copied = boardCopyLinks('source', 'copie', 'https://canevif.test')(object);
   assert.equal(readTableExtras(copied.points).extras.w[0][3][0][4], 'https://canevif.test/?board=copie');
 });
+
+test('un bloc démesuré ne bloque pas un modèle, et une entrée périmée ne sert pas à un visiteur', async () => {
+  const { withoutPeople } = await import('../../server/template-scene.mjs'), { knownLinkedCells, requireKnownWordLinks } = await import('../../server/table-extras.mjs');
+  const huge = `{"c":[],"v":[{"i":"v","t":"t","f":[[1,"is","Camille"]],"h":[${Array.from({ length: 1000 }, () => '1e20').join(',')}]}]}`, bytes = Buffer.from(huge);
+  const points = [{ x: 40_000 * 256 + 1, y: 1 + 16 * bytes.length }, ...Array.from({ length: Math.ceil(bytes.length / 3) }, (_, index) => ({ x: (40_001 + index) * 256 + 1, y: (bytes[index * 3] << 16) + ((bytes[index * 3 + 1] ?? 0) << 8) + (bytes[index * 3 + 2] ?? 0) }))];
+  const object = table([['Tâche', 'Qui'], ['Salle', 'Camille']], { name: 'S', columns: [undefined, { kind: 'person' }] });
+  const kept = withoutPeople({ ...object, points: [...object.points, ...points] });
+  assert.equal(kept.points.some(isTableExtra), false);
+  const stale = { ...table([['A'], ['Autre texte']], { name: 'S', columns: [] }), points: writeTableExtras({ w: [[1, 0, textHash('Voir'), [[0, 4, 0, '', 'https://exemple.fr/']]]] }) };
+  assert.throws(() => requireKnownWordLinks(stale, () => knownLinkedCells([stale]), () => new Error('refus')), /refus/u);
+});

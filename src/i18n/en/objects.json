@@ -282,6 +282,7 @@
   "Cet objet est indisponible sur le canevas. Actualisez l’analyse.": "This object isn’t available on the canvas. Refresh the check.",
   "Cette branche ne peut pas être rattachée ici.": "This branch can’t be attached here.",
   "Cette cellule a changé pendant votre saisie.": "This cell changed while you were typing.",
+  "Cette cellule a déjà des mots mis en forme sur le tableau blanc. Modifiez-les là-bas, dans la cellule.": "This cell already has formatted words on the board. Change them there, in the cell.",
   "Cette cellule est dans une colonne calculée. Collez dans une colonne à saisir.": "This cell is in a calculated column. Paste into a column you can edit.",
   "Cette cellule est trop longue pour y ajouter un lien.": "This cell is too long to add a link.",
   "Cette cellule n’a pas pu être enregistrée.": "This cell could not be saved.",

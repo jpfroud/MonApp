@@ -80,7 +80,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
-import { checkTableExtras, keepTableExtras } from './table-extras.mjs';
+import { checkTableExtras, hasOwnWords, keepTableExtras } from './table-extras.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -1372,12 +1372,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
+  /** Le serveur joint les mots mis en forme à un texte de tableau : renvoyé faute d’accusé, le même envoi arrive sans eux. */
+  function sameBesidesWords(stored, { kind, patch }, payload) {
+    if (kind !== 'update' || patch?.text === undefined || patch.points !== undefined) return false;
+    const { patch: { points, ...written } = {}, ...operation } = JSON.parse(stored);
+    return points !== undefined && signature({ ...operation, patch: written }) === payload;
+  }
+
   function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation),
     // Enregistrée par un pod de la 1.0.3, qui ignore la mise en forme jointe des cellules, puis renvoyée ici faute d’accusé : c’est la même.
     previousPayload = operation.cellFormats === undefined ? undefined : operationSignature({ ...operation, cellFormats: undefined })) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
-    if (previous && previous.payload !== payload && previous.payload !== previousPayload) {
+    if (previous && previous.payload !== payload && previous.payload !== previousPayload && !sameBesidesWords(previous.payload, operation, payload)) {
       throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
     }
     return { payload, previous };
@@ -6073,6 +6080,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (observedRevision > board.revision || observedRevision < richCellPreviousRevision
           || !sameTableFieldState(state, expectedTableFields)) throw richCellChanged();
         if (!cell) throw richCellUnavailable();
+        // Ses mots sont rangés avec le tableau, et l’éditeur des propriétés ne les montre pas : il les effacerait sans le dire.
+        if (hasOwnWords(object, cell.row, cell.column)) throw richCellUnavailable();
         const rows = parseTableText(object.text);
         const stored = boardRichCells.read(boardId, objectId, row.created_revision);
         const entries = [];

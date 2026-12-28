@@ -49,7 +49,7 @@ function overwritten(operation, fields, own) {
   return fields.some(field => written.has(field));
 }
 /** Une écriture qui annonce l’état attendu, autrement que par son texte, est jugée sur lui. */
-const announces = operation => Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText' && key !== 'expectedCreatedRevision');
+const announces = operation => Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText' && key !== 'expectedCreatedRevision' && key !== 'expectedTableExtras');
 
 const refusal = (code, message, objectIds) => Object.assign(new RequestError(409, code, message), { objectIds });
 
