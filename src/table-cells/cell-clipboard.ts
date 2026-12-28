@@ -1,5 +1,6 @@
 import type { BoardObject } from '../model';
-import { csvFileByteLimit, readDelimitedRows, tableCellLimit, type TableRows } from '../table.ts';
+import { csvFileByteLimit, tableCellLimit, type TableRows } from '../table.ts';
+import { readCopiedRows } from './copied-rows.ts';
 import { pasteTableRange, pastedRanks, type TableContentChange } from '../table-structure.ts';
 import { layoutTable, type TableCell } from '../table-style.ts';
 import { selectedRanges, type TableCellSelection } from './table-cells-model.ts';
@@ -7,11 +8,11 @@ import { t } from '../i18n/text.ts';
 
 const tooLarge = t('La plage à coller est trop grande ou mal formée.');
 
-/** Une plage de tableur donne ses lignes ; un simple texte, même sur plusieurs lignes, ne donne rien et reste entier. */
-export function pastedRows(text: string, html: string): { rows: TableRows } | { refused: string } | undefined {
+/** Une plage de tableur donne ses lignes, et une cellule seule son texte sans le saut de ligne du tableur ; un simple texte ne donne rien et reste entier. */
+export function pastedRows(text: string, html: string): { rows: TableRows } | { text: string } | { refused: string } | undefined {
   if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(html))) return;
-  const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
-  if (block?.length === 1 && block[0].length === 1) return;
+  const block = text.length > csvFileByteLimit ? null : readCopiedRows(text.replace(/^\uFEFF/u, ''));
+  if (block?.length === 1 && block[0].length === 1) return { text: block[0][0] };
   return block?.length && block.every(cells => cells.length === block[0].length) ? { rows: block } : { refused: tooLarge };
 }
 
@@ -26,8 +27,9 @@ export function pasteRows(table: BoardObject, { row, column }: TableCell, rows: 
 /** « Coller » au menu : une plage se répartit, un texte remplace celui de la cellule. */
 export function pasteInCell(table: BoardObject, cell: TableCell, text: string, html: string, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
   const found = pastedRows(text, html);
-  if (found) return 'refused' in found ? found.refused : pasteRows(table, cell, found.rows, fields);
-  const plain = text.replace(/\r\n?/gu, '\n');
+  if (found && 'refused' in found) return found.refused;
+  if (found && 'rows' in found) return pasteRows(table, cell, found.rows, fields);
+  const plain = (found?.text ?? text).replace(/\r\n?/gu, '\n');
   if (plain.length > tableCellLimit) return t('Une cellule contient {tableCellLimit} caractères au plus.', { tableCellLimit });
   const { row, column } = cell;
   if (row && fields?.[column]?.formula) return t('Cette cellule est dans une colonne calculée. Collez dans une colonne à saisir.');

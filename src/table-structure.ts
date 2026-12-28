@@ -2,6 +2,7 @@ import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
 import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
+import type { CellTextStep } from './table-cells/cell-word-formats';
 import { t } from './i18n/text.ts';
 
 export type TableAxis = 'row' | 'column';
@@ -10,6 +11,8 @@ export interface TableContentChange {
   rows?: TableRows;
   style?: TableStyle;
   order?: TableOrder;
+  /** Corrections faites à la main dans des cellules : les mots mis en forme autour gardent leur style. */
+  steps?: readonly { row: number; column: number; steps: readonly CellTextStep[] }[];
   /** Rang ajouté comme copie d’un autre : une colonne garde alors son type. */
   copied?: { axis: TableAxis; source: number; index: number };
   /** Tailles voulues, en unités du canevas. */

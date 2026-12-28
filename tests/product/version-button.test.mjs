@@ -142,6 +142,10 @@ test('le bouton n’a pas d’autre déclencheur, et seule la tâche qui publie 
   for (const task of [preparation, publication]) assert.match(task, /github\.actor != github\.repository_owner \|\| github\.triggering_actor != github\.repository_owner \|\| github\.ref != format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/u);
   assert.doesNotMatch(flow, /secrets\./u);
   for (const [, action] of flow.matchAll(/uses: (.+)/gu)) assert.match(action, /@[0-9a-f]{40} # v/u);
+  // Après la mise en ligne, l’essai sous Windows ne peut rien écrire, et reçoit le numéro publié.
+  const [, after] = button.split(/^ {2}en-ligne:\r?$/mu);
+  assert.match(after, /needs: version\r?\n {4}permissions:\r?\n {6}contents: read\r?\n {4}uses: \.\/\.github\/workflows\/version-en-ligne\.yml\r?\n {4}with:\r?\n {6}version: \$\{\{ needs\.version\.outputs\.numero \}\}/u);
+  assert.doesNotMatch(workflow('version-en-ligne.yml'), /: write|secrets\.|github\.token/u);
 });
 
 test('la version contrôlée reprend l’image gardée, puis passe de brouillon à dernière version', linux, () => {

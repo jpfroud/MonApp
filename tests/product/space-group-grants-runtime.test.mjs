@@ -45,7 +45,7 @@ function seed(path) {
       const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       store.replaceSession(null, digest(token), user.id, now, now + 3_600_000);
-      user.cookie = `canevif_session=${token}`;
+      user.cookie = `__Host-canevif_session=${token}`;
     }
     return { owner, otherOwner, member, organization, remote, scope, space, empty, otherSpace, group, a, b, other };
   } finally { store.close(); }

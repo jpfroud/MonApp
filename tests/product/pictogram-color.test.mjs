@@ -148,12 +148,15 @@ test('la couleur rejette les opérations mal formées, les images corrompues et 
     blue.slice(0, -20) + 'AAAA' + blue.slice(-16), 'data:image/png;base64,' + 'A'.repeat(64000)];
   for (const url of invalid) assert.equal((await author.send(color(before, url))).code, 'invalid_request');
   for (const change of [op => { op.patch.x = 0; }, op => { op.expectedFrameLayout.pictogramColor.extra = 1; },
-    op => { op.expectedFrameLayout.pictogramColor.observedRevision = -1; }, op => { op.expectedFrameLayout.parentId = 'zone'; },
+    op => { op.expectedFrameLayout.pictogramColor.observedRevision = -1; }, op => { op.expectedFrameLayout.parentId = 4; },
     op => { op.expectedFrameLayout.stickySketch = {}; }, op => { op.expectedText = ''; }]) {
     const op = color(before);
     change(op);
     assert.equal((await author.send(op)).code, 'invalid_request');
   }
+  const elsewhere = color(before);
+  elsewhere.expectedFrameLayout.parentId = 'zone';
+  assert.equal((await author.send(elsewhere)).code, 'frame_layout_changed');
   const batch = { type: 'op-batch', id: randomUUID(), draftScope: author.snapshot.draftScope, operations: [color(before)] };
   author.socket.send(batch);
   assert.equal((await author.socket.next(message => message.type === 'batch-error' && message.id === batch.id)).code, 'invalid_request');
@@ -352,4 +355,23 @@ test('la version précédente affiche la couleur confirmée et refuse la garde i
   assert.deepEqual(old.snapshot.objects, before.objects);
   assert.equal((await old.send(color(before, original))).code, 'invalid_request');
   assert.deepEqual(await f.scene(), before);
+});
+
+test('une icône rangée dans une zone change de couleur, tant qu’elle y est encore', async t => {
+  const f = await fixture(t);
+  const author = await f.open();
+  const zone = { id: 'zone', type: 'frame', x: -200, y: -100, w: 600, h: 500, text: 'Zone' };
+  assert.equal((await author.send({ id: randomUUID(), kind: 'create', object: zone })).type, 'op');
+  const joins = parentId => ({ ...update({ frameParentId: parentId }), expectedFrameLayout: { x: image.x, y: image.y, parentId: parentId ? null : zone.id } });
+  assert.equal((await author.send(joins(zone.id))).type, 'op');
+  const { revision, objects } = await f.scene();
+  const inside = color({ revision, objects: objects.filter(({ id }) => id === image.id) });
+  inside.expectedFrameLayout.parentId = zone.id;
+  const applied = await author.send(inside);
+  assert.equal(applied.type, 'op', applied.message);
+  assert.equal((await author.send(joins(null))).type, 'op');
+  const { revision: later, objects: [...after] } = await f.scene();
+  const stale = color({ revision: later, objects: after.filter(({ id }) => id === image.id) }, red);
+  stale.expectedFrameLayout.parentId = zone.id;
+  assert.equal((await author.send(stale)).code, 'frame_layout_changed');
 });

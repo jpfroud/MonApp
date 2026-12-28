@@ -469,6 +469,9 @@ export function syncedCopyNavigationCursor(params) {
   }
 }
 
+/** Objets d’une zone lus en une demande : la limite de poids arrête souvent la lecture avant la fin. */
+const payloadBatch = 200;
+
 const activeTargets = `
   FROM board_synced_copies copy
   JOIN board_objects target ON target.board_id = copy.board_id AND target.id = copy.id
@@ -484,6 +487,7 @@ export function createBoardSyncedCopies(db) {
     (actor_id, request_id, board_id, copy_id, digest, revision) VALUES (?, ?, ?, ?, ?, ?)`);
   const count = db.prepare(`SELECT count(*) AS count ${activeTargets} WHERE copy.board_id = ?`);
   const hasActive = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? LIMIT 1`);
+  const links = db.prepare('SELECT id, revision FROM board_synced_copies WHERE board_id = ?');
   const match = db.prepare(`SELECT 1 ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
   // Une copie liée vit souvent dans un autre tableau : s’il n’y en a aucune, l’écriture n’a pas à les attendre tous.
   const copied = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ? LIMIT 1');
@@ -523,6 +527,8 @@ export function createBoardSyncedCopies(db) {
   SELECT boardId FROM related WHERE boardId <> @changedBoardId AND boardId IN (SELECT value FROM json_each(@activeBoards))`);
   const visibleSourcePayload = db.prepare(`SELECT json_remove(payload, '$.url') AS payload FROM board_objects
     WHERE board_id = ? AND id = ? AND created_revision = ? AND deleted = 0`);
+  const visibleSourcePayloads = db.prepare(`SELECT id, created_revision AS generation, json_remove(payload, '$.url') AS payload FROM board_objects
+    WHERE board_id = ? AND id IN (SELECT value FROM json_each(?)) AND deleted = 0`);
   const origin = db.prepare(`SELECT copy.source_board_id AS boardId, copy.source_object_id AS objectId,
       copy.source_generation AS generation, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId
     ${activeTargets} WHERE copy.board_id = ? AND copy.id = ? AND copy.revision = ?`);
@@ -548,6 +554,8 @@ export function createBoardSyncedCopies(db) {
     outerCount(boardId) { return outerCount.get({ boardId }).count; },
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },
+    /** Copies liées du tableau, identifiant → création : un objet présent en est une si la sienne est la même. */
+    links: boardId => new Map(links.all(boardId).map(({ id, revision }) => [id, revision])),
     isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
     isActiveOrigin(boardId, id, generation) { return copied.get(boardId, id, generation) !== undefined && activeOrigin.get(boardId, id, generation) !== undefined; },
     add({ boardId, id, revision, sourceBoardId, sourceObjectId, sourceGeneration, organizationId = null, personalOwnerId = null, actorId, digest }) {
@@ -558,6 +566,20 @@ export function createBoardSyncedCopies(db) {
     sources(boardId) { return sources.all(boardId).map(row => row.source_board_id); },
     relatedBoards(changedBoardId, activeBoards) { return relatedBoards.all({ changedBoardId, activeBoards: JSON.stringify(activeBoards) }); },
     sourcePayload(boardId, id, generation) { return visibleSourcePayload.get(boardId, id, generation)?.payload; },
+    /** Pour les objets d’une zone, les contenus se lisent par paquets : `read(objet)`, dans l’ordre voulu. */
+    sourcePayloads(boardId, children) {
+      const found = new Map();
+      let next = 0;
+      return child => {
+        while (!found.has(child.id) && next < children.length) {
+          const asked = children.slice(next, next += payloadBatch);
+          for (const { id } of asked) found.set(id, undefined);
+          for (const row of visibleSourcePayloads.all(boardId, JSON.stringify(asked.map(({ id }) => id)))) found.set(row.id, row);
+        }
+        const row = found.get(child.id);
+        return row?.generation === child.generation ? row.payload : undefined;
+      };
+    },
     sourceOf(boardId, id) { return source.get(boardId, id)?.boardId; },
     origin(boardId, id, generation) { return origin.get(boardId, id, generation); },
     navigation(input) {

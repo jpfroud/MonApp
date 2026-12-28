@@ -15,7 +15,7 @@ const email = 'personne@example.test';
 const name = 'Camille Essai';
 const claims = { name, email, email_verified: true };
 const login = '/api/auth/oidc/';
-const sessionName = 'canevif_session';
+const sessionName = '__Host-canevif_session';
 const flowName = '__Host-canevif-oidc';
 
 async function fixture(t, options = {}) {

@@ -130,7 +130,7 @@ test('un compte SSO né avant l’import est rattaché par son identité, puis l
 
   const session = await signIn('avant-import');
   assert.equal(session.status, 200);
-  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('canevif_session='));
+  const cookie = session.headers['set-cookie'].map(line => line.split(';')[0]).find(value => value.startsWith('__Host-canevif_session='));
   assert.equal((await client.call('/api/boards', { cookie })).status, 200);
   const suspended = await client.call(`/scim/v2/Users/${early.id}`, { scim: true, method: 'PATCH',
     body: { schemas: [patchSchema], Operations: [{ op: 'replace', path: 'active', value: false }] } });

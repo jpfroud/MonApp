@@ -19,12 +19,15 @@ export type PrivateState = { round: PrivateRound | null; notes: PrivateNote[]; o
   /** Ce serveur garde aussi textes, formes et traits. */
   objects: boolean;
   /** Et images et tableaux. */
-  contents: boolean };
+  contents: boolean;
+  /** Objets qu’un même envoi peut porter ; un seul face à un serveur plus ancien. */
+  batch: number };
+type WrittenNote = { noteId: string; text: string; x: number; y: number; style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } };
 export type PrivateAction =
   | ({ action: 'start' } & PrivateRoundOptions)
   | { action: 'settings'; roundId: string; allowSelfReveal: boolean }
-  | { action: 'save-note'; roundId: string; noteId: string; text: string; x: number; y: number;
-    style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } }
+  | { action: 'save-note'; roundId: string } & WrittenNote
+  | { action: 'save-notes'; roundId: string; notes: WrittenNote[] }
   | { action: 'delete-note'; roundId: string; noteId: string }
   | { action: 'reveal-own' | 'close'; roundId: string };
 
@@ -44,6 +47,21 @@ export const writtenNote = (note: PrivateNote, known?: string) => holdsContent(n
 const writtenPlain = ({ id, text, x, y, w, h, color, round, object }: PrivateNote) => ({ noteId: id, text, x, y,
   ...(object ? { object: { ...object, w, h, ...(object.points && { points: object.points.map(point => ({ x: hundredth(point.x), y: hundredth(point.y) })) }) } } : { style: { w, h, color, round } }) });
 
+/** Une série tient dans un envoi ordinaire, sans passer par celui des images. */
+const seriesBytes = 28_000;
+/** Début de cette suite de notes qui part en un seul envoi. */
+export function writtenSeries(notes: readonly PrivateNote[], limit: number) {
+  const series: WrittenNote[] = [];
+  let bytes = 0;
+  for (const note of notes) {
+    const written = writtenPlain(note);
+    bytes += new TextEncoder().encode(JSON.stringify(written)).byteLength + 1;
+    if (series.length === limit || series.length && bytes > seriesBytes) break;
+    series.push(written);
+  }
+  return series;
+}
+
 export class PrivateRequestError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
@@ -57,12 +75,12 @@ export async function requestPrivateMode(boardId: string, accountId: string, sig
     headers: { 'X-Canevif-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
     ...(action && { method: 'POST', body }),
   });
-  const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects' | 'contents'>
-    & { notes: (Omit<PrivateNote, keyof PrivateNoteStyle | 'object'> & { style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } })[]; objects?: boolean; contents?: boolean; outlines?: PrivateOutline[] }) | null;
+  const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects' | 'contents' | 'batch'>
+    & { notes: (Omit<PrivateNote, keyof PrivateNoteStyle | 'object'> & { style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } })[]; objects?: boolean; contents?: boolean; batch?: number; outlines?: PrivateOutline[] }) | null;
   if (!response.ok) throw new PrivateRequestError(response.status, getApiError(data, t('L’action n’a pas pu être effectuée.')), (data as { code?: string } | null)?.code);
   if (!data?.permissions || !Array.isArray(data.notes)) throw new Error(t('Réponse du mode privé indisponible.'));
   // Un serveur plus ancien ne décrit ni style ni contours.
-  return { ...data, outlines: data.outlines ?? [], objects: Boolean(data.objects), contents: Boolean(data.contents), notes: data.notes.map(({ style, object, ...note }) => {
+  return { ...data, outlines: data.outlines ?? [], objects: Boolean(data.objects), contents: Boolean(data.contents), batch: data.batch ?? 1, notes: data.notes.map(({ style, object, ...note }) => {
     if (!object) return { ...plainStyle, ...style, ...note };
     const { w, h, ...kept } = object;
     return { ...plainStyle, ...note, w, h, object: kept };

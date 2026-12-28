@@ -829,3 +829,56 @@ test('the previous binary reads and moves the table but cannot discard a rich ce
   try { assert.equal(db.prepare('SELECT count(*) AS count FROM board_rich_text_permits').get().count, 0); }
   finally { db.close(); }
 });
+
+test('an ordinary write carries the styled words it saw and the ones that remain, or changes nothing', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, { lists: true, links: true });
+  const reader = await f.open(f.viewer, { lists: true, links: true });
+  const old = await f.open(f.owner, { rich: false });
+  const cell = cellCommand(f.table, await f.initialize(owner), await f.readFields());
+  send(owner, cell);
+  const { tableTextFormat: expected } = await answer(owner, cell);
+  const text = (await f.readScene()).objects[0].text;
+  const words = value => ({ version: 1, cells: [{ rowId: cell.rowId, columnId: cell.columnId, format: format(value).label }] });
+  const written = parseTableText(text);
+  written[1][1] = 'Après demain';
+  const operation = { id: randomUUID(), kind: 'update', objectId: f.table.id, expectedText: text, expectedTableFields: await f.readFields(),
+    patch: { text: serializeTableText(written), tableFields: fields, tableRowLayout: rowLayout }, cellFormats: { expected, next: words('Après demain') } };
+  await reject(owner, update(operation, { cellFormats: undefined }), 'rich_cell_edit_required', 'op');
+  await reject(owner, update(operation, { cellFormats: { expected: words('Autre'), next: operation.cellFormats.next } }), 'rich_cell_changed', 'op');
+  // Une mise en forme décrit toujours le texte de sa cellule.
+  await reject(owner, update(operation, { cellFormats: { expected, next: words('Autre texte') } }), 'invalid_request', 'op');
+  await reject(reader, update(operation), 'forbidden', 'op');
+  assert.equal((await f.readScene()).objects[0].text, text);
+
+  send(owner, operation, 'op');
+  for (const client of [owner, reader, old]) {
+    const applied = await answer(client, operation);
+    assert.equal(applied.type, 'op', applied.code);
+    assert.equal(Object.hasOwn(applied.op, 'cellFormats'), false);
+    assert.deepEqual(applied.tableTextFormat, client === old ? undefined : operation.cellFormats.next);
+  }
+  // La ligne part avec ses mots ; l’inverse les rend.
+  const state = await f.readFields();
+  const shorter = { ...update(operation), expectedText: operation.patch.text, expectedTableFields: state,
+    patch: { text: serializeTableText([written[0], written[2]]), tableFields: fields, tableRowLayout: { ids: [rowLayout.ids[1]], edges: [] } },
+    cellFormats: { expected: operation.cellFormats.next, next: null } };
+  send(owner, shorter, 'op');
+  assert.equal((await answer(reader, shorter)).tableTextFormat, null);
+  const back = { ...update(operation), expectedText: shorter.patch.text, expectedTableFields: await f.readFields(), patch: operation.patch,
+    cellFormats: { expected: null, next: operation.cellFormats.next } };
+  send(owner, back, 'op');
+  assert.deepEqual((await answer(reader, back)).tableTextFormat, operation.cellFormats.next);
+  // Deux cellules mises en forme : l’ordre où la page les nomme ne change rien.
+  const both = [cell.columnId, fields[0].id].map(columnId => ({ rowId: cell.rowId, columnId, format: columnId === cell.columnId ? operation.cellFormats.next.cells[0].format : format('Alpha').label }));
+  let known = operation.cellFormats.next;
+  for (const cells of [both, both.toReversed(), both, [both[0]]]) {
+    const write = { ...update(back), expectedText: operation.patch.text, expectedTableFields: await f.readFields(), cellFormats: { expected: known, next: { version: 1, cells } } };
+    send(owner, write, 'op');
+    const applied = await answer(owner, write);
+    assert.equal(applied.type, 'op', applied.code);
+    known = { version: 1, cells };
+  }
+  await f.restart();
+  assert.deepEqual((await f.open(f.owner, { lists: true, links: true })).snapshot.tableTextFormats, [{ objectId: f.table.id, format: operation.cellFormats.next }]);
+});

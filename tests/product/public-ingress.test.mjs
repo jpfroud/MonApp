@@ -146,10 +146,11 @@ test('trusted peer resolution accepts one literal forwarded address and preserve
   await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4'), { local: true }), { status: 429 });
   for (let i = 0; i < 510; i++) await auth.throttleOidc(proxy('2001:db8::4'));
   await assert.rejects(auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
-  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::5')));
+  await assert.rejects(auth.throttleOidc(proxy('2001:db8::5')), { status: 429 }); // Même abonné : un /64 entier.
+  await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8:0:5::5')));
   await assert.doesNotReject(auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
-  // A sign-in waits five minutes: what one address starts across two windows must stay well under the pending ones of the whole installation.
-  const greedy = proxy('2001:db8::6');
+  // A sign-in waits five minutes: what one network starts across two windows stays bounded.
+  const greedy = proxy('2001:db8:0:6::6');
   await auth.throttleOidc(greedy);
   t.mock.timers.tick(5 * 60 * 1000 - 1000);
   let waiting = 0;

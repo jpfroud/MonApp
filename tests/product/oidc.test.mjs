@@ -41,7 +41,7 @@ const linkPath = '/api/auth/oidc/link';
 const configPath = '/api/auth/oidc/config';
 const genericFailure = '/?oidc=error';
 const password = 'Local-fixture-password';
-const appCookie = (lines) => lines.find((line) => line.startsWith('canevif_session='))?.split(';')[0];
+const appCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif_session='))?.split(';')[0];
 const flowCookie = (lines) => lines.find((line) => line.startsWith('__Host-canevif-oidc='))?.split(';')[0];
 
 function mockProvider(options = {}) {
@@ -130,7 +130,7 @@ async function fixture(t, provider = mockProvider(), extras = () => ({})) {
     return { id: result.data.user.id, name, email, cookie: appCookie(result.cookies) };
   }
   const complete = (path, cookie) => call(path, { cookie, crossSite: true });
-  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('canevif_session='.length)).digest('hex');
+  const fixtureSessionHash = cookie => createHash('sha256').update(cookie.slice('__Host-canevif_session='.length)).digest('hex');
   function proofFor(cookie, { includeAuthTime = false, includeFingerprints = false } = {}) {
     const hash = fixtureSessionHash(cookie);
     const db = new DatabaseSync(database.path, { readOnly: true });
@@ -242,7 +242,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
   assert.equal(login.location, '/');
-  assert.match(login.cookies.find((line) => line.startsWith('canevif_session=')), /SameSite=Strict; .*; Secure$/);
+  assert.match(login.cookies.find((line) => line.startsWith('__Host-canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
   assert.deepEqual(proofFor(oidcCookie), { issuer, verifiedAt: now() });
@@ -543,7 +543,7 @@ test('OIDC verification proves fresh identity without a member cookie at callbac
   assertVerificationDenied(replay, replay.status, replay.status === 401 ? 'unauthorized' : 'oidc_verification_unavailable');
   assert.equal(success.data.user.id, owner.id);
   assert.equal(success.cache, 'no-store');
-  assert.ok(success.cookies.some(line => line.startsWith('canevif_session=') && line.includes('SameSite=Strict')
+  assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif_session=') && line.includes('SameSite=Strict')
     && line.includes('HttpOnly') && line.includes('Secure')));
   assert.ok(success.cookies.some(line => line.startsWith('__Host-canevif-oidc=') && line.includes('Max-Age=0')));
   const rotated = appCookie(success.cookies);
@@ -2172,6 +2172,28 @@ test('protected sharing gates direct rights, group grants and approval without e
   const transferred = await h.post(owner, ownership, { userId: member.id }, 200);
   assert.equal(transferred.board.role, 'editor');
   assert.equal((await h.call(member, boardPath)).data.board.role, 'owner');
+});
+
+test('dans un espace protégé, retirer l’identité associée demande une vérification de moins de cinq minutes, par cette session', { timeout: 20_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const member = await h.verifyInvitee();
+  await h.post(member, '/api/organization-invites/redeem', { token: await h.organizationInvite() }, 200);
+  const passwordMember = await h.passwordSession(member);
+  const unlink = (actor, options) => h.call(actor, '/api/auth/oidc/unlink', { method: 'POST', body: { password }, ...options });
+  const removal = async actor => (await h.call(actor, '/api/auth/profile')).data.identityRemoval;
+  assert.deepEqual([await removal(member), await removal(passwordMember), await removal(h.owner)], ['password', 'verification', 'operator']);
+  const refused = await unlink(passwordMember);
+  assert.deepEqual([refused.status, refused.data.code], [403, 'identity_proof_required']);
+  assert.notEqual((await unlink(member, { accountId: h.owner.id })).status, 200);
+  assert.equal((await unlink(h.owner)).status, 409);
+  h.f.advance(5 * 60 * 1000 + 1000);
+  assert.equal((await unlink(member)).status, 403);
+  const again = await h.verify(member);
+  const removed = await unlink(again);
+  assert.equal(removed.status, 200);
+  assert.ok(removed.data.endedCount >= 1);
+  assert.equal((await h.call(passwordMember, '/api/auth/profile')).status, 401);
+  assert.deepEqual((await h.call(again, '/api/auth/profile')).data.identities, []);
 });
 
 test('protected organization administration checks current identity and ordinary roster rights', { timeout: 20_000 }, async t => {
