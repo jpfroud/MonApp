@@ -43,7 +43,7 @@ for (const leaves of [false, true]) test(`une cellule écrite en privé et arriv
     else await page.keyboard.press('Tab');
     await expect.poll(() => waiting.length).toBeGreaterThan(0);
     expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.round.id } })).status()).toBe(200);
-    await expect(page.getByTestId('private-mode-bar')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
     slow = false;
     for (const send of waiting.splice(0)) send();
     const editor = page.getByTestId('table-cell-editor');
@@ -94,6 +94,42 @@ test('une cellule écrite en privé, gardée par la page puis envoyée après un
   await page.goto(`/?board=${board.id}`);
   await expect(page.getByRole('dialog').filter({ hasText: late })).toContainText('secret');
   expect(JSON.stringify((await (await page.request.get(path)).json()).objects)).not.toContain('secret');
+});
+
+test('l’annulation d’un texte, arrivée quand le mode privé commence, ne pose pas une copie du texte commun', async ({ page }) => {
+  let slow = false;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    const server = route.connectToServer();
+    route.onMessage(raw => { if (slow) waiting.push(() => server.send(raw)); else server.send(raw); });
+    server.onMessage(raw => route.send(raw));
+  });
+  await registerByApi(page, 'Anne Écrit');
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Annulée', objects: [{ id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160 }] } })).json();
+  const path = `/api/boards/${board.id}`;
+  await openAtStartView(page, board.id);
+  const texts = async () => (await (await page.request.get(path)).json()).objects.map(({ text }) => text);
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' de trop');
+  await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 200);
+  await expect.poll(texts).toEqual(['Commun de trop']);
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  slow = true;
+  await canvas.press('Control+z');
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  const { round } = await (await page.request.post(`${path}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } })).json();
+  // La page range d’abord ce qui attend : la barre vient après la réponse.
+  slow = false;
+  for (const send of waiting.splice(0)) send();
+  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Le mode privé est en cours : ce texte n’a pas été montré aux autres.' })).toBeVisible();
+  expect((await page.request.post(`${path}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(await texts()).toEqual(['Commun de trop']);
 });
 
 test('un stockage local qui ne répond plus ne retient pas l’enregistrement', async ({ page }) => {

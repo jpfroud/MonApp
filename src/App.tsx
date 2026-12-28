@@ -139,7 +139,7 @@ import { votedPicture } from './facilitation/voted-picture';
 import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
-import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
+import { addedText, copiedTextTypes, onlyRemoves, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import HeldImages from './facilitation/HeldImages';
 import { afterRound, holdImages, mixedAfterRound, restAfterRound, waitsForRound } from './facilitation/held-images';
@@ -9995,6 +9995,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!object || kept) { setNotice(reason); return; }
     const before = object.text ?? '';
+    // Une annulation refusée n’a rien écrit : une copie doublerait le texte commun, y compris les mots des autres.
+    if (typed === undefined && !copiedTextTypes.has(object.type) && onlyRemoves(before, wanted)) { setNotice(reason); return; }
     // Arrivé après la manche : plus de post-it privé où le ranger, son auteur le reprend et choisit.
     if (sync.privateRound && !copiedTextTypes.has(object.type)) moveWriting(object, before, wanted, typed !== undefined);
     else {

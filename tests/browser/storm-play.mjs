@@ -243,11 +243,12 @@ export async function storm({ people, server, board, seed, turns, accidents, ran
         setTimeout(() => { person.line.down = false; void person.context.setOffline(false).catch(() => {}); }, length);
       }
       if (accident === 'reload') {
+        // Lu avant de demander : une réponse arrivée entre la demande et le départ laisserait un texte que la page aurait signalé.
+        await collect(person);
         // La page prévient qu’une modification attend encore : la personne reste, puis réessaiera.
         const warned = await within(person.page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))), 10_000, 'départ').catch(() => false);
         note(person.name, warned ? 'stayed' : 'reload');
         if (warned) continue;
-        await collect(person);
         person.line.down = false;
         await person.context.setOffline(false);
         await enter(person, board, true).catch(error => note(person.name, 'closed', { text: String(error).slice(0, 300) }));
