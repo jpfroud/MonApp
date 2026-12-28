@@ -4508,6 +4508,7 @@ function unsavedTexts(state: SyncState) {
   // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
   // Un champ que la même page a réécrit ensuite se juge sur sa dernière valeur.
   const rewritten = new Map<string, Set<string>>();
+  const continued = new Map<string, Set<string | null | undefined>>();
   const removed = new Set<string>();
   const restored = new Set<string>();
   const waiting = [...state.pending.values()].reverse().filter(operation => {
@@ -4519,7 +4520,13 @@ function unsavedTexts(state: SyncState) {
     // Remis ensuite par « Annuler » : ce qui précède compte de nouveau.
     if (operation.kind === 'create') restored.add(id);
     if (operation.kind === 'delete' && !restored.has(id)) removed.add(id);
-    const later = rewritten.get(id) ?? new Set<string>();
+    let later = rewritten.get(id) ?? new Set<string>();
+    // Le texte d’un autre onglet ne part pas de celui-ci : il ne le remplace pas.
+    if (operation.kind === 'update' && operation.patch.text !== undefined) {
+      const starts = continued.get(id);
+      if (starts && !starts.has(undefined) && !starts.has(operation.patch.text)) later = new Set([...later].filter(field => field !== 'text'));
+      continued.set(id, new Set([...starts ?? [], operation.expectedText]));
+    }
     const lost = !alreadyWritten(state.objects, operation, later);
     if (operation.kind === 'update') rewritten.set(id, new Set([...later, ...Object.keys(operation.patch)]));
     return lost;
@@ -9411,7 +9418,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const attempts = Math.max(...own.map(({ refused }) => sync.typedTexts.get(refused.id) ?? 0));
     const steps = new Set(own.flatMap(({ refused }) => sync.textSteps.get(refused.id) ?? []));
     // Le même texte était déjà enregistré par l’autre onglet, ou la suite de cette écriture a été acceptée : ces mots y sont.
-    const lost = own.filter(({ followers, written }) => !written && followers.every(id => sync.pending.has(id))).map(({ refused }) => refused);
+    const lost = own.filter(({ followers, written }) => !written && followers.every(id => sync.pending.has(id) && !refusals!.get(id)?.written)).map(({ refused }) => refused);
     for (const { refused } of own) finishPending(sync, refused.id, undefined, message, 'text_changed');
     if (steps.size) {
       const kept = (history: HistoryEntry[]) => history.filter(({ order }) => !steps.has(order));

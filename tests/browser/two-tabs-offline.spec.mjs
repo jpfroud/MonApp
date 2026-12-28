@@ -118,11 +118,11 @@ for (const [name, order, someoneElse] of [
   await expect(later.getByRole('dialog', { name: /^Textes? non ajoutés?$/u })).toHaveCount(0);
 });
 
-test('le même mot tapé d’abord dans les deux onglets ne se double pas avec ce qui le suit', async ({ page }) => {
+for (const [name, theirs] of [['le même mot tapé d’abord', ' ok'], ['la même phrase tapée en une fois', ' ok suite']]) test(`${name} dans l’autre onglet ne se double pas`, async ({ page }) => {
   const f = await twoTabs(page, [note(0, 'Base')]);
   await f.cut(page);
   await f.cut(f.other);
-  await f.add(f.other, ' ok');
+  await f.add(f.other, theirs);
   await f.add(page, ' ok');
   await f.add(page, ' suite');
   const later = await reopen(f, page);
@@ -153,5 +153,32 @@ for (const closed of [true, false]) test(`droit d’écrire retiré ${closed ? '
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     const back = await dialog.locator('textarea').evaluateAll(fields => fields.map(({ value }) => value).join('\n'));
     expect(['A1', 'B1'].map(word => times(back, word)), back).toEqual([1, 1]);
+  } finally { await context.close(); }
+});
+
+test('droit d’écrire retiré page ouverte : les cellules écrites dans les deux onglets reviennent', async ({ page, browser }) => {
+  const context = await browser.newContext();
+  try {
+    const owner = await context.newPage();
+    const text = `canevif/table\n${JSON.stringify([['Nom', 'État'], ['Accueil', ''], ['Paiement', '']])}`;
+    const f = await twoTabs(page, [{ id: randomUUID(), type: 'table', x: -240, y: -90, w: 480, h: 180, text }], owner);
+    await f.cut(page);
+    await f.cut(f.other);
+    for (const [view, row, words] of [[page, 1, 'En cours'], [f.other, 2, 'Bloqué']]) {
+      await view.bringToFront();
+      const box = await view.getByTestId('board-canvas').boundingBox();
+      await view.mouse.dblclick(box.x + box.width / 2 + 60, box.y + box.height / 2 - 90 + 60 * row + 30);
+      await view.keyboard.type(words);
+      await view.keyboard.press('Tab');
+      await view.waitForTimeout(400);
+    }
+    await f.other.close();
+    await page.waitForTimeout(800);
+    await grantByApi(owner, f.id, f.email, 'viewer');
+    f.restore(page);
+    const dialog = page.getByRole('dialog', { name: /^Textes? non ajoutés?$/u });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const back = await dialog.locator('textarea').evaluateAll(fields => fields.map(({ value }) => value).join('\n'));
+    expect(['En cours', 'Bloqué'].map(word => times(back, word)), back).toEqual([1, 1]);
   } finally { await context.close(); }
 });
