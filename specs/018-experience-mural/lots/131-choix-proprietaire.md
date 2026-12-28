@@ -59,7 +59,13 @@ Une quinzaine d’essais supposaient qu’une personne qui administre l’espace
 Relectures indépendantes, en lecture seule, chacune suivie d’une relecture des corrections.
 
 - **Choix 1 à 3, 6, 7, 10** : deux points importants, cinq mineurs, puis quatre mineurs. Corrigés, sauf deux, écrits en TM-063 : une personne retirée peut revenir par le lien d’un éditeur complice ; sur un tableau personnel, l’avis d’arrivée ne nomme pas l’éditeur.
-- **Le reste, choix 14 compris** : aucun point bloquant, cinq importants, douze mineurs. Les importants sont corrigés, chacun avec son essai. Relecture des corrections : aucun bloquant, un important (réouverture d’une version au-delà de deux cents étapes masquées, maintenant refusée) et six mineurs, dont quatre corrigés. Ces dernières corrections n’ont pas été relues. Restent : un modèle devenu indisponible laisse deviner sa cause (TM-078) ; une personne désactivée dans un espace à connexion obligatoire n’associe pas son identité pour un autre, sans que l’écran dise pourquoi.
+- **Le reste, choix 14 compris** : aucun point bloquant, cinq importants, douze mineurs. Les importants sont corrigés, chacun avec son essai. Relecture des corrections : aucun bloquant, un important (réouverture d’une version au-delà de deux cents étapes masquées, maintenant refusée) et six mineurs, dont quatre corrigés. Restent : un modèle devenu indisponible laisse deviner sa cause (TM-078) ; une personne désactivée dans un espace à connexion obligatoire n’associe pas son identité pour un autre, sans que l’écran dise pourquoi.
+
+- **Une troisième, sur ces dernières corrections et sur la liste de conservation** : aucun bloquant, un important, cinq mineurs. Corrigés, sauf un : si la base se tait au moment d’un départ, une autorisation d’association court jusqu’à son échéance, un jour au plus. Ces corrections-là ont leurs essais, sans nouvelle relecture.
+
+## Liste de conservation
+
+Demande de la session parente du même jour, sans schéma : un tableau que la personne n’ouvre pas y porte une référence, propre à elle et à l’espace, qui n’ouvre rien. Le repère de page ne compare plus l’identifiant qu’une page propose. Essais `board-retention`, `organization-administrators`, parcours `organization-retention`.
 
 ## Limites gardées
 

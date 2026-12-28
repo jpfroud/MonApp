@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
@@ -34,7 +35,7 @@ async function fixture(t, objects, stickyTags) {
     await call(owner, `${outline}/covers`, { method: 'PATCH', body: { action, objectId: step.id, generation, draftScope: scene.draftScope } });
   }
   const sql = work => { const db = new DatabaseSync(database.path); try { return work(db); } finally { db.close(); } };
-  return { app, sql, owner, editor, call, path, source, pin, cover };
+  return { app, database, sql, owner, editor, call, path, source, pin, cover };
 }
 
 test('a hidden step stays hidden in the linked copies of another board, and comes back when shown', async t => {
@@ -176,6 +177,29 @@ test('a version that would bring back too many hidden steps is refused, not open
   const before = await count();
   assert.equal((await f.call(f.owner, `${f.path}/versions/${version.id}`, { method: 'POST', body: { name: 'Rouverte' }, status: 409 })).code, 'version_hidden_limit');
   assert.equal(await count(), before);
+});
+
+test('a step hidden while a large copy is being made stops the copy', async t => {
+  const notes = Array.from({ length: 600 }, (_, index) => object('sticky', `Réponse ${index}`, { x: index * 220 }));
+  const f = await fixture(t, notes);
+  const { version } = await f.call(f.owner, `${f.path}/versions`, { method: 'POST', body: { name: 'Avant' }, status: 201 });
+  f.sql(db => {
+    const { generation } = db.prepare('SELECT created_revision AS generation FROM board_objects WHERE board_id = ? AND id = ?').get(f.source, notes[0].id);
+    const steps = JSON.stringify([{ id: notes[0].id, generation, kind: 'sticky', hidden: true }]);
+    // Le masquage tombe entre la lecture du tableau et la parution de la copie.
+    db.exec(`CREATE TRIGGER masquage AFTER INSERT ON boards WHEN NEW.archived = 2 BEGIN
+      INSERT INTO board_presentation_outlines (board_id, steps) VALUES ('${f.source}', '${steps}') ON CONFLICT (board_id) DO UPDATE SET steps = excluded.steps; END`);
+  });
+  // Par parts, comme le font les postes du service.
+  const store = createStore(f.database.path);
+  try {
+    for (const copy of [() => store.duplicateBoard(f.source, f.owner.id, 'Copie', undefined, {}, true),
+      () => store.versions.restore(f.source, f.owner.id, version.id, 'Rouverte', undefined, undefined, true)]) {
+      assert.throws(copy, { status: 409, code: 'board_copy_step_hidden' });
+      f.sql(db => db.exec('DELETE FROM board_presentation_outlines'));
+    }
+  } finally { store.close(); }
+  assert.equal((await f.call(f.owner, '/api/boards')).boards.length, 1);
 });
 
 test('an archive names neither the hidden parent of a node nor a tag only hidden notes carry', async t => {

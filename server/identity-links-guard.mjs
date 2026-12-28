@@ -34,6 +34,7 @@ export function createIdentityLinkGuard(db, { transaction, requireAdministrator,
     waiting: organizationId => new Set(waiting(organizationId)),
     /** Dans la transaction qui associe : `cleared` a été établi avant, et l’appartenance a pu changer depuis. */
     allows: (userId, cleared) => cleared === true || !suspendedIn(userId).length && reservedBy(userId).every(id => cleared?.has(id)),
+    stillWaits: (organizationId, userId) => waiting(organizationId).includes(userId),
     /** Le geste de l’administration, inscrit au journal. L’autorisation elle-même se garde hors du stockage (`createIdentityLinkGrants`). */
     authorize(organizationId, userId, principal, { standing = false } = {}) {
       return transaction(() => {

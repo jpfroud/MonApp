@@ -2095,5 +2095,6 @@
   "Ce modèle n’est pas disponible pour le moment.": "This template isn’t available right now.",
   "Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.": "You have moved 20 boards out of this workspace in one day. Try again tomorrow.",
   "Un niveau retiré ferme l’IA ou les liens visiteurs, pas celui qui le remplacerait. Seul le propriétaire de l’espace peut le retirer.": "A level you are removing turns off AI or visitor links, and the one that would replace it does not. Only the workspace owner can remove it.",
-  "Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.": "This version would bring back more than {max} hidden steps, so it can’t be reopened."
+  "Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.": "This version would bring back more than {max} hidden steps, so it can’t be reopened.",
+  "Une étape a été masquée pendant la copie. Recommencez.": "A step was hidden while the copy was being made. Try again."
 }

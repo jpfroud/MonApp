@@ -10,6 +10,11 @@ import { phrase } from './phrase.mjs';
 const actions = new Set(['hide', 'reveal']);
 /** Chaque écriture d’un participant et chaque lecture publique comparent le tableau à toutes les étapes masquées. */
 export const hiddenStepLimit = 200;
+/** Une grande copie se prépare en plusieurs fois : une étape masquée entre-temps y paraîtrait à découvert. */
+export function requireNoNewCover(before, after) {
+  const known = new Set(before);
+  if (after.some(id => !known.has(id))) throw new RequestError(409, 'board_copy_step_hidden', 'Une étape a été masquée pendant la copie. Recommencez.');
+}
 /** Objets qu’une personne peut faire comparer chaque seconde en déplaçant des étapes masquées, gestes refusés compris. */
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */

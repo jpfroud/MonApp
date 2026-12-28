@@ -1558,7 +1558,7 @@ export function createCanevifServer({
           refreshOrganizationAccess(change, userId);
           changed.push(userId);
         }
-        if (oidc.enabled) for (const userId of changed) await oidc.forgetLink(organizationId, userId);
+        if (oidc.enabled) await Promise.all(changed.map(userId => oidc.forgetLink(organizationId, userId)));
         return json(response, 200, { ok: true });
       }
       if (section === 'administrators' || section === 'ownership') {
@@ -1628,7 +1628,13 @@ export function createCanevifServer({
         const until = oidc.enabled ? await oidc.linkAllowedUntil(organizationId, memberId) : undefined;
         store.identityLinks.authorize(organizationId, memberId, principal, { standing: !oidc.enabled || until !== undefined });
         if (!oidc.enabled) return failNotFound();
-        return json(response, 200, { expiresAt: new Date(until ?? await oidc.allowLink(organizationId, memberId)).toISOString() });
+        const expiresAt = until ?? await oidc.allowLink(organizationId, memberId);
+        // Partie ou désactivée pendant ce temps : son oubli a pu passer avant l’autorisation.
+        if (!store.identityLinks.stillWaits(organizationId, memberId)) {
+          await oidc.forgetLink(organizationId, memberId);
+          throw new RequestError(409, 'identity_link_unneeded', 'Cette personne n’attend aucune autorisation dans cet espace.');
+        }
+        return json(response, 200, { expiresAt: new Date(expiresAt).toISOString() });
       }
       if (section === 'member-rules') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();

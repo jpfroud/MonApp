@@ -74,6 +74,11 @@ test('only the pinned organization owner reviews archive deadlines and changes a
   assert.deepEqual(pages.map(({ boards: [{ name }] }) => name), ['Dernier fermé', later.name, first.name]);
   const clear = JSON.stringify(pages) + pages.map(({ nextCursor }) => nextCursor && Buffer.from(nextCursor, 'base64url').toString()).join();
   assert.equal(clear.includes(first.id), false);
+  // Un repère inventé ne range pas ce tableau par rapport à un identifiant choisi : la réponse ne dépend que de l’instant.
+  const forged = async id => (await call(admin, retention + '?cursor=' + Buffer.from(JSON.stringify([epoch, id])).toString('base64url'))).data;
+  const answer = await forged('0');
+  assert.deepEqual(answer.boards.map(({ id }) => id), [closed]);
+  for (const id of ['8', 'g', first.id, first.id + '0', later.id]) assert.deepEqual(await forged(id), answer, id);
 
   // A stale archive decision may not affect the same board after a restore and rearchive.
   assert.equal((await call(member, boardPath(first.id) + '/restore', 'POST')).status, 200);

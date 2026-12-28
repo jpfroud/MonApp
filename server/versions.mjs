@@ -11,7 +11,7 @@ import { joinHighlights, versionHighlightBytes } from './board-text-highlights.m
 import { createVersionExtras, versionExtrasBytes } from './version-extras.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
-import { hiddenStepLimit } from './outline-covers.mjs';
+import { hiddenStepLimit, requireNoNewCover } from './outline-covers.mjs';
 import { phrase } from './phrase.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
@@ -481,6 +481,8 @@ export function createVersions(db, {
       };
       let startedIn;
       let extras;
+      let present;
+      let covered;
       return createFilledBoard({ check() {
         const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
         if (earlier) return earlier;
@@ -491,8 +493,8 @@ export function createVersions(db, {
         startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
-        const present = new Set(objects.map(({ id }) => id));
-        const covered = hiddenSteps(boardId).filter(id => present.has(id));
+        present = new Set(objects.map(({ id }) => id));
+        covered = hiddenSteps(boardId).filter(id => present.has(id));
         // Refuser plutôt qu’en laisser à découvert.
         if (covered.length > hiddenStepLimit) {
           throw new RequestError(409, 'version_hidden_limit', phrase('Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.', { max: hiddenStepLimit }));
@@ -513,6 +515,7 @@ export function createVersions(db, {
       }, after(board) {
         const { source, version } = authorized();
         requireSameOrigin(startedIn, source);
+        requireNoNewCover(covered, hiddenSteps(boardId).filter(id => present.has(id)));
         if (version.kind === 'automatic') {
           if (extras.milestones) restoreTimelineMilestones(board.id, JSON.stringify(extras.milestones));
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);

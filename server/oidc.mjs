@@ -294,7 +294,7 @@ export function createOidc(config, auth, store, state, startKey) {
     },
     allowLink: (organizationId, userId) => grants.allow(organizationId, userId),
     linkAllowedUntil: (organizationId, userId) => grants.until(organizationId, userId),
-    /** Une autorisation ne survit ni à un départ ni à une désactivation. */
+    /** Au départ et à la désactivation. Si la base se tait à cet instant, l’autorisation court encore jusqu’à son échéance, un jour au plus. */
     forgetLink: (organizationId, userId) => grants.spend([organizationId], userId),
     async finishLogin(request, response, action, input) {
       if (!config.autoLogin || !expectedHost(request)) throw expiredLogin();

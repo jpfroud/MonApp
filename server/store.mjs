@@ -194,6 +194,7 @@ import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from 
 import { createGeneralAccess, personalInvite } from './general-access.mjs';
 import { createOrganizationSsoOwnerCheck, requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
+import { requireNoNewCover } from './outline-covers.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
 import { createTimelineMilestones, timelineMilestoneSchema } from './timeline-milestones.mjs';
@@ -8734,7 +8735,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         return { source, copyName, placement };
       };
-      let startedIn, settle;
+      const hiddenHere = () => presentationOutline.covers(boardId).map(({ id }) => id);
+      let startedIn, settle, covered;
       return createFilledBoard({ check() {
         // Une réponse perdue : la même demande rend la copie déjà faite.
         const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
@@ -8762,9 +8764,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: boardTags.read(boardId).tags, textBackgrounds: currentTextBackgrounds(source),
-          hiddenSteps: presentationOutline.covers(boardId).map(({ id }) => id),
+          hiddenSteps: covered = hiddenHere(),
         }];
       }, after(copy) {
+        requireNoNewCover(covered, hiddenHere());
         presentationSequences.copy(boardId, copy.id);
         for (const write of settle) write(copy.id);
         requireSameOrigin(startedIn, authorized().source);
