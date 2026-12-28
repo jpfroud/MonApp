@@ -62,8 +62,8 @@ export type OwnWrites = {
   changedByOthers: (objectId: string, since: number) => boolean;
   /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
   apply: (gesture: CanvasGesture) => void;
-  /** Rend à la personne un texte qui n’a pas pu être enregistré après une attente. */
-  returnText: (text: string, reason: DropReason) => void;
+  /** Rend à la personne un texte qui n’a pas pu être enregistré. `closing` : le champ où il s’écrivait se ferme à l’instant. */
+  returnText: (text: string, reason: DropReason, closing?: boolean) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */
@@ -403,9 +403,13 @@ export class CommandQueue {
     }
   }
 
-  /** Un numéro inconnu vient d’une action qui n’est pas passée par la file. */
+  /**
+   * Un numéro inconnu vient d’une action qui n’est pas passée par la file, ou de la commande en train de partir, si un rendu relit la file
+   * avant qu’elle ait fini : l’étape reste la sienne, à son rang, sinon une annulation déjà demandée en viserait une autre.
+   */
   #observe() {
-    while (this.#seen < this.environment.lastOrder()) this.#number(this.#add(), this.#seen + 1);
+    const own = this.#writing ?? (this.#running?.kind === 'view' ? undefined : this.#running);
+    while (this.#seen < this.environment.lastOrder()) this.#number(own ?? this.#add(), this.#seen + 1);
     if (!this.#running && !this.#open.size && !this.#held.length && this.environment.calm()) this.#actions = [];
   }
 

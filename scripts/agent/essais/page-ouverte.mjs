@@ -17,7 +17,20 @@ for (const [label, from, to] of [['page d’avant, serveur neuf', older, newer],
     // Le banc quitte les pages avant d’arrêter un serveur : ici elles restent, comme chez une personne qui n’a rien fermé.
     for (const { page } of [mover, watcher]) page.goto = async () => {};
     await serve(to);
-    await Promise.all([live(mover.page), live(watcher.page)]);
+    // Entre la 1.0.3 et la 1.0.4, le témoin de session change de nom : la page demande de se reconnecter, et la personne le fait sans la recharger.
+    const asked = [];
+    await Promise.all([mover, watcher].map(async ({ page, account }) => {
+      const field = page.getByLabel('Mot de passe');
+      await page.locator('#connection-status').filter({ hasText: 'En direct' }).or(field).first().waitFor({ timeout: 60_000 });
+      if (await field.isVisible()) {
+        asked.push(account.email);
+        await page.getByLabel('Adresse e-mail').fill(account.email);
+        await field.fill(account.password);
+        await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+      }
+      await live(page);
+    }));
+    note(`${label} : personnes qui ont dû se reconnecter`, asked.length);
     check(`${label} : les deux pages reviennent sans rechargement`, [mover, watcher].every(({ page }, rank) => page.url() === paths[rank]));
     const box = await mover.page.getByTestId('board-canvas').boundingBox();
     const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

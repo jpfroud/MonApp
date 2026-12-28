@@ -13,6 +13,14 @@ export function addedText(before: string, value: string) {
   return value.startsWith(before) ? value.slice(before.length).trimStart() : value;
 }
 
+/** Des mots retirés d’un seul tenant, et rien d’écrit : une annulation, par exemple. */
+export function onlyRemoves(before: string, value: string) {
+  let start = 0, end = 0;
+  while (start < value.length && value[start] === before[start]) start++;
+  while (end < value.length - start && value.at(-1 - end) === before.at(-1 - end)) end++;
+  return value.length < before.length && start + end === value.length;
+}
+
 /** Ce qu’un texte refusé contenait de plus, lisible par une personne : les cellules changées d’un tableau, une par ligne. */
 export function refusedWriting(type: BoardObject['type'], before: string, value: string) {
   const written = type === 'document' && decodeBoardDocument(value);
