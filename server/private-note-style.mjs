@@ -3,7 +3,6 @@ import { coordinate, invalid, requireRecord } from './validation.mjs';
 // La forme, la taille et la couleur d’une note privée tiennent en tête de son texte, sans colonne nouvelle.
 // Tous ces caractères sont de largeur nulle : l’image précédente montre la note sans rien d’étrange à l’écran.
 const marker = '\u{e0001}';
-const markers = /\u{e0001}/gu;
 const envelope = /^\u{e0001}([\u{e0020}-\u{e007e}]{9})/u;
 const firstDigit = 0xe0020;
 const base = 95;
@@ -37,17 +36,21 @@ export function privateNoteStyleInput(input) {
 
 /**
  * Un texte saisi ne peut pas imiter l’enveloppe, ni commencer par ce qu’une page plus ancienne en renverrait. Un marqueur
- * caché entre deux moitiés de caractère se reforme après un retrait : on recommence tant qu’il en reste.
+ * caché entre deux moitiés de caractère se reforme après un retrait : un seul passage les défait tous, du plus profond au premier.
  * Les espaces restent : la saisie continue pendant l’enregistrement.
  */
 export function privateNoteText(text) {
-  // Trop long pour être gardé, donc refusé juste après : le nettoyer coûterait un passage par signe imbriqué.
+  // Trop long pour être gardé, donc refusé juste après.
   if (text.length > storedTextLimit) return text;
-  for (let previous; previous !== text;) {
-    previous = text;
-    text = text.replace(markers, '').replace(/^[\u{e0020}-\u{e007f}]+/u, '');
+  if (text.includes(marker)) {
+    const kept = [];
+    for (let index = 0; index < text.length; index += 1) {
+      if (text[index] === marker[1] && kept.at(-1) === marker[0]) kept.pop();
+      else kept.push(text[index]);
+    }
+    text = kept.join('');
   }
-  return text;
+  return text.replace(/^[\u{e0020}-\u{e007f}]+/u, '');
 }
 
 export function packPrivateNote(text, style) {

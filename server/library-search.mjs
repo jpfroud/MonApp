@@ -183,13 +183,16 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
     addText: `INSERT INTO library_search_fts (rowid, body)
       SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
-    addNewObjectDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
-      SELECT ?, 'object', json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
+    addNewDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
+      SELECT ?, ?, json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
     // Scan the bounded JSON batch once, then look up each document by its unique key.
-    addNewObjectText: `INSERT INTO library_search_fts (rowid, body)
+    addNewTexts: `INSERT INTO library_search_fts (rowid, body)
       SELECT d.document_id, json_extract(entry.value, '$[1]') FROM json_each(?) entry
-      CROSS JOIN library_search_documents d ON d.board_id = ? AND d.kind = 'object' AND d.source_id = json_extract(entry.value, '$[0]')
+      CROSS JOIN library_search_documents d ON d.board_id = ? AND d.kind = ? AND d.source_id = json_extract(entry.value, '$[0]')
       ORDER BY CAST(entry.key AS INTEGER)`,
+    removeObjectTexts: `DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents
+      WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?)))`,
+    removeObjectDocuments: `DELETE FROM library_search_documents WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?))`,
     removeDocument: 'DELETE FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
     setText: 'INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)',
     removeText: 'DELETE FROM library_search_fts WHERE rowid = ?',
@@ -240,6 +243,12 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
   }
 
   function addNewObjects(boardId, objects) {
+    const inserted = addNew(boardId, 'object', objects.map(object => [object.id, objectText(object)]));
+    if (inserted) statement.advanceObjectGeneration.run(boardId, inserted);
+  }
+
+  /** Des textes que rien n’a encore rangés pour ce tableau, par lots ; `entries` : [identifiant, texte]. Rend le nombre de textes rangés. */
+  function addNew(boardId, kind, entries) {
     if (!db.isTransaction) throw new Error('A new board search index requires a transaction');
     const batch = [];
     let bytes = 2;
@@ -247,34 +256,37 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     function flush() {
       if (!batch.length) return;
       const input = `[${batch.join(',')}]`;
-      statement.addNewObjectDocuments.run(boardId, input);
-      statement.addNewObjectText.run(input, boardId);
+      statement.addNewDocuments.run(boardId, kind, input);
+      statement.addNewTexts.run(input, boardId, kind);
       inserted += batch.length;
       batch.length = 0;
       bytes = 2;
     }
-    for (const object of objects) {
-      const text = normalizedDocumentText(objectText(object));
+    const alone = (id, text) => {
+      if (setDocument(boardId, kind, id, text)) inserted++;
+    };
+    for (const [id, value] of entries) {
+      const text = normalizedDocumentText(value);
       if (!text) continue;
       // Keep the original SQLite text bind for code units a JSON extraction may handle differently.
       if (text.includes('\0') || !text.isWellFormed()) {
         flush();
-        setObjectDocument(boardId, object.id, text);
+        alone(id, text);
         continue;
       }
-      const row = JSON.stringify([object.id, text]);
+      const row = JSON.stringify([id, text]);
       const rowBytes = Buffer.byteLength(row) + 1;
       if (batch.length === objectIndexBatchRows || bytes + rowBytes > objectIndexBatchBytes) flush();
       if (bytes + rowBytes > objectIndexBatchBytes) {
         // Avoid increasing the JSON bound even for a caller outside the HTTP import limit.
-        setObjectDocument(boardId, object.id, text);
+        alone(id, text);
       } else {
         batch.push(row);
         bytes += rowBytes;
       }
     }
     flush();
-    if (inserted) statement.advanceObjectGeneration.run(boardId, inserted);
+    return inserted;
   }
 
   function indexVisibleRecords(objects, comments) {
@@ -305,6 +317,13 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     setBoard(boardId, name, description) { setDocument(boardId, 'board', boardId, boardText(name, description)); },
     setObject: (boardId, object) => setObjectDocument(boardId, object.id, objectText(object)),
     addNewObjects,
+    /** `removeObject` pour un geste entier. */
+    removeObjects(boardId, objectIds) {
+      const ids = JSON.stringify(objectIds);
+      statement.removeObjectTexts.run(boardId, ids);
+      const { changes } = statement.removeObjectDocuments.run(boardId, ids);
+      if (changes) statement.advanceObjectGeneration.run(boardId, changes);
+    },
     removeObject: (boardId, objectId) => setObjectDocument(boardId, objectId, null),
     setComment(boardId, commentId, text) { setDocument(boardId, 'comment', commentId, text); },
     removeBoard(boardId) {
@@ -317,7 +336,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       indexWrite(() => {
         clearBoardIndex(boardId);
         setDocument(boardId, 'board', boardId, boardText(name, description));
-        indexVisibleRecords(statement.objectsInBoard.iterate(boardId), statement.commentsInBoard.iterate(boardId));
+        addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
+        addNew(boardId, 'comment', statement.commentsInBoard.all(boardId).map(({ id, body }) => [id, body]));
         statement.bumpObjectGeneration.run(boardId);
       });
     },

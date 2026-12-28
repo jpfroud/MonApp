@@ -64,7 +64,7 @@ import { facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-c
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
-import { createAccountProfile } from './account-profile.mjs';
+import { createAccountProfile, createUnprovenAddresses } from './account-profile.mjs';
 import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
@@ -316,9 +316,10 @@ function operationSignature(input) {
     && operation.prototypeBranchVersion === undefined) return signature(operation);
   const { expectedText, expectedImageAlt, expectedTags, expectedCardDates, expectedCardDetails, expectedFrameLayout, expectedConnectionStyle, expectedPrototypeTargetId,
     expectedPrototypeBranch, expectedPrototypeRevision, expectedTableFields, expectedDiagramMove, expectedDocumentRevision,
-    prototypeBranchVersion, ...applied } = operation;
+    prototypeBranchVersion, cellFormats, ...applied } = operation;
   const guardHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   return signature({ ...applied,
+    ...(cellFormats !== undefined && { cellFormatsHash: guardHash(cellFormats) }),
     ...(expectedText !== undefined ? { expectedTextHash: guardHash(expectedText) } : {}),
     ...(expectedImageAlt !== undefined ? { expectedImageAltHash: guardHash(expectedImageAlt) } : {}),
     ...(expectedTags !== undefined ? { expectedTagsHash: guardHash(expectedTags) } : {}),
@@ -1668,18 +1669,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, richCellEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
-    stickyContentReset = false, recoveryRoom, mindMapLinks,
+    stickyContentReset = false, recoveryRoom, mindMapLinks, newTexts, leftTexts,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
     if (writesPrototypeBranch && privateWorkshop.isActive(boardId)) throw prototypeBranchPrivateWorkshop();
-    facilitatorLocks.requireMutable(boardId, operation.kind === 'create' ? operation.object.id : operation.objectId);
+    // `revealed` : l’identifiant vient d’être tiré au sort, rien ne le connaît encore.
+    if (!revealed) facilitatorLocks.requireMutable(boardId, operation.kind === 'create' ? operation.object.id : operation.objectId);
     let fieldChange;
     let notificationRecipients;
     if (operation.kind === 'create') {
       const { object } = operation;
       if (object.mindMapBranchStyle && !mindMapBranchStyles) throw invalid('Les styles de liaison de carte mentale ne sont pas activés.');
-      const previous = statement.objectById.get(boardId, object.id);
+      const previous = revealed ? undefined : statement.objectById.get(boardId, object.id);
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
@@ -1750,7 +1752,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       boardRichText.settled(boardId, stored, revision);
       plannerWrites.watch(boardId, object.id, undefined, stored);
       if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
-      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) librarySearch.setObject(boardId, stored);
+      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) {
+        if (newTexts && !previous) newTexts.push(stored); // Rangés ensemble à la fin du geste.
+        else librarySearch.setObject(boardId, stored);
+      }
     } else {
       const current = statement.objectById.get(boardId, operation.objectId);
       if (operation.kind === 'delete' && operation.expectedCreatedRevision !== undefined
@@ -1927,7 +1932,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         } else statement.deleteObject.run(boardId, operation.objectId);
         plannerWrites.watch(boardId, object.id, object, undefined);
         objectThreads.leave(boardId, object);
-        librarySearch.removeObject(boardId, operation.objectId);
+        if (leftTexts) leftTexts.push(operation.objectId); // Retirés ensemble à la fin du geste.
+        else librarySearch.removeObject(boardId, operation.objectId);
       } else {
         if (visitorStyleField !== null) {
           const noteStyle = object.type === 'sticky' && (visitorStyleField === 'color' || visitorStyleField === 'fill'
@@ -2109,7 +2115,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           } else if (isOtherEditorType(object.type) && (noteFormatChanged !== undefined || richCellEdit || updatesTableFields || isObjectEditorPatch(storedPatch))) {
             // Les réglages des colonnes et le style d’une cellule vivent à côté de l’objet : les écrire suffit à en être l’éditeur.
             noteLastEditor.rememberObject(boardId, next, current.created_revision, revision, objectEditorChanged(object, next,
-              noteFormatChanged || richCellEdit || updatesTableFields && signature(operation.expectedTableFields.fields) !== signature(operation.patch.tableFields)));
+              noteFormatChanged || richCellEdit || operation.cellFormats && signature(operation.cellFormats.expected) !== signature(operation.cellFormats.next) || updatesTableFields && signature(operation.expectedTableFields.fields) !== signature(operation.patch.tableFields)));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
             || (object.imageAlt ?? null) !== (next.imageAlt ?? null) || object.mindMapBranchLabel !== next.mindMapBranchLabel) {
@@ -2171,10 +2177,29 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return type === object.type && text === object.text ? boardRichText.readDeleted(boardId, deletion, cutoff) : null;
   }
 
+  /** Le contenu d’un tableau change avec ses mots mis en forme : la page dit ce qu’elle voyait et ce qui reste. */
+  function writeCellWords(boardId, { objectId, cellFormats: { expected, next } }, write) {
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted) throw missingObject();
+    // L’ordre des cellules ne dit rien : le serveur les range par identifiant, la page dans l’ordre du tableau.
+    const inOrder = format => signature(format && { ...format, cells: format.cells.map(cell => signature(cell)).sort() });
+    if (inOrder(boardRichCells.read(boardId, objectId, row.created_revision)) !== inOrder(expected)) throw richCellChanged();
+    const written = boardRichText.withPermit(boardId, objectId, write);
+    boardRichCells.write(boardId, objectId, row.created_revision, next);
+    return { ...written, tableTextFormat: next };
+  }
+
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
     const beyondLimits = workshopTools.requireOperation(boardId, userId, operation, options);
+    const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
+    const recorded = changes => {
+      if (beyondLimits) workshopTools.withoutGuard(boardId, record);
+      else record();
+      return changes;
+    };
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
+      if (operation.cellFormats) return recorded(writeCellWords(boardId, operation, write));
       let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
         || operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')
         || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape')
@@ -2192,16 +2217,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           permit = true;
         }
       }
-      const textFormat = returningTextFormat(boardId, operation);
+      // Une révélation tire ses identifiants au sort : aucun de ses objets n’est déjà venu ici.
+      const textFormat = options?.revealed ? undefined : returningTextFormat(boardId, operation);
       const changes = textFormat !== undefined ? boardRichText.withPermit(boardId, operation.object.id, () => {
         const written = write();
         boardRichText.write(boardId, operation.object.id, revision, textFormat);
         return textFormat ? { ...written, textFormat } : written;
       }) : permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
-      const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
-      if (beyondLimits) workshopTools.withoutGuard(boardId, record);
-      else record();
-      return changes;
+      return recorded(changes);
     } catch (error) {
       // Sans cette traduction, le navigateur renverrait la même modification sans fin.
       if (error?.code === 'ERR_SQLITE_ERROR' && error.message === shapeRotationPermitRequired) throw frameLayoutChanged();
@@ -3049,13 +3072,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function publishNotes(board, notes, anonymous, time) {
+    const newTexts = [];
     const commits = notes.map(({ userId, object }, index) => {
       const op = { id: randomUUID(), kind: 'create', object };
       const revision = board.revision + index + 1;
-      writeOperation(board.id, userId, op, signature(op), revision, time, { revealed: true });
+      writeOperation(board.id, userId, op, signature(op), revision, time, { revealed: true, newTexts });
       if (anonymous) statement.markAnonymousOperation.run(board.id, revision);
       return { op, revision, userId: anonymous ? anonymousWorkshopIdentity.userId : userId };
     });
+    if (newTexts.length) librarySearch.addNewObjects(board.id, newTexts);
     statement.updateRevision.run(commits.at(-1).revision, time, board.id);
     return commits;
   }
@@ -3179,7 +3204,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardSettings = createBoardSettings(db, { transaction, requireWriteBoard: requireWriteBoardWithSso });
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const stickyUnlockAll = createStickyUnlockAll(db, {
-    canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+    canvasBounds: boardCanvasBounds.read, linkedCopies: boardId => boardSyncedCopies.links(boardId),
   });
   const prepareFacilitatorLockBatch = createFacilitatorLockBatches({
     canvasBounds: boardCanvasBounds.read,
@@ -5740,7 +5765,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (touched) touched.set(boardId, [reached, time]);
     else statement.updateRevision.run(reached, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
+      ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
   function applyOperation(boardId, userId, operation, scope, principal, sessionHash) {
@@ -6597,7 +6623,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           boardRichText.write(boardId, objectId, target?.generation ?? revision, format);
           return written;
         }) : tables.has(objectId) ? writeCopiedTable(boardId, operation, tables.get(objectId), revision, Boolean(richCopy.deletions), write) : write();
-        if (changes?.tableTextFormat) cellFormats.push({ objectId, format: changes.tableTextFormat });
+        if (changes?.tableTextFormat !== undefined) cellFormats.push({ objectId, format: changes.tableTextFormat });
         if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
@@ -6772,6 +6798,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
     privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
+    indexTexts(boardId, added, left) {
+      if (added.length) librarySearch.addNewObjects(boardId, added);
+      if (left.length) librarySearch.removeObjects(boardId, left);
+    },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
@@ -7270,6 +7300,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    unprovenAddresses: createUnprovenAddresses(db),
     accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
     boardInvitees: createBoardInvitees(db, {
       requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
@@ -7334,6 +7365,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // Un mot de passe changé pendant sa vérification n’ouvre plus rien.
         if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
           throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+        }
+        // Une identité retirée pendant le retour du fournisseur n’ouvre plus rien.
+        if (oidcProof?.subject !== undefined && statement.oidcUser.get(oidcProof.issuer, oidcProof.subject)?.id !== userId) {
+          throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
         }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
@@ -7990,12 +8025,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { original: { boardId: source.id, boardName: source.name, objectId: sourceObjectId }, ...items, ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');
       },
-      read(boardId, userId, validator, compact, frameVersion, principal, includeTextFormats = false, includeHighlights = false) {
+      /** `wanted` : ne prépare le contenu que si cette copie est ici et que l’empreinte est celle-là. */
+      read(boardId, userId, validator, compact, frameVersion, principal, includeTextFormats = false, includeHighlights = false, wanted = undefined) {
         return transaction(() => {
           const board = requireBoard(boardId, userId);
           const requireSso = syncedCopySso(userId, principal);
           const ssoLease = requireSso(board);
           const rows = boardSyncedCopies.rows(boardId, userId);
+          if (wanted && !rows.some(({ id, sourceAvailable }) => id === wanted.copyId && sourceAvailable)) return { unknown: true };
           const sourceBoards = new Set(rows.filter(row => row.sourceAvailable).map(row => row.sourceBoardId));
           const origins = new Map();
           if (sourceBoards.size) {
@@ -8053,12 +8090,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const validatorKey = includeCellLinks && principal?.sessionHash || syncedCopyValidatorKey;
           const digest = createHmac('sha256', validatorKey).update(JSON.stringify(basis)).digest('hex');
           const etag = `"linked-${digest}"`;
-          if (validator === etag) return { etag, ...(ssoLease && { ssoLease }) };
+          if (validator === etag || wanted && wanted.witness !== etag) return { etag, ...(ssoLease && { ssoLease }) };
           const originsWithContent = new Map();
           const materials = [];
           const formats = includeTextFormats ? [] : null;
           const sketches = includeSketches ? [] : null;
           const scalarSketches = includeScalarSketches ? [] : null;
+          const linked = new Map();
           let projectedFrames = 0;
           let frameBytes = 0;
           function projectFrame(boardId, original) {
@@ -8067,9 +8105,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               return { preview: { width: original.w, height: original.h } };
             }
             const descendants = frameHierarchy.publishedDescendants(boardId, original);
+            if (!linked.has(boardId)) linked.set(boardId, boardSyncedCopies.links(boardId));
+            const payloadOf = boardSyncedCopies.sourcePayloads(boardId, descendants);
             const frame = syncedFramePreview(original, descendants, available, child => {
-              if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
-              return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
+              if (linked.get(boardId).get(child.id) === child.generation) return null;
+              return payloadOf(child);
             }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
             return frame;
@@ -8101,9 +8141,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             return compact ? { id, material: material.index } : { id, ...material.body };
           });
           const valid = [...originsWithContent.values()].every(Boolean);
+          const asked = new Map();
+          for (const { boardId: id, objectId, frame } of formats ?? []) {
+            if (!asked.has(id)) asked.set(id, []);
+            asked.get(id).push(...frame ? frame.nodes?.map(node => node.id) ?? [] : [objectId]);
+          }
+          const formatOf = new Map([...asked].map(([id, ids]) => [id, boardRichText.several(id, ids)]));
           const textFormatBudget = formats && attachSyncedCopyTextFormats(formats, frameBytes, (id, objectId, generation, content) =>
             isEditableRichTextLabelType(content.type, true)
-              ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false, highlights: includeHighlights })
+              ? projectBoardTextFormat(content, formatOf.get(id)(objectId, generation), { shapeLabels: true, lists: true, links: false, highlights: includeHighlights })
               : null);
           const availableForSketches = textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes;
           const room = sketches?.length ? attachSyncedFrameSketches(sketches, availableForSketches, boardSyncedCopies.sourcePayload)
@@ -8126,7 +8172,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const textFormatsOmitted = textFormatBudget?.omitted || frameTableBudget?.omitted || scalarTableBudget?.omitted;
           return { etag: valid ? etag : undefined, copies, ...(compact && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }),
-            ...(ssoLease && { ssoLease }) };
+            sources: [...new Set(visible.flatMap(({ sourceBoardId }) => sourceBoardId ?? []))], ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');
       },
       create(boardId, userId, input, principal) {
@@ -8600,8 +8646,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
     }, 'DEFERRED'),
     /** Parmi ces tableaux, ceux que cette personne peut encore lire. */
-    /** Cette personne peut atteindre ce tableau : board-requests.mjs. */
-    reaches: (boardId, userId) => transaction(() => Boolean(access(boardId, userId)), 'DEFERRED'),
+    /** Cette personne peut atteindre ce tableau (board-requests.mjs) ; archivé, seule celle qui peut le rouvrir. */
+    reaches: (boardId, userId) => transaction(() => Boolean(access(boardId, userId) ?? boardArchive.find(boardId, userId, archiveNow())), 'DEFERRED'),
     stillReadable,
     /** Numéro de service sous lequel d’autres connexions peuvent seconder celle-ci ; undefined pour un fichier SQLite. */
     serviceEpoch: () => db.epoch,

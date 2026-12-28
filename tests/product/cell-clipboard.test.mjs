@@ -41,3 +41,14 @@ test('a merged cell takes a plain text, and still refuses a range', () => {
   assert.deepEqual(pasteInCell(merged, cell(1, 0), 'mot', '').rows, [['a', 'b', 'c'], ['mot', '', 'f']]);
   assert.equal(typeof pasteInCell(merged, cell(1, 0), 'x\ty', ''), 'string');
 });
+
+test('a spreadsheet keeps its quotes, and one of its cells arrives without a line of its own', () => {
+  const html = '<table><tr><td>x</td></tr></table>';
+  assert.deepEqual(pastedRows('Écran 24"\t199\r\n"oui"\t"deux\nlignes, ""dit""\nil"\r\n', html), { rows: [['Écran 24"', '199'], ['"oui"', 'deux\nlignes, "dit"\nil']] });
+  assert.deepEqual(pastedRows('Bonjour\r\n', html), { text: 'Bonjour' });
+  assert.deepEqual(pastedRows('"un\ndeux"\r\n', html), { text: 'un\ndeux' });
+  // Sans tableur, un texte sur deux lignes reste entier ; une fin de ligne voulue aussi.
+  assert.equal(pastedRows('un\ndeux\n', ''), undefined);
+  assert.deepEqual(pasteInCell(table([['a', 'b']]), cell(0, 1), 'Bonjour\r\n', html).rows, [['a', 'Bonjour']]);
+  assert.deepEqual(pastedRows('"a\tb', ''), { rows: [['"a', 'b']] });
+});

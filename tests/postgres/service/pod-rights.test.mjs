@@ -149,7 +149,7 @@ async function listed({ b, sql }) {
   const token = randomBytes(32).toString('base64url');
   await sql('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [digest(token), created.data.id, Date.now() + 3_600_000]);
   await sql("INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES ($1, $2, $3, 'password')", [digest(token), randomBytes(16).toString('hex'), Date.now()]);
-  return { scim, person: { id: created.data.id, cookie: `canevif_session=${token}` } };
+  return { scim, person: { id: created.data.id, cookie: `__Host-canevif_session=${token}` } };
 }
 
 /** Les deux pages du même tableau sur le premier pod, le retrait par le second, puis tout ce que la personne tente encore. */

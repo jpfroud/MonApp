@@ -15,7 +15,7 @@ const host = new URL(origin).host;
 const callback = '/api/auth/oidc/callback';
 const usersPath = '/scim/v2/Users';
 const cookieOf = (response, name) => response.headers['set-cookie']?.find(line => line.startsWith(`${name}=`))?.split(';')[0];
-const memberCookie = response => cookieOf(response, 'canevif_session');
+const memberCookie = response => cookieOf(response, '__Host-canevif_session');
 const guestCookie = response => cookieOf(response, '__Host-canevif_visitor');
 
 async function fixture(t) {

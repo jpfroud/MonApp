@@ -173,7 +173,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     const cookies = await guestContext.cookies(origin);
     const visitor = cookies.find(cookie => cookie.name === guestCookie);
     expect({ secure: visitor?.secure, httpOnly: visitor?.httpOnly, path: visitor?.path }).toEqual({ secure: true, httpOnly: true, path: '/' });
-    expect(cookies.map(cookie => cookie.name)).not.toContain('canevif_session');
+    expect(cookies.map(cookie => cookie.name)).not.toContain('__Host-canevif_session');
     expect((await ownerContext.cookies(origin)).map(cookie => cookie.name)).not.toContain(guestCookie);
     expect((await guest.request.get(memberPath)).status()).toBe(401);
     const me = await guest.request.get('/api/auth/me');

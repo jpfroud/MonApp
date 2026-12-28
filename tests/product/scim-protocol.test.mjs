@@ -57,6 +57,18 @@ test('SCIM PATCH accepts exact paths and pathless object operations in sequence'
   assert.deepEqual(scimPatchUser(patch(...Array.from({ length: 16 }, () => ({ op: 'replace', path: 'active', value: true })))), { active: true });
 });
 
+test('SCIM PATCH accepte les formes que Microsoft documente pour suspendre et renommer', () => {
+  // Compatibilité SCIM de Microsoft Entra, sans puis avec l’option aadOptscim062020, et guide « use-scim-to-provision-users-and-groups ».
+  assert.deepEqual(scimPatchUser(patch({ op: 'Replace', path: 'active', value: 'False' })), { active: false });
+  assert.deepEqual(scimPatchUser(patch({ op: 'Replace', path: 'active', value: 'True' })), { active: true });
+  assert.deepEqual(scimPatchUser(patch({ op: 'replace', path: 'active', value: false })), { active: false });
+  assert.deepEqual(scimPatchUser(patch({ op: 'replace', value: { active: 'False' } })), { active: false });
+  const employee = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber';
+  assert.deepEqual(scimPatchUser(patch({ op: 'replace', value: { displayName: 'Bjfe', 'name.givenName': 'Kkom', 'name.familyName': 'Unua', [employee]: 'Aklq' } })), { displayName: 'Bjfe' });
+  assert.deepEqual(scimPatchUser(patch({ op: 'Replace', path: 'active', value: 'False' }, { op: 'Replace', path: 'name.givenName', value: 'Gtfd' }, { op: 'Replace', path: employee, value: 'Eqpj' })), { active: false });
+  for (const value of ['', 'faux', '0', ' False', 0, null]) reject(() => scimPatchUser(patch({ op: 'replace', path: 'active', value })), 'invalidValue');
+});
+
 test('SCIM PATCH rejects identifiers, unknown paths, invalid operations and ambiguous values atomically', () => {
   const first = { op: 'replace', path: 'active', value: false };
   for (const path of ['userName', 'externalId', 'id', 'emails', 'meta', 'schemas']) {
@@ -67,7 +79,7 @@ test('SCIM PATCH rejects identifiers, unknown paths, invalid operations and ambi
   }
   reject(() => scimPatchUser(patch(first, { op: 'replace', value: { DisplayName: 'A', displayName: 'B' } })), 'invalidSyntax');
   reject(() => scimPatchUser(patch(first, { op: 'replace', value: { externalId: 'new' } })), 'mutability');
-  reject(() => scimPatchUser(patch(first, { op: 'replace', value: { active: 'true' } })), 'invalidValue');
+  reject(() => scimPatchUser(patch(first, { op: 'replace', value: { active: 'non' } })), 'invalidValue');
   reject(() => scimPatchUser(patch(first, { op: 'replace', value: { displayName: '' } })), 'invalidValue');
   reject(() => scimPatchUser(patch(first, { op: 'remove', path: 'active' })), 'invalidSyntax');
   reject(() => scimPatchUser(patch(first, { op: 'replace', value: {} })), 'invalidSyntax');

@@ -10,3 +10,11 @@ jobs:
     uses: ./.github/workflows/publication-preversion.yml
     with:
       outils: ${{ github.sha }}
+  en-ligne:
+    name: La version, vue de Windows
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/version-en-ligne.yml
+    with:
+      version: ${{ needs.version.outputs.numero }}
