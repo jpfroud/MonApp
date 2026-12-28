@@ -2,7 +2,7 @@
 
 **But.** Version 1.0.4 : une photo ajoutée ne disparaît plus en silence ; un tri, une somme ou un import ne change plus une donnée sans le dire.
 
-**État.** Fini en local, relu, **pas poussé** : le lot attend « DÉGEL ». Ensuite : fusionner, rejouer les essais touchés, pousser.
+**État.** Fini, relu, fusionné avec la 1.0.3 et le lot 101. La suite entière reste à la CI.
 
 ## Causes et corrections
 
@@ -49,6 +49,8 @@ Essais joués d’abord sur `3850382`, où ils échouent, puis sur le code corri
 - Suite produit : 4 027 essais, lancée avant la relecture sur une machine chargée ; 22 échecs. Rejoués à part, il en reste six, identiques sur `3850382` (cinq liés à SQLite, et `access-matrix`, « chaque route écrite dans le serveur est rangée dans la table »). Les essais de tableaux et de CSV ont été rejoués sur le code final.
 - `pnpm check`, `pnpm check:texts`, détection de secrets. Fenêtre d’import Excel regardée à 1440 et 390 px.
 
+- Après fusion avec la 1.0.3 : 23 fichiers sous les trois moteurs (205 essais sous Chromium, 204 sous Firefox et WebKit, un ignoré chez chacun des deux), aucun échec. Après fusion avec le lot 101 : 5 fichiers, 67 essais par moteur, aucun échec.
+
 ## Relecture
 
 Un agent neuf, en lecture seule. **Un bloquant, corrigé** : une image, ou un CSV, choisie pendant une manche privée et prête après sa fin partait sur le tableau commun, visible de tous. Déjà dans la 1.0.3. Elle reste maintenant à son auteur, qui la pose ou l’abandonne (`private-objects`, quatre essais). Isolé et transmis au lot 100 pour la 1.0.3.
@@ -61,11 +63,3 @@ Laissé : une zone d’atelier verrouillée pendant la préparation, ou un canev
 
 - Dates de jalon, de l’audit et des autres champs « date » : non reprises ici.
 - L’import d’organigramme et de personnes par CSV ne lit pas la ligne « sep=; ».
-
-## Texte proposé pour les nouveautés de la 1.0.4
-
-- **Photos** : ajoutées pendant que vous écrivez, présentez ou perdez la liaison, elles se posent ensuite. Si votre droit de modifier est retiré, la page le dit.
-- **Recadrage** : il reste ouvert si quelqu’un déplace l’image, et dit pourquoi il se ferme.
-- **Export JSON** : trois fois plus léger. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
-- **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
-- **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
