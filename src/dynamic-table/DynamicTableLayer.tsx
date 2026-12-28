@@ -79,7 +79,7 @@ function DynamicTable({ table, dynamic, control, chosen, shownId, zoom, showView
   const active = views.find(({ id }) => id === (shown?.id ?? gridView))!, activeName = shownViewName(active), at = views.indexOf(active);
   const open = (id: string) => { if (id !== gridView) { select(table.id); control?.change(null); } setPanel(null); showView(table.id, id); };
   const tab = chosen ? 0 : -1;
-  const edit = (next: Parameters<TableCellsControl['edit']>[1]) => { void control?.edit(table.id, next); };
+  const edit = (next: Parameters<TableCellsControl['edit']>[1]) => control?.edit(table.id, next);
   // Un rang visé ne se rejoue pas si les colonnes ont changé entre-temps.
   const same = (next: (table: BoardObject) => TableContentChange | string) => edit((current, now) =>
     JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? next(current) : t('Le tableau vient de changer. Réessayez.'));

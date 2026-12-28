@@ -58,13 +58,19 @@ Seconde relecture, sur les corrections : huit constats, dont un bloquant (colonn
 
 Troisième relecture, neuve : dix constats, dont trois bloquants, tous dus aux identifiants de colonnes créés par le premier mot mis en forme (tableau figé à 24 lignes, annulation coupée, visiteurs empêchés d’écrire). Le rangement a été changé, ce qui retire la cause. Les autres sont corrigés : versions passées, ligne cachée, adresse écrite à côté d’un mot, lien à corriger, cellule récrite sans saisie.
 
+Quatrième relecture, sur le nouveau rangement : huit constats, dont un bloquant (un visiteur pouvait, par l’API, cacher un lien trompeur sous un mot). Tous corrigés : le serveur ne reprend d’un visiteur que des styles déjà présents, et un lien seulement sous le même mot. Pas de cinquième relecture. Sans essai propre : le lien d’un mot ouvert depuis une copie liée, la fusion dont on retire la première ligne, le réglage simultané dans un tableau aux colonnes typées.
+
+Quand la place manque, une saisie passe toujours : les derniers mots mis en forme du tableau redeviennent ordinaires, sans message.
+
+## Mesure
+
+Mise en page du plus grand tableau (100 × 26), hors navigateur, médiane de 40 : 2,2 ms sans mots, 13,6 ms avec 150 cellules en mots de 260 caractères. Une saisie y prend 28 ms de calcul, contre 5.
+
 ## Contrôles
 
-Sur la branche commune fusionnée (`18ba035e`) :
-
-- Suite produit entière : 4 216 essais, 4 151 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts déjà attendus. `draft-history` (« des dates collées ») échouait aussi sur la branche commune sans ce lot, et réussit depuis. `pod-trials` a échoué une fois dans la suite entière et réussi deux fois seul.
-- `table-column-views` (11 parcours), `dynamic-table` et `dynamic-table-exports` : trois moteurs, 108 sur 108.
-- Quatorze autres fichiers de parcours sur les tableaux : Chromium seul, 116 sur 116. La suite navigateur entière est laissée à la CI.
-- « Rouge sans le code » non rejoué essai par essai : les gestes n’existent pas avant ce lot. L’ordre des choix, Échap dans le volet et le menu couvert par la vue ont été vus en échec avant leur correction.
+- Suite produit entière sur `48ac28aa` : 4 274 essais, 4 209 réussis, 58 ignorés, 7 échecs. Cinq sont les écarts attendus. `pod-trials` échoue parfois dans la suite entière et réussit seul (trois fois sur trois). `visio-image-budgets` échoue aussi sur la branche commune sans ce lot (`a760f69b`).
+- `table-cell-words`, `table-word-files`, `table-column-views`, `dynamic-table`, `dynamic-table-exports` et `table-cell-text-bar` : trois moteurs, 174 sur 174.
+- Dix-neuf autres fichiers de parcours sur les tableaux et la bibliothèque : Chromium seul, 172 sur 172. La suite navigateur entière est laissée à la CI.
+- « Rouge sans le code » non rejoué essai par essai : la plupart des gestes n’existent pas avant ce lot.
 - `scripts/texts.mjs check` signale deux « Égj » dans `src/Canvas.tsx`, antérieurs à ce lot.
-- Refusionné ensuite avec `cefa85d1` : types, essais produit des tableaux, visiteurs, langues et direct (313 réussis, 8 ignorés, aucun échec) et les trois fichiers sous trois moteurs (108 sur 108) rejoués. La suite produit entière ne l’a pas été.
+- Après la dernière fusion (`a760f69b`), un réglage de filtre se perdait une fois sous WebKit : deux gestes rapprochés, le second oublié. Corrigé (réglages en attente gardés dans l’ordre) ; huit passages sur huit ensuite, puis `table-column-views`, `dynamic-table` et `table-word-files` sous trois moteurs et 251 essais produit des tableaux, des visiteurs et des langues, sans échec. La suite produit entière n’a pas été rejouée après cette fusion.

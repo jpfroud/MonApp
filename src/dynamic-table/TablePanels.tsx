@@ -53,15 +53,13 @@ const filterMoved = t('Ce filtre vient de changer. Réessayez.');
 const testLabels: Record<ViewFilter['test'], string> = { is: t('est'), not: t('n’est pas'), has: t('contient'), empty: t('est vide'), filled: t('est rempli'), above: t('au moins'), below: t('au plus') };
 
 /** Regroupement, tri, filtres et colonnes masquées d’une vue ajoutée. */
-export function ViewSettings({ name, rows, dynamic, view: saved, change: send, close }: { name: string; rows: TableRows; dynamic: DynamicStyle; view: TableView; change: (next: ViewChange) => void; close: () => void }) {
-  // Le réglage paraît tout de suite : le suivant part de lui, même si le premier n’est pas encore enregistré.
-  const [waiting, setWaiting] = useState<{ seen: string; view: TableView } | null>(null);
-  useEffect(() => { if (!waiting) return; const timer = window.setTimeout(() => setWaiting(null), 4000); return () => window.clearTimeout(timer); }, [waiting]);
-  const view = waiting?.seen === JSON.stringify(saved) ? waiting.view : saved;
+export function ViewSettings({ name, rows, dynamic, view: saved, change: send, close }: { name: string; rows: TableRows; dynamic: DynamicStyle; view: TableView; change: (next: ViewChange) => void | Promise<void>; close: () => void }) {
+  // Un réglage paraît tout de suite, et le suivant part de lui : ceux qui attendent encore s’appliquent, dans l’ordre, sur la vue enregistrée.
+  const [waiting, setWaiting] = useState<readonly ViewChange[]>([]);
+  const view = waiting.reduce((current, next) => { const patch = next(current); return typeof patch === 'string' ? current : { ...current, ...patch }; }, saved);
   const change = (next: ViewChange) => {
-    const patch = next(view);
-    if (typeof patch !== 'string') setWaiting({ seen: JSON.stringify(saved), view: { ...view, ...patch } });
-    send(next);
+    setWaiting(all => [...all, next]);
+    void Promise.resolve(send(next)).finally(() => setWaiting(all => all.filter(one => one !== next)));
   };
   const heads = rows[0].map((head, column) => ({ column, label: head.trim() || t('colonne {number}', { number: column + 1 }), kind: dynamic.columns[column]?.kind ?? 'text' }));
   const lanes = view.type === 'lanes', { filters, hidden, sort } = view;
