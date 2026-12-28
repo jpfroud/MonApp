@@ -119,6 +119,12 @@ export function watchUnaskedClose() {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+  // Le clavier quitte un champ encore ouvert : la personne est allée ailleurs, ou a changé de fenêtre. Un champ retiré, lui, n’est plus là juste après.
+  window.addEventListener('focusout', event => {
+    const left = event.target;
+    if (left === field) queueMicrotask(() => { if (left === field && !closed()) forget(); });
+    if (left === writing) queueMicrotask(() => { if (left === writing && !gone(writing)) quit(); });
+  }, true);
   window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) writing = event.target; }, true);
   window.addEventListener('pointerdown', ({ target }) => {
     endTail();

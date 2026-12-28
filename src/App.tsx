@@ -3571,6 +3571,8 @@ function addPending(state: SyncState, operation: BoardOperation, existing?: Boar
   }
   pending.set(operation.id, operation);
   state.pending.set(operation.id, operation);
+  // Supprimé de nouveau : c’est cette dernière demande qui compte, même confirmée avant que la page ait vérifié ce qui manque.
+  if (operation.kind === 'delete') state.withdrawn.delete(id);
   if (state.privateRound) state.privateWrites.add(operation.id);
   if (waitForCommit || isPrototypeBranchOperation(operation) || waitsForEditorUnlock(state, operation)) state.awaitingCommit.add(operation.id);
   else markProjectionChanged(state, existing, applyObjectOperation(existing, operation), positionOnly(operation));
@@ -3985,12 +3987,14 @@ function keepLaterChange(state: SyncState, operation: BoardOperation, own: boole
 
 /** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
 function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
-  for (const [id, before] of state.objects) {
+  // Un ajout ou un changement de cette page, enregistré sans que sa réponse arrive, n’est pas le travail d’un autre : l’objet reçu est alors celui
+  // qu’elle montre déjà. Un ajout dans ce cas n’est connu que par ce qu’elle montre.
+  for (const id of new Set([...state.objects.keys(), ...state.pendingByObject.keys()])) {
     const now = received.get(id);
     if (!now) continue;
-    if (changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked)) state.foreign.add(id);
-    // Ce que cette page a elle-même en route a pu être enregistré sans que la réponse arrive.
-    if (changedObject(before, now, true) && !state.pendingByObject.has(id)) state.foreignContent.add(id);
+    const known = [state.objects.get(id), state.pendingByObject.has(id) ? getProjectedObject(state, id) : undefined].filter(object => object !== undefined);
+    if (known.length && known.every(before => changedObject(before, now) || Boolean(before.locked) !== Boolean(now.locked))) state.foreign.add(id);
+    if (known.length && known.every(before => changedObject(before, now, true))) state.foreignContent.add(id);
   }
   for (const { body, fields } of state.removals.values()) {
     const before = state.objects.get(body.object.id), now = received.get(body.object.id);
@@ -4001,6 +4005,9 @@ function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, Board
     }
   }
 }
+
+/** Dans une zone, une grille, un planificateur ou une carte mentale, un objet se déplace avec les autres : sa place ne dit pas que quelqu’un l’a changé. */
+const arrangedWithOthers = ({ frameParentId, mindMapParentId }: BoardObject) => Boolean(frameParentId || mindMapParentId);
 
 type StoredLooks = Pick<SyncState, 'richTextFormats' | 'tableTextFormats' | 'textBackgrounds' | 'tableLayouts'>;
 /** La mise en forme vit à côté des objets : ce qui a été ajouté ou changé pendant la coupure se lit aussi dans la différence. */
@@ -12670,7 +12677,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.'));
       return;
     }
-    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    const overtaken = overtakenStep(entry.undo, entry.redo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id), arrangedWithOthers);
     if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
@@ -12807,7 +12814,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être rétablie.'));
       return;
     }
-    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id));
+    const overtaken = overtakenStep(entry.redo, entry.undo, id => getProjectedObject(sync, id), id => sync.foreign.has(id), id => sync.foreignLook.has(id), arrangedWithOthers);
     if (overtaken === 'locked') { setNotice(t('Une autre personne a verrouillé cet objet : il reste tel quel. Déverrouillez-le pour reprendre cette étape.')); return; }
     if (overtaken) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
@@ -12935,9 +12942,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
   useEffect(() => {
     if (status !== 'live' || !sync.ready || !sync.withdrawn.size) return;
-    // Supprimé de nouveau depuis : c’est cette dernière demande qui compte.
-    const removedAgain = new Set([...sync.pending.values()].flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []));
-    const missing = [...sync.withdrawn.values()].filter(({ object }) => !removedAgain.has(object.id) && !getProjectedObject(sync, object.id));
+    const missing = [...sync.withdrawn.values()].filter(({ object }) => !getProjectedObject(sync, object.id));
     if (!missing.length || enqueueOperations(orderGridReturns(missing.map(body => replayOperation(body, members))), false)) sync.withdrawn.clear();
   }, [enqueueOperations, members, revision, status, sync]);
   const historySteps = useRef({ undoStep, redoStep, undoHistory, redoHistory, historyReady, shownRevision });
@@ -15070,8 +15075,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pasteImages = useCallback((images: readonly File[], point: Point, stillCurrent?: () => boolean) => {
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     if (images.length > 1) { addImageBatch.current(images, point); return; }
+    // Ce qui se choisit pendant une manche privée reste à son auteur, même prêt après elle.
+    const privately = cursorChatPrivate.current;
     void readImage(images[0], point).then(object => {
-      if (cursorChatPrivate.current) keepLanded([object], point);
+      if (privately || cursorChatPrivate.current) keepLanded([object], point);
       else if (!stillCurrent || stillCurrent()) createImage(object, point);
     }).catch(error => {
       if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
@@ -16364,8 +16371,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     try {
       const point = landing.imported(getViewCenter());
+      const privately = cursorChatPrivate.current;
       const object = await readImage(file, point);
-      if (cursorChatPrivate.current) keepLanded([object], point);
+      if (privately || cursorChatPrivate.current) keepLanded([object], point);
       else if (replace) {
         enqueue(newOperation({ kind: 'update', objectId: replace.id, patch: { url: object.url } }));
       } else {
@@ -16580,7 +16588,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function addCsv(file: File) {
     const point = landing.imported(getViewCenter());
-    try { createImage(await readLocalFile(() => tableFromCsv(file, point)), point); }
+    const privately = cursorChatPrivate.current;
+    try {
+      const table = await readLocalFile(() => tableFromCsv(file, point));
+      if (privately && !cursorChatPrivate.current) keepLanded([table], point);
+      else createImage(table, point);
+    }
     catch (failure) { setNotice(errorText(failure)); }
   }
 

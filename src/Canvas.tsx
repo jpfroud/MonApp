@@ -10085,7 +10085,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const draft = stickySketchDraft.current;
       const gesture = draft?.gesture;
       if (!draft || gesture?.pointerId !== pointerId) return;
-      if (!save || !sketch.isCurrent() || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
+      // Le post-it a pu changer à l’instant : le trait se finit quand même, et le croquis qui se referme le rend à son auteur.
+      if (!save || viewport.current !== gesture.camera) { resetStickySketchGesture(canvas); return; }
       updateStickySketchGesture(draft, gesture, localPoint(event, canvas));
       draft.gesture = undefined;
       if ('pencil' in gesture && gesture.pencil.length) draft.strokes = [...draft.strokes, gesture.pencil];
