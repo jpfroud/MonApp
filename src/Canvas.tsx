@@ -46,7 +46,7 @@ import { createFollowedCamera, type Camera } from './live-playback/followed-view
 import { revealedPoints } from './live-playback/laser';
 import type { Track } from './live-playback/track';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
-import { hiddenMembersOfSelectedGroups } from './arrange';
+import { foldedBranches, hiddenMembersOfSelectedGroups } from './arrange';
 import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
 import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
@@ -974,8 +974,8 @@ function strokeConnection(context: CanvasRenderingContext2D, { drawn: path, head
   }
 }
 
-function connectionLabelFont(object: BoardObject) {
-  const { italic, weight, size } = connectionLabelStyle(object);
+function connectionLabelFont(object: BoardObject, size: number = connectionLabelStyle(object).size) {
+  const { italic, weight } = connectionLabelStyle(object);
   return `${italic} ${weight} ${size}px ${BOARD_FONT}`;
 }
 
@@ -992,17 +992,20 @@ function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObj
   roundedRect(context, bounds(label), 5);
   context.fillStyle = connectionLabelBackground;
   context.fill();
-  const { color, size } = connectionLabelStyle(object);
-  context.fillStyle = color;
+  const { size } = label;
+  const font = connectionLabelFont(object, size);
+  context.fillStyle = connectionLabelStyle(object).color;
   if (!writesText(size, zoom)) {
-    const width = lineWidth(context, connectionLabelFont(object), label.text);
-    drawLineMark(context, label.center.x - width / 2, label.center.y + size * 0.3, width, size);
+    for (const row of label.rows) {
+      const width = lineWidth(context, font, row.text);
+      drawLineMark(context, label.center.x - width / 2, row.y + size * 0.3, width, size);
+    }
     return;
   }
-  context.font = connectionLabelFont(object);
+  context.font = font;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText(label.text, label.center.x, label.center.y);
+  for (const row of label.rows) context.fillText(row.text, label.center.x, row.y);
 }
 
 type TableCellTextFormats = { scope: string; formats: ReadonlyMap<string, BoardLabelTextFormat> };
@@ -2224,8 +2227,7 @@ function textHandles(box: Box): Record<TextGrip, Vector> {
   return { ...corners(box), w: { x, y: y + height / 2 }, e: { x: x + width, y: y + height / 2 } };
 }
 
-function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean, text = false) {
-  const padding = selectionOutlinePadding;
+function drawSelection(context: CanvasRenderingContext2D, box: Box, handles: boolean, text = false, padding = selectionOutlinePadding) {
   const outline = { x: box.x - padding, y: box.y - padding, width: box.width + 2 * padding, height: box.height + 2 * padding };
   context.lineWidth = selectionStrokeWidth;
   context.strokeStyle = SELECTED;
@@ -2275,8 +2277,10 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     const point = toScreen(labelCenter ?? connectionMidpoint(start, end), viewport);
     const label = connectionLabelStyle(object);
     const fontSize = clamp(label.size * viewport.zoom, 11, 72);
-    const width = Math.min(Math.max(1, area.width - 16), clamp(distance(start, end) * viewport.zoom * 0.8, 150, 360));
-    const height = Math.min(Math.max(1, area.height - 16), Math.max(36, fontSize * 1.45 + 12));
+    const width = Math.min(Math.max(1, area.width - 16), clamp(distance(start, end) * viewport.zoom * 0.8, 96, 360));
+    // Entre deux objets proches, le champ reste étroit et grandit avec le texte.
+    const rows = draft.split('\n').reduce((total, line) => total + Math.max(1, Math.ceil(line.length * fontSize * 0.6 / (width - 10))), 0);
+    const height = Math.min(Math.max(1, area.height - 16), Math.max(36, fontSize * 1.45 * Math.min(4, rows) + 12));
     return {
       left: clamp(point.x - width / 2, 8, Math.max(8, area.width - width - 8)),
       top: clamp(point.y - height / 2, 8, Math.max(8, area.height - height - 8)),
@@ -3609,7 +3613,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           else drawSelection(context, { x, y, width, height }, handles, canResizeText(object));
           context.restore();
         } else if (selected.size > 1) { if (object.type !== 'pen') drawGroupMember(context, paintedBounds); }
-        else drawSelection(context, paintedBounds, handles, canResizeText(object));
+        else drawSelection(context, paintedBounds, handles, canResizeText(object),
+          // Un titre posé au-dessus de sa zone descend presque jusqu’à elle : le contour passe dessous.
+          object.type === 'frame' && !object.frameTitleHidden && !frameTitleInside(object) ? 1.5 : undefined);
         if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const grip = shapeRotationGrip(object, camera);
           if (touched.current) drawShapeRotationGrip(context, grip);
@@ -8416,6 +8422,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const visible = selectedIds.flatMap(id => objectsById.current.get(id) ?? []);
     // Dans un groupe, une branche repliée de carte mentale suit ce qui se voit.
     let selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
+    // Seule, une branche repliée suit aussi le nœud qui la cache.
+    if (layoutObjects) selected = [...selected, ...foldedBranches(layoutObjects, new Set(previousObjects.current.map(({ id }) => id)), selected)];
     const holdsArea = visible.some(object => object.type === 'frame');
     if (holdsArea) {
       if (!current.current.scaleBatches || !areaGesturesActive() || single) return;
@@ -9552,7 +9560,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       interaction.current = { kind: 'create', id: crypto.randomUUID(), type: tool, start: origin, end: origin, path: [start], strokeStyle, snap, shapeEpoch,
         ...(tool === 'sticky' && { stickyGeometry: paletteGeometry.current ?? defaultStickyDimensions,
           stickyEpoch: current.current.notePermissions?.stickyEpoch }),
-        ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
+        ...(tool === 'line' || tool === 'arrow' || tool === 'connector' ? { rawLineEnd: start } : {}),
         penEpoch: currentPenEpoch, memberDrop,
         ...(connector && from && { connector: { epoch: connector.epoch, from } }), sourceId: source?.id, sourceCell: linkedCellAt(source, start),
         assistedDrawing: tool === 'pen' && assistedDrawing };
@@ -9909,7 +9917,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     action.rawLineEnd = pointer;
     const spacing = action.snap?.spacing ?? 0;
     if (action.snap) action.snap.rawEnd = pointer;
-    action.end = constrain ? lineEndAtAngle(action.start, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
+    // Un connecteur qui vise un objet le rejoint ; ailleurs, Maj le redresse comme une ligne.
+    action.end = constrain && !action.targetId ? lineEndAtAngle(action.start, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
       : spacing ? snapGridPoint(pointer, spacing) : pointer;
   }
 

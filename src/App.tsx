@@ -12,7 +12,7 @@ import BranchLabel from './object-bar/BranchLabel';
 import { LabelPlaceControl } from './object-bar/LineControls';
 import { attachBranch } from './mind-map-tools/attach-branch';
 import { attachMindMapNode, invertMindMapLink, isMindMapLink, labelMindMapBranch } from './mind-map-tools/link-operations';
-import ConnectorControls, { type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
+import ConnectorControls, { LineGroupControls, type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
 import { keptOpacity } from './object-bar/ColorPanel';
 import FontSizeControl, { formerMaximumFontSize, maximumFontSize, minimumFontSize, steppedFontSize } from './object-bar/FontSizeControl';
 import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
@@ -365,7 +365,7 @@ import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
 import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOperations, reversedStickyClear, stickyContent, withoutStickyLook, type StickyClear } from './sticky-clear';
 import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent, selectionRichFontMessage, selectionRichFontOperations,
   reverseSelectionRichFont, type SelectionRichFont } from './mind-map-rich-font';
-import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
+import { arrange, arrangementUnitCount, foldedBranches, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { clipboardCode, clipboardImages, clipboardTags, clipboardTextBackgrounds, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
@@ -383,6 +383,7 @@ import { automaticRoute } from './shape-connector';
 import { rankChange, relinkedStep, type RankChange } from './connector-history';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
+import { releasedLines } from './released-lines';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
@@ -9227,7 +9228,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           to: { x, y, ...(frameParentId !== undefined && { parentId: frameParentId }) } });
       }
       if (operation.kind !== 'update') retireSyncedObject(id);
-      else if (operation.patch.text !== undefined) observeMindMapSize(previous);
+      else if (operation.patch.text !== undefined || reflowsText(operation)) observeMindMapSize(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -9315,7 +9316,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (const operation of operations) {
         const id = operationObjectId(operation);
         // Un nœud suit son texte, pas un changement de style : une mise en forme commune garde les tailles qu’elle a lues.
-        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && operation.patch.text !== undefined : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
+        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && (operation.patch.text !== undefined || reflowsText(operation)) : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
       }
     }
     if (covering) setNotice(sentUnderCoverNotice);
@@ -13479,19 +13480,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Groupe demandé, ou défait, qui attend encore l’enregistrement précédent : une copie faite entre-temps en tient déjà compte. */
   const askedGroup = useRef<{ target: string; groupId: string | null }>(undefined);
+  const withMindMapBranches = useCallback((selection: BoardObject[]) => {
+    if (!selection.some(isMindMapNode)) return selection;
+    const whole = new Map(projectObjects(sync).map(object => [object.id, object]));
+    return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
+  }, [sync]);
   const arrangeNow = useCallback((action: Arrangement) => {
     askedGroup.current = undefined;
     if (!canEdit || !selectedIds.length || pendingLayerStep(sync)) return;
     const boardObjects = projectObjects(sync);
     const selection = selectionWithGroups(boardObjects, selectedIds);
-    if (selection.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
-    if (selection.some(object => object.locked)) { setNotice(t('Déverrouillez tous les objets de la sélection pour les organiser.')); return; }
+    const places = action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back';
+    const branches = places ? withMindMapBranches(selection) : selection;
+    if (branches.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
+    if (branches.some(object => object.locked)) { setNotice(t('Déverrouillez tous les objets de la sélection pour les organiser.')); return; }
     if (action === 'group' && !sync.drawingChoices && selection.some(object => object.rotationActive === true)) {
       setNotice(t('Remettez les formes à zéro degré avant de les grouper.'));
       return;
     }
     try {
-      const operations = arrange(boardObjects, selection, action).map(change => {
+      const operations = arrange(boardObjects, selection, action, branches).map(change => {
         // Un objet tourné entre dans un groupe avec l’écriture que les groupes acceptent.
         const object = action === 'group' ? selection.find(({ id }) => id === change.objectId) : undefined;
         return newOperation({ kind: 'update', ...change,
@@ -13521,7 +13529,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!operations.length) { setNotice(t('Aucun objet à déplacer pour ce rangement.')); return; }
       enqueueOperations(operations, true, { waitForCommit: true, accept: () => setNotice(t('Sélection rangée.')) });
     } catch (failure) { setNotice(errorText(failure)); }
-  }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync]);
+  }, [canEdit, enqueueAtomic, enqueueOperations, selectedIds, sync, withMindMapBranches]);
   const arrangeSelection = useQueued(commands, arrangeNow, () => ({ ...selectionRule(), ready: () => !pendingLayerStep(sync) && selectionRule().ready(0) }));
   const executeArrangement = useCallback((action: Arrangement, menu?: MenuSources) => {
     if (menu && !menuSourcesCurrent(sync, selectionContext.current.selectedIds, menu)) {
@@ -14571,11 +14579,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Ce qu’emporte une copie : les zones avec leur contenu, sans ce que le plan masque. Collé ailleurs, il serait à découvert. */
   const copiedContent = useCallback((selection: BoardObject[]) => {
-    const whole = withTables(selection.some(object => object.type === 'frame')
+    const chosen = withTables(selection.some(object => object.type === 'frame')
       ? areaContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection);
+    // Ce qu’un nœud replie part avec lui : la copie ne montrerait pas qu’il en manque.
+    const whole = chosen.some(isMindMapNode) ? [...chosen, ...foldedBranches(projectObjects(sync), new Set(unfoldedView.objects.map(({ id }) => id)), chosen)] : chosen;
     const content = withoutCovered(whole, coveredSteps.hidden);
     return { content, partial: content.length < whole.length };
-  }, [coveredSteps, sync, withTables]);
+  }, [coveredSteps, sync, unfoldedView, withTables]);
 
   /** Double ces objets à côté d’eux, ou là où Alt+glisser les lâche : `by` est le trajet, `at` la place du pointeur. */
   const duplicateObjects = useCallback((selection: BoardObject[], drop?: { by: Point; at: Point }) => {
@@ -14877,11 +14887,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, enqueueOperations, sync]);
 
   /** Un nœud de carte mentale part avec tous ses descendants, repliés compris ; chaque parent vient avant ses enfants. */
-  const withMindMapBranches = useCallback((selection: BoardObject[]) => {
-    if (!selection.some(isMindMapNode)) return selection;
-    const whole = new Map(projectObjects(sync).map(object => [object.id, object]));
-    return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
-  }, [sync]);
 
   /** Un verrou empêche ce geste : le dire une fois, avec de quoi le lever. */
   const refuseLocked = useCallback((locked: readonly BoardObject[], message: string) => {
@@ -15043,7 +15048,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const rank = (object: BoardObject) => isConnectionLine(object) ? 0 : isCardMirror(object) ? 1 : 2;
     removed.sort((left, right) => rank(left) - rank(right));
     // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
-    if ((withContent || tableContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
+    // Une branche dont une étape masquée retient des nœuds aussi : séparées, les suppressions laisseraient ceux-ci sans parent.
+    const heldBranch = removed.length > 1 && Boolean(outlineCovers?.length) && removed.some(isMindMapNode);
+    if ((withContent || tableContent || heldBranch || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
       if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) { replaceSelection([]); tellKept(); }
       return;
     }
@@ -15052,7 +15059,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
-    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) {
+    // Une liaison qui reste garde la place où on la voit : ses points enregistrés datent d’avant les déplacements de l’objet.
+    const released = releasedLines(removed, projectObjects(sync)).map(({ id, patch }) => newOperation({ kind: 'update', objectId: id, patch }));
+    if (enqueueOperations([...released, ...removed.map(object => newOperation({ kind: 'delete', objectId: object.id }))])) {
       replaceSelection([]);
       tellKept();
     }
@@ -17008,7 +17017,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     beside: (source, side) => {
       if (!workshopCreationAllowed(source.type as Tool)) return workshopToolUnavailable;
       const parent = source.frameParentId ? getProjectedObject(sync, source.frameParentId) : undefined;
-      return linkedCopy(source, side, { grid: parent, bounds: navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds }) ?? t('Il n’y a pas la place de ce côté du tableau.');
+      return linkedCopy(source, side, { grid: parent, bounds: navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds, others: projectObjects(sync) }) ?? t('Il n’y a pas la place de ce côté du tableau.');
     },
     create: ([object, line]) => {
       const bounds = declaredCanvasBoundsRef.current;
@@ -17325,17 +17334,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const armedTool = isDrawingTool(tool) || tool === 'eraser' || tool === 'select' || tool === 'hand' || tool === 'sticky' || tool === 'text'
     ? undefined : commandTools.find(({ id }) => id === tool);
   const replacing = replaceVisible && canEdit;
-  const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: mindMapView.objects, linkedCopyIds, syncedCopies,
+  // Une branche repliée se cherche aussi ; sans recherche, la liste montre ce que montre le tableau.
+  const searchedObjects = useMemo(() => isSearching(boardSearch) || replaceVisible ? withoutCovered(objects, coveredSteps.hidden) : mindMapView.objects,
+    [boardSearch, coveredSteps, mindMapView.objects, objects, replaceVisible]);
+  const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: searchedObjects, linkedCopyIds, syncedCopies,
     textFormats: scene.richTextFormats, textBackgrounds: scene.textBackgrounds, background }) : undefined,
-    [background, linkedCopyIds, mindMapView.objects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
+    [background, linkedCopyIds, searchedObjects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
   // Un groupe retenu dans sa zone ne trouve, ne compte et ne remplace rien ailleurs. Sans recherche, sa liste reste entière.
   const reachableScene = useMemo(() => {
     if (!searchedScene || !navigationFrame) return searchedScene;
     const indexed = new Map(objects.map(object => [object.id, object]));
     return sceneWithin(searchedScene, object => canvasBoundsContainCenter(navigationFrame, isConnectionLine(object) ? connectionLineBounds(object, indexed) : object));
   }, [navigationFrame, objects, searchedScene]);
-  const objectEditors = useMemo(() => searchEditors && readObjectEditors(searchEditors, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }),
-    [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, searchEditors]);
+  const objectEditors = useMemo(() => searchEditors && readObjectEditors(searchEditors, searchedObjects, { linkedCopyIds, bounds: declaredCanvasBounds }),
+    [declaredCanvasBounds, linkedCopyIds, searchedObjects, searchEditors]);
   // Tant que les auteurs ne sont pas lus, leur filtre n’écarte rien ; le choix reste, et reprend avec eux.
   const activeSearch = useMemo(() => objectEditors || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, objectEditors]);
   const searchedEditors = activeSearch.editor && objectEditors;
@@ -21282,6 +21294,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {drawn && <WidthControl label={t('Épaisseur du trait')} busy={groupBusy} value={common(object => object.strokeWidth ?? 2.5)}
           change={strokeWidth => formatObjects(() => ({ strokeWidth }))}/>}
       </BarGroup>
+      {objects.every(object => isConnectionLine(object) && !object.cardDependency) && <LineGroupControls lines={objects} looks={sync.drawingChoices} busy={groupBusy} change={formatObjects}/>}
       {types && <BarGroup>{types}</BarGroup>}
     </>;
   }

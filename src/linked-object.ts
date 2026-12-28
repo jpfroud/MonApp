@@ -12,6 +12,11 @@ import type { BoardObject, Point } from './model';
 /** Espace que traverse la flèche entre un objet et le suivant, d’après Mural. */
 export const linkedGap = 135;
 
+/** Une zone contient, un trait passe dessous : aucun des deux n’occupe la place. */
+const passable = new Set<BoardObject['type']>(['frame', 'pen', 'line', 'arrow', 'connector']);
+/** Places essayées, d’un côté puis de l’autre, avant de se poser sur un objet. */
+const besideTries = 24;
+
 /** Ce qui donne à un objet son aspect et sa taille, sans rien de ce qu’on y a écrit ou accroché. */
 const looks = ['type', 'w', 'h', 'shape', 'figure', 'color', 'fill', 'stroke', 'strokeWidth', 'linePattern', 'opacity',
   'fontSize', 'textColor', 'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'turned'] as const;
@@ -43,27 +48,44 @@ function gridDepth(source: BoardObject, side: ConnectionSide, grid?: BoardObject
 }
 
 /**
- * Le même objet, vide, de ce côté et aligné sur l’original, place libre ou non. Près du bord du tableau blanc il se rapproche,
+ * Le même objet, vide, de ce côté et aligné sur l’original, ou juste à côté quand un objet occupe déjà la place. Près du bord du tableau blanc il se rapproche,
  * jusqu’à l’écart d’une copie ; rien s’il ne tient pas.
  */
-export function linkedCopy(source: BoardObject, side: ConnectionSide, { grid, bounds }: { grid?: BoardObject; bounds?: BoardCanvasBounds | null } = {}): BoardObject | undefined {
+export function linkedCopy(source: BoardObject, side: ConnectionSide, { grid, bounds, others = [] }: { grid?: BoardObject; bounds?: BoardCanvasBounds | null; others?: readonly BoardObject[] } = {}): BoardObject | undefined {
   const [step] = connectorSidePoints(side);
   const copy = blankCopy(source);
   const middle = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
   const crossed = (step.x ? source.w : source.h) + gridDepth(source, side, grid);
-  const place = (gap: number): BoardObject => {
-    const center = rotateShapePoint(source, { x: middle.x + step.x * (crossed + gap), y: middle.y + step.y * (crossed + gap) });
+  const place = (gap: number, aside = 0): BoardObject => {
+    const center = rotateShapePoint(source, { x: middle.x + step.x * (crossed + gap) + (step.x ? 0 : aside), y: middle.y + step.y * (crossed + gap) + (step.x ? aside : 0) });
     return { ...copy, x: center.x - source.w / 2, y: center.y - source.h / 2 };
   };
+  const occupied = others.filter(object => object.id !== source.id && !passable.has(object.type));
+  const covers = (object: BoardObject) => {
+    const [box] = shownPlaces([object]);
+    return occupied.some(other => {
+      const [taken] = shownPlaces([other]);
+      return box.x < taken.x + taken.w && taken.x < box.x + box.w && box.y < taken.y + taken.h && taken.y < box.y + box.h;
+    });
+  };
+  /** Une branche de plus se range sous la précédente, ou à sa droite, puis de l’autre côté. */
+  const beside = (gap: number, fits: (object: BoardObject) => boolean) => {
+    const pitch = (step.x ? source.h : source.w) + copyGap;
+    for (let index = 0; index <= besideTries; index += 1) {
+      const object = place(gap, pitch * (index % 2 ? 1 : -1) * Math.ceil(index / 2));
+      if (fits(object) && !covers(object)) return object;
+    }
+    return undefined;
+  };
   const placed = place(linkedGap);
-  if (!bounds) return placed;
+  if (!bounds) return beside(linkedGap, () => true) ?? placed;
   const area = canvasArea(bounds);
   const past = (object: BoardObject) => {
     const [box] = shownPlaces([object]);
     return Math.max(0, area.x - box.x, area.y - box.y, box.x + box.w - area.x - area.w, box.y + box.h - area.y - area.h);
   };
   const beyond = past(placed);
-  if (!beyond) return placed;
+  if (!beyond) return beside(linkedGap, object => !past(object)) ?? placed;
   const closer = place(Math.max(copyGap, linkedGap - beyond));
   return past(closer) > 1e-6 ? undefined : closer;
 }

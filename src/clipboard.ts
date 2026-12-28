@@ -18,6 +18,8 @@ import { besideSelection } from './copy-place.ts';
 import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
+import { connectionGeometry } from './connection-line.ts';
+import { routePlaces, routeTurns } from './hand-route.ts';
 import type { BoardObject, Point } from './model';
 import { t } from './i18n/text.ts';
 
@@ -56,6 +58,14 @@ function detachUncopiedTargets(object: BoardObject, selected: ReadonlyMap<string
   return { ...portable, ...(parentOutside && { frameParentId: null }), ...(targetOutside && { prototypeTargetId: null }) };
 }
 
+/** Bouts et tracé d’une liaison tels qu’on les voit, pour une copie qui part sans les objets qu’elle relie. */
+function shownLink(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined) {
+  const { start, end, base } = connectionGeometry(object, new Map([object, from, to].flatMap(item => item ? [[item.id, item]] : [])));
+  if (base.kind !== 'polyline' || base.points.length < 3) return { start, end };
+  const places = routePlaces(base.points);
+  return { start, end, route: places && { axis: places.axis, turns: routeTurns(places.axis, places.places, start, end) } };
+}
+
 export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined) {
   const selected = new Map(selection.map(object => [object.id, object]));
   return selection.map(original => {
@@ -71,13 +81,18 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
     const from = fromId && byId(fromId);
     const to = toId && byId(toId);
     const [first, second] = object.points ?? [];
-    const start = from ? objectCenter(from) : { x: object.x + (first?.x ?? 0), y: object.y + (first?.y ?? 0) };
-    const end = to ? objectCenter(to) : { x: object.x + (second?.x ?? object.w), y: object.y + (second?.y ?? object.h) };
+    const shown = (!fromId || from) && (!toId || to) ? shownLink(object, from || undefined, to || undefined) : undefined;
+    const start = shown?.start ?? (from ? objectCenter(from) : { x: object.x + (first?.x ?? 0), y: object.y + (first?.y ?? 0) });
+    const end = shown?.end ?? (to ? objectCenter(to) : { x: object.x + (second?.x ?? object.w), y: object.y + (second?.y ?? object.h) });
+    // Sans objet à contourner, un coude se recalculerait autrement ; une boucle n’aurait plus aucun détour.
+    const free = !(fromId && selected.has(fromId)) && !(toId && selected.has(toId));
+    const route = free && shown?.route && (object.lineRoute === 'elbow' || fromId === toId) ? { lineRoute: 'elbow' as const, handRoute: shown.route } : undefined;
     const x = Math.min(start.x, end.x);
     const y = Math.min(start.y, end.y);
     return {
       ...fields, x, y, w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
       points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }, ...(object.points?.slice(2) ?? [])],
+      ...route,
       ...(fromId && selected.has(fromId) ? { fromId } : {}),
       ...(toId && selected.has(toId) ? { toId } : {}),
       ...(cardDependency && from && to && isPlanningCard(from) && isPlanningCard(to) && selected.has(from.id) && selected.has(to.id) ? { cardDependency } : {}),

@@ -5,15 +5,15 @@ import type { BoardObject, LineTip, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
-import { shownBend, shownFigure, shownTip } from '../server/drawing-looks.mjs';
+import { shownBend, shownFigure, shownHandRoute, shownTip } from '../server/drawing-looks.mjs';
 import { figureVertices } from './figure-shapes.ts';
 import { tippedLine, type LinePath as ConnectionPath, type TipShape } from './line-tips.ts';
 import { connectedCell, connectorCells } from './connector-cells.ts';
-import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
+import { connectorSides, edgePlace, attachment, levelled, sidedConnectorRoute } from './connector-route.ts';
 import { detouredRoute } from './connector-detour.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
-type LabelArea = Box & { center: Point; size: number; padding: number; text: string };
+type LabelArea = Box & { center: Point; size: number; padding: number; text: string; /** Hauteur que le texte peut prendre sans déborder du trait. */ room: number };
 type ConnectionStyle = Required<Pick<BoardObject, 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>>
   & { startTip: LineTip | null; endTip: LineTip | null; dashGap: 'wide' | null };
 type CurvePoints = readonly [Point, Point, Point, Point];
@@ -44,11 +44,13 @@ type ConnectionLane = { index: number; count: number };
 type SeparatedRoute = { path: ConnectionPath; labelCenter: Point; loopRight?: number };
 
 export const connectionLabelFontSize = 15;
+const labelLines = 3, labelLeading = 1.25;
 export const connectionLabelBackground = '#ffffff';
 
 const labelCache = new WeakMap<BoardObject, string>();
 const geometryCache = new WeakMap<BoardObject, ConnectionGeometry>();
-const sceneLanes = new WeakMap<ReadonlyMap<string, BoardObject>, Map<string, ConnectionLane>>();
+type SceneLanes = { curves: Map<string, ConnectionLane>; twins: Map<string, readonly BoardObject[]> };
+const sceneLanes = new WeakMap<ReadonlyMap<string, BoardObject>, SceneLanes>();
 
 export function isConnectionLine(object: Pick<BoardObject, 'type'>) {
   return object.type === 'line' || object.type === 'arrow' || object.type === 'connector';
@@ -58,11 +60,27 @@ export function connectionPairKey(from: string, to: string) {
   return JSON.stringify(from < to ? [from, to] : [to, from]);
 }
 
-export function connectionLanePair(object: BoardObject) {
+function curvePair(object: BoardObject) {
   const { fromId, toId } = object;
   if (object.type !== 'connector' || object.cardDependency || object.lineAnchors !== 'outline' || !fromId || !toId
     || fromId !== toId && object.lineRoute !== 'curve' || connectorSides(object) || connectorCells(object).some(Boolean)) return undefined;
   return connectionPairKey(fromId, toId);
+}
+
+/** Les autres liaisons d’une même paire suivent le même chemin : elles s’écartent aussi, sauf un tracé ou une attache choisis à la main. */
+function twinPair(object: BoardObject) {
+  const { fromId, toId } = object;
+  if (object.type !== 'connector' || object.cardDependency || object.lineAnchors !== 'outline' || !fromId || !toId || fromId === toId
+    || curvePair(object) || connectorCells(object).some(Boolean) || shownHandRoute(object) || shownBend(object)) return undefined;
+  return connectionPairKey(fromId, toId);
+}
+
+/** Change dès que la place d’une liaison parmi celles de la même paire peut changer. */
+export function connectionLanePair(object: BoardObject) {
+  const curve = curvePair(object);
+  if (curve) return curve;
+  const twin = twinPair(object);
+  return twin && `${twin} ${object.lineRoute ?? 'straight'} ${connectorSides(object)?.map(side => side ?? '').join() ?? ''}`;
 }
 
 export function invalidateConnectionLanes(objects: ReadonlyMap<string, BoardObject>) {
@@ -78,19 +96,28 @@ function connectionLanes(objects: ReadonlyMap<string, BoardObject>) {
   const previous = sceneLanes.get(objects);
   if (previous) return previous;
   const groups = new Map<string, string[]>();
+  const pairs = new Map<string, BoardObject[]>();
   for (const object of objects.values()) {
-    const pair = connectionLanePair(object);
+    const twin = twinPair(object);
+    if (twin && objects.has(object.fromId!) && objects.has(object.toId!)) {
+      const siblings = pairs.get(twin);
+      if (siblings) siblings.push(object);
+      else pairs.set(twin, [object]);
+      continue;
+    }
+    const pair = curvePair(object);
     if (!pair || !objects.has(object.fromId!) || !objects.has(object.toId!)) continue;
     const siblings = groups.get(pair);
     if (siblings) siblings.push(object.id);
     else groups.set(pair, [object.id]);
   }
-  const lanes = new Map<string, ConnectionLane>();
+  const curves = new Map<string, ConnectionLane>();
   for (const siblings of groups.values()) {
     if (siblings.length < 2) continue;
     siblings.sort();
-    siblings.forEach((id, index) => lanes.set(id, { index, count: siblings.length }));
+    siblings.forEach((id, index) => curves.set(id, { index, count: siblings.length }));
   }
+  const lanes = { curves, twins: new Map([...pairs].filter(([, siblings]) => siblings.length > 1)) };
   sceneLanes.set(objects, lanes);
   return lanes;
 }
@@ -184,7 +211,13 @@ export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<st
     const horizontal = (from && to ? mindMapSideways(from, to) : undefined) ?? Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
     const towardB = horizontal ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
     const towardA = horizontal ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
-    return [from ? outlineAnchor(from, towardB, a, fromSymbol) : a, to ? outlineAnchor(to, towardA, b, toSymbol) : b, horizontal];
+    const start = from ? outlineAnchor(from, towardB, a, fromSymbol) : a, end = to ? outlineAnchor(to, towardA, b, toSymbol) : b;
+    if (object.lineRoute === 'elbow' && from && to && to.mindMapParentId !== from.id) {
+      const way = horizontal ? { x: Math.sign(end.x - start.x), y: 0 } : { x: 0, y: Math.sign(end.y - start.y) };
+      const [first, last] = levelled(from, to, { point: start, normal: way }, { point: end, normal: { x: -way.x, y: -way.y } });
+      return [first.point, last.point, horizontal];
+    }
+    return [start, end, horizontal];
   }
   return [from ? outlineAnchor(from, b, a, fromSymbol) : a, to ? outlineAnchor(to, a, b, toSymbol) : b] as const;
 }
@@ -260,6 +293,70 @@ function cubicPoint([a, b, c, d]: CurvePoints, t: number) {
     y: first * a.y + second * b.y + third * c.y + last * d.y };
 }
 
+/** Écart entre deux liaisons d’un même chemin : leurs flèches ne se touchent plus. */
+const twinGap = 24;
+
+function plainPath(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined, objects: ReadonlyMap<string, BoardObject>) {
+  const sided = sidedConnectorRoute(object, from, to);
+  if (sided) return sided.path;
+  const [start, end, horizontal] = connectionEndpoints(object, objects);
+  return connectionPath(start, end, object.lineRoute ?? 'straight', horizontal);
+}
+
+const samePath = (a: ConnectionPath, b: ConnectionPath, reversed: boolean) => a.kind === b.kind && a.points.length === b.points.length
+  && a.points.every((point, index) => distance(point, b.points[reversed ? b.points.length - 1 - index : index]) < 1);
+
+/** Place de cette liaison parmi celles qui suivent exactement le même chemin, dans un sens ou dans l’autre. */
+function twinLane(object: BoardObject, from: BoardObject, to: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionLane | undefined {
+  const pair = twinPair(object);
+  const siblings = pair && connectionLanes(objects).twins.get(pair);
+  if (!siblings) return undefined;
+  const own = plainPath(object, from, to, objects);
+  // Un relevé tiré d’un autre garde ses listes, mais une liaison a pu y changer.
+  const same = siblings.flatMap(({ id }) => {
+    const other = id === object.id ? object : objects.get(id);
+    if (!other || twinPair(other) !== pair) return [];
+    const reversed = other.fromId !== object.fromId;
+    return other === object || samePath(own, plainPath(other, reversed ? to : from, reversed ? from : to, objects), reversed) ? [id] : [];
+  }).sort();
+  return same.length > 1 ? { index: same.indexOf(object.id), count: same.length } : undefined;
+}
+
+/** Le même chemin, écarté de `shift` sur sa gauche, chaque bout ramené sur le contour de son objet. */
+function besidePath(path: ConnectionPath, from: BoardObject, to: BoardObject, wanted: number): ConnectionPath {
+  const { points } = path;
+  const last = points.length - 1;
+  const way = (index: number) => {
+    const a = points[index], b = points[index + 1], length = distance(a, b) || 1;
+    return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+  };
+  const ends = Math.min(distance(points[0], points[1]), distance(points[last - 1], points[last]));
+  const room = Math.min(path.kind === 'polyline' && last > 1 ? ends * .6 : Infinity, Math.min(from.w, from.h, to.w, to.h) * .4);
+  const shift = Math.sign(wanted) * Math.min(Math.abs(wanted), room);
+  const across = path.kind === 'curve' ? (() => {
+    const length = distance(points[0], points[last]) || 1;
+    return { x: -(points[last].y - points[0].y) / length, y: (points[last].x - points[0].x) / length };
+  })() : undefined;
+  const moved = points.map((point, index) => {
+    if (across) return { x: point.x + across.x * shift, y: point.y + across.y * shift };
+    const before = way(Math.max(0, index - 1)), after = way(Math.min(last - 1, index));
+    const straight = index === 0 || index === last || before.x * after.y === before.y * after.x;
+    return straight ? { x: point.x - (index === last ? before : after).y * shift, y: point.y + (index === last ? before : after).x * shift }
+      : { x: point.x - (before.y + after.y) * shift, y: point.y + (before.x + after.x) * shift };
+  });
+  const seat = (node: BoardObject, index: number, next: number) => {
+    const place = edgePlace(node, moved[index], Math.max(node.w, node.h));
+    if (!place) return;
+    const { point } = attachment(node, place.side, place.share);
+    // Un segment droit le reste : un objet tourné garde l’attache simplement décalée.
+    if (path.kind === 'polyline' && last > 1 && Math.abs(point.x - moved[next].x) > .5 && Math.abs(point.y - moved[next].y) > .5) return;
+    moved[index] = point;
+  };
+  seat(from, 0, 1);
+  seat(to, last, last - 1);
+  return path.kind === 'curve' ? { kind: 'curve', points: moved as unknown as CurvePoints } : { kind: 'polyline', points: moved };
+}
+
 /** Un angle droit s’arrondit un peu ; deux coudes proches se partagent la place. */
 const cornerRadius = 8;
 export type LineCorner = { point: Point; radius: number };
@@ -309,6 +406,16 @@ export function connectionPositionAt({ path }: Pick<ConnectionGeometry, 'path'>,
   return total ? reached / total : 0.5;
 }
 
+/** Point d’où vient une courbe, à une longueur de flèche de son bout : très courte, elle arrive de biais. */
+function curveApproach([a, b, c, d]: CurvePoints, atEnd: boolean) {
+  const points = (atEnd ? [a, b, c, d] : [d, c, b, a]) as unknown as CurvePoints;
+  for (let step = 1; step < 32; step += 1) {
+    const point = cubicPoint(points, 1 - step / 32);
+    if (distance(point, points[3]) >= 14) return point;
+  }
+  return points[0];
+}
+
 function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   const angle = Math.atan2(endpoint.y - neighbor.y, endpoint.x - neighbor.x);
   const length = Math.min(14, span / 3, distance(endpoint, neighbor));
@@ -338,18 +445,30 @@ function bentPath(base: ConnectionPath, start: Point, end: Point, bend: Point): 
   return { path: { kind: 'curve', points: [curve[0], moved(curve[1]), moved(curve[2]), curve[3]] }, middle };
 }
 
+function besideTwin(object: BoardObject, from: BoardObject, to: BoardObject, path: ConnectionPath, { index, count }: ConnectionLane): SeparatedRoute {
+  // Aller et retour comptent leur place du même côté.
+  const place = (index - (count - 1) / 2) * (object.fromId! < object.toId! ? 1 : -1);
+  const beside = besidePath(path, from, to, place * Math.min(twinGap, 96 / (count - 1)));
+  // Côte à côte sur un trait qui penche, deux textes larges se couvriraient : ils se suivent le long du chemin.
+  const near = [.49, .51].map(position => connectionPointAt({ path: beside }, position));
+  const upright = Math.abs(near[1].y - near[0].y) > .25 * Math.abs(near[1].x - near[0].x);
+  return { path: beside, labelCenter: connectionPointAt({ path: beside }, upright ? .5 + place / count : .5) };
+}
+
 export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionGeometry {
   const from = attachedNode(object, 'from', objects);
   const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
-  const family = from && to && connectionLanePair(object);
-  const lane = family ? connectionLanes(objects).get(object.id) : undefined;
+  const family = from && to && curvePair(object);
+  const lane = family ? connectionLanes(objects).curves.get(object.id) : undefined;
   const chosen: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)
     ?? (lane && from && to ? separatedConnection(from, to, lane) : undefined);
-  const separated: SeparatedRoute | undefined = detouredRoute(object, from, to, objects, () => {
+  const routed: SeparatedRoute | undefined = detouredRoute(object, from, to, objects, () => {
     if (chosen) return chosen.path.points;
     const [start, end, horizontal] = connectionEndpoints(object, objects);
     return connectionPath(start, end, 'elbow', horizontal).points;
   }) ?? chosen;
+  const twin = from && to && !family ? twinLane(object, from, to, objects) : undefined;
+  const separated = twin ? besideTwin(object, from!, to!, routed?.path ?? plainPath(object, from, to, objects), twin) : routed;
   const [start, end, horizontal] = separated
     ? [separated.path.points[0], separated.path.points.at(-1)!, undefined] : connectionEndpoints(object, objects);
   const loop = !separated && from && from === to ? from : undefined;
@@ -375,10 +494,11 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   if (strokeWidth && span > 9) {
     const startTip = shownTip(object, 'start'), endTip = shownTip(object, 'end');
     if (style.lineStartArrow === 'arrow' && !startTip) {
-      const neighbor = path.points.find(point => !samePoint(point, start));
+      const neighbor = path.kind === 'curve' ? curveApproach(path.points, false) : path.points.find(point => !samePoint(point, start));
       if (neighbor) heads.push(arrowHead(start, neighbor, span));
     }
-    if (style.lineEndArrow === 'arrow' && !endTip) {
+    if (style.lineEndArrow === 'arrow' && !endTip && path.kind === 'curve') heads.push(arrowHead(end, curveApproach(path.points, true), span));
+    else if (style.lineEndArrow === 'arrow' && !endTip) {
       for (let index = path.points.length - 2; index >= 0; index--) {
         const neighbor = path.points[index];
         if (samePoint(neighbor, end)) continue;
@@ -475,36 +595,70 @@ export function connectionLabelArea(object: BoardObject, start: Point, end: Poin
   if (!text) return;
 
   const padding = Math.max(5, size * 0.4);
-  const w = Math.min(260, loopRight === undefined ? length * 0.8 : 184, text.length * size * 1.25 + padding * 2);
+  // Un trait qui monte laisse au texte la largeur ; les autres, la hauteur. Un trait court prête toute sa longueur.
+  const upright = loopRight === undefined && Math.abs(end.y - start.y) > Math.abs(end.x - start.x);
+  const along = loopRight === undefined ? Math.max(length * 0.8, Math.min(length, upright ? 160 : 120), upright ? Math.min(160, size * 10) : 0) : 184;
+  const whole = text.length * size * 1.25 + padding * 2;
+  const w = Math.min(Math.max(260, size * 12), along, whole);
   if (w <= padding * 2) return;
-  const h = size * 1.5;
+  const room = upright ? Math.max(size * 1.5, length * 0.8) : Infinity;
+  const h = whole > w ? Math.min(room, size * (1.5 + (labelLines - 1) * labelLeading)) : size * 1.5;
   const center = labelCenter ?? connectionMidpoint(start, end);
   if (!labelCenter && loopRight !== undefined) {
     center.x = loopRight + w / 2 + 5;
     center.y = start.y - h / 2 - 6;
   }
-  return { x: center.x - w / 2, y: center.y - h / 2, w, h, center, padding, size, text };
+  return { x: center.x - w / 2, y: center.y - h / 2, w, h, center, padding, size, text, room };
 }
 
-export function layoutConnectionLabel(area: LabelArea, measure: (text: string) => number) {
-  let text = area.text;
-  let width = measure(text);
-  const available = area.w - area.padding * 2;
-  if (width > available) {
-    if (measure('…') > available) return;
-    const chars = Array.from(text);
-    let low = 0;
-    let high = chars.length - 1;
+/** Texte réparti en lignes de cette largeur. `cut` coupe ce qui ne tient pas ; sinon, rien quand un mot ou une ligne dépasse. */
+function labelRows(text: string, width: number, rows: number, measure: (text: string) => number, cut = false) {
+  const longest = (value: string, mark = '') => {
+    const chars = Array.from(value);
+    let low = 0, high = chars.length;
     while (low < high) {
       const length = Math.ceil((low + high) / 2);
-      if (measure(`${chars.slice(0, length).join('')}…`) <= available) low = length;
+      if (measure(chars.slice(0, length).join('') + mark) <= width) low = length;
       else high = length - 1;
     }
-    text = `${chars.slice(0, low).join('')}…`;
-    width = measure(text);
+    return chars.slice(0, low).join('');
+  };
+  const lines: string[] = [];
+  let line = '';
+  const words = text.split(' ');
+  for (let index = 0; index < words.length; index += 1) {
+    const joined = line ? `${line} ${words[index]}` : words[index];
+    if (measure(joined) <= width) { line = joined; continue; }
+    if (!cut && (measure(words[index]) > width || line && lines.length + 1 >= rows)) return undefined;
+    if (lines.length + 1 >= rows) return [...lines, `${longest([joined, ...words.slice(index + 1)].join(' '), '…').trimEnd()}…`];
+    if (line) { lines.push(line); line = ''; index -= 1; continue; }
+    const start = longest(words[index]) || Array.from(words[index])[0];
+    lines.push(start);
+    words[index] = words[index].slice(start.length);
+    index -= 1;
   }
-  const w = Math.min(area.w, width + 2 * area.padding);
-  return { ...area, x: area.center.x - w / 2, w, text };
+  return line ? [...lines, line] : lines;
+}
+
+/** Le texte sur trois lignes au plus. Trop grand pour son trait, il rapetisse jusqu’à la taille ordinaire avant d’être coupé. */
+export function layoutConnectionLabel(area: LabelArea, measure: (text: string) => number) {
+  const smallest = Math.min(area.size, connectionLabelFontSize);
+  let size = area.size;
+  let lines: string[] | undefined;
+  for (;;) {
+    const scale = size / area.size;
+    const width = area.w / scale - area.padding * 2;
+    const rows = Math.min(labelLines, Math.max(1, Math.floor((area.room / size - 1.5) / labelLeading + 1.001)));
+    lines = labelRows(area.text, width, rows, measure, size <= smallest);
+    if (lines || size <= smallest) break;
+    size = Math.max(smallest, size * .9);
+  }
+  if (!lines?.length || lines.every(line => line === '…')) return;
+  const scale = size / area.size, padding = area.padding * scale;
+  const w = Math.min(area.w, Math.max(...lines.map(measure)) * scale + 2 * padding);
+  const h = size * (1.5 + (lines.length - 1) * labelLeading);
+  const rows = lines.map((text, index) => ({ text, y: area.center.y + (index - (lines.length - 1) / 2) * size * labelLeading }));
+  return { ...area, x: area.center.x - w / 2, y: area.center.y - h / 2, w, h, size, padding, text: lines.join(' '), rows };
 }
 
 export function connectionVisualBounds(object: BoardObject, { start, end, bounds, loopRight, labelCenter }: ConnectionGeometry, zoom = 1): Box {

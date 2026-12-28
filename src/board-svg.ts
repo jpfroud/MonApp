@@ -177,7 +177,7 @@ function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: P
   const label = layoutConnectionLabel(area, text => scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.55);
   if (!label) return '';
   return `<rect ${rect(label, 5)} fill="${connectionLabelBackground}"/>`
-    + `<text x="${n(label.center.x)}" y="${n(label.center.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(label.text)}</text>`;
+    + label.rows.map(row => `<text x="${n(label.center.x)}" y="${n(row.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(label.size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(row.text)}</text>`).join('');
 }
 
 function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
