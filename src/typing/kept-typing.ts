@@ -67,9 +67,15 @@ const params = ({ id, userId, boardId, savedAt, iv }: Omit<KeptRecord, 'cipherte
 /** Gardiens de cette page. */
 const keepers = new Set<{ stop: (account: unknown) => void }>();
 const channelName = 'canevif-typing';
+/** Prévient cette page qu’un compte vient de se déconnecter volontairement, ici ou dans un autre onglet. */
+export function watchDepartures(left: (account: unknown) => void) {
+  if (!globalThis.BroadcastChannel) return () => {};
+  const channel = new BroadcastChannel(channelName);
+  channel.onmessage = ({ data }) => left(data);
+  return () => channel.close();
+}
 /** Déconnexion volontaire : plus aucune saisie de ce compte sur cet appareil, et ses autres onglets n’en gardent plus. */
 export async function forgetKeptTyping(userId: string) {
-  if (!available()) return;
   for (const keeper of keepers) keeper.stop(userId);
   if (globalThis.BroadcastChannel) {
     for (const name of [channelName, formerStorage.typing]) {
@@ -78,6 +84,7 @@ export async function forgetKeptTyping(userId: string) {
       channel.close();
     }
   }
+  if (!available()) return;
   const forget = (texts: IDBObjectStore, departures: IDBObjectStore) => {
     departures.put(Date.now(), userId);
     const request = texts.openCursor();

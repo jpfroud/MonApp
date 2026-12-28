@@ -5,7 +5,7 @@ import { databaseLinkLost } from './database.mjs';
 import { networkBudget } from './networks.mjs';
 import { passwordWork, placesPerNetwork } from './password-work.mjs';
 import { createProcessKeys, signedBy } from './process-keys.mjs';
-import { encryptedOf } from './public-ingress.mjs';
+import { encryptedOf, relayedFrom } from './public-ingress.mjs';
 import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
 const scrypt = promisify(derivePassword);
@@ -68,8 +68,15 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
   const secured = request => secureCookies || encryptedOf(request);
 
   function sessionHash(request) {
-    const token = cookieValue(request, sessionCookieName(secured(request)));
-    return token && /^[a-z0-9_\-]{43}$/i.test(token) ? tokenDigest(token) : null;
+    const named = name => {
+      const token = cookieValue(request, name);
+      return token && /^[a-z0-9_\-]{43}$/i.test(token) ? tokenDigest(token) : null;
+    };
+    const hash = named(sessionCookieName(secured(request)));
+    // Portée par un autre pod, qui a déjà reconnu cette personne : pendant la mise à jour, il est peut-être d’avant et ne connaît que l’ancien
+    // témoin. Une page qui arrive ici directement n’est jamais reconnue par lui.
+    if (!formerCookie || !request[relayedFrom] || !secured(request) || hash && store.sessionInfo(hash)) return hash;
+    return named(formerName) ?? hash;
   }
 
   const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessayez dans quelques minutes.');

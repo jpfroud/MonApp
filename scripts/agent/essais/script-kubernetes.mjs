@@ -77,13 +77,23 @@ const placed = own ? own.placed : site.placed, refusal = own ? own.refusal : 'So
 const paste = () => { if (own) return run(older, own.args); writeFileSync(join(work, 'colle.ps1'), site.command); return run(site.home, [join(work, 'colle.ps1')]); };
 const person = { name: 'Camille Essai', email: `camille-${randomUUID()}@example.test`, password: randomUUID() };
 let headers;
+/** Comme un navigateur : tous les témoins reçus restent, un même nom remplace le précédent. */
+const jar = new Map();
 const enter = async path => {
   const { status, cookies, body } = await call(base, 'POST', path, { body: person });
-  if (cookies[0]) headers = { Cookie: cookies[0].split(';')[0], [named() === 'canevif' ? 'X-Canevif-Account' : `X-${sealedName}-Account`]: body.user.id };
+  for (const cookie of cookies) { const pair = cookie.split(';')[0], at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
+  if (cookies[0]) headers = { Cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '), [named() === 'canevif' ? 'X-Canevif-Account' : `X-${sealedName}-Account`]: body.user.id };
   return status;
 };
-const board = async name => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); return status === 201 ? { id: body.board.id, name } : undefined; };
-const intact = async list => { for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
+/** Entre la 1.0.3 et la 1.0.4, le témoin de session change de nom : la page demande de se reconnecter, et la personne le fait. Compté, jamais tu. */
+let reconnections = 0, entering;
+const signInAgain = () => entering ??= enter('/api/auth/login').then(status => { if (status === 200) reconnections += 1; }).finally(() => { entering = undefined; });
+// Sans session, le serveur répond 200 et « personne ».
+const gone = ({ status, body }) => status === 401 || status === 200 && !body?.user;
+const signedIn = async () => { if (gone(await call(base, 'GET', '/api/auth/me', { headers }))) await signInAgain(); };
+const board = async (name, again = true) => { const { status, body } = await call(base, 'POST', '/api/boards/import', { headers, body: { name, objects: [sticky(name, 0, 0)] } }); if (status === 401 && again) { await signInAgain(); return board(name, false); } return status === 201 ? { id: body.board.id, name } : undefined; };
+// Un pod qui s’arrête sert encore sa dernière connexion : la reconnexion peut n’être demandée qu’ensuite.
+const intact = async list => { await signedIn(); for (const { id, name } of list) { const { status, body } = await call(base, 'GET', `/api/boards/${id}`, { headers }); if (status !== 200 || body.objects.length !== 1 || body.objects[0].text !== name) return false; } return list.length > 0; };
 const sql = text => kube('-n', space, 'exec', `${named()}-postgres-0`, '-c', 'postgres', '--', 'psql', '-h', '/run/postgresql', '-d', 'canevif', '-tAc', text);
 const added = () => sql("SELECT to_regclass('public.cv_steps') IS NOT NULL") === 't' ? sql("SELECT string_agg(name, ' ' ORDER BY name) FROM cv_steps") : 'aucune';
 // Un pod qui s’arrête ne sert déjà plus : le Service l’a quitté.
@@ -91,15 +101,18 @@ const serves = from => servesVersion(short(from));
 const servesVersion = version => { const pods = JSON.parse(kube('-n', space, 'get', 'pods', '-l', `app.kubernetes.io/name=${named()}`, '-o', 'json')).items.filter(({ metadata }) => !metadata.deletionTimestamp); return pods.length === (several ? 2 : 1) && pods.every(({ spec }) => spec.containers[0].image.endsWith(`canevif:${tagOf(version)}`)); };
 /** Pendant `action`, une lecture neuve toutes les 200 ms et un tableau de plus par seconde. À un pod, la coupure se mesure ; à plusieurs, rien ne doit être refusé. */
 async function during(action) {
-  const start = performance.now(), made = [], why = {}, no = error => { refused += 1; const reason = `à ${((performance.now() - start) / 1000).toFixed(1)} s, ${error.message}`.slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0, over = false, longest = 0, since = performance.now();
-  const reading = (async () => { while (!over) { asked += 1; try { const { status } = await call(base, 'GET', '/api/auth/me', { headers }); if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
+  const start = performance.now(), made = [], why = {}, no = error => { refused += 1; const reason = `à ${((performance.now() - start) / 1000).toFixed(1)} s, ${error.message}`.slice(0, 90); why[reason] = (why[reason] ?? 0) + 1; }; let refused = 0, asked = 0; const entered = reconnections; let over = false, longest = 0, since = performance.now();
+  const reading = (async () => { while (!over) { asked += 1; try { const answer = await call(base, 'GET', '/api/auth/me', { headers }), { status } = answer; if (gone(answer)) { await signInAgain(); continue; } if (status !== 200) throw new Error(status); longest = Math.max(longest, performance.now() - since); since = performance.now(); } catch (error) { no(new Error(`lecture ${error.code ?? ''} ${error.message}`)); } await delay(200); } longest = Math.max(longest, performance.now() - since); })();
   const writing = (async () => { for (let rank = 1; !over; rank += 1) { try { const one = await board(`${randomUUID().slice(0, 6)} ${rank}`); if (one) made.push(one); else no(new Error('écriture refusée')); } catch (error) { no(new Error(`écriture ${error.code ?? ''} ${error.message}`)); } await delay(1000); } })();
   const result = await action();
   over = true;
   await Promise.all([reading, writing]);
-  return { ...result, made, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${(longest / 1000).toFixed(1)} s sans réponse au plus${refused && refused < 10 ? ` ; refus : ${JSON.stringify(why)}` : ''}`, refused, longest };
+  await signedIn();
+  const connected = reconnections - entered;
+  return { ...result, made, connected, said: `${asked} lectures, ${made.length} tableaux écrits, ${refused} refus, ${connected} reconnexions, ${(longest / 1000).toFixed(1)} s sans réponse au plus${refused && refused < 10 ? ` ; refus : ${JSON.stringify(why)}` : ''}`, refused, longest };
 }
-const calm = ({ refused, longest }) => !several || passage || (renewed ? longest < 30_000 : refused === 0);
+// Le guide l’annonce : une reconnexion par personne, deux au plus à plusieurs pods.
+const calm = ({ refused, longest, connected }) => connected <= (several ? 2 : 1) && (!several || passage || (renewed ? longest < 30_000 : refused === 0));
 /** Au changement de nom, toute session d’avant est fermée : y compris, après un retour, celle qu’avait ouverte la même version. */
 const left = [];
 const reconnected = async () => {
@@ -133,7 +146,8 @@ try {
   const administration = await play(current, ['-Administrateur', person.email]);
   check('administration générale confiée', administration.status === 0, administration.text);
   const again = await play(current, []);
-  check('même commande relancée : rien ne se perd', again.status === 0 && serves(files) && await intact(kept), again.text);
+  const same = again.status === 0 && serves(files) && await intact(kept);
+  check(`même commande relancée : rien ne se perd ; ${reconnections} reconnexions depuis la version ancienne`, same && reconnections <= (several ? 2 : 1), again.text);
   const back = await during(() => play(current, ['-Retour']));
   kept.push(...back.made);
   check(`retour (${back.said}) : l’ancienne sert, données d’aujourd’hui`, back.status === 0 && serves(oldFiles) && calm(back) && await reconnected() && await intact(kept), back.text + back.said);
@@ -148,8 +162,8 @@ try {
     check(`démonstration : pod arrêté net, puis tous remplacés (${shown.said})`, shown.status === 0 && shown.text.includes('Tous les pods sont neufs') && serves(files) && await intact(kept), shown.text);
   }
   // Comme le dit le guide, depuis le dossier où la commande a décompressé cette version.
-  const same = await play(placed, ['-MettreAJour']);
-  check('-MettreAJour, déjà à jour : rien ne change', same.status === 0 && same.text.includes('déjà à jour') && serves(files), same.text);
+  const latest = await play(placed, ['-MettreAJour']);
+  check('-MettreAJour, déjà à jour : rien ne change', latest.status === 0 && latest.text.includes('déjà à jour') && serves(files), latest.text);
   site.publishNext();
   // Fabriquer cette version fige ce programme : il voit d’abord les connexions que les pods ont fermées entre-temps, au lieu d’y envoyer sa première demande.
   await delay(2000);
@@ -159,8 +173,8 @@ try {
   await open('version suivante');
   const home = await play(current, []);
   check('retour à cette version', home.status === 0 && serves(files) && await intact(kept), home.text);
-  const gone = await play(current, ['-Desinstaller']);
-  check('désinstallation : les données restent', gone.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('canevif-postgres'), gone.text);
+  const removed = await play(current, ['-Desinstaller']);
+  check('désinstallation : les données restent', removed.status === 0 && kube('-n', space, 'get', 'pvc', '-o', 'name').includes('canevif-postgres'), removed.text);
   await delay(3000);
   const returned = await play(current, []);
   check('réinstallé : mêmes données, même compte', returned.status === 0 && await enter('/api/auth/login') === 200 && await intact(kept), returned.text);

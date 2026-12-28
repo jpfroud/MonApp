@@ -282,6 +282,87 @@ test('session finie dans un autre onglet : la description commencée revient sur
   await expect(returnedText(page)).toHaveValue('Longue description');
 });
 
+test('déconnexion voulue dans un autre onglet : rien de ce qui était écrit ici ne se montre à la personne suivante', async ({ page }) => {
+  await start(page);
+  await choosePaletteCommand(page, 'Informations du tableau');
+  await dialog(page, 'Informations du tableau').getByRole('textbox', { name: 'Description' }).fill('Longue description');
+  const second = await page.context().newPage();
+  await second.goto('/');
+  await second.getByRole('button', { name: /^Compte|Mon compte|Anne Saisie/u }).first().click();
+  await second.getByRole('menuitem', { name: 'Se déconnecter' }).or(button(second, 'Se déconnecter')).first().click();
+  await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible({ timeout: 40_000 });
+  await page.waitForTimeout(500);
+  await expect(returned(page)).toHaveCount(0);
+  await expect(page.getByText('Longue description')).toHaveCount(0);
+  // La personne suivante entre dans le même onglet : rien ne lui est rendu non plus.
+  await registerByApi(second, 'Bruno Suivant');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toHaveCount(0);
+  await expect(returned(page)).toHaveCount(0);
+});
+
+test('déconnexion puis reconnexion dans un autre onglet : la saisie d’ici compte de nouveau', async ({ page }) => {
+  const [email, password] = [`${randomUUID()}@example.test`, `Qa-${randomUUID()}`];
+  expect((await page.request.post('/api/auth/register', { data: { name: 'Anne Revenue', email, password } })).status()).toBe(201);
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Revenue', objects: [] } })).json();
+  // Cet onglet n’apprend le départ que par l’annonce, après le retour de la personne.
+  await openAtStartView(page, id);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  await page.evaluate(account => { const channel = new BroadcastChannel('canevif-typing'); channel.postMessage(account); channel.close(); }, user.id);
+  await page.waitForTimeout(500);
+  await choosePaletteCommand(page, 'Informations du tableau');
+  await dialog(page, 'Informations du tableau').getByRole('textbox', { name: 'Description' }).fill('Encore à moi');
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await expect(page.getByText('Votre session est terminée. Reconnectez-vous pour continuer.')).toBeVisible({ timeout: 40_000 });
+  await expect(returnedText(page)).toHaveValue('Encore à moi');
+});
+
+test('session renouvelée pendant la saisie : la grille du volet et le texte alternatif attendent, puis s’enregistrent', async ({ page }) => {
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  await registerByApi(page, 'Anne Renouvelée');
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Renouvelée', objects: [
+    { id: 'photo', type: 'image', x: -400, y: -100, w: 200, h: 200, url: pixel },
+    { id: 'grille', type: 'table', x: 100, y: -100, w: 300, h: 150, text: `canevif/table\n${JSON.stringify([['A', 'B'], ['1', '2']])}` }] } })).json();
+  let current;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    current = route;
+    const upstream = route.connectToServer();
+    route.onMessage(message => upstream.send(message));
+    upstream.onMessage(message => route.send(message));
+  });
+  await openAtStartView(page, id);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const pick = x => page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2);
+  const live = page.locator('#connection-status').filter({ hasText: 'En direct' });
+  const renew = async () => {
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    await expect(live).toHaveCount(0);
+    await expect(live).toBeAttached({ timeout: 20_000 });
+  };
+
+  await pick(-300);
+  const description = (await showObjectProperties(page)).getByRole('textbox', { name: 'Texte alternatif', exact: true });
+  await (await showObjectProperties(page)).getByRole('combobox', { name: 'Description de l’image' }).selectOption('description');
+  await description.fill('Une équipe autour d’une table');
+  await renew();
+  await expect(description).toHaveValue('Une équipe autour d’une table');
+  await expect(returned(page)).toHaveCount(0);
+  await button(await showObjectProperties(page), 'Enregistrer le texte alternatif').click();
+  await expect(page.getByText('Texte alternatif enregistré.')).toBeVisible();
+
+  await pick(250);
+  const properties = await showObjectProperties(page);
+  const cells = properties.locator('table textarea');
+  const before = await cells.count();
+  await button(properties, 'Ajouter une ligne').click();
+  await expect.poll(() => cells.count()).toBe(before + 2);
+  await cells.first().fill('');
+  await renew();
+  await expect(cells).toHaveCount(before + 2);
+  await expect(cells.first()).toHaveValue('');
+  await expect(returned(page)).toHaveCount(0);
+});
+
 test('zone supprimée : les notes de présentation commencées reviennent', async ({ page }) => {
   const { id } = await start(page, [{ id: 'zone', type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Bilan' }]);
   await page.goto(`/?board=${id}#object=zone`);
