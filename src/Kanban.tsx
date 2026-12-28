@@ -1,3 +1,4 @@
+import { foldText as fold } from '../server/fold-text.mjs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cardFields, cardPriorities, cardPriorityLabels, cardStatuses, cardStatusLabels, type CardFields, type CardPriority, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
@@ -7,7 +8,6 @@ import { locale, t } from './i18n/text.ts';
 export type CardUpdate = CardFields & Pick<BoardObject, 'cardAssigneeId'>;
 
 const pageSize = 24;
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 const title = (card: BoardObject) => card.text?.trim().split('\n')[0].slice(0, 120) || t('Carte sans titre');
 
 export function CardAssigneePicker({ object, members, update, disabled, focus = false }: {

@@ -21,6 +21,9 @@ export class ForeignChanges {
   /** Une autre personne a-t-elle écrit quoi que ce soit depuis cette révision ? */
   any(revision: number) { return this.#latest > revision; }
 
+  /** Dernière révision connue de cet objet, ou zéro. */
+  last(objectId: string) { return this.#objects.get(objectId) ?? 0; }
+
   since(objectIds: Iterable<string>, revision: number) {
     if (revision < this.#known) return true;
     for (const id of objectIds) if ((this.#objects.get(id) ?? 0) > revision) return true;
