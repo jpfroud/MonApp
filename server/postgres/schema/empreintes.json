@@ -9,6 +9,8 @@
  "0004-ateliers.sqlite.json": "beba351a76d9a8f5a1bc467339fc6fbea6bb77f2b7d1389598a80dcdb9eea3b3",
  "0005-places.sql": "e8c1d3db8fbb5b808ab4fefd4660f228527e8f978cb87001b6e58105d731c517",
  "0005-places.sqlite.json": "c1392de8cc20a9b3dc2853b9e1febcc471b27931e8a0cd0e721162ae3d72b41a",
+ "0006-historique-visiteurs.sql": "5d7e1da3530db8847b12e452ea119354ae6f7950d2d9871ec1e2e5356f3310e4",
+ "0006-historique-visiteurs.sqlite.json": "a8096fbd58948277ab531e390c0b0e5e7fcd96f4fe5b92280cd70f09569a7269",
  "application-administration.sql": "82812a861fc29de0b71e5d31b0b805fc80d671a29ce6c87389951e19e38ec38c",
  "application-administration.sqlite.json": "7b3028366c74b185b0bccefd755bc2aee802060d9789ff77b3241a2a7dcf6dd1",
  "facilitator-lock-v3.sql": "804a40ffa843bf3ee40e3799cb3895bb71491dd25497b59d8488ce3c8e887da9",
