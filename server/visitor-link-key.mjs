@@ -18,12 +18,19 @@ export function createVisitorLinkKey(dbPath, secret) {
   try { path = besideDatabase(dbPath, 'visitor-link-key'); } catch (error) { if (!shared) throw error; /* Des clés communes se passent de dossier. */ }
   let key = dbPath === ':memory:' ? randomBytes(keyBytes) : null;
 
+  let warned = false;
+  function warn(why) {
+    if (warned) return;
+    warned = true;
+    console.error(`La clé des liens visiteurs (${path}) ne peut pas servir : ${why}. Leurs adresses ne se réaffichent plus. Elle doit appartenir au compte 1000 et contenir 32 octets : docs/operations/postgresql.md.`); // hors traduction : journal, lu par l’exploitation
+  }
   function read() {
     if (key || !path) return key;
     try {
       const saved = readFileSync(path);
       if (saved.length === keyBytes) key = saved;
-    } catch { /* Absente ou illisible : l’appelant s’en passe. */ }
+      else warn('taille inattendue');
+    } catch (error) { if (error.code !== 'ENOENT') warn(error.code); /* Absente ou illisible : l’appelant s’en passe. */ }
     return key;
   }
   function create() {

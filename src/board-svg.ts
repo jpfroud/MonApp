@@ -313,6 +313,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
 
 /** Nom, type des colonnes ou vue « Colonnes » d’un tableau dynamique. */
 function tableMarks({ marks }: ExportedTable, paper: BoardPaper, opacity = 1) {
+  if (opacity <= 0) return '';
   const content = marks.map(mark => {
     if (mark.kind === 'rect') return `<rect ${rect(mark, mark.radius)} fill="${mark.fill}"${mark.stroke ? ` stroke="${mark.stroke}"` : ''}/>`;
     if (mark.kind === 'icon') return `<path d="${mark.path}" transform="translate(${n(mark.x)} ${n(mark.y)}) scale(${n(mark.side / 24)})" fill="none" stroke="${paint(mark.color, ink)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -467,6 +468,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     }
   }
   const opacity = n(Math.min(1, Math.max(0, object.opacity ?? 1)));
+  // Un objet transparent ne se voit pas : son texte ne se lit pas non plus dans le fichier.
+  if (opacity === 0) return '';
   return content && (opacity === 1 ? content : `<g opacity="${opacity}">${content}</g>`);
 }
 

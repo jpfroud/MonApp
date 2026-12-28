@@ -1,3 +1,4 @@
+import { strictTransportSecurity } from './strict-transport.mjs';
 import { sealedName } from './former-name.mjs';
 import { errorName } from './error-name.mjs';
 import { createServer } from 'node:http';
@@ -325,12 +326,18 @@ function libraryPrincipal(request, user, hash) {
   return principal;
 }
 
+/** Les liaisons en direct partent vers cette même adresse, et aucune autre. Un navigateur ancien ne les compte pas dans « 'self' ». */
+function liveSources(request) {
+  const { host } = request.headers;
+  return /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/iu.test(host ?? '') ? ` ws://${host} wss://${host}` : '';
+}
+
 async function fileInfo(path) {
   try {
     const info = await stat(path);
     return info.isFile() ? info : null;
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ENAMETOOLONG') return null;
     throw error;
   }
 }
@@ -359,7 +366,7 @@ async function serveStatic(request, response, url, root, memberPage, { defaultLa
   const ext = extname(path);
   response.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "connect-src 'self' ws: wss:", "object-src 'none'",
+    "img-src 'self' data: blob:", `connect-src 'self'${liveSources(request)}`, "object-src 'none'",
     ...(memberPage ? ['media-src blob:'] : []),
     "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
   ].join('; '));
@@ -393,6 +400,7 @@ export function createCanevifServer({
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
+  const strictTransport = strictTransportSecurity(env);
   const allowsBoardReadGrants = hasPublicOrigin
     ? request => secureCookies && ingress.allowsHost(request)
     : ingress.allowsLoopback;
@@ -3910,6 +3918,7 @@ export function createCanevifServer({
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
+    if (strictTransport) response.setHeader('Strict-Transport-Security', strictTransport);
     // A partial header may have arrived before admission was paused.
     // Après `leave`, seules restent des connexions déjà ouvertes : la leur se ferme, sans refus.
     if (draining && (!leaving || closing)) {

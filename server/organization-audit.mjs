@@ -1,3 +1,5 @@
+import { sharedLimit } from './adjustable-share.mjs';
+import { csvCell } from './csv-text.mjs';
 import { randomUUID } from 'node:crypto';
 import { auditRetention, createAuditReserves } from './audit-reserves.mjs';
 import { invalid, RequestError } from './validation.mjs';
@@ -77,14 +79,24 @@ const ownReserve = 50;
 const departuresPerDay = 5;
 /** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
 const roomTextEvents = ['space.renamed', 'space.described'];
-const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type) && !roomTextEvents.includes(type));
-const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
+/** Qui a donné quel accès : à part, aucun réglage répété ne chasse ces lignes, et leur propre répétition est comptée. */
+const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
+/** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */
+const standardAccessGrants = 1_000;
+/** Du moindre au plus large. */
+const accessRanks = ['viewer', 'commenter', 'editor'];
+/** Pour tous sauf le propriétaire, au-delà de ce que chacun garde. */
+const accessGrantsShare = 3;
+/** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
+const transferEvents = ['board.ownership.transferred'];
+const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && ![...responsibilityEvents, ...accessEvents].includes(type) && !roomTextEvents.includes(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type) && !transferEvents.includes(type));
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -172,13 +184,6 @@ const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_
   ...(previous_space_id && { placement: { previousSpaceId: previous_space_id, spaceId: space_id } }),
 });
 
-function csvCell(value) {
-  const text = value ?? '';
-  const formula = /^[\s\u0000-\u001F\u007F\u200B\uFEFF]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/u.test(text);
-  const literal = formula ? `'${text}` : text;
-  return `"${literal.replaceAll('"', '""')}"`;
-}
-
 function auditCsv(rows, withClassification) {
   const header = [...auditColumns.slice(0, -1), 'created_at_utc'];
   if (withClassification) header.push(...classificationColumns);
@@ -188,7 +193,7 @@ function auditCsv(rows, withClassification) {
       const details = JSON.parse(row.classification);
       cells.push(details?.previous?.id, details?.previous?.name, details?.label?.id, details?.label?.name, details?.reason);
     }
-    return cells.map(csvCell).join(',');
+    return cells.map(value => csvCell(value ?? '')).join(',');
   });
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }
@@ -217,6 +222,8 @@ const selectedEvents = floorSql => `${events}
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
 export function createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso = () => {} }) {
+  // Trois parts données, puis autant de retraits, tiennent dans la réserve : une journée ne doit pas la vider.
+  const accessGrantsPerDay = sharedLimit('CANEVIF_ACCESS_GRANTS_PER_DAY', standardAccessGrants, 1_600);
   const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: auditReserveTypes });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -227,6 +234,12 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
       WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')}) AND a.subject_id IS NOT a.actor_id`,
+    recentAccess: `SELECT coalesce(sum(a.actor_id = @actorId), 0) AS own, coalesce(sum(m.role IS NOT 'owner'), 0) AS together,
+        EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
+      FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
+      WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.role IS NOT NULL
+        AND (a.previous_role IS NULL OR a.role = 'editor' AND a.previous_role <> 'editor' OR a.role = 'commenter' AND a.previous_role = 'viewer')
+        AND a.type IN ('space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.join.accepted')`,
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
@@ -330,6 +343,15 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       // Le propriétaire n’est jamais arrêté par ce que font ses administrateurs.
       if (own + count > countedPerDay || !owner && own + count > ownReserve && together + count > countedPerDayTogether) {
         throw new RequestError(429, 'administration_rate_limited', 'Trop de rôles ou d’accès ont changé aujourd’hui dans cet espace. Réessayez demain.');
+      }
+    },
+    /** Comme `admitReversible`, pour un accès donné. Retirer ou réduire un accès ne se refuse jamais : chaque retrait suppose un accès donné, compté. */
+    admitAccess(organizationId, actorId, { role = null, previousRole = null } = {}) {
+      if (previousRole && accessRanks.indexOf(role) <= accessRanks.indexOf(previousRole)) return;
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { own, together, owner } = statement.recentAccess.get({ organizationId, actorId, since });
+      if (own >= accessGrantsPerDay || !owner && own >= ownReserve && together >= accessGrantsPerDay * accessGrantsShare) {
+        throw new RequestError(429, 'administration_rate_limited', 'Vous avez donné trop d’accès aujourd’hui dans cet espace. Passez par un groupe, qui compte pour un seul accès, ou réessayez demain.');
       }
     },
     /** Entrer et repartir en boucle viderait la réserve des retraits. */

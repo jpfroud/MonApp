@@ -105,7 +105,7 @@ configMapGenerator:
       # - CANEVIF_AI_HEADERS_FILE=/run/secrets/canevif-ai/headers.json
 ```
 
-Les autres réglages et les limites se donnent de même, sous les noms des tableaux ci-dessus. Un réglage faux ne se voit pas au rendu : Canevif refuse de démarrer et dit lequel.
+Les autres réglages et les limites se donnent de même, sous les noms des tableaux ci-dessus. Un réglage faux ne se voit pas au rendu, et Canevif démarre alors sans IA : lancer `check.mjs`, qui dit lequel.
 
 **Plusieurs modèles.** Mettre `models.json` dans la ConfigMap `modeles-ia`, chaque clé dans le Secret `canevif-ai`, et prendre `ia-modeles` à la place de `ia`, sans `CANEVIF_AI_BASE_URL` ni `CANEVIF_AI_MODEL`. Les clés se lisent sous `/run/secrets/canevif-ai/`, l’autorité sous `/run/config/canevif-ai/ca.crt`.
 
@@ -119,6 +119,8 @@ Les autres réglages et les limites se donnent de même, sous les noms des table
 export CANEVIF_AI_KEY_PATH=/chemin/absolu/cle CANEVIF_AI_BASE_URL=https://llm.exemple.fr/v1 CANEVIF_AI_MODEL=mistral-small
 docker compose -f compose.yaml -f compose.ai.yaml up -d --wait
 ```
+
+Depuis le ZIP, charger d’abord l’image (`docker load -i canevif-linux-amd64.tar`) et ajouter `CANEVIF_IMAGE=canevif:<version>` aux variables : rien ne se construit.
 
 Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge à soi, monter `models.json` et le dossier des clés en lecture seule, puis donner `CANEVIF_AI_MODELS_FILE` et, au besoin, `CANEVIF_AI_SECRETS_DIR`.
 

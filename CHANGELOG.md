@@ -4,7 +4,16 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ## 1.0.5 · en préparation
 
+### Nouveau
+
+- **Windows, remettre une copie** : `canevif.ps1 -Restaurer`, suivi du dossier de la copie, rend vos comptes et vos tableaux. Les données d’aujourd’hui sont copiées d’abord. Comme toute restauration, elle ferme les liens et les sessions de la copie.
+- **Linux, mise à jour et retour** : un script garde tous les réglages de Canevif en marche, sauvegarde la base et construit la nouvelle version avant d’arrêter l’ancienne. Employer la nouvelle ligne du [guide](docs/operations/installation.md#linux-avec-docker).
+- **Kubernetes sur un PC** : `-Sauvegarder` copie la base à la demande. La sauvegarde de nuit se rattrape si le PC était éteint.
+- **Base PostgreSQL de votre organisation avec plusieurs pods** : une pièce toute prête.
+
 ### Corrigé
+
+**Grands tableaux et travaux longs**
 
 - **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.
 - **Copie relancée après une coupure** : elle rend celle qui est déjà faite, au lieu d’en créer une deuxième.
@@ -20,6 +29,26 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
 - **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
 - **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
+
+**Données et copies**
+
+- **Données absentes de Docker ou du cluster** : le script le dit au lieu de partir en silence d’une base vide.
+- **Disque plein pendant une copie** : plus d’archive incomplète qui ressemble à une bonne.
+- **Clé des liens visiteurs** : copiée même si le conteneur de Canevif a été supprimé.
+- **Guide de restauration** : commandes corrigées pour Kubernetes et OpenShift, à un ou plusieurs pods.
+
+**Installations et mises à jour bloquées**
+
+- **Windows** : la mise à jour passe même si l’image d’avant a été effacée de Docker. Un port déjà pris est annoncé avant tout changement. Une première installation coupée se reprend ; si sa base est inutilisable, le script dit comment la refaire.
+- **Ligne à coller** : elle réemploie le dossier déjà téléchargé, ne laisse plus de dossier incomplet et s’arrête si le réseau se fige. Elle accepte un proxy avec mot de passe.
+- **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
+- **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
+
+### Amélioré
+
+- **Place sur le disque** : sous Windows avec Docker, l’image d’une version qui ne sert plus au retour part à la mise à jour suivante.
+- **Plusieurs pods** : ils se répartissent sur des nœuds différents quand c’est possible, même sans étiquette de zone.
+- **Messages** : adresse réseau impossible, clé d’IA vide, volume manquant, pod sans place et certificat expiré sont nommés.
 
 ## 1.0.4 · 28 décembre 2026
 
