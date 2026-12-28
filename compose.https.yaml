@@ -1,5 +1,6 @@
 # Surcharge de compose.yaml : HTTPS sur ce PC, visiteurs et administration générale. Rien n'est désigné.
 #   docker compose -f compose.yaml -f compose.https.yaml up --detach --wait
+# Depuis le ZIP, sans rien construire : docker load -i canevif-linux-amd64.tar, puis CANEVIF_IMAGE=canevif:<version> devant cette commande.
 # Demande Compose 2.24.4 ou plus récent. Canevif fabrique son certificat au premier démarrage ; le navigateur avertit qu'il ne le connaît pas.
 services:
   canevif:

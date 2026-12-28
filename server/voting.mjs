@@ -14,6 +14,7 @@ import { phrase } from './phrase.mjs';
  * La clôture ne garde que des totaux, puis efface tous les bulletins. À un ou deux votants, ces totaux peuvent désigner
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
+/** Pour les membres, et autant pour les visiteurs : un lien qui circule ne ferme pas le vote aux membres. */
 const voterLimit = 2000;
 const resultEntryLimit = 100;
 const historyLimit = 50;
@@ -106,6 +107,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       all: db.prepare(`SELECT ordinal, value FROM ${table} WHERE board_id = ? AND activity_id = ?`),
       // Un bulletin vidé garde sa version, mais ne compte pas comme un votant.
       count: db.prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE value <> '""') AS voters FROM ${table} WHERE board_id = ? AND activity_id = ?`),
+      dropEmpty: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id = ? AND value = '""'`),
       drop: db.prepare(`DELETE FROM ${table} WHERE ordinal = ?`),
       // Une session close par l’image précédente garde ses bulletins : ils partent au premier geste d’animation.
       forget: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id IN (SELECT id ${closedSessions})`),
@@ -237,7 +239,10 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     const version = previous?.version ?? 0;
     if (previous?.value === value && (expectedVersion === version - 1 || expectedVersion === version)) return;
     if (expectedVersion !== version) throw conflict('voting_ballot_changed', 'Vos votes ont changé dans une autre fenêtre.');
-    if (!previous && members.count.get(boardId, id).total + visitors.count.get(boardId, id).total >= voterLimit) {
+    // Un bulletin vide n’est pas une voix : le premier ne s’écrit pas, et ceux des visiteurs s’effacent quand la place manque.
+    if (!previous && value === '""') return;
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) table.dropEmpty.run(boardId, id);
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) {
       throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 2 000 votants.');
     }
     table.write.run(boardId, id, voter, version + 1, value);

@@ -25,6 +25,7 @@ powershell -ExecutionPolicy Bypass -File .\canevif-kubernetes.ps1
 | Confier l’administration générale à un compte déjà créé | `-Administrateur moi@exemple.fr` |
 | Mettre à jour | `-MettreAJour`. La base est d’abord sauvegardée |
 | Revenir à la version d’avant, et inversement | `-Retour`. Les données restent celles d’aujourd’hui |
+| Sauvegarder la base dans le cluster | `-Sauvegarder`. Une archive se fait aussi chaque nuit, ou au retour du PC s’il était éteint |
 | Retirer Canevif en gardant ses données | `-Desinstaller`. Relancer sans option les reprend |
 
 Le script n’agit que sur le contexte `docker-desktop` dont l’adresse est ce PC. Il ne lit ni ne touche l’installation faite par `canevif.ps1` : les deux ont chacune leurs données, et peuvent tourner ensemble sur deux ports.
@@ -33,7 +34,7 @@ Le script n’agit que sur le contexte `docker-desktop` dont l’adresse est ce 
 - **« Reset Kubernetes Cluster »**, ou passer de kubeadm à kind, peut effacer les données. Aucune commande d’ici ne les efface.
 - **kubeadm ou kind** : en kubeadm, le cluster voit les images de Docker. En kind, chaque nœud a les siennes ; si l’image manque, le script l’y copie. En cas de refus, il conseille kubeadm.
 - **Autres postes du réseau** : le script essaie le port sur l’adresse du PC et avertit s’il y répond. Sur un réseau partagé, le fermer alors dans le pare-feu Windows : n’importe qui pourrait s’y créer un compte.
-- **Restaurer une archive** : pas encore de commande Windows. Les archives sont dans le volume `canevif-postgres-sauvegarde` ; les [commandes OpenShift](../docs/operations/postgresql.md#sauvegarder-et-restaurer) valent avec `kubectl`, depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
+- **Restaurer une archive** : pas encore de commande Windows. [Sortir l’archive](../docs/operations/plusieurs-pods.md#surveiller) du volume `canevif-postgres-sauvegarde`, puis [la rendre](../docs/operations/postgresql.md#sur-openshift-ou-kubernetes), depuis un terminal Bash (WSL). PowerShell 5.1 abîmerait l’archive.
 - **Port fermé** : si Docker Desktop n’ouvre pas le port, le script donne la commande `kubectl port-forward` à lancer.
 
 ## OpenShift
@@ -98,11 +99,12 @@ Pour revenir, appliquer de nouveau l’ancien manifeste. L’ancienne version ne
 | `ia-modeles` | Plusieurs modèles, à la place de `ia` | ConfigMap `modeles-ia`, clé `models.json` ; clés dans `canevif-ai` |
 | `sso` | [Connexion d’organisation](../docs/operations/sso-installation.md) | Secret `canevif-oidc`, clé `client-secret` ; `CANEVIF_OIDC_ISSUER`, `CANEVIF_OIDC_CLIENT_ID` |
 | `sortie-fermee` | Canevif ne sort plus que vers sa base et les noms du cluster | Une règle de plus pour l’IA et le fournisseur d’identité |
-| `base-fournie` | PostgreSQL de l’organisation, aucun ici. Avec plusieurs pods, donner aussi au Job `canevif-schema` l’adresse de cette base, et à sa règle réseau le droit de la joindre | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
-| `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift) |
+| `base-fournie` | PostgreSQL de l’organisation, aucun ici. À plusieurs pods, prendre `base-fournie-plusieurs-pods` à la place | [Trois objets et deux adresses](../docs/operations/postgresql.md#openshift) |
+| `base-fournie-plusieurs-pods` | La même chose à plusieurs pods : le Job `canevif-schema` prépare cette base. Leur partie commune est `base-fournie-commun`, à ne pas prendre seule | Les mêmes objets, l’adresse à trois endroits, 16 connexions par pod |
+| `cles-fournies` | Ni Job, ni compte, ni Role pour les mots de passe | [Les Secrets créés à la main](../docs/operations/postgresql.md#openshift). Hors OpenShift, qui fournit le certificat de la base, créer aussi `canevif-postgres-tls` : `tls.crt` au nom `canevif-postgres.<espace>.svc`, `tls.key` et `ca.crt` |
 | `sans-sauvegarde` | Pas de sauvegarde de nuit | Une autre sauvegarde |
 | `ingress` | Adresse publique sans Route | Secret `canevif-tls`, et la classe du contrôleur si ce n’est pas `nginx` |
-| `adresse` | Recopie l’adresse publique partout | `CANEVIF_PUBLIC_ORIGIN` |
+| `adresse` | Recopie l’adresse publique partout | `CANEVIF_PUBLIC_ORIGIN`, obligatoire : sans adresse publique, retirer cette pièce, sinon le rendu échoue |
 | `appels` | Appels de groupe, relais dans le pod, un seul pod | Secrets `canevif-appels` et `canevif-relais`, image `canevif-relais` |
 | `appels-reprise` | Les mêmes, le relais fabriquant ses identifiants | Secret `canevif-relais`, image `canevif-relais` |
 | `plusieurs-pods`, `version-precedente` | Service à plusieurs pods, mise à jour sans coupure | [Plusieurs pods](../docs/operations/plusieurs-pods.md) |
@@ -123,7 +125,8 @@ patches:
 - `livekit.yaml`, dans `canevif-relais`, est un **objet JSON** : `"port": 7880`, `"bind_addresses": ["127.0.0.1"]`, et les mêmes clés que `canevif-appels`. Avec `appels-reprise`, sans clés.
 - Quatre identités sont écrites : `12021:12001` pour Canevif, `12020:12000` pour le relais, `12000` pour le volume. Un projet OpenShift en admet d’autres : les changer **ensemble**, par un patch. Si l’accès du projet impose un espace d’identités propre au pod, y ajouter `hostUsers: false`.
 - Le Secret du relais absent n’empêche pas les tableaux de s’ouvrir : seuls les appels manquent. Les ports média se publient à part.
-- Si le relais perd son superviseur, remplacer le pod. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
+- L’image se construit depuis ce dépôt : `docker build -f Dockerfile.call-relay -t canevif-relais:<version> .`, puis la pousser dans votre registre.
+- Si le relais perd son superviseur, ou si le conteneur `canevif` redémarre seul, les appels manquent alors que le pod reste prêt : remplacer le pod. [Vérifier les appels](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte).
 
 ## Plusieurs pods sur Docker Desktop
 
