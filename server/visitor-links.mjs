@@ -302,7 +302,7 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
  */
 export function createVisitorRateLimits(limits, name, { reads = 400 } = {}) {
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const most = { issue: 12, redeem: 120, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
     limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
     limits.budget(`${name}:${action}:all`, { most: own * 12, window: 60_000, refuse: rateLimited }),
@@ -483,6 +483,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ? AND expires_at > ?');
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
   const longSession = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE expires_at > ? LIMIT 1');
+  const sessionSeat = db.prepare('SELECT l.board_id FROM board_visitor_sessions s JOIN board_visitor_links l ON l.id = s.link_id WHERE s.token_hash = ?');
   const sessionExists = db.prepare('SELECT 1 FROM board_visitor_sessions WHERE token_hash = ?');
   const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
@@ -699,6 +700,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     return row;
   }
 
+  /** Tout ce que montre un tableau en dehors de ses gestes et de la pile de chacun (snapshotContext) : lu une fois pour tous ses visiteurs. */
+  function boardSettingsOf({ id, name }) {
+    return JSON.stringify([name, readBackground(id), readStartView(id), readAvatars(id), readOutlineCovers(id), hiddenTools(id), allowPen(id),
+      breakoutActive(id), historyV13Available(), readCanvasBounds(id)]);
+  }
   function snapshotContext(session, sessionHash, supportsFreeText, supportsBasicShapes, supportsShapeColors, supportsConnectors,
     supportsConnectorStyles, supportsNoteRemoval, supportsPen, supportsRoundNotes, supportsFreeTextStyle, supportsStickyTagsHistory, supportsStickyTagsWrite, supportsStickyStrokeHistory, supportsStickyStrokeWrite, supportsStickyStrokeWidthHistory, supportsStickyStrokeWidthWrite, supportsStickyShapeHistory, supportsStickyShapeWrite, supportsEdits = false) {
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
@@ -1176,7 +1182,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           if (!session) return null;
           let state = boards.get(session.id);
           if (!state) {
-            state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id) };
+            state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id), settings: boardSettingsOf(session) };
             boards.set(session.id, state);
           }
           return { ...state, contribution: Boolean(session.contribution), comments: Boolean(session.note_comments), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
@@ -1347,6 +1353,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       }
       return result;
     },
+    /** Le tableau d’une visite enregistrée, même finie ou suspendue ; undefined si elle n’existe plus. Ne donne aucun droit. */
+    seatOf(sessionHash) { return transaction(() => sessionSeat.get(sessionHash)?.board_id, 'DEFERRED'); },
     leave(sessionHash, linkPin = null) {
       return transaction(() => {
         if (linkPin !== null) authorizedSession(sessionHash, linkPin, now());

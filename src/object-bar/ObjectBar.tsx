@@ -146,14 +146,22 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
     if (editor.current) editor.current.focus();
     else focusCanvas();
   }, [focusCanvas]);
+  const mouse = useRef(false);
+  /** Le dernier geste dans la barre est une validation au clavier, ou un doigt : Suppr n’y est pas à portée. */
+  const entered = useRef(false);
+  mouse.current = open !== undefined && !open.keyboard;
   const close = useCallback((restoreFocus = false) => {
     if (restoreFocus) {
       const trigger = row.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
       const active = document.activeElement;
-      if (!active || active === document.body || bar.current?.contains(active)) trigger?.focus({ preventScroll: true });
+      if (!active || active === document.body || bar.current?.contains(active)) {
+        // Ouvert à la souris, le panneau rend le clavier au tableau : Suppr agit aussitôt sur l’objet. Ouvert ou validé au clavier, il le rend à son bouton.
+        if (mouse.current && !entered.current) leave();
+        else trigger?.focus({ preventScroll: true });
+      }
     }
     setPanel(undefined);
-  }, []);
+  }, [leave]);
   const show = useCallback<Bar['show']>((id, keyboard, lost) => setPanel({ owner, kind, locked, id, keyboard, lost }), [owner, kind, locked]);
   const own = useCommandQueue(alone);
   const commands = queue ?? own;
@@ -184,7 +192,8 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
         frame = requestAnimationFrame(answer);
         return;
       }
-      setPanel({ owner, kind, locked, id: request.id, keyboard: true });
+      // Toujours cachée, elle ouvrirait un champ sans le clavier : la frappe et Suppr tomberaient sur l’objet.
+      if (!bar.current || getComputedStyle(bar.current).visibility !== 'hidden') setPanel({ owner, kind, locked, id: request.id, keyboard: true });
       request.done();
     };
     answer();
@@ -202,6 +211,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
       if (event.target instanceof Element && event.target.closest('[data-panel-step]')) return;
       event.preventDefault();
       event.stopPropagation();
+      entered.current = false;
       close(true);
     };
     document.addEventListener('pointerdown', dismiss, true);
@@ -256,7 +266,9 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
       onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focused.current = null;
       }}
+      onKeyDownCapture={event => { entered.current = event.key === 'Enter' || event.key === ' '; }}
       onPointerDownCapture={event => {
+        entered.current = event.pointerType !== 'mouse';
         // La poignée part au premier geste : la saisie se termine avant que le canevas ne la reçoive.
         if (event.target instanceof Element && event.target.closest('[data-selection-toolbar-move]')) editor.current?.commit();
       }}

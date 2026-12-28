@@ -202,6 +202,64 @@ test('Échap laisse la date d’avant', async ({ page }) => {
   expect((await rows(page, id))[1][2]).toBe('');
 });
 
+test('Entrée dans une date vide garde le texte de la cellule, et « 27 » donne 2027', async ({ page }) => {
+  const table = followUp([['Affiche', '', 'mi-mars', ''], ['Salle', '', '', '']]);
+  const id = await openBoard(page, [{ ...table, points: [at(9500, 1), at(9512, 3), ...letters('Équipe')] }]);
+  const size = { rows: 3, columns: 4 };
+  const date = page.getByTestId('table-picker').locator('input');
+  // Le premier clic choisit le tableau, le second la cellule.
+  await cell(page, 1, 2, size);
+  await cell(page, 1, 2, size);
+  await date.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  expect((await rows(page, id))[1][2]).toBe('mi-mars');
+  // Les valeurs proposées couvrent la cellule du dessous.
+  await page.keyboard.press('Escape');
+  await cell(page, 2, 2, size);
+  await date.fill('0027-05-12');
+  await date.press('Enter');
+  await expect.poll(async () => (await rows(page, id))[2][2]).toBe('2027-05-12');
+  // Effacée exprès, la date part.
+  await cell(page, 1, 0, size);
+  await cell(page, 2, 2, size);
+  await expect(date).toHaveValue('2027-05-12');
+  await date.fill('');
+  await date.press('Enter');
+  await expect.poll(async () => (await rows(page, id))[2][2]).toBe('');
+});
+
+test('un texte dans une colonne de cases ne se perd ni d’un clic, ni à la première espace', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', '', '', 'vu par Léa'], ['Salle', '', '', '']])]);
+  const size = { rows: 3, columns: 4 };
+  await cell(page, 1, 3, size);
+  await cell(page, 1, 3, size);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' et Sam');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await rows(page, id))[1][3]).toBe('vu par Léa et Sam');
+  await page.keyboard.press('Escape');
+  await cell(page, 2, 3, size);
+  await expect.poll(async () => (await rows(page, id))[2][3]).toBe('☑');
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await rows(page, id))[2][3]).toBe('');
+  await page.keyboard.type('à revoir demain');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await rows(page, id))[2][3]).toBe('à revoir demain');
+});
+
+test('à la dernière ligne, taper après Entrée n’efface pas ce qui vient d’être écrit', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['', '', '', '']])]);
+  await cell(page, 1, 0, { rows: 2, columns: 4 });
+  await cell(page, 1, 0, { rows: 2, columns: 4 });
+  await page.keyboard.type('Salle');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Salle');
+  await page.keyboard.type(' verte');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Salle verte');
+});
+
 test('agrandir ouvre la grille entière, et le téléphone garde tout à portée', async ({ page }) => {
   await openBoard(page, [followUp([['Affiche', 'À faire', '', '']])]);
   await button(page, 'Agrandir Équipe').click();

@@ -3,6 +3,7 @@ import { useWorkshop, type VoteState, type WorkshopAction } from './use-workshop
 import { workshopTitles } from './workshop-sections';
 import './workshop.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { useUnsavedWriting } from './unsaved-writing';
 
 const icons = {
   plus: <path d="M12 5v14M5 12h14"/>,
@@ -28,6 +29,7 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
   const [options, setOptions] = useState([{ id: 0, value: '' }, { id: 1, value: '' }]);
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
+  const writing = useUnsavedWriting([title, ...options.map(option => option.value)].filter(text => text.trim()).join('\n'));
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +43,9 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
       return;
     }
     setError('');
+    writing.done();
     if (await perform({ action: 'vote-start', title: title.trim(), options: values })) finish();
+    else writing.again();
   }
 
   return (
@@ -64,7 +68,7 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
       }}><Icon name="plus" size={15}/>{' '}{t('Ajouter une option')}</button>}
       {error && <p className="workshop-error" role="alert">{error}</p>}
       <div className="workshop-actions">
-        <button className="button button-secondary" type="button" disabled={busy} onClick={finish}>{t('Annuler')}</button>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={() => { writing.done(); finish(); }}>{t('Annuler')}</button>
         <button className="button button-primary" type="submit" disabled={busy}>{t('Ouvrir le vote')}</button>
       </div>
     </form>

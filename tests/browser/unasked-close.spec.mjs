@@ -129,10 +129,12 @@ test('une lettre tenue sur un objet choisi reste un geste', async ({ page }) => 
   await page.mouse.click(place.x, place.y);
   await expect(page.locator('.canevif-canvas__selection-toolbar[data-positioned]')).toBeVisible();
   // Le clavier répète la lettre avant que le geste soit reconnu.
-  await page.keyboard.down('x');
-  for (let count = 0; count < 6; count++) { await page.waitForTimeout(count ? 60 : 300); await page.keyboard.down('x'); }
-  await expect(page.getByTestId('canvas-object-preview')).toBeVisible();
-  await page.keyboard.up('x');
+  await page.keyboard.down('c');
+  for (let count = 0; count < 6; count++) { await page.waitForTimeout(count ? 60 : 300); await page.keyboard.down('c'); }
+  const connectors = button(page, 'Formes et connecteurs');
+  await expect(connectors).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.up('c');
+  await expect(connectors).not.toHaveAttribute('aria-pressed', 'true');
   expect((await scene(page, board.path)).find(({ id }) => id === board.note.id).text).toBe(board.note.text);
 });
 

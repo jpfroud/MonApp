@@ -1,6 +1,11 @@
 import type { CommentMention } from '../CommentMentionField';
 import { t } from '../i18n/text.ts';
 
+/** Nom du brouillon d’un commentaire pas encore posé. */
+export const newComment = 'new';
+/** L’envoi a échoué et son texte est déjà rendu à son auteur : le champ n’a rien à ajouter. */
+export class ReturnedToAuthor extends Error {}
+
 export interface CommentDraft {
   text: string;
   mentions: CommentMention[];
@@ -38,6 +43,17 @@ export function createCommentDrafts() {
       return () => { listeners.delete(listener); };
     },
     resume,
+    /** Réponses commencées, par fil. */
+    replies: () => [...drafts.keys()].filter(name => name !== 'panel' && name !== newComment && !name.startsWith('edit:')),
+    /** Retire et rend les textes de ces champs, envois refusés compris ; sans nom, tous. */
+    take(names?: readonly string[]) {
+      const wanted = (name: string) => !names || names.includes(name);
+      const texts = [...[...drafts].filter(([name]) => wanted(name)).map(([, draft]) => draft), ...waiting.filter(({ name }) => wanted(name)).map(({ draft }) => draft)]
+        .filter(({ text, original }) => text.trim() && text !== original).map(({ text }) => text);
+      for (let index = waiting.length - 1; index >= 0; index--) if (wanted(waiting[index].name)) waiting.splice(index, 1);
+      for (const name of [...drafts.keys()]) if (wanted(name)) set(name);
+      return texts;
+    },
     /** Un texte écrit, même jamais envoyé : il ne vit que dans cette page. */
     typed: () => sending > 0 || waiting.length > 0 || [...drafts.values()].some(({ text }) => text.trim()),
     /** Un envoi en cours ou sans réponse, une modification commencée : fermer la page les perdrait. */

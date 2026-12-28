@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { aimsAtBoard } from '../keyboard/board-keys';
 import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, plainAhead, receivedText, restingField, startsComposition, typedAhead, writtenLine } from './typed-keys';
 
 /** Au-delà, une lettre encore enfoncée est un geste. macOS ne répète pas une lettre tenue dans un champ de texte. */
@@ -498,10 +499,10 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
   // À chaque rendu : la fin d’un enregistrement se voit à l’éditeur, pas à la sélection.
   useEffect(() => { control.current.release(); });
 
-  // Le champ disparaît avec sa cible : objet verrouillé ou supprimé par une autre personne, droit retiré.
+  // Le champ disparaît avec sa cible : objet verrouillé ou supprimé par une autre personne, droit retiré. Une personne partie lire un volet y reste.
   const wasArmed = useRef(false);
   useLayoutEffect(() => {
-    if (wasArmed.current && !armed && !latest.current.edited() && document.activeElement === document.body) {
+    if (wasArmed.current && !armed && !latest.current.edited() && document.activeElement === document.body && aimsAtBoard()) {
       latest.current.canvas.current?.focus({ preventScroll: true });
     }
     wasArmed.current = Boolean(armed);

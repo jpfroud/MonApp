@@ -2,6 +2,34 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.4 · à venir
+
+### Corrigé
+
+- **`Suppr` et `Retour arrière`** n’effacent un objet que depuis le tableau, jamais depuis un bouton, un volet, un menu ou un champ. Même règle pour `Ctrl+X` et `Ctrl+D`, et pour les visiteurs.
+- **Cellules choisies** : `Suppr` les vide, au lieu de supprimer tout le tableau après le menu d’une cellule.
+- **Hauteur dans les Propriétés** : la corriger ne supprime plus le post-it.
+- **Fenêtres** : Échap, la croix ou un clic à côté ne jettent plus une longue saisie ; la page demande d’abord. Un clic à côté ne jette plus non plus un nom commencé.
+- **Texte rendu** : si une autre personne supprime l’objet, retire votre accès ou lance un mode privé pendant que vous écrivez, votre texte revient dans « Texte non ajouté ». De même si le serveur le refuse après coup ou si la session se termine.
+- **Propriétés et description du tableau** : elles n’écrasent plus ce qu’une autre personne vient d’écrire.
+- **Commentaires** : la suite se tape sans attendre la réponse du serveur, et une réponse revient si son fil est supprimé.
+- **Archiver pendant un mode privé** : la fenêtre dit combien d’objets privés seront perdus et le fait confirmer.
+- **Photos** : ajoutées pendant que vous écrivez, présentez ou perdez la liaison, elles se posent ensuite. Si votre droit de modifier est retiré, la page le dit.
+- **Recadrage** : il reste ouvert si quelqu’un déplace l’image, et dit pourquoi il se ferme.
+- **Export JSON** : plus léger, donc moins souvent refusé à l’import. Il prévient s’il dépasse 15 Mo et compte les fichiers qu’il n’emporte pas.
+- **Tableaux** : dates triées dans le temps, « 1 200 » compté dans les sommes, année « 27 » lue 2027. Cocher n’efface plus un texte.
+- **Import Excel et CSV** : codes postaux, téléphones et pourcentages comme dans le classeur. Lignes, colonnes, feuilles, diapositives et objets masqués : laissés de côté et comptés.
+- **Cellule avec un mot en gras** : s’écrit, se fusionne, se double et se supprime comme les autres, et garde son gras.
+- **Plusieurs cellules** : `Ctrl+C`, `Ctrl+X` et `Ctrl+V` y marchent. Une plage d’Excel avec un guillemet n’est plus refusée. Un collage trop long dit ce qui a été coupé.
+- **Écrire aussitôt après un double-clic dans une grille** : les premières lettres ne se perdent plus.
+- **Zones** : `Ctrl+X` coupe un planificateur ; un texte s’y agrandit, une icône y change de couleur ; ce qu’on aligne ou relie hors d’une zone ne part plus avec elle.
+- **Dessin** : un long trait ne s’arrête plus en route. Une flèche tenue s’annule d’un coup.
+- **Mode privé** : une série de cent post-it s’enregistre en quelques secondes et ne se perd plus à la révélation.
+
+### Changé
+
+- **Rechercher** : `Suppr` n’efface plus l’objet depuis un résultat. Revenez d’abord au tableau, d’un clic ou avec `Alt+=`.
+
 ## 1.0.3 · 28 décembre 2026
 
 Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un texte de cellule ne se perd plus. PostgreSQL ne change pas.
@@ -10,12 +38,12 @@ Corrections de la 1.0.2. **Mise à jour conseillée à tous** : un croquis ou un
 
 **Dessins et textes perdus**
 
-- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
+- **Croquis de post-it** : si une manche privée commence, vos traits deviennent des dessins privés. Si la liaison tombe, ou si le post-it change, même à l’instant où votre doigt se lève, la page les garde et propose **Poser mon dessin**. Quitter le tableau avec un croquis ouvert prévient d’abord.
 - **Tableau de cellules** : plusieurs cellules refusées à la suite reviennent toutes, dans une fenêtre à copier.
 - **Dessin privé pas encore enregistré** à la fin de la manche : la page vous le rend.
 - **Annuler et rétablir à plusieurs** : ce qu’une autre personne a changé depuis reste, même après une coupure, et la page le dit.
 - **Cellules écrites hors ligne, puis page fermée** : si elles sont refusées au retour, leur texte revient à copier.
-- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière et l’objet en cours vous reviennent, au lieu de partir sur le tableau.
+- **Fin du mode privé pendant que vous écrivez ou dessinez** : la phrase entière, l’objet en cours, une image ou un CSV encore en chargement vous reviennent, au lieu de partir sur le tableau.
 - **Commentaire, note ou champ fermé par quelqu’un d’autre** pendant que vous écrivez, par exemple par « Faire suivre » : la suite de votre frappe n’agit plus sur le tableau. La fin d’un commentaire rejoint son brouillon.
 - **« Texte non ajouté »** : cette fenêtre ne se ferme plus que par un bouton, pas par Échap ni par un clic à côté.
 - **Droit de modifier retiré pendant une coupure** : la page dit aussi que des dessins ou des images n’ont pas été enregistrés.

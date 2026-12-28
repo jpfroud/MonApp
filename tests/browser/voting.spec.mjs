@@ -554,6 +554,8 @@ test('a traced part limits the vote, a click on its own mark gives a vote back, 
     await expect(bar(owner)).toContainText('3 personnes votent encore');
     await button(bar(owner), 'Terminer').click();
     await button(owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }), 'Terminer').click();
+    // Le vote suivant part par l’API : le serveur doit d’abord avoir clos celui-ci.
+    await expect(bar(owner)).toHaveCount(0);
 
     const change = async data => {
       const response = await owner.request.post(`${path}/voting`, { headers: account, data });
