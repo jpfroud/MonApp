@@ -72,21 +72,18 @@ export function createAudienceRateLimits(limits) {
     return await all?.take('') || waited; // Vrai s’il a fallu attendre la base.
   }
   /**
-   * Joue `work` en comptant les codes refusés, et eux seuls. `write` range le travail dans sa file ; il n’y entre qu’avec un essai en main, et
-   * recommence si une demande voisine l’a dépensé entre-temps.
+   * Compte les codes refusés, et eux seuls. `check` lit le code et le refuse aussitôt, avec un essai en main : deux codes faux ne passent jamais
+   * pour le même essai. `work`, ensuite, entre avec un code connu ; il peut encore être refusé.
    */
-  limit.guess = async (key, write, work) => {
+  limit.guess = async (key, check, work) => {
     const { own } = actions.invalid;
-    for (;;) {
-      await own.ready(key);
-      const answer = await write(() => {
-        if (!own.has(key)) return undefined;
-        try { return { value: work() }; } catch (error) {
-          if (error instanceof RequestError && error.status === 404) own.charge(key, 1);
-          throw error;
-        }
-      });
-      if (answer) return answer.value;
+    do await own.ready(key); while (!own.has(key));
+    try {
+      check();
+      return await work();
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404) own.charge(key, 1);
+      throw error;
     }
   };
   return limit;
