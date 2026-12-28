@@ -56,6 +56,8 @@ const mutationLimit = 30;
 const maxTrackedUsers = 8192;
 /** Au-delà de ce poids, une révélation se publie par parts : écrite d’un bloc, une manche pleine d’images arrêtait le serveur plusieurs secondes. */
 const revealPartBytes = 1_250_000;
+/** Et au-delà de ce nombre : une part retient les autres écritures du tableau, et tout ce que le fil principal écrit. */
+const revealPartNotes = 25;
 const gridColumns = 4;
 const coordinateLimit = 1e8;
 const gridGap = 24;
@@ -396,33 +398,33 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         requireStart(board, userId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
     },
+    /** Dans le fil principal, comme les autres gestes de la manche : chaque poste compterait pour lui. */
+    countReveal: userId => rateLimit(userId),
     /**
-     * Publie la première part d’une révélation lourde, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
-     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant. `first` : la demande compte une fois, même refusée ;
-     * ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
+     * Publie la première part d’une révélation lourde ou nombreuse, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
+     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant. La demande compte une fois,
+     * par `countReveal` ; ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
      */
-    revealPart(boardId, userId, input, principal, laid, first) {
-      let placed; // Copie : `laid` ne change qu’une fois la part enregistrée.
+    revealPart(boardId, userId, input, principal, laid) {
+      let placed; // Copie : `laid` ne change pas, la part rend le sien une fois enregistrée.
       const done = transaction(() => {
         placed = new Map(laid);
         const board = requireOwnPage(boardId, userId, canEdit, principal);
-        if (first) rateLimit(userId);
         const round = statement.round.get(boardId);
         if (round?.id !== input.roundId) throw roundChanged();
         const rows = rowsToReveal(board, round, userId, input);
         const heldBytes = held.weights(round);
         const weights = new Map(rows.map(row => [row.ordinal, Buffer.byteLength(row.text) + heldBytes(row)]));
-        if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes) return null;
+        if (weights.values().reduce((total, bytes) => total + bytes, 0) <= revealPartBytes && rows.length <= revealPartNotes) return null;
         let published;
         const commits = revealNotes(board, round, rows, new Date().toISOString(), placed, ordered => {
           let bytes = 0;
           const end = ordered.findIndex(({ ordinal }) => (bytes += weights.get(ordinal)) > revealPartBytes);
-          return published = end < 0 ? ordered : ordered.slice(0, Math.max(1, end));
+          return published = ordered.slice(0, Math.min(revealPartNotes, end < 0 ? ordered.length : Math.max(1, end)));
         });
         return { commits, authors: new Set(published.map(row => row.user_id)) };
       });
-      for (const [place, count] of placed) laid.set(place, count);
-      return done;
+      return done && { ...done, laid: placed };
     },
     change(boardId, userId, input, principal, laid) {
       return transaction(() => {
