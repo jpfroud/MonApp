@@ -46,3 +46,11 @@ Première, `enterprise-security-reviewer` : un bloquant (page silencieuse coupé
 - Point 5 : ouvertures répétées d’un tableau lourd, lectures restées sur le fil principal, relevés d’activité ouverts ensemble, commentaires en rafale, favori pendant un gros geste, version d’un gros tableau, page « Personnes », grille de post-it, statistiques après un gros import.
 - Grande réouverture et grande pose : toujours une seule écriture de 0,5 à 0,7 s (lot 107).
 - Un transfert à la fois par sens reste jugé seul ; un dépôt et un téléchargement simultanés ne se partagent pas le seuil.
+
+## Contrôles
+
+- `pnpm check`, `pnpm build`, schéma figé, détection de secrets : bons.
+- Domaines touchés, sur PostgreSQL : 53 fichiers, 405 essais, 401 réussis, 3 ignorés, 1 échec dans un essai nouveau dont la mise en scène coupait l’onglet témoin ; corrigé, rejoué trois fois avec succès. Archives et gros tableaux : 13 sur 13.
+- La 1.0.3 et la 1.0.4 redémarrent sur la base munie de l’index, sans commande ; deux pods y écrivent pendant la pose (`visitor-history-index.test.mjs`).
+- `damaged policy rows…` (`organization-sso-policy-registry`) échoue sous le pont d’essai, avec le lot comme sans lui.
+- Non joués : suite entière et parcours navigateur sous les trois moteurs ; ils reviennent à la CI après le push.

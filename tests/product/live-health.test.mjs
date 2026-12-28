@@ -118,10 +118,10 @@ test('un compte au plafond : une arrivée attend sans recevoir de tableau, un on
   const id = data.board?.id ?? data.id;
   const calm = connectBoard(app.url, id, owner.cookie);
   await once(calm.socket, 'open');
-  // La file d’un onglet, vue par le serveur seulement : les clients de cet essai ont `_isServer` faux.
+  // Une file pleine pour le seul plafond du compte : vue partout, elle ferait aussi couper cet onglet comme lecteur en retard.
   const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'bufferedAmount');
   let full = true;
-  Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { ...own, get() { return full && this._isServer ? liveBytes.waiting + 1 : own.get.call(this); } });
+  Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { ...own, get() { return full && this._isServer && new Error().stack.includes('relieve') ? liveBytes.waiting + 1 : own.get.call(this); } });
   t.after(() => Object.defineProperty(WebSocket.prototype, 'bufferedAmount', own));
   for (let index = 0; index < 5; index++) {
     const late = connectBoard(app.url, id, owner.cookie);
