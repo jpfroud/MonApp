@@ -1,5 +1,6 @@
 import type { BoardObject } from '../model';
 import type { TableRows } from '../table';
+import type { CellTextStep } from './cell-word-formats';
 import type { TableAxis, TableContentChange } from '../table-structure';
 import { rangesMeet, tableRange, type TableCell, type TableRange, type TableStyle } from '../table-style.ts';
 
@@ -22,7 +23,7 @@ export interface TableCellSelection {
 }
 
 /** `base` est le contenu du tableau au début de la saisie : il permet de suivre une ligne déplacée entre-temps. */
-export interface TableCellEdit extends TableCell { before: string; text: string; base?: string }
+export interface TableCellEdit extends TableCell { before: string; text: string; base?: string; steps?: readonly CellTextStep[] }
 
 export interface TableCellsControl {
   selection: TableCellSelection | null;
@@ -30,6 +31,8 @@ export interface TableCellsControl {
   write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<boolean>;
   /** Change le tableau tel qu’il est au moment d’écrire ; `next` peut être rejoué si quelqu’un a écrit entre-temps. */
   edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string) => void | Promise<void>;
+  /** Vérifie, au moment de copier, que le contenu peut l’être ; dit pourquoi sinon. */
+  canCopy?: () => boolean;
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */
   views?: boolean;
   onDraft?: (dirty: boolean) => void;

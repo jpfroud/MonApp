@@ -246,20 +246,6 @@ export function groupTableRows(rows: TableRows, indices: readonly number[], colu
 
 const csvDelimiters = [',', ';', '\t'];
 
-/** Cellules copiées d’un tableur : un guillemet n’y protège une cellule que s’il l’ouvre et la ferme ; sinon il s’est écrit tel quel (Écran 24"). */
-export function readSheetRows(text: string): TableRows | null {
-  const strict = readDelimitedRows(text, '\t');
-  if (strict || !text.includes('"')) return strict;
-  const rows: TableRows = [[]];
-  const cell = /(?:"((?:[^"]|"")*)"(?=[\t\r\n]|$)|([^\t\r\n]*))(\t|\r\n|\r|\n|$)/gyu;
-  for (let match = cell.exec(text); match; match = cell.exec(text)) {
-    rows[rows.length - 1].push(match[1]?.replaceAll('""', '"') ?? match[2]);
-    if (!match[3] || match[3] !== '\t' && cell.lastIndex >= text.length) break;
-    if (match[3] !== '\t') rows.push([]);
-  }
-  return rows;
-}
-
 export function readDelimitedRows(text: string, delimiter: string): TableRows | null {
   const rows: TableRows = [];
   let row: string[] = [];

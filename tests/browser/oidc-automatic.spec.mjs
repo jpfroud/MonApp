@@ -92,6 +92,53 @@ test('association explicite après collision, tableaux inchangés, deux méthode
   });
 });
 
+test('l’identité associée se signale, se voit dans « Mon compte » et se retire en fermant les autres sessions', async ({ browser }, testInfo) => {
+  await run(browser, async ({ tab, post, state }) => {
+    const owner = await tab();
+    const password = randomUUID();
+    await post(owner, '/auth/register', { email, password, name: 'Compte local' });
+    const linked = await tab();
+    await linked.goto('/');
+    await linked.getByLabel('Adresse e-mail', { exact: true }).fill(email);
+    await linked.getByLabel('Mot de passe', { exact: true }).fill(password);
+    await button(linked, 'Associer et se connecter').click();
+    await expect(home(linked)).toBeVisible();
+
+    await owner.goto('/');
+    const notice = owner.getByText(/a été associée à votre compte le/u);
+    await expect(notice).toBeVisible();
+    await owner.screenshot({ path: testInfo.outputPath('avis.png') });
+    await button(owner, 'C’est bien moi').click();
+    await expect(notice).toBeHidden();
+    await owner.reload();
+    await expect(home(owner)).toBeVisible();
+    await expect(notice).toBeHidden();
+
+    await owner.goto('/#compte=profil');
+    await expect(owner.getByRole('checkbox', { name: /Retirer aussi l’identité/u })).toBeChecked();
+    const section = owner.getByRole('region', { name: 'Identité d’organisation associée' });
+    await expect(section).toContainText('associée le');
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => owner.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await owner.screenshot({ path: testInfo.outputPath('compte.png'), fullPage: true });
+    await section.getByLabel('Votre mot de passe, pour la retirer').fill(randomUUID());
+    await button(section, 'Retirer cette identité').click();
+    await expect(section.getByRole('alert')).toBeVisible();
+    await section.getByLabel('Votre mot de passe, pour la retirer').fill(password);
+    await button(section, 'Retirer cette identité').click();
+    await expect(owner.getByText(/Identité retirée\..*autre session est fermée/u)).toBeVisible();
+    await expect(section).toBeHidden();
+    expect(await who(linked)).toBeNull();
+    expect((await who(owner)).email).toBe(email);
+    // La même identité ne rentre plus sans le mot de passe.
+    const back = await tab();
+    await back.goto('/');
+    await expect(button(back, 'Associer et se connecter')).toBeVisible();
+    expect(await who(back)).toBeNull();
+    expect(state.attempts).toBe(2);
+  });
+});
+
 test('annulation, signature refusée et panne de démarrage reviennent au formulaire sans relance', async ({ browser }) => {
   await run(browser, async ({ tab, state }) => {
     for (const [index, reason] of ['cancel', 'failed', 'network'].entries()) {

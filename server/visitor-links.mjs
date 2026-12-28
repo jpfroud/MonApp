@@ -3,6 +3,7 @@ import { phrase } from './phrase.mjs';
 import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
+import { networkBudget } from './networks.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks, projectEditableLabelFormat, richTextHighlights } from './board-rich-text.mjs';
@@ -298,25 +299,29 @@ const rateLimited = seconds => Object.assign(new RequestError(429, 'rate_limited
 
 /**
  * `limits` : celles de tous les pods (shared-limits.mjs), sous ce nom. `reads` : lectures par minute et par adresse. Une salle entière de visiteurs
- * partage la sienne et demande plus.
+ * partage la sienne et demande plus. `open` : la clé est l’adresse d’un inconnu ; elle se compte par réseau (networks.mjs), sans plafond commun
+ * qu’un seul réseau remplirait pour tous. Seule la création de liens, faite par un compte, garde le sien.
  */
-export function createVisitorRateLimits(limits, name, { reads = 400 } = {}) {
+export function createVisitorRateLimits(limits, name, { reads = 400, open = false } = {}) {
+  // Le plafond d’un lien dépasse celui d’un réseau large : aucun réseau ne ferme seul un lien à toute la salle.
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const most = { issue: 12, redeem: 120, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const most = { issue: 12, redeem: 120, 'redeem-link': 6000, leave: 600, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': open ? 600 : 60 };
   const budgets = Object.fromEntries(Object.entries(most).map(([action, own]) => [action, [
-    limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
-    limits.budget(`${name}:${action}:all`, { most: own * 12, window: 60_000, refuse: rateLimited }),
+    ...open && action !== 'issue' ? [networkBudget(limits, `${name}:${action}`, { most: own, wide: own * 12, window: 60_000, refuse: rateLimited })] : [
+      limits.budget(`${name}:${action}`, { most: own, window: 60_000, refuse: rateLimited }),
+      limits.budget(`${name}:${action}:all`, { most: own * 12, window: 60_000, refuse: rateLimited })],
   ]]));
   async function limit(action, key, count = 1) {
     const [own, all] = budgets[action];
+    if (!all) return own.take(key, count);
     all.check(''); // Plafond commun atteint : une adresse de plus n’écrit plus rien.
     const waited = await own.take(key, count);
     return await all.take('', count) || waited; // Vrai s’il a fallu attendre la base.
   }
   /** Compte ce qui vient d’être fait, sans rien refuser : la suite attendra. */
-  limit.charge = (action, key, count) => { const [own, all] = budgets[action]; own.charge(key, count); all.charge('', count); };
+  limit.charge = (action, key, count) => { const [own, all] = budgets[action]; own.charge(key, count); all?.charge('', count); };
   /** Refuse, sans attendre ni compter, si ce qui précède a dépassé le plafond. */
-  limit.check = (action, key) => { const [own, all] = budgets[action]; own.check(key, { beyond: true }); all.check('', { beyond: true }); };
+  limit.check = (action, key) => { const [own, all] = budgets[action]; own.check(key, { beyond: true }); all?.check('', { beyond: true }); };
   return limit;
 }
 
@@ -1067,6 +1072,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     },
     revokeBoard(boardId) { return deleteBoard.run(boardId).changes > 0; },
     revokeOwner(ownerId) { return deleteOwner.run(ownerId).changes; },
+    /** Le lien de ce jeton, à compter ; null pour une visite déjà ouverte par ce lien. Un lien inconnu lève son erreur et ne compte pour personne. */
+    recognized(token, previousHash) {
+      const { id } = linkForToken(token, now());
+      return activeSession(previousHash, null, now())?.link_id === id ? null : id;
+    },
     passwordChallenge(token, previousHash) {
       const time = now();
       const link = linkForToken(token, time);

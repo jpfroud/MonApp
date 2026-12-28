@@ -40,7 +40,8 @@ export function closedAreas(objects: readonly BoardObject[]) {
   /** `adding` compte les morceaux que ce passage pose déjà dans la même zone racine. */
   const adding = new Map<string, number>();
   return (parentId: string | null | undefined, pieces: number) => {
-    if (!parentId || !pieces) return false;
+    // Un trait retiré en entier n’ajoute rien à sa zone.
+    if (!parentId || pieces <= 0) return false;
     if (byId.get(parentId)?.locked) return true;
     let root = parentId;
     const path = new Set([root]);

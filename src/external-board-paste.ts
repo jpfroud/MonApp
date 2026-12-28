@@ -6,7 +6,8 @@ import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } fro
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
-import { readDelimitedRows, readSheetRows, serializeTableText } from './table.ts';
+import { readCopiedRows } from './table-cells/copied-rows.ts';
+import { readDelimitedRows, serializeTableText } from './table.ts';
 import { tableCapacity } from './table-capacity.ts';
 import { fittedTable } from './table-size.ts';
 import { pastedDynamicPoints } from './dynamic-table/dynamic-table.ts';
@@ -91,7 +92,7 @@ export function readSpreadsheetPaste(raw: string, html: string) {
   const input = raw.replace(/^\uFEFF/u, '');
   let text = input.replace(/(?:\r\n|[\r\n])$/u, '');
   if (/[\t\r\n]/u.test(text)) {
-    const rows = readSheetRows(input);
+    const rows = readCopiedRows(input);
     if (rows?.length !== 1 || rows[0].length !== 1) return { kind: 'range' } as const;
     text = rows[0][0];
   }
@@ -152,7 +153,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const text = styled?.text ?? withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
   // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
   const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
-  const rows = tabular ? spreadsheet ? readSheetRows(text) : readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
+  const rows = tabular ? spreadsheet ? readCopiedRows(text) : readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
   if (!tabular && rows?.at(-1)?.[0] === '') rows.pop();
   const populated = rows?.filter(row => row.some(cell => cell.trim())) ?? [];
   if (!tabular && populated.length < 2) return;

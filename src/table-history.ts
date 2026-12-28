@@ -33,6 +33,8 @@ const lookBesidesSizes = (points: readonly Point[] | null | undefined) => JSON.s
 export function replaysCells([body, ...more]: readonly Bodies[], [other]: readonly Bodies[]) {
   if (more.length || body?.kind !== 'update' || other?.kind !== 'update') return false;
   const { text, points } = body.patch, left = body.expectedText;
+  // Des mots mis en forme se rendent avec le contenu exact qu’ils avaient.
+  if (body.cellFormats || other.cellFormats) return false;
   if (typeof text !== 'string' || typeof left !== 'string' || text === left || ![text, left].every(value => prefixOf('table', value))
     || lookBesidesSizes(points) !== lookBesidesSizes(other.patch.points)) return false;
   const target = parseTableText(text), written = parseTableText(left);

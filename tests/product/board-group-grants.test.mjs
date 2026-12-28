@@ -199,7 +199,7 @@ function seedSession(store, user) {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
   store.replaceSession(null, digest(token), user.id, now, now + 3_600_000);
-  return `canevif_session=${token}`;
+  return `__Host-canevif_session=${token}`;
 }
 
 const origin = 'https://127.0.0.1:4499';

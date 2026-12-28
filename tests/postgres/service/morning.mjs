@@ -30,7 +30,7 @@ try {
   if (limiting) {
     state = database.openShared(base.address(link.directory));
     scope.after(() => state.close());
-    for (const name of ['take', 'charge', 'putFlow', 'readFlow', 'claimFlow', 'replaceFlow', 'removeFlow']) { const real = state[name].bind(state); state[name] = (...args) => { trips++; return real(...args); }; }
+    for (const name of ['take', 'charge', 'putFlow', 'claimStart', 'spendStart', 'readFlow', 'claimFlow', 'replaceFlow', 'removeFlow']) { const real = state[name].bind(state); state[name] = (...args) => { trips++; return real(...args); }; }
   }
   const limits = limiting?.createSharedLimits({ state, secret: randomBytes(32) });
   const clientAddress = request => request.address;
@@ -39,7 +39,7 @@ try {
   const credential = randomUUID();
   const provider = createOidcTestProvider({ issuer, clientId: 'web', clientSecret: credential, loginScope: 'openid email profile', redirectUri: `${origin}/api/auth/oidc/callback` });
   const config = oidcOptions({ CANEVIF_PUBLIC_ORIGIN: origin, CANEVIF_OIDC_ISSUER: issuer, CANEVIF_OIDC_CLIENT_ID: 'web', CANEVIF_OIDC_CLIENT_SECRET: credential, CANEVIF_OIDC_AUTO_LOGIN: '1' }, true, { fetch: provider.fetch });
-  const oidc = createOidc(config, auth, store, state);
+  const oidc = createOidc(config, auth, store, state, randomBytes(32));
   const address = index => `10.${index >> 16 & 255}.${index >> 8 & 255}.${index & 255}`;
   function browser(index) {
     const jar = {};
