@@ -230,7 +230,11 @@ test('un pod refuse de servir à côté d’une installation à l’ancien nom, 
   await refuseFormerInstallation('projet', missing);
   assert.deepEqual(asked, ['monapp.projet.svc', 'monapp-postgres.projet.svc']);
   await assert.rejects(refuseFormerInstallation('projet', async name => name.startsWith('monapp-postgres') || missing(name)), /passage-ancien-nom\.sh/u);
-  await assert.rejects(refuseFormerInstallation('projet', async () => { throw Object.assign(new Error('panne'), { code: 'EAI_AGAIN' }); }), /panne/u);
+  const muted = async () => { throw Object.assign(new Error('panne'), { code: 'EAI_AGAIN' }); };
+  await assert.rejects(refuseFormerInstallation('projet', muted), /panne/u);
+  // Le DNS extérieur ne répond pas, celui du cluster si : rien à craindre. Un service présent se voit toujours.
+  await refuseFormerInstallation('projet', async name => name === 'kubernetes.default.svc' ? {} : muted());
+  await assert.rejects(refuseFormerInstallation('projet', async name => name.endsWith('.projet.svc') || name === 'kubernetes.default.svc' ? {} : muted()), /encore dans ce projet/u);
   await refuseFormerInstallation('', () => assert.fail('hors d’un cluster, rien ne se demande'));
   // Le serveur aussi, pas seulement la préparation du schéma : à plusieurs pods, aucun pod n’attend son Job.
   assert.match(readFileSync(new URL('server/index.mjs', root), 'utf8'), /stopOnFormerSettings\(\);\s+try \{ await refuseFormerInstallation\(\)/u);

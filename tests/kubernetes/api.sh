@@ -26,6 +26,7 @@ essai tout-openshift overlays/openshift ia ia-autorite sso appels adresse
 essai reprise-et-modeles overlays/openshift ia-modeles appels-reprise sans-sauvegarde adresse
 essai kubernetes-ferme base ia sso sortie-fermee ingress adresse
 essai base-fournie base base-fournie
+essai base-fournie-pods overlays/openshift-plusieurs-pods base-fournie-plusieurs-pods adresse
 essai cles-fournies overlays/openshift cles-fournies adresse
 essai pods-suivants overlays/openshift-plusieurs-pods version-precedente adresse
 for overlay in ../../kubernetes/{base,exemple,overlays/*} "$options"/*; do

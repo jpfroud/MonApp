@@ -1000,18 +1000,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     updateRevision: 'UPDATE boards SET revision = ?, updated_at = ? WHERE id = ?',
     anonymousRevision: 'SELECT 1 FROM private_workshop_anonymous_operations WHERE board_id = ? AND revision = ?',
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
-    boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
+    // Chaque moitié s’arrête à une page : sans cela, tout le journal se trie pour en montrer cent lignes.
+    boardHistory: `SELECT * FROM (SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
         a.revision IS NOT NULL AS anonymous,
         r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor, r.ordinal IS NOT NULL AS kept
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
       WHERE o.board_id = :boardId AND o.revision < :before AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
+      ORDER BY o.revision DESC LIMIT ${historyPage + 1}) members
       UNION ALL
-      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
-        0, r.ordinal IS NOT NULL, 1, r.ordinal IS NOT NULL FROM board_visitor_operations v
+      SELECT * FROM (SELECT v.revision, v.payload, v.created_at, NULL AS user_id, 'Visiteur ' || upper(substr(v.author_id, 1, 8)) AS author_name,
+        0 AS anonymous, r.ordinal IS NOT NULL AS restorable, 1 AS visitor, r.ordinal IS NOT NULL AS kept FROM board_visitor_operations v
       LEFT JOIN board_object_preimages r ON r.board_id = v.board_id AND r.delete_revision = v.revision AND r.expires_at > :time
       WHERE v.board_id = :boardId AND v.revision < :before
+      ORDER BY v.revision DESC LIMIT ${historyPage + 1}) visitors
       ORDER BY revision DESC LIMIT ${historyPage + 1}`,
     deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor, 1 AS kept
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
@@ -3143,8 +3146,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
+  const commentPlace = db.prepare('SELECT object_id FROM comments WHERE id = ? AND board_id = ?');
+  /** Une étape masquée ne se trouve pas par la recherche, sauf par qui peut la montrer : un résultat dirait déjà son texte. */
+  function uncovered(userId, results) {
+    const curtains = new Map();
+    return results.filter(({ kind, boardId, sourceId }) => {
+      if (kind === 'board') return true;
+      if (!curtains.has(boardId)) {
+        const curtain = presentationOutline.placeCurtain(boardId);
+        curtains.set(boardId, curtain && !(facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId))) ? curtain : null);
+      }
+      return !curtains.get(boardId)?.(kind === 'comment' ? commentPlace.get(sourceId, boardId)?.object_id : sourceId);
+    });
+  }
   const notifications = createNotifications(db, {
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
+    placeCurtain: boardId => presentationOutline.placeCurtain(boardId),
     tellPods: (kind, subject, detail) => db.tellPods?.(kind, subject, detail),
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
@@ -3265,7 +3282,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
-    keepsRestriction: () => administrationInstalled });
+  });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -5467,7 +5484,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     requireSso(source);
     const content = syncedCopyContent(original.payload);
-    if (!content) throw unavailableSyncSource(404);
+    if (!content || link && presentationOutline.curtain(source.id)?.(sourceObjectId)) throw unavailableSyncSource(404);
     return { source, scope, sourceObjectId, generation: original.created_revision, content, anchor, original };
   }
 
@@ -7025,6 +7042,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
+        if (changed && role) organizationAudit.admitAccess(organizationId, userId, { role, previousRole });
         if (changed) organizationAudit.record(organizationId, {
           type: 'space.group.role_changed', actorId: userId, subjectId: groupId, spaceId, previousRole, role,
         });
@@ -7597,6 +7615,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = tokenHash ? statement.openSession.get(tokenHash, time) : null;
       return row && !row.retired && applicationRules.suspendedAt(row.id) === null ? { user: userSummary(row), expiresAt: row.expires_at } : null;
     },
+    /** Celles de ces sessions que `sessionInfo` admettrait encore, d’une seule lecture. */
+    openSessions(hashes, time = Date.now()) {
+      const suspended = applicationRules.suspendedAccounts();
+      return new Set(statement.openSessions.all(JSON.stringify(hashes), time).filter(row => !suspended.has(row.user_id)).map(row => row.token_hash));
+    },
     sessionOidcProof(userId, tokenHash, time = Date.now()) {
       if (!tokenHash) return null;
       const proof = statement.sessionOidcProof.get(userId, tokenHash, time);
@@ -7638,8 +7661,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     boardRetention,
     searchLibrary(userId, query, principal) {
-      if (!organizationSsoGate) return librarySearch.search(userId, query);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal)), 'DEFERRED');
+      const shown = results => uncovered(userId, results);
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -8141,17 +8165,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
+          // Une étape masquée dans le tableau d’origine l’est aussi dans ses copies liées. Sans étape masquée, rien d’autre n’est lu.
+          const curtains = new Map([...origins.keys()].map(id => [id, presentationOutline.curtain(id)]));
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
             const origin = origins.get(sourceBoardId);
             if (!origin || origin.organizationId !== row.organizationId || origin.personalOwnerId !== row.personalOwnerId) return { id, origin: null };
+            const curtain = curtains.get(sourceBoardId);
+            if (curtain?.(row.sourceObjectId)) return { id, origin: null };
             const { revision, ...accessScope } = origin;
             // Formats and direct sketches can change without altering the historical scalar projection.
             const version = includeTextFormats || includeScalarSketches || row.sourceVersion === null
               ? ['board', revision] : ['scalar', row.sourceVersion];
             return { id, origin: accessScope, version, sourceBoardId, sourceObjectId: row.sourceObjectId, generation: row.sourceGeneration,
-              ...(includeCellLinks && { targetGeneration: row.targetGeneration }) };
+              ...(includeCellLinks && { targetGeneration: row.targetGeneration }),
+              ...(curtain && { covers: presentationOutline.covers(sourceBoardId) }) };
           });
           const includeScalarTableFormats = (includeScalarSketches || frameVersion === '7') && includeTextFormats;
           const includeTableFormats = includeScalarTableFormats || frameVersion === '6' && includeTextFormats;
@@ -8190,7 +8219,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (!linked.has(boardId)) linked.set(boardId, boardSyncedCopies.links(boardId));
             const payloadOf = boardSyncedCopies.sourcePayloads(boardId, descendants);
             const frame = syncedFramePreview(original, descendants, available, child => {
-              if (linked.get(boardId).get(child.id) === child.generation) return null;
+              if (linked.get(boardId).get(child.id) === child.generation || curtains.get(boardId)?.(child.id)) return null;
               return payloadOf(child);
             }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
@@ -8531,6 +8560,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!target || !organizations.canJoinBoard(boardId, targetId)) {
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
+        if (!accountActive(targetId)) throw new RequestError(409, 'account_suspended', 'Ce compte est suspendu : il ne peut pas recevoir ce tableau.');
         organizations.refuseGuestTransfer(boardId, targetId);
         organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {

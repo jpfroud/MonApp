@@ -28,10 +28,10 @@ test('CSV stays literal on import and keeps formula defenses on export', () => {
   const input = '\uFEFF"Texte","Valeur"\r\n"  =1+2","\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n';
   assert.deepEqual(parseTableCsv(input), original);
   const exported = tableToCsv(parseTableCsv(input));
-  assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
+  assert.equal(exported, '\uFEFF"Texte","Valeur"\r\n"\'  =1+2","\'\t\'@A1"\r\n"Avec une virgule, et un ""mot""","Texte"\r\n');
   // Relu tel quel, l’export de Canevif rend le texte d’origine ; retouché ailleurs, il garde ses apostrophes.
   assert.deepEqual(parseTableCsv(exported), original);
-  assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t@A1"], original[2]]);
+  assert.deepEqual(parseTableCsv(exported.replaceAll('\r\n', '\n')), [columns, ["'  =1+2", "'\t'@A1"], original[2]]);
   assert.deepEqual(parseTableCsv("Texte,Valeur\r\n'=1+2,5\r\n"), [columns, ["'=1+2", '5']]);
   assert.deepEqual(parseTableCsv(tableToCsv([['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]])), [['Note'], ["l'été"], ["'cité'"], ['-5 %'], ['+33 1'], ["'=x"], ["''=x"]]);
 });

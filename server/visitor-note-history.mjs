@@ -39,6 +39,10 @@ export const visitorNoteHistorySchema = historyTables.map(historySchema).join(''
   CREATE INDEX IF NOT EXISTS board_visitor_operations_by_author_revision
     ON board_visitor_operations(board_id, author_id, revision);
 `;
+/** Effacer une personne efface ses lignes en cascade : sans cet index, chaque départ relit les douze tables entières. */
+export const visitorHistoryAuthorIndexes = historyTables.map(table => `
+  CREATE INDEX IF NOT EXISTS ${table}_by_author ON ${table}(author_id);
+`).join('');
 
 // The classic V12 executable can open a V2-lock database with extra tables. Fence its
 // receipts once an author's stack has advanced, so the surrounding scene write rolls back.

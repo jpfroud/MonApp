@@ -44,19 +44,27 @@ Ce passage demande un arrêt : Canevif à zéro, puis la nouvelle surcouche. Pos
 L’ordre compte, et `oc apply` n’attend pas la fin d’un Job.
 
 ```bash
-oc create job --from=cronjob/canevif-postgres-sauvegarde sauvegarde-avant-mise-a-jour       # 1. sauvegarder
-oc wait --for=condition=complete --timeout=30m job/sauvegarde-avant-mise-a-jour
-oc delete job/canevif-schema job/canevif-cles --ignore-not-found                            # 2. la base et son schéma
-oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)'
-oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema
-oc apply -k kubernetes/chez-nous                                                           # 3. les pods, un par un
-oc rollout status deployment/canevif
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)
+# 1. sauvegarder, sous un nom neuf ; 2. la base et son schéma ; 3. les pods, un par un. Un échec arrête tout le reste.
+oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
+  && oc wait --for=condition=complete --timeout=30m "job/$copie" && oc logs "job/$copie" \
+  && oc delete job/canevif-schema job/canevif-cles --ignore-not-found \
+  && oc apply -k kubernetes/chez-nous -l 'app.kubernetes.io/name in (canevif-postgres,canevif-schema,canevif-reglages,canevif-cles)' \
+  && oc wait --for=condition=complete --timeout=30m job -l app.kubernetes.io/name=canevif-schema \
+  && oc apply -k kubernetes/chez-nous \
+  && oc rollout status deployment/canevif
 ```
 
 - **Le schéma se change pendant que l’ancienne version sert, si l’étape ne fait qu’ajouter.** Sinon le Job échoue et rien ne change : il faut arrêter le service pour cette version. [Détail](postgresql.md#changer-le-schéma).
 - Le compte propriétaire du schéma n’est lu que par ce Job. Les pods de Canevif ne l’ont plus, et la sauvegarde a le sien, en lecture seule.
 - Pièce `version-precedente`, avec l’image `canevif-precedent` sous `images` : chaque pod neuf copie les fichiers d’interface de l’image d’avant. Les pages ouvertes avant la mise à jour finissent de se charger. Une page ouverte depuis deux versions doit se recharger.
 - Une page ouverte apprend en 10 à 24 minutes qu’une version est sortie : une ligne discrète, « Recharger » ou « Plus tard ». Elle ne se recharge jamais seule, et prévient si un texte n’est pas enregistré.
+
+**Repasser à un seul pod** : après la surcouche à un pod, retirer ce que l’autre avait posé, sinon l’autoscaler redemande deux pods.
+
+```bash
+oc delete hpa/canevif pdb/canevif networkpolicy/canevif-pods networkpolicy/canevif-schema job/canevif-schema --ignore-not-found
+```
 
 **Revenir en arrière** : remettre l’ancienne image, avec `canevif-precedent` égal à l’image à quitter, puis appliquer. L’ancienne version ne démarre que si elle tolère les étapes de schéma posées depuis : [revenir à la version précédente](runbook.md#revenir-à-la-version-précédente).
 
