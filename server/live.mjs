@@ -1161,6 +1161,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  function publishVisitorCommits(boardId, commits) {
+    const room = rooms.get(boardId);
+    const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
+      .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
+    const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
+    if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
+    const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
+    const painted = commits.filter(({ returnedBackground }) => returnedBackground);
+    if (!formatted.length && !painted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
+    const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
+    broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
+      false, false, new Set(shapes), [], painted.length ? new Map(painted.map(({ op, returnedBackground }) => [op.object.id, returnedBackground])) : undefined);
+  }
+
   function publishPresentationOutline(boardId, metadata) {
     const room = rooms.get(boardId);
     const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
@@ -1947,7 +1961,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
     function publish(result) {
       publishCommits(result);
-      tellClearedSuggestions(client, result);
+      tellConsequences(client, result);
     }
     function publishCommits(result) {
       const { duplicate, revisions, tableFields, tableTextFormats, textFormats, returnedBackgrounds, notificationRecipients, settled = [], keptFormats = [] } = result;
@@ -2002,14 +2016,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (boardTags) broadcast(room, { type: 'board-tags', ...boardTags });
   }
 
-  /** À la seule personne qui supprime : une page d’avant ignore ce message. */
-  function tellClearedSuggestions(client, { clearedSuggestions: count }) {
+  /** Après les objets : le plan ouvert reprend l’étape revenue, et la personne qui supprime apprend ce qui ne reviendra pas. */
+  function tellConsequences(client, { clearedSuggestions: count, returnedStep }) {
+    if (returnedStep) publishPresentationOutline(client.boardId);
     if (count) send(client, JSON.stringify({ type: 'document-suggestions-cleared', count }));
   }
 
   function publishSingleOperation(client, operation, result) {
     publishSingleCommit(client, operation, result);
-    tellClearedSuggestions(client, result);
+    tellConsequences(client, result);
   }
 
   function publishSingleCommit(client, operation, result) {
@@ -3245,17 +3260,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     /** Un geste d’invité arrive d’un bloc, avec ses mises en forme. Seul un style retiré demande une relecture complète. */
     publishVisitorEdits(boardId, commits) {
-      const room = rooms.get(boardId);
-      const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
-        .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
-      const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
-      if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
-      const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
-      const painted = commits.filter(({ returnedBackground }) => returnedBackground);
-      if (!formatted.length && !painted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
-      const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
-      broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
-        false, false, new Set(shapes), [], painted.length ? new Map(painted.map(({ op, returnedBackground }) => [op.object.id, returnedBackground])) : undefined);
+      publishVisitorCommits(boardId, commits);
+      if (commits.some(({ returnedStep }) => returnedStep)) publishPresentationOutline(boardId);
     },
     publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;

@@ -5921,7 +5921,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (touched) touched.set(boardId, [reached, time]);
     else statement.updateRevision.run(reached, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.clearedSuggestions && { clearedSuggestions: changes.clearedSuggestions }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.returnedStep && { returnedStep: true }), ...(changes?.clearedSuggestions && { clearedSuggestions: changes.clearedSuggestions }), ...(changes?.tableTextFormat !== undefined && { tableTextFormat: changes.tableTextFormat }),
       ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
@@ -6763,6 +6763,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let fieldChanges;
       const [cellFormats, returnedFormats, returnedBackgrounds] = [[], [], []];
       let clearedSuggestions = 0;
+      let returnedStep = false;
       let notificationRecipients;
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
@@ -6801,6 +6802,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (changes?.tableTextFormat !== undefined) cellFormats.push({ objectId, format: changes.tableTextFormat });
         if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
         clearedSuggestions += changes?.clearedSuggestions ?? 0;
+        returnedStep ||= changes?.returnedStep === true;
         if (changes?.returnedBackground) returnedBackgrounds.push([objectId, changes.returnedBackground]);
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
@@ -6836,7 +6838,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
         ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
-        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }), ...(returnedBackgrounds.length && { returnedBackgrounds }), ...(clearedSuggestions && { clearedSuggestions }),
+        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }), ...(returnedBackgrounds.length && { returnedBackgrounds }), ...(clearedSuggestions && { clearedSuggestions }), ...(returnedStep && { returnedStep }),
         ...(keptFormats.length && { keptFormats }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
@@ -9607,10 +9609,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           throw error;
         }
-        const { settled, tableFields: fields, tableTextFormat, returnedBackground } = restored ?? {};
+        const { settled, tableFields: fields, tableTextFormat, returnedBackground, returnedStep } = restored ?? {};
         statement.updateRevision.run(settled?.at(-1)?.revision ?? revision, time, boardId);
         return { op, revision, userId, duplicate: false, ...(settled?.length && { settled }), ...(textFormat && { textFormat }),
-          ...(returnedBackground && { returnedBackground }),
+          ...(returnedBackground && { returnedBackground }), ...(returnedStep && { returnedStep }),
           ...(fields && { tableFields: fields }), ...(tableTextFormat && { tableTextFormat }) };
       });
     },

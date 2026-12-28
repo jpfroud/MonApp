@@ -98,14 +98,15 @@ export function createWholeReturns(db, { deletedObjects, imageCrops, outline, no
         if (crop) imageCrops.keep({ ...crop, generation, source_revision: generation + 1, crop_revision: generation + 1 });
         if (found.sharedView && (own || mayShareView(boardId, userId))) moveView.run(generation, boardId, object.id, former);
         if (found.notes) notes.restoreCut(boardId, object.id, found.deletion, cutoff);
-        if (found.step && (own || mayPlan(boardId, userId))) outline.rejoin(boardId, object.id, former, generation, metadata);
+        const returnedStep = Boolean(found.step) && (own || mayPlan(boardId, userId)) && outline.rejoin(boardId, object.id, former, generation, metadata);
         if (copy && (own || mayLink(copy.source, userId))) syncedCopies.rejoin(boardId, object.id, former, generation);
         if (source && (own || mayLink(boardId, userId))) syncedCopies.rejoinSource(boardId, object, former, generation);
-        if (!found.background || object.type !== 'text') return undefined;
+        const step = returnedStep && { returnedStep };
+        if (!found.background || object.type !== 'text') return step || undefined;
         const paint = background.get(boardId, object.id, former);
-        if (convertedSince(boardId, object.id, paint.applied_revision)) return undefined;
+        if (convertedSince(boardId, object.id, paint.applied_revision)) return step || undefined;
         moveBackground.run(generation, generation, boardId, object.id);
-        return { returnedBackground: paint.color };
+        return { returnedBackground: paint.color, ...step };
       };
     },
   };

@@ -324,9 +324,10 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     rejoin(boardId, id, former, generation, saved) {
       const steps = JSON.parse(storedSteps.get(boardId)?.steps ?? '[]');
       const step = steps.find(step => step.id === id && (step.generation === former || step.generation === generation));
-      if (!step) return;
+      if (!step) return false;
       if (step.generation === former) writeSteps(boardId, steps.map(item => item === step ? { ...step, generation } : item));
       this.keep(boardId, { id, generation }, saved);
+      return true;
     },
     /** Étapes que suit une présentation commune, dans l’ordre du plan. */
     sharedDeck: boardId => transaction(() => {

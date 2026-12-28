@@ -362,7 +362,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     updateRevision.run(revision, time, boardId);
     const { expectedCreatedRevision, expectedFrameLayout, expectedText, expectedImageAlt, ...broadcast } = operation;
     return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format,
-      ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }) };
+      ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.returnedStep && { returnedStep: true }) };
   }
 
   /** Les anciennes commandes, gardées pour les pages déjà ouvertes, ne sortent pas plus un objet du canevas que la commande générale. */
