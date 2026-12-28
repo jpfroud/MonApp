@@ -180,7 +180,8 @@ test('la vue retenue et les curseurs masqués reviennent avant la personne qui a
   assert.equal((await watcher.next(({ type }) => type === 'follow-ended')).reason, 'left');
   await watcher.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
   await pause(300);
-  assert.ok(!JSON.stringify(watcher.log).includes('4321'), 'un curseur masqué s’est montré');
+  // La place seule, écrite comme un nombre : ces quatre chiffres se suivent aussi, par hasard, dans un identifiant ou une date.
+  assert.doesNotMatch(JSON.stringify(watcher.log), /[:[,]4321[,}\]]/u, 'un curseur masqué s’est montré');
   const back = await f.open(f.owner, host.tab);
   await back.next(({ type, count, hold }) => type === 'followers' && count === 1 && hold);
   await first.next(({ type, active }) => type === 'follow-hold' && active);

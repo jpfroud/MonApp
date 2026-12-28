@@ -21,8 +21,13 @@ const mark = 'x-canevif-relay';
 const channel = { ciphers: 'ECDHE-PSK-CHACHA20-POLY1305', minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2', secureOptions: constants.SSL_OP_NO_TICKET };
 
 export const relayLimits = {
-  /** Joindre l’autre pod, poignée de main comprise. */
+  /** Joindre la machine de l’autre pod : son système répond, même si le pod est occupé. */
   connect: 2000,
+  /**
+   * Poignée de main, comptée à part. Quand un tableau change de pod, toutes ses pages reviennent au même instant : sur une machine chargée, elles
+   * dépassaient ensemble deux secondes, recommençaient ensemble, et attendaient jusqu’à vingt secondes. Un pod mort ou figé se voit autrement (`watch`).
+   */
+  handshake: 15_000,
   /** Trouver un pod pour cette demande : plus long que la fin d’un bail (5 s), un pod tué compris. */
   settle: 9000,
   /** Un pod muet plus de ce temps : PostgreSQL dit s’il tient encore ses tableaux. */
@@ -288,7 +293,9 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     const outgoing = https.request({ host: owner.address, port: owner.port, ...!options.agent && secured, ...options });
     outgoing.once('socket', socket => {
       if (!socket.connecting) return;
-      const late = setTimeout(() => socket.destroy(Object.assign(new Error('Pod injoignable'), { code: 'ETIMEDOUT' })), limits.connect);
+      const giveUp = () => socket.destroy(Object.assign(new Error('Pod injoignable'), { code: 'ETIMEDOUT' }));
+      let late = setTimeout(giveUp, limits.connect);
+      socket.once('connect', () => { clearTimeout(late); late = setTimeout(giveUp, limits.handshake); });
       socket.once('secureConnect', () => { clearTimeout(late); socket.setNoDelay(true); });
       socket.once('close', () => clearTimeout(late));
     });
@@ -610,7 +617,7 @@ export function createPodRelay({ pods, address, port, keys, clientAddress, serve
     serve(request, response);
   }
   const server = https.createServer({
-    ...channel, maxHeaderSize: 24 * 1024, handshakeTimeout: 3000, keepAliveTimeout: 30_000, headersTimeout: 10_000, requestTimeout: 0,
+    ...channel, maxHeaderSize: 24 * 1024, handshakeTimeout: relayLimits.handshake, keepAliveTimeout: 30_000, headersTimeout: 10_000, requestTimeout: 0,
     pskCallback(socket, identity) {
       const [, id, name] = /^([a-f0-9]{16})\.([a-z0-9.-]{1,253})$/u.exec(identity) ?? [];
       const key = named.get(id);

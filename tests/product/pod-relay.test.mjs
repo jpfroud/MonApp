@@ -203,6 +203,30 @@ test('l’autre pod disparaît au milieu d’un envoi : la connexion de la page 
   assert.deepEqual(await ask('GET'), [200, 'suivante']);
 });
 
+test('un pod occupé, dont la machine répond, n’est pas pris pour un pod injoignable', async t => {
+  const keys = [randomBytes(32)];
+  const far = await pod(t, 'pod-a', { mine: [board], keys, serve: (_, response) => response.end('lu') });
+  let tries = 0;
+  // La connexion s’ouvre aussitôt ; la poignée de main attend, comme derrière cent vingt autres pages.
+  const busy = net.createServer(client => {
+    tries++;
+    client.pause();
+    client.on('error', () => {});
+    setTimeout(() => { const target = net.connect(far.port, '127.0.0.1'); target.on('error', () => {}); client.pipe(target).pipe(client); client.on('close', () => target.destroy()); }, 900);
+  }).listen(0, '127.0.0.1');
+  await once(busy, 'listening');
+  t.after(() => busy.close());
+  const near = await pod(t, 'pod-b', { keys, owner: () => ({ name: 'pod-a', address: '127.0.0.1', port: busy.address().port }), limits: { connect: 300 } });
+  const page = http.createServer((request, response) => {
+    near.relay.request({ board }, request, response, { person: () => 'Nour', allowed: () => true, answer: () => {} }).catch(error => { response.statusCode = 503; response.end(error.code); });
+  }).listen(0, '127.0.0.1');
+  await once(page, 'listening');
+  t.after(() => { page.closeAllConnections(); page.close(); });
+  const answer = await fetch(`http://127.0.0.1:${page.address().port}/api/boards/${board}`);
+  assert.deepEqual([answer.status, await answer.text()], [200, 'lu']);
+  assert.ok(tries <= 2, `${tries} connexions : la demande et la sonde, sans reprise`);
+});
+
 test('un pod en service muet ne passe pas pour avoir la même clé : on redemande, puis on refuse en le nommant', async t => {
   const keys = [randomBytes(32)];
   const mute = net.createServer(socket => { socket.on('error', () => {}); }).listen(0, '127.0.0.1');

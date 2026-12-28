@@ -170,7 +170,7 @@ Hors d’EXC-07. **Acceptée par le propriétaire, par écrit, le 27 décembre 2
 
 Aussi réussis : installation neuve, page restée ouverte pendant la mise à jour et le retour, clic droit, HTTPS, lien visiteur sous connexion d’organisation imitée, commandes OpenShift imitées.
 
-**Renommage.** La lecture des versions et le téléchargement, avec les fonctions du ZIP réel de la 1.0.2, ont suivi la redirection sur le vrai GitHub. La mise à jour entière n’y sera jouée qu’une fois la 1.0.3 en ligne.
+**Renommage.** Corrigé le 28 décembre 2026 : à la mise en ligne, seule la redirection du **téléchargement** avait été vue sur le vrai GitHub, pas celle de l’API qui donne la liste des versions. Elle l’a été ensuite, sur un vrai Windows, par la [passe 52250633130](https://github.com/jpfroud/canevif/actions/runs/52250633130) du [lot 123](123-version-1-0-4.md).
 
 **Passe `52212428692`, tête `1c9dc296`**, qui ne change que `version.json` : un rouge, `link-cards:201`, Firefox. **Cause établie, l’essai** : il attendait un réseau calme, et Playwright manquait la fin d’une demande que la page avait bien reçue, en 20 ms. Revu 3 fois en local. Il attend maintenant la liaison et le contenu.
 
