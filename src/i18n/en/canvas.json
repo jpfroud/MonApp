@@ -1067,5 +1067,19 @@
     "one": "This object has changed since your action: it stays as it is.",
     "other": "{count} objects have changed since your action: they stay as they are."
   },
-  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline."
+  "Le post-it est gardé sur cet appareil. Le suivant ne peut pas s’ouvrir sans liaison.": "The sticky note is kept on this device. The next one cannot be opened while offline.",
+  "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être annulée.": "Someone else has changed this cell since: their text stays. This step can no longer be undone.",
+  "Une autre personne a changé cette cellule depuis : son texte reste. Cette étape ne peut plus être rétablie.": "Someone else has changed this cell since: their text stays. This step can no longer be redone.",
+  "La colonne « {name} » se calcule avec celle-ci. Changez d’abord sa formule dans les propriétés.": "The “{name}” column is calculated from this one. Change its formula in the properties first.",
+  "Nom à venir": "Name for the new cell",
+  "Déplacer à gauche": "Move left",
+  "Déplacer à droite": "Move right",
+  "Colonne {label}": "Column {label}",
+  "Cette colonne contient des valeurs que ce type ne sait pas lire. Elle garde le sien.": "This column holds values that this type cannot read. It keeps its own type.",
+  "{count} valeur ne se lirait plus | {count} valeurs ne se liraient plus": {
+    "one": "{count} value could not be read",
+    "other": "{count} values could not be read"
+  },
+  "Cette étape n’a pas pu être reprise. Réessayez.": "This step could not be repeated. Try again.",
+  "La ligne ou la colonne n’a pas pu être ajoutée.": "The row or column could not be added."
 }

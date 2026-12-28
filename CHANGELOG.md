@@ -13,11 +13,32 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Corrigé
 
+**Tableaux et cellules**
+
+- **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
+- **À deux dans un tableau** : plus d’erreur quand tout est enregistré, et chacun annule sa saisie sans toucher aux cellules de l’autre.
+- **Colonne d’un tableau dynamique** : un clic sur son nom montre ses commandes. Un type que ses valeurs ne permettent pas est grisé.
+- **Coller des cellules** : le tableau montre tout le texte, et peut arriver en tableau dynamique. Une colonne copiée se recolle en colonne.
+- **Case décochée, puis texte tapé aussitôt** : le texte s’enregistre.
+- **Double-clic près d’un trait** : la cellule voisine s’ouvre. La barre d’objet ne cache plus les poignées des colonnes.
+- **Très grands tableaux** : le zoom saccade moins.
+
 **Grands tableaux et travaux longs**
 
 - **Importer, dupliquer ou rouvrir un grand tableau** : les autres personnes ne sentent plus d’arrêt pendant ce temps. Le nouveau tableau paraît d’un coup, une fois complet.
 - **Copie relancée après une coupure** : elle rend celle qui est déjà faite, au lieu d’en créer une deuxième.
 - **Import par lot, mots clés et transcription** : chaque compte a son tour ; un compte très actif ne prend plus toutes les places.
+- **Flèches entre objets proches** : plus de crochet. Le coude se place au milieu, et deux objets presque alignés se relient d’un trait droit. Les tracés faits à la main ne changent pas.
+- **Aller et retour entre deux objets** : les deux flèches s’écartent, leurs textes aussi.
+- **Texte d’une flèche** : il passe à la ligne, puis rapetisse, avant d’être coupé.
+- **Plusieurs flèches choisies** : style, bouts et trajet changent ensemble.
+- **Deux objets créés du même côté** : le second se range à côté du premier, au lieu de le cacher.
+- **Flèche copiée seule** : elle garde sa longueur et son chemin. `Maj` redresse aussi un connecteur tracé dans le vide.
+- **Objet relié supprimé** : la flèche reste où on la voyait, et l’annulation la rattache.
+- **Branches repliées d’une carte mentale** : elles se copient, s’agrandissent, se cherchent et se remplacent avec la carte.
+- **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
+- **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
+- **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
 
 **Données et copies**
 
