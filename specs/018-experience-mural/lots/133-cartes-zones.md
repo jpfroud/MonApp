@@ -57,7 +57,14 @@ C24, cause : le lot 113 l’avait retiré parce que l’annulation ne rendait ri
 
 ## Contrôles
 
-CTRL
+- `tsc`, compilation, secrets. Le contrôle des textes signale deux « Égj » de `src/Canvas.tsx`, déjà sur la branche commune.
+- **Essais nouveaux** : `cards-and-areas`, `mind-map-neighbours`, `loose-ends`, `area-arrivals`, `removed-ends`, `lost-answer`, `typing-view`, `small-finish`, `planner-panel`, `large-selection`, `curve-extent`. Chaque numéro corrigé a un essai qui échoue sans la correction, sauf : l’alignement du nom du dernier éditeur et le volet du planificateur (fonction nouvelle), regardés à l’écran.
+- **Après la dernière fusion**, treize parcours sous les trois moteurs : 61 réussis et 1 échec sous chacun, `mind-map:10`, qui échoue aussi sur la branche commune seule.
+- **Passe large sous Chromium**, 88 fichiers, avant les corrections de la seconde relecture : 573 réussis, 1 ignoré, aucun échec.
+- **Suite produit entière**, deux fois. La seconde, avant ces mêmes corrections et la dernière fusion : 4 233 essais, 4 168 réussis, 58 ignorés, 7 échecs, dont 5 écarts attendus du pont. Les deux autres : le guide, régénéré depuis, et `pods`, qui réussit rejoué. Après la fusion, essais ciblés : 414, dont 398 réussis, 15 ignorés et 1 écart attendu.
+- Essais existants changés avec le comportement : `mind-map`, `mind-map-chosen-size`, `planner` (le volet se ferme avant la suite), `presentation-outline`, `area-release`, `layer-step`.
+- **Trois relectures indépendantes.** La première : un bloquant, deux importants. La seconde : quatre importants, dont le nom d’une colonne écrasé et l’annulation d’un rang refusée. La troisième, sur ces corrections : quatre importants sur K59, d’où le retrait de « Grouper » au-delà de 200. Tous corrigés ou retirés. L’attente sans fin d’un dépôt est corrigée d’après la lecture : son essai passait déjà avant.
+- **390 px** : regardés pour la première tranche seulement.
 
 ## Reste
 
