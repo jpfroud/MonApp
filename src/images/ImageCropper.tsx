@@ -5,6 +5,7 @@ import { imageCropAfterDrag, isImageCropRect, type ImageCropHandle, type ImageCr
 import { onPlacedIcons, sharpSource } from '../icon-library/placed-icons';
 import type { BoardObject } from '../model';
 import './images.css';
+import { isReturnedTouch } from '../touch/pinch-handover';
 import { t, tc } from '../i18n/text.ts';
 
 const handles: Record<Exclude<ImageCropHandle, 'move'>, string> = {
@@ -117,7 +118,7 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
     const ours = (target: EventTarget | null) => target instanceof Element && (root.current?.contains(target) || target.closest('.image-crop-bar'));
     const press = (event: globalThis.PointerEvent) => {
       swallowed = false;
-      if (event.button !== 0 || ours(event.target) || event.target instanceof Element && event.target.closest('.board-navigation-area,[role="menu"],dialog')) return;
+      if (event.button !== 0 || !event.isPrimary || isReturnedTouch(event) || ours(event.target) || event.target instanceof Element && event.target.closest('.board-navigation-area,[role="menu"],dialog')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       swallowed = true;
@@ -192,7 +193,7 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
 
   const size = t('{width} × {height} pixels gardés sur {pixelWidth} × {pixelHeight}', { width: crop.width, height: crop.height, pixelWidth, pixelHeight });
   const whole = crop.width === pixelWidth && crop.height === pixelHeight;
-  return <div ref={root} className="image-cropper" data-testid="image-cropper" data-block-canvas-shortcuts="" style={place} aria-busy={pending || undefined}
+  return <div ref={root} className="image-cropper" data-yields-pinch="" data-testid="image-cropper" data-block-canvas-shortcuts="" style={place} aria-busy={pending || undefined}
     onPointerDown={begin} onPointerMove={move} onPointerUp={finish} onPointerCancel={interrupt} onLostPointerCapture={interrupt} onKeyDown={nudge}>
     <img className="image-cropper__removed" src={shown} alt="" draggable={false} referrerPolicy="no-referrer"/>
     <div ref={kept} className="image-cropper__kept" data-crop-handle="move" tabIndex={0} role="group" aria-label={t('Partie gardée de l’image')} aria-description={size}

@@ -459,6 +459,7 @@ a { color: inherit; }
 kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; background: #f5f8fa; color: #40566b; font-size: 10px; }
 .toast { position: fixed; z-index: 10; top: 72px; left: 50%; translate: -50%; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 11px 16px; border-radius: 10px; background: #1d2a35; color: #fff; box-shadow: 0 12px 30px #1a283540; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .toast:has(.button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.toast { overflow-wrap: anywhere; }
 .toast .text-button { color: #a5f5ee; }
 /* Un message ne bloque pas la commande qu’il recouvre, comme la fermeture d’un volet sur téléphone. */
 .toast { pointer-events: none; }
@@ -522,4 +523,17 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
     max-block-size: none;
     max-height: none;
   }
+}
+/* Ce qui tient le clavier en attendant un bouton n’est pas une commande : aucun cadre (`src/keyboard/keep-focus.ts`). */
+[data-holds-focus]:focus-visible { outline: none; box-shadow: none; }
+/* 16 px : en dessous, l’iPhone agrandit la page à la saisie. */
+@media (pointer: coarse) {
+  dialog :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea),
+  .side-panel :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea),
+  .stack-form :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { font-size: 16px !important; }
+}
+/* Contraste élevé : une pastille garde sa couleur, un état choisi garde son cadre. */
+@media (forced-colors: active) {
+  .swatch, .color-swatch, .sticky-palette-colors button, .pictogram-colors button { forced-color-adjust: none; }
+  [aria-pressed='true'], [aria-checked='true'], [aria-selected='true'], [aria-current]:not([aria-current='false']), .is-active, .tool-button[data-open] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

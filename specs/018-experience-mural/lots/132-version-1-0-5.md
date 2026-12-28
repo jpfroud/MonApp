@@ -83,6 +83,9 @@ Laissé : un texte privé tapé dans les cinq secondes qui précèdent une gross
 | `canvas-sticky-sequence-input:220` | Un progrès du lot 116 : le texte retenu quand le droit d’écrire disparaît est rendu dans une fenêtre. L’essai le vérifie |
 | `drawio-import:25` | Un mot passe à la ligne à son trait d’union (lot 116) |
 | `canvas-sticky-double-click:129` | Les post-it créés au clavier se posent côte à côte (nouveauté) ; l’essai vérifie qu’aucun n’en couvre un autre |
+| `pictograms-catalog:6` | La transparence d’un SVG s’écrit à part de la couleur (lot 120) |
+| `board:554` | Qui anime coupe un objet verrouillé (lot 121). L’essai le vérifie, et `locked-shortcuts` vérifie le refus pour un membre |
+| `visio-image-budgets` | La correction JPEG lit le fichier avant de le décoder ; l’essai supposait un départ immédiat. Il l’attend, et rougit toujours si deux conversions partent ensemble |
 | `code-block:36` | Tous les textes d’un SVG gardent leurs espaces (lot 120) ; l’essai prenait le titre pour le code |
 | `visitor-outage:277`, WebKit, vu rouge deux fois | L’essai, et le même en 1.0.4. La page réessaie aussi seule : si elle le fait juste avant le clic, le bouton a disparu. Mécanisme rejoué en retardant ce clic. Sans lui, 23 verts sur 23 ici et autant avec la vraie 1.0.4, machine chargée comprise |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |

@@ -89,6 +89,19 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
 - **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
 
+**Téléphone, clavier et affichage**
+
+- **Pincer à deux doigts** sur une carte, une note privée, une cellule, un commentaire ou un recadrage agrandit le tableau, au lieu de déplacer ou de modifier l’objet. Pendant qu’on écrit, la page ne grossit plus.
+- **Clavier** : après un bouton qui s’éteint ou disparaît, on reste au même endroit au lieu de repartir du haut de la page. Dans ce cas, `Suppr` attend votre geste suivant.
+- **Volets** : Commentaires et Question à choix prennent le clavier quand on les ouvre avec lui. Échap ferme aussi le Journal d’activité, la Discussion et la Question à choix.
+- **Clavier suisse ou allemand** : `Ctrl+-` réduit de nouveau la page au lieu d’ouvrir « Actions ».
+- **Téléphone couché** : la barre d’outils, les panneaux d’outils et les réglages restent entiers et défilent.
+- **Stylet** : il déplace un objet même paume posée, et son bouton ouvre le menu.
+- **Au doigt** : les champs des fenêtres et des volets s’écrivent en plus grand.
+- **Contraste élevé et fonds foncés** : les couleurs, l’outil choisi et les numéros de ligne se voient.
+- **Tableau dynamique** : le « + » ne passe plus par-dessus une liste ouverte, et le tableau blanc ne glisse plus quand on parcourt les colonnes au clavier.
+- **Consigne de la carte mentale** : visible sur ordinateur.
+
 **Exports, fichiers reçus et versions**
 
 - **Fond d’un texte** : gardé dans l’export JSON, dans une version enregistrée, dans le tableau créé depuis elle et dans ce que vous y récupérez. Les versions déjà enregistrées ne l’ont pas. Une version plus ancienne de Canevif refuse un fichier JSON qui contient de tels fonds, sans rien créer.

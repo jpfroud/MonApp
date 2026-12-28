@@ -58,3 +58,9 @@
   .board-settings__themes label { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; }
 }
 @media (pointer: coarse) { .board-settings :is(nav button, .board-settings__commands button, select, input:not([type='radio'], [type='checkbox'])) { min-height: 44px; } }
+/* Téléphone couché : toute la fenêtre défile. */
+@media (max-height: 480px) {
+  .dialog-content:has(> .board-settings) { grid-template-rows: auto auto; overflow-y: auto; }
+  .board-settings { height: auto; max-height: none; grid-template-rows: auto; }
+  .board-settings__panel { overflow: visible; }
+}
