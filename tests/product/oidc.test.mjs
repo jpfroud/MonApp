@@ -4872,6 +4872,10 @@ test('an approval to link lasts one day and serves once', { timeout: 30_000 }, a
   // Une personne désactivée retrouvera l’espace à sa réactivation : ni son mot de passe ni une autorisation déjà donnée n’y associe une identité.
   const allow = async () => (await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).status;
   const allowed = async () => (await h.call(owner, `${organizationPath}/audit?type=organization.identity_link.allowed`)).data.events.length;
+  const until = async () => (await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).data.expiresAt;
+  const first = await until();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(await until(), first, 'repeating it does not extend it');
   assert.deepEqual([await allow(), await allow(), await allowed()], [200, 200, 2], 'repeating an approval still standing writes no line');
   f.executeFixtureSql('CREATE TABLE IF NOT EXISTS organization_member_suspensions (organization_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (organization_id, user_id)) STRICT, WITHOUT ROWID');
   f.executeFixtureSql('DELETE FROM organization_members WHERE user_id = ?', invited.id);

@@ -83,6 +83,26 @@ test('a view-only visitor sees and follows facilitators alone, only while the ow
   assert.equal(reader.frames.findLast(({ type }) => type === 'visitor-follow-ended').reason, 'left');
 });
 
+test('someone who stops facilitating through any route is no longer followed', { timeout: 20_000 }, async t => {
+  const { server, owner, editor, boardId, path, setting, watch } = await room(t);
+  const appoint = await server.call(`${path}/facilitators/${editor.account}`, { ...owner, method: 'PUT', body: { facilitator: true } });
+  assert.equal(appoint.status, 200, JSON.stringify(appoint.data));
+  await setting(true);
+  const host = await server.member(editor, boardId);
+  const reader = await watch();
+  const { people: [animator] } = await latest(reader, 'visitor-people', ({ people }) => people.length > 0);
+  host.send({ type: 'view', view: { x: 10, y: 20, zoom: 1.5 } });
+  reader.send({ type: 'visitor-follow', id: animator.id });
+  await latest(reader, 'visitor-follow-view', ({ view }) => view.x === 10);
+  const lowered = await server.call(`${path}/share`, { ...owner, method: 'PATCH', body: { userId: editor.account, role: 'viewer', expectedRole: 'editor' } });
+  assert.equal(lowered.status, 200, JSON.stringify(lowered.data));
+  const seen = () => reader.frames.filter(({ type }) => type === 'visitor-follow-view').length;
+  const before = seen();
+  host.send({ type: 'view', view: { x: -500, y: 20, zoom: 1.5 } });
+  await latest(reader, 'visitor-follow-ended', ({ id }) => id === animator.id);
+  assert.equal(seen(), before);
+});
+
 test('a view-only visitor who sends anything else is still disconnected', { timeout: 20_000 }, async t => {
   const { setting, watch } = await room(t);
   await setting(true);

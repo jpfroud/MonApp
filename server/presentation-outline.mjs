@@ -311,8 +311,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     everHidden: boardId => [...covers.list(boardId), ...covers.deleted(boardId)].map(({ id }) => id),
     /** Dans un tableau neuf, masque ces objets comme ils l’étaient dans leur origine. Le reste du plan ne suit pas une copie. */
     cover(boardId, ids) {
-      const wanted = new Set(ids);
-      const steps = copiedSteps.all(boardId, JSON.stringify(ids)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      const wanted = new Map(ids.map((id, rank) => [id, rank]));
+      const steps = copiedSteps.all(boardId, JSON.stringify(ids)).sort((a, b) => wanted.get(a.id) - wanted.get(b.id));
       if (steps.length) writeSteps(boardId, steps.filter(({ id }) => wanted.has(id)).slice(0, stepLimit).map(step => storedStep({ ...step, kind: step.kind ?? undefined, hidden: true })));
     },
     hides: covers.hides,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -32,7 +33,8 @@ async function fixture(t, objects, stickyTags) {
     const { generation } = plan.outline.steps.find(({ id }) => id === step.id);
     await call(owner, `${outline}/covers`, { method: 'PATCH', body: { action, objectId: step.id, generation, draftScope: scene.draftScope } });
   }
-  return { app, owner, editor, call, path, source, pin, cover };
+  const sql = work => { const db = new DatabaseSync(database.path); try { return work(db); } finally { db.close(); } };
+  return { app, sql, owner, editor, call, path, source, pin, cover };
 }
 
 test('a hidden step stays hidden in the linked copies of another board, and comes back when shown', async t => {
@@ -159,6 +161,21 @@ test('a copy keeps hidden steps hidden, and an archive leaves them behind for wh
   await live.next(message => message.op?.id === id);
   const { board: later } = await f.call(f.owner, `${f.path}/versions/${version.version.id}`, { method: 'POST', body: { name: 'Plus tard' }, status: 201 });
   assert.deepEqual(await covered(f.owner, later.id), hidden);
+});
+
+test('a version that would bring back too many hidden steps is refused, not opened uncovered', async t => {
+  const notes = Array.from({ length: 201 }, (_, index) => object('sticky', `Réponse ${index}`, { x: index * 220 }));
+  const f = await fixture(t, notes);
+  const { version } = await f.call(f.owner, `${f.path}/versions`, { method: 'POST', body: { name: 'Avant' }, status: 201 });
+  f.sql(db => {
+    const steps = db.prepare('SELECT id, created_revision AS generation FROM board_objects WHERE board_id = ?').all(f.source).map(step => ({ ...step, kind: 'sticky', hidden: true }));
+    db.prepare(`INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)`).run(f.source, JSON.stringify(steps));
+    db.prepare('UPDATE board_objects SET deleted = 1 WHERE board_id = ?').run(f.source);
+  });
+  const count = async () => (await f.call(f.owner, '/api/boards')).boards.length;
+  const before = await count();
+  assert.equal((await f.call(f.owner, `${f.path}/versions/${version.id}`, { method: 'POST', body: { name: 'Rouverte' }, status: 409 })).code, 'version_hidden_limit');
+  assert.equal(await count(), before);
 });
 
 test('an archive names neither the hidden parent of a node nor a tag only hidden notes carry', async t => {

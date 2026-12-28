@@ -58,15 +58,20 @@ export function createIdentityLinkGrants(state, { now = Date.now } = {}) {
   return {
     async allow(organizationId, userId) {
       const expiresAt = now() + lifetime;
-      // Une nouvelle autorisation repart pour un jour entier.
       await state.removeFlow(key(organizationId, userId));
       await state.claimStart({ key: key(organizationId, userId), turn: randomBytes(16).toString('hex'), expiresAt });
       return expiresAt;
     },
+    /** L’échéance d’une autorisation qui court. La demander de nouveau ne la prolonge pas : elle deviendrait permanente sans trace. */
+    until: async (organizationId, userId) => (await state.readFlow(key(organizationId, userId), now()))?.expiresAt,
     async standing(organizationIds, userId) {
       const found = await Promise.all(organizationIds.map(async id => await state.readFlow(key(id, userId), now()) ? id : null));
       return new Set(found.filter(Boolean));
     },
-    spend: (organizationIds, userId) => Promise.all([...organizationIds].map(id => state.removeFlow(key(id, userId)))),
+    /** Vient après un geste déjà enregistré : une panne ici ne le fait pas échouer, et l’autorisation s’éteint à son échéance. */
+    async spend(organizationIds, userId) {
+      try { await Promise.all([...organizationIds].map(id => state.removeFlow(key(id, userId)))); }
+      catch (error) { console.error('Canevif identity links cleanup:', error?.code ?? error?.name); }
+    },
   };
 }

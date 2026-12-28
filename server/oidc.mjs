@@ -293,7 +293,7 @@ export function createOidc(config, auth, store, state, startKey) {
       return { authorizationUrl: authorization.href };
     },
     allowLink: (organizationId, userId) => grants.allow(organizationId, userId),
-    linkAllowed: async (organizationId, userId) => (await grants.standing([organizationId], userId)).size > 0,
+    linkAllowedUntil: (organizationId, userId) => grants.until(organizationId, userId),
     /** Une autorisation ne survit ni à un départ ni à une désactivation. */
     forgetLink: (organizationId, userId) => grants.spend([organizationId], userId),
     async finishLogin(request, response, action, input) {

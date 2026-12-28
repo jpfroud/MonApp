@@ -3157,7 +3157,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const tab = [...tabs].find(client => client.animator && !client.closed);
         return tab ? [{ userId, name: tab.session.user.name, color: tab.presence.color }] : [];
       })) ?? [],
-      view: (boardId, userId) => forGuests(boardId, room => room.privateRoundActive ? undefined : latestView(room, userId)),
+      view: (boardId, userId) => forGuests(boardId, room => room.privateRoundActive || ![...room.clientsByUser.get(userId) ?? []].some(client => client.animator && !client.closed) ? undefined : latestView(room, userId)),
     },
     publishBoardSettings(boardId, settings) {
       const message = JSON.stringify({ type: 'board-settings', settings });

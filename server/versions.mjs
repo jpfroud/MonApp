@@ -11,6 +11,8 @@ import { joinHighlights, versionHighlightBytes } from './board-text-highlights.m
 import { createVersionExtras, versionExtrasBytes } from './version-extras.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
+import { hiddenStepLimit } from './outline-covers.mjs';
+import { phrase } from './phrase.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
 
@@ -489,6 +491,12 @@ export function createVersions(db, {
         startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
+        const present = new Set(objects.map(({ id }) => id));
+        const covered = hiddenSteps(boardId).filter(id => present.has(id));
+        // Refuser plutôt qu’en laisser à découvert.
+        if (covered.length > hiddenStepLimit) {
+          throw new RequestError(409, 'version_hidden_limit', phrase('Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.', { max: hiddenStepLimit }));
+        }
         const payloads = objects.map(object => JSON.stringify(object));
         const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
         const columnLayouts = tableFields && new Map(tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
@@ -500,7 +508,7 @@ export function createVersions(db, {
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId), textBackgrounds: extras.textBackgrounds, background: extras.background ?? earlierBackground(version),
           // Ce qui est masqué aujourd’hui le reste dans la copie, même si la version date d’avant.
-          hiddenSteps: hiddenSteps(boardId),
+          hiddenSteps: covered,
         }];
       }, after(board) {
         const { source, version } = authorized();
