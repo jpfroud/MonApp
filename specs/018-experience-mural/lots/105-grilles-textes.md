@@ -16,7 +16,7 @@
 | Couper puis coller perd gras et liens (A7) | Seule la copie portait la mise en forme | Couper aussi | `rich-draft-steps` |
 | Post-it étiqueté changé en paragraphe, complété : les étiquettes ne reviennent plus (A82) | Le paragraphe changeait de hauteur, et le serveur ne reconnaissait plus l’objet | Revenu au même texte, il reprend sa hauteur d’alors | `note-type-change` |
 
-Corrigé par le même changement, **sans essai propre ni reproduction séparée** : export d’une sélection (C66), couverture d’une zone (C78), commentaires de la zone en présentation (C89), image et CSV d’une zone, menu de l’IA, zone coupée au clavier, attente des écritures en cours sur le contenu d’une zone. C54 n’est décrit nulle part dans le dépôt : à confirmer par qui l’a relevé.
+Corrigé par le même changement, essai dans `grid-contents`, en échec sans le correctif : export d’une sélection (C66), couverture d’une zone (C78), commentaires de la zone en présentation (C89). **Sans essai propre** : image et CSV d’une zone, menu de l’IA, zone coupée au clavier, attente des écritures en cours sur le contenu d’une zone. C54 n’est décrit nulle part dans le dépôt : à confirmer par qui l’a relevé.
 
 Une relecture indépendante a fait corriger en plus : flèche entre deux colonnes oubliée avec le planificateur ; collage refusé d’une puce en retrait sous un numéro écarté ; hauteur figée d’un paragraphe converti dont on agrandit le texte ; retour au texte d’ouverture après plus de 200 étapes.
 
@@ -37,11 +37,15 @@ Une relecture indépendante a fait corriger en plus : flèche entre deux colonne
 ## Contrôles joués
 
 - Types, textes et construction : verts. Suite produit entière sur PostgreSQL : vingt et un fichiers à rejouer, la mémoire du conteneur ayant manqué en fin de passe. Au second passage, il restait `pod-relay` et `pod-trials`, verts joués seuls, et `access-matrix`.
-- `access-matrix` échoue : la route `/api/visitors` n’est pas rangée dans la table. Le lot ne touche pas au serveur, et ses fichiers sont ceux de la branche commune : l’échec en vient.
+- `access-matrix` échouait alors à cause de la branche commune ; il passe depuis la fusion du dégel.
 - Trois moteurs : `rich-draft-steps`, `kept-typing`, `grid-contents`, `note-type-change`, `planner`, `breakout-frame-copies`. Chromium seul : douze fichiers de texte et de changement de type avant la fusion ; `visitor-tools`, `auto-grid-clipboard`, `planner-pptx`, `typing-while-saving`, `canvas-rich-text`, `version-history`, `board-cover-picker` et les trois `diagram-*` après.
 - Pas de regard sur les écrans à 1440 et 390 px : le lot ne change aucune présentation.
 
+Après la fusion du dégel (`3f263f2d`) : seize fichiers de parcours sous les trois moteurs et treize fichiers produit, verts.
+
 ## Reprise
+
+Le lot 108 prend ces tranches, et C54.
 
 Rien n’est commencé dans ces tranches. Points de départ relevés :
 
