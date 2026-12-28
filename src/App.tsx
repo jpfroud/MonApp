@@ -482,7 +482,7 @@ import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
 import { changedObject, changesContent, overtakenStep } from './overtaken-step';
 import { painted, returningInOrder, returnRanks } from './paint-order';
-import { freeSteps, locksOf, outsideLockedAreas, stepLost } from './stuck-step';
+import { freeSteps, locksOf, outsideLockedAreas, stepLost, type Held } from './stuck-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyPlace, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, sizedPatch, type StickyAppearancePatch, type StickyFormat } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
@@ -3122,8 +3122,8 @@ interface SyncState {
   batchByOperation: Map<string, string>;
   pendingCompletions: Map<string, PendingCompletion>;
   /** Objets que rendra l’annulation de suppressions encore sans réponse, par identifiant d’opération. */
-  /** Étapes d’historique arrêtées par un verrou, avec les objets verrouillés. */
-  lockedSteps: Map<number, readonly string[]>;
+  /** Étapes d’historique arrêtées par un verrou. */
+  lockedSteps: Map<number, Held>;
   removals: Map<string, { body: OperationBody & { kind: 'create' }; fields: Set<string> }>;
   historyOrder: number;
   lockHistory: SelectionLockHistory;
@@ -8827,9 +8827,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       breakoutNavigation.current, Boolean(liveBreakoutSession.current), diagramPresentation.current, activeDiagram.current?.frameId]),
     calm: () => !requestInFlight() && !sync.pendingBatches.size && !sync.pendingCompletions.size,
     lastOrder: () => sync.historyOrder,
-    steps: () => freeSteps(undoHistory, sync.lockedSteps, id => getProjectedObject(sync, id)).map(({ order }) => order),
+    steps: () => freeSteps(undoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id)).map(({ order }) => order),
     absorbed: order => [...undoHistory, ...redoHistory].some(({ absorbed }) => absorbed?.includes(order)),
-    undone: () => freeSteps(redoHistory, sync.lockedSteps, id => getProjectedObject(sync, id)).at(-1),
+    undone: () => freeSteps(redoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id)).at(-1),
     // Un refus garde son explication, suivie de ce que devient l’annulation. Une commande sans effet a parfois déjà dit pourquoi.
     report: reason => setNotice(current => reason === 'refused' && current ? `${current} ${dropNotices.refused}`
       : reason === 'unable' && current !== notice ? current : dropNotices[reason]),
@@ -11110,9 +11110,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const readHeld = useCallback((id: string) => getProjectedObject(sync, id), [sync]);
   /** L’étape refusée quitte l’historique, ou attend le verrou qui l’arrête en laissant passer celles qui n’y touchent pas. */
   const settleRefused = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo', code?: string) => {
-    const locks = code === 'object_locked' ? locksOf(entry, direction, readHeld) : [];
-    if (locks.length) sync.lockedSteps.set(entry.order, locks);
-    else if (code === 'object_locked' || stepLost(code)) (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.filter(candidate => candidate !== entry));
+    if (code === 'object_locked') sync.lockedSteps.set(entry.order, { locks: locksOf(entry, readHeld), revision: sync.revision });
+    else if (stepLost(code)) (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.filter(candidate => candidate !== entry));
   }, [readHeld, sync]);
   /** Un objet supprimé depuis ne retient pas les autres objets du même geste : il quitte l’étape, et la page le dit. */
   const withoutRemoved = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
@@ -11136,8 +11135,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const beside = { ...entry, [direction]: bodies, [back]: entry[back].map(body => {
       if (body.kind !== 'update' || !moved.has(body.objectId)) return body;
       const { expectedFrameLayout: _guard, ...plain } = body;
-      const { frameParentId: _area, ...patch } = body.patch;
-      return { ...plain, patch };
+      const { frameParentId, ...patch } = body.patch;
+      return { ...plain, patch: frameParentId ? body.patch : patch };
     }) };
     (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.map(candidate => candidate === entry ? beside : candidate));
     setNotice(t('La zone est verrouillée : l’objet reprend sa place sans y entrer.'));
@@ -11208,7 +11207,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (refusedLayoutCodes.has(code ?? '')) {
         const from = direction === 'undo' ? setUndoHistory : setRedoHistory;
         from(history => history.filter(candidate => candidate !== entry));
-      } else settleRefused(entry, direction, code);
+      } else if (!(error instanceof ApiRequestError && error.status >= 500)) settleRefused(entry, direction, code);
       setNotice(errorText(error));
     }
   }, [applyGridArea, gridAreaScope, sync, writeAreaLayout]);
@@ -13105,7 +13104,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory, besideLockedArea, settleRefused, withoutRemoved]);
 
   const redoStep = useCallback(() => {
-    const aimed = freeSteps(redoHistory, sync.lockedSteps, readHeld).at(-1);
+    const aimed = freeSteps(redoHistory, sync.lockedSteps, sync.revision, readHeld).at(-1);
     if (!canEdit || !aimed || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
       || lockLevelChanging.current || sync.pendingBatches.size || sync.pendingCompletions.size || sync.richTextWrite || sync.richCellWrite
       || noteClusterWriting.current || connectorStepWriting.current || gridAreaWriting.current || imageCropFlight.current) return;
@@ -13330,7 +13329,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const requestRedo = useCallback((from?: HistoryEntry) => {
     if (cursorChatPrivate.current && redoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
-    const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps, id => getProjectedObject(sync, id));
+    const pile = () => freeSteps(historySteps.current.redoHistory, sync.lockedSteps, sync.revision, id => getProjectedObject(sync, id));
     const aimed = () => pile().at(-1);
     commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && entry === from) return; const next = pile().at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });

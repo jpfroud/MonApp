@@ -116,3 +116,48 @@ test('un verrou d’animation sur une sélection avec un rectangle s’annule', 
     await expect.poll(locked).toBe(0);
   } finally { await f.close(); }
 });
+
+test('un texte qui agrandit un tableau dans une zone verrouillée s’annule', async ({ page, browser, baseURL }) => {
+  const zone = item('frame', -500, -250, 560, 400, { text: 'Zone', locked: true });
+  const table = item('table', -460, -200, 440, 300, { text: `canevif/table\n${JSON.stringify(Array(3).fill(['', '', '']))}`, frameParentId: zone.id });
+  const held = item('sticky', -440, 20, 60, 60, { text: 'Posé', frameParentId: zone.id });
+  const witness = item('sticky', 200, -80, 100, 100, { text: 'Témoin' });
+  const f = await pair({ page, browser, baseURL }, [zone, table, held, witness]);
+  const text = async () => (await f.read()).find(({ id }) => id === table.id).text;
+  try {
+    await drag(page, f.at(250, -30), f.at(250, 150));
+    await expect.poll(placeOf(f, witness.id)).not.toEqual([200, -80]);
+    await page.keyboard.press('Escape');
+    await page.mouse.dblclick(...f.at(-240, -50));
+    await page.keyboard.insertText('Un long texte de cellule. '.repeat(16));
+    await page.keyboard.press('Escape');
+    await expect.poll(text).toContain('Un long texte');
+    await page.waitForTimeout(800);
+    await page.mouse.click(...f.at(400, 300));
+    for (let turn = 0; turn < 4 && (await placeOf(f, witness.id)())[1] !== -80; turn++) { await f.undo(); await page.waitForTimeout(500); }
+    expect(await placeOf(f, witness.id)()).toEqual([200, -80]);
+    expect(await text()).not.toContain('Un long texte');
+    expect(await placeOf(f, held.id)()).toEqual([-440, 20]);
+  } finally { await f.close(); }
+});
+
+test('la zone créée avant l’objet que quelqu’un verrouille attend avec lui, puis tout s’annule', async ({ page, browser, baseURL }) => {
+  const f = await pair({ page, browser, baseURL }, [item('sticky', 200, 100, 100, 100, { text: 'A' })]);
+  const find = async type => (await f.read()).find(object => object.type === type);
+  try {
+    await page.keyboard.press('f');
+    await drag(page, f.at(-400, -250), f.at(0, 100));
+    await expect.poll(() => find('frame')).toBeTruthy();
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await drag(page, f.at(250, 150), f.at(-200, -50));
+    await expect.poll(async () => Boolean((await find('sticky')).frameParentId)).toBe(true);
+    await f.write({ kind: 'update', objectId: (await find('sticky')).id, patch: { locked: true } });
+    for (let turn = 0; turn < 3; turn++) { await f.undo(); await page.waitForTimeout(400); }
+    expect(await find('frame')).toBeTruthy();
+    await f.write({ kind: 'update', objectId: (await find('sticky')).id, patch: { locked: false } });
+    await f.undo();
+    await expect.poll(async () => (await find('sticky')).x).toBe(200);
+    for (let turn = 0; turn < 3 && await find('frame'); turn++) { await f.undo(); await page.waitForTimeout(400); }
+    expect(await find('frame')).toBeFalsy();
+  } finally { await f.close(); }
+});

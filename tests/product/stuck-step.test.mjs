@@ -7,8 +7,8 @@ import { freeSteps, outsideLockedAreas, stepLost } from '../../src/stuck-step.ts
 const box = (id, x = 0, fields = {}) => ({ id, type: 'sticky', x, y: 0, w: 100, h: 100, ...fields });
 
 test('un refus définitif retire l’étape, un refus passager la garde', () => {
-  for (const code of ['frame_layout_changed', 'invalid_request', 'text_changed', 'frame_parent_unavailable', 'object_replaced', 'paste_form_changed']) assert.equal(stepLost(code), true, code);
-  for (const code of [undefined, 'object_locked', 'rate_limited', 'text_private_workshop', 'sticky_private_workshop', 'text_background_unavailable', 'workshop_tool_restricted', 'attachment_transfer_busy', 'prototype_branch_interrupted', 'write_scope_changed']) {
+  for (const code of ['frame_layout_changed', 'invalid_request', 'text_changed', 'frame_parent_unavailable', 'object_replaced', 'paste_form_changed', 'prototype_target_unavailable']) assert.equal(stepLost(code), true, code);
+  for (const code of [undefined, 'object_locked', 'rate_limited', 'text_private_workshop', 'sticky_private_workshop', 'text_background_unavailable', 'workshop_tool_restricted', 'attachment_transfer_busy', 'prototype_branch_interrupted', 'write_scope_changed', 'internal_error', 'organization_sso_required']) {
     assert.equal(stepLost(code), false, code);
   }
 });
@@ -17,16 +17,35 @@ test('l’étape arrêtée par un verrou laisse passer celles qui ne touchent pa
   const step = (order, ...ids) => ({ order, undo: ids.map(objectId => ({ kind: 'update', objectId, patch: { x: 0 } })), redo: [] });
   const history = [step(1, 'a'), step(2, 'b'), step(3, 'b', 'c'), step(4, 'c', 'd')];
   const scene = locked => id => ({ id, locked: id === 'd' && locked });
-  const held = new Map([[4, ['d']]]);
-  assert.deepEqual(freeSteps(history, held, scene(true)).map(({ order }) => order), [1], 'b suit c, qui attend');
-  assert.deepEqual(freeSteps(history, held, scene(false)).map(({ order }) => order), [1, 2, 3, 4]);
-  assert.deepEqual(freeSteps(history.slice(3), held, scene(true)).map(({ order }) => order), [4], 'seule, elle se redit');
+  const held = new Map([[4, { locks: ['d'], revision: 7 }]]);
+  assert.deepEqual(freeSteps(history, held, 7, scene(true)).map(({ order }) => order), [1], 'b suit c, qui attend');
+  assert.deepEqual(freeSteps(history, held, 7, scene(false)).map(({ order }) => order), [1, 2, 3, 4]);
+  assert.deepEqual(freeSteps(history.slice(3), held, 7, scene(true)).map(({ order }) => order), [4], 'seule, elle se redit');
+});
+
+test('la zone créée avant attend l’objet verrouillé qu’elle contient ; sans verrou visible, l’étape attend un changement', () => {
+  const objects = { z: { id: 'z', type: 'frame' }, a: box('a', 0, { frameParentId: 'z', locked: true }), b: box('b', 0, { frameParentId: 'z' }) };
+  const history = [{ order: 1, undo: [{ kind: 'delete', objectId: 'z' }], redo: [{ kind: 'create', object: objects.z }] },
+    { order: 2, undo: [{ kind: 'update', objectId: 'b', patch: { x: 1 } }], redo: [] }, { order: 3, undo: [{ kind: 'update', objectId: 'a', patch: { x: 1 } }], redo: [] }];
+  const orders = (held, revision) => freeSteps(history, new Map([[3, held]]), revision, id => objects[id]).map(({ order }) => order);
+  assert.deepEqual(orders({ locks: ['a'], revision: 5 }, 9), [2]);
+  assert.deepEqual(orders({ locks: [], revision: 5 }, 5), [2]);
+  assert.deepEqual(orders({ locks: [], revision: 5 }, 6), [1, 2, 3]);
+});
+
+test('beaucoup d’objets au même rang se calculent vite, et l’objet rendu ne les cache pas', () => {
+  const many = Array.from({ length: 5000 }, (_, index) => box(`n${index}`, index * 20));
+  const start = performance.now();
+  const { layers } = returnRanks(many, new Set(many.slice(1000, 1200).map(({ id }) => id)));
+  assert.ok(performance.now() - start < 1500, `${performance.now() - start} ms`);
+  assert.ok(Math.max(...layers.values()) <= 0);
 });
 
 test('une zone verrouillée ne reprend pas un objet ; une grille garde sa règle', () => {
   const scene = area => id => ({ zone: { id: 'zone', type: 'frame', locked: true, ...area }, a: box('a') })[id];
   const body = { kind: 'update', objectId: 'a', patch: { x: 5, frameParentId: 'zone' }, expectedFrameLayout: { x: 0 } };
   assert.deepEqual(outsideLockedAreas([body], scene()), [{ kind: 'update', objectId: 'a', patch: { x: 5 } }]);
+  assert.deepEqual(outsideLockedAreas([body], id => id === 'a' ? box('a', 0, { frameParentId: 'autre' }) : scene()(id))[0].patch, { x: 5, frameParentId: null });
   assert.equal(outsideLockedAreas([body], scene({ gridArea: {} })), undefined);
 });
 

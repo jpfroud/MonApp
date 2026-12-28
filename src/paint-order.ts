@@ -13,8 +13,8 @@ export function painted(selection: readonly BoardObject[], scene: Scene): BoardO
   return [...selection].sort((a, b) => band(a) - band(b) || layerOf(a) - layerOf(b) || (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
 }
 
-function overlaps(first: BoardObject, second: BoardObject) {
-  const [a, b] = [rotatedShapeBounds(first), rotatedShapeBounds(second)];
+type Box = ReturnType<typeof rotatedShapeBounds>;
+function overlaps(a: Box, b: Box) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
@@ -26,10 +26,12 @@ function overlaps(first: BoardObject, second: BoardObject) {
 export function returnRanks(scene: Scene, removed: ReadonlySet<string>) {
   const ordered = painted(scene, scene);
   const layers = new Map<string, number>(), raised = new Map<string, number>();
+  const boxes = new Map<string, Box>();
+  const boxOf = (object: BoardObject) => { let box = boxes.get(object.id); if (!box) { box = rotatedShapeBounds(object); boxes.set(object.id, box); } return box; };
   const now = (object: BoardObject) => layers.get(object.id) ?? raised.get(object.id) ?? layerOf(object);
   for (const [index, object] of ordered.entries()) {
     if (!removed.has(object.id)) continue;
-    const beside = (other: BoardObject) => band(other) === band(object) && overlaps(other, object);
+    const beside = (other: BoardObject) => band(other) === band(object) && overlaps(boxOf(other), boxOf(object));
     const under = ordered.slice(0, index).filter(beside);
     const over = ordered.slice(index + 1).filter(other => !removed.has(other.id) && beside(other));
     const own = layerOf(object);
@@ -41,9 +43,15 @@ export function returnRanks(scene: Scene, removed: ReadonlySet<string>) {
     const lifted: BoardObject[] = [];
     for (const other of ordered.slice(index + 1)) {
       if (removed.has(other.id) || band(other) !== band(object) || now(other) !== ceiling) continue;
-      if (beside(other) || lifted.some(below => overlaps(below, other))) lifted.push(other);
+      if (beside(other) || lifted.some(below => overlaps(boxOf(below), boxOf(other)))) lifted.push(other);
+      if (lifted.length > 50 || lifted.at(-1)?.locked) break;
     }
-    if (lifted.length > 50 || lifted.some(({ locked }) => locked)) continue;
+    if (lifted.length > 50 || lifted.some(({ locked }) => locked)) {
+      // Trop d’objets à monter, ou un verrou : passer derrière ce qu’il couvrait se voit moins que de tout cacher.
+      const below = Math.max(...ordered.map(now).filter(layer => layer < ceiling), ceiling - 1);
+      layers.set(object.id, (below + ceiling) / 2);
+      continue;
+    }
     const next = Math.min(...ordered.map(now).filter(layer => layer > ceiling), ceiling + 1);
     layers.set(object.id, floor);
     for (const other of lifted) raised.set(other.id, (ceiling + next) / 2);
