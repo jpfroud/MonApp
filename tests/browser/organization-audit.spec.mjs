@@ -48,7 +48,8 @@ test('the organization owner browses audit pages without seeing private board co
     await expect(actions).toHaveCount(20);
     await expect(actions.first()).toContainText('Tableau renommé');
     await expect(actions.first()).toContainText('Sami Aït Ali');
-    await expect(actions.first()).toContainText(board.id);
+    await expect(actions.first()).toContainText('Un tableau que vous n’ouvrez pas');
+    await expect(list).not.toContainText(board.id);
     await expect(actions.last()).toContainText('Membre ajouté à l’organisation');
     await expect(list).not.toContainText('Cahier confidentiel');
     await expect(list).not.toContainText(editor.email);

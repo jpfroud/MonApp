@@ -16,6 +16,7 @@ function fixture(t) {
   db.exec(`PRAGMA foreign_keys = ON;
     CREATE TABLE users (id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE boards (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, archived INTEGER NOT NULL) STRICT;
+    CREATE TABLE board_members (board_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (board_id, user_id)) STRICT;
     ${organizationSchema}
     ${boardClassificationSchema}
     ${organizationDiscoverySchema}
@@ -47,7 +48,7 @@ function fixture(t) {
     },
     save: (expectedVersion, enabled) => transaction(() => automation.save('org-a', { expectedVersion, enabled })),
     discard: expectedVersion => transaction(() => automation.discard('org-a', { expectedVersion })),
-    impact: expectedVersion => transaction(() => automation.impact('org-a', { expectedVersion }), 'DEFERRED'),
+    impact: expectedVersion => transaction(() => automation.impact('org-a', { expectedVersion }, 'lectrice'), 'DEFERRED'),
     publish: (expectedVersion, versions) => transaction(() => automation.publish('org-a', { expectedVersion, ...dependencies, ...versions })),
   };
 }
@@ -104,6 +105,7 @@ test('only current scoped scans contribute to aggregate impact and an explicit e
   function seed(id, label, options = {}) {
     const { orgId = 'org-a', archived = false, result, base, revision = 7, catalog = 2, discovery = 3, assignment = 2 } = options;
     board.run(id, Number(archived));
+    if (options.closed !== true) db.prepare("INSERT INTO board_members VALUES (?, 'lectrice')").run(id);
     placement.run(orgId, id);
     classify.run(id, orgId, label);
     if (base !== undefined) floor.run(id, orgId, base);
@@ -140,5 +142,9 @@ test('only current scoped scans contribute to aggregate impact and an explicit e
     automation: { version: 4, publishedVersion: 2, enabled: false, draftEnabled: null }, changed: true,
   });
   assert.deepEqual(assignments.all(), original);
+  // Un tableau que la lectrice n’ouvre pas ne compte qu’en bloc.
+  seed('closed', 'low', { closed: true, result: 'high' });
+  const { closed, promotions, current } = f.impact(4);
+  assert.deepEqual([closed, promotions, current], [1, 0, 4]);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });
