@@ -536,7 +536,7 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
   }
 
   return <div className="table-cells" ref={layer} style={{ width: shown.w, height: shown.h }}>
-    <textarea ref={field} key={opened} className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
+    <textarea ref={field} key={opened} data-yields-pinch="" className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? t('Cellules {first} à {last}', { first: `${String.fromCharCode(65 + chosen.column)}${chosen.row + 1}`, last: `${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}` })
         : t('Cellule {name}', { name: `${String.fromCharCode(65 + cell.column)}${cell.row + 1}` })}
