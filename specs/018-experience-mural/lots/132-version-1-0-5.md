@@ -50,7 +50,7 @@ Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur 
 | Croquis | 13271 à 13274 | Sans défaut |
 | Gestes au hasard, 0 et 30 objets | 13281 à 13286 | 13284, 30 objets : rouge une fois sur deux |
 
-**13284, cause établie** : un texte importé avec une hauteur qui ne suit pas son contenu (71,8 au lieu de 36). La page corrige la hauteur pendant qu’il se déplace dans un groupe ; annuler ce déplacement compare l’ancienne et se fait refuser, comme les étapes d’avant. Même famille que 4504 et 4604 en 1.0.4, où cette graine est verte au seul essai fait. Vu seulement avec un texte importé.
+**13284, corrigé par le [lot 126](126-annuler-fin.md)** : la hauteur d’un texte importé se corrigeait pendant son déplacement dans un groupe, et l’annulation, qui comparait l’ancienne, se faisait refuser avec toutes les étapes d’avant. Rejouée huit fois sur `18ba035e` : sans défaut.
 
 ## Décisions prises en autonomie
 
