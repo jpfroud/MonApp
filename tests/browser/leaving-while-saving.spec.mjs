@@ -38,6 +38,8 @@ for (const [name, object] of Object.entries({
   await registerByApi(page, 'Anne Retour');
   const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Retour', objects: [{ id: randomUUID(), ...object }] } })).json();
   await page.goto('/');
+  // L’accueil doit écouter l’adresse avant qu’elle change.
+  await expect(page.getByText('Retour', { exact: true }).first()).toBeVisible();
   await page.evaluate(id => { location.hash = ''; history.pushState(null, '', `/?board=${id}`); dispatchEvent(new PopStateEvent('popstate')); }, id);
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await canvas(page).focus();

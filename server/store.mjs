@@ -5835,6 +5835,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const writeGroupBatch = createGroupBatch(db, {
     requireSeen, hasPreparedFrame: (...frame) => frameStages.hasPreparedFrame(...frame), frameProtected: frameStageProtected, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
     coverGuard: presentationOutline.coverGuard, curtain: presentationOutline.curtain, revisionTime, updateRevision: statement.updateRevision,
+    observeGrids: (...observed) => gridAreaWrites.observe(...observed), withGridPermits: (...permitted) => gridAreas.withPermits(...permitted), settleGrids: settleGridAreas,
     writeOperation, settlePlanners, watchPlanner: (...change) => plannerWrites.watch(...change), displaceThreads: (...change) => objectThreads.displace(...change),
     threads: { mark: () => objectThreads.mark(), rewind: mark => objectThreads.rewind(mark) }, isTerminalFailure, previousRejection,
     objectNotFound: missingObject, gridManaged: gridAreaManaged,

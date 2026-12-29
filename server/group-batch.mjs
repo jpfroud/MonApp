@@ -3,7 +3,6 @@
  * regroupé entre-temps par quelqu’un d’autre fait refuser le geste entier, à l’aller comme à l’annulation.
  * Lectures et écritures se font par ensembles : un objet à la fois, la même demande retiendrait le tableau deux à trois fois plus longtemps.
  */
-import { createHash } from 'node:crypto';
 import { omitEmptyLooks } from './drawing-looks.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { isValidTurn } from './shape-rotation.mjs';
@@ -42,7 +41,7 @@ export function groupBatchOperations(input) {
 }
 
 export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProtected, isPlannerPart, coverGuard, curtain, revisionTime, updateRevision, writeOperation, watchPlanner, displaceThreads,
-  settlePlanners, threads, isTerminalFailure, previousRejection, objectNotFound, gridManaged }) {
+  settlePlanners, observeGrids, withGridPermits, settleGrids, threads, isTerminalFailure, previousRejection, objectNotFound, gridManaged }) {
   const receipts = db.prepare(`SELECT /* board ?0 */ operation_id AS id, revision, payload FROM board_operations
     WHERE board_id = ? AND user_id = ? AND operation_id IN (SELECT value FROM json_each(?))`);
   // Refus et mémoire d’un refus : l’étendue d’écriture est propre à une personne sur un tableau, et vient d’être vérifiée. Aucun paramètre ne nomme le tableau.
@@ -57,7 +56,7 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
   const held = db.prepare(`SELECT /* board ?0 */ 1 AS one FROM board_facilitator_locks
     WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?)) LIMIT 1`);
   const grids = db.prepare(`SELECT /* board ?0 */ id FROM board_objects WHERE board_id = ? AND deleted = 0
-    AND id IN (SELECT value FROM json_each(?)) AND json_type(payload, '$.gridArea') = 'object' LIMIT 1`);
+    AND id IN (SELECT value FROM json_each(?)) AND json_type(payload, '$.gridArea') = 'object'`);
   // Des listes parallèles, jointes par leur rang : relire un champ dans chaque ligne coûtait autant que l’écrire.
   const update = db.prepare(`UPDATE /* board ?2 */ board_objects SET payload = body.value FROM json_each(?) target JOIN json_each(?) body ON body.key = target.key
     WHERE board_objects.board_id = ? AND board_objects.id = target.value`);
@@ -65,7 +64,10 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
     SELECT ?, rank.value, ?, entry.value, body.value, ? FROM json_each(?) rank
     JOIN json_each(?) entry ON entry.key = rank.key JOIN json_each(?) body ON body.key = rank.key`);
 
-  /** Refuse le geste si un seul objet ne peut pas changer de groupe ; rend les objets tels qu’ils sont, dans l’ordre du geste. */
+  /**
+   * Refuse le geste si un seul objet ne peut pas changer de groupe ; rend les objets tels qu’ils sont, dans l’ordre du geste. `under` : ceux
+   * posés sous les post-it d’une grille, qui se range ensuite, car elle garde un groupe d’un seul tenant.
+   */
   function requireGroupable(board, userId, operations) {
     const boardId = board.id;
     const ids = JSON.stringify(operations.map(({ objectId }) => objectId));
@@ -82,7 +84,10 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
       return { operation, object };
     });
     const parents = new Set(items.flatMap(({ object }) => object.frameParentId ? [object.frameParentId] : []));
-    if (parents.size && grids.get(boardId, JSON.stringify([...parents]))) throw gridManaged();
+    const managed = new Set(parents.size ? grids.all(boardId, JSON.stringify([...parents])).map(({ id }) => id) : []);
+    const under = managed.size ? items.filter(({ object }) => managed.has(object.frameParentId)) : [];
+    // Les post-it d’une grille suivent ses rangs, pas un groupe.
+    if (under.some(({ object }) => object.type === 'sticky')) throw gridManaged();
     // Sans rideau, ou pour qui peut l’ouvrir, rien n’est caché.
     if (coverGuard(boardId, userId)) {
       const hides = curtain(boardId);
@@ -97,7 +102,7 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
         if (operations.some(({ objectId }) => hides(objectId, one))) throw covered();
       }
     }
-    return items;
+    return { items, under };
   }
 
   return function writeGroupBatch(board, userId, operations, id, scope, seen) {
@@ -111,8 +116,8 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
     try {
       const former = refused.get(scope, operationIds);
       if (former) throw previousRejection(former.code);
-      const groupBatchHash = createHash('sha256').update(signature([id, scope, operations])).digest('hex');
-      const payloads = operations.map(({ expectedGroupId, ...applied }) => signature({ ...applied, groupBatchHash }));
+      // Le reçu de l’ancien lot : une page passée d’une version à l’autre pendant une mise à jour le renvoie sans l’écrire deux fois, ni le croire refusé.
+      const payloads = operations.map(({ expectedGroupId, ...applied }) => signature(applied));
       const saved = new Map(receipts.all(boardId, userId, operationIds).map(row => [row.id, row]));
       if (saved.size) {
         if (saved.size !== operations.length || operations.some((operation, index) => saved.get(operation.id).payload !== payloads[index])) {
@@ -123,18 +128,20 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
       }
       fresh = true;
       if (seen) requireSeen(board, userId, operations, seen);
-      const items = requireGroupable(board, userId, operations);
+      const { items, under } = requireGroupable(board, userId, operations);
+      const gridChanges = under.length ? observeGrids(boardId, under.map(({ operation }) => operation)) : undefined;
+      const inGrid = new Set(under.map(({ object }) => object.id));
       const time = revisionTime();
       const objects = [[], []];
       const entries = [[], [], []];
       const guard = coverGuard(boardId, userId);
-      const revisions = items.map(({ operation, object }, index) => {
+      const write = () => items.map(({ operation, object }, index) => {
         const revision = board.revision + index + 1;
         const { expectedGroupId, ...applied } = operation;
         const next = { ...object, ...operation.patch };
-        // Un angle qui change d’écriture, ou un planificateur : le chemin d’un seul objet garde ses contrôles et ses permis.
-        if (Object.keys(operation.patch).length > 1 || object.rotationActive === true || object.turned === true && !isValidTurn(next) || isPlannerPart(object)) {
-          writeOperation(boardId, userId, applied, payloads[index], revision, time, { requireUnlocked: true, previousBoardRevision: board.revision, coverGuard: guard });
+        // Un angle qui change d’écriture, un planificateur ou un objet d’une grille : le chemin d’un seul objet garde ses contrôles et ses permis.
+        if (inGrid.has(object.id) || Object.keys(operation.patch).length > 1 || object.rotationActive === true || object.turned === true && !isValidTurn(next) || isPlannerPart(object)) {
+          writeOperation(boardId, userId, applied, payloads[index], revision, time, { requireUnlocked: true, previousBoardRevision: board.revision, coverGuard: guard, settledGrids: gridChanges?.grids });
           return revision;
         }
         omitDefaultFrameAppearance(next);
@@ -145,13 +152,15 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
         displaceThreads(boardId, object, next);
         return revision;
       });
+      const revisions = gridChanges ? withGridPermits(boardId, gridChanges.permits, write) : write();
       if (objects[0].length) {
         const { changes } = update.run(...objects.map(list => JSON.stringify(list)), boardId);
         if (Number(changes) !== objects[0].length) throw objectNotFound();
         journal.run(boardId, userId, time, ...entries.map(list => JSON.stringify(list)));
       }
       guard?.check();
-      const settled = settlePlanners(boardId, userId, revisions.at(-1), time, board.revision);
+      const settled = gridChanges ? settleGrids(boardId, userId, gridChanges, revisions.at(-1), time, board.revision) : [];
+      settled.push(...settlePlanners(boardId, userId, settled.at(-1)?.revision ?? revisions.at(-1), time, board.revision));
       updateRevision.run(settled.at(-1)?.revision ?? revisions.at(-1), time, boardId);
       db.exec('RELEASE grouping');
       return { duplicate: false, revisions, ...(settled.length && { settled }) };

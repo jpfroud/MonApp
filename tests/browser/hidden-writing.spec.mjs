@@ -250,7 +250,11 @@ test('note privée pas encore reçue par le serveur, preuve expirée : elle atte
   await expect(exactly(page, 'Terminer')).toBeVisible();
   await page.keyboard.press('Escape');
   // Le serveur répond aux lectures, plus aux écritures.
-  await page.route('**/private-workshop', route => route.request().method() === 'POST' ? route.abort() : route.continue());
+  // Dans la page : sous WebKit chargé, une écriture échappait parfois à l’interception de l’essai, et la note arrivait.
+  await page.evaluate(() => {
+    const network = window.fetch;
+    window.fetch = (input, init) => init?.method === 'POST' && String(input).endsWith('/private-workshop') ? Promise.reject(new TypeError('Coupure de recette')) : network(input, init);
+  });
   await page.keyboard.press('n');
   await page.mouse.click(...board.at(300, 150));
   await expect(page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true })).toBeFocused();

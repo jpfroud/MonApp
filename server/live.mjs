@@ -95,7 +95,7 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const areaOperationLimit = 2 * areaBatchLimit;
-/** Un seul grand groupe par seconde et par connexion. */
+/** Deux grands groupes par seconde et par connexion : grouper, puis annuler aussitôt. */
 const groupOperationLimit = 2 * groupBatchLimit;
 /** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
 const accountConnectionLimit = 40;
@@ -136,8 +136,8 @@ export function publicOperation(operation) {
     operation = applied;
   }
   operation = withoutBoardTags(operation);
-  if (operation.expectedGroupId !== undefined || operation.groupBatchHash !== undefined) {
-    const { expectedGroupId, groupBatchHash, ...applied } = operation;
+  if (operation.expectedGroupId !== undefined) {
+    const { expectedGroupId, ...applied } = operation;
     return applied;
   }
   if (operation.expectedTableExtras !== undefined || operation.joinedPoints || operation.joinedBlock) {

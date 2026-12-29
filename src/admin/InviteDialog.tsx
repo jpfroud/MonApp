@@ -34,6 +34,8 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
   useHeldAddress(action.busy);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
+  /** Liens préparés déjà copiés ou envoyés : les autres ne se reverraient plus une fois la fenêtre fermée. */
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const create = useRef<HTMLButtonElement>(null);
   const copy = useRef<HTMLButtonElement>(null);
@@ -79,6 +81,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
   async function copyAll() {
     try {
       await navigator.clipboard.writeText(prepared.map(item => [item.email, ...(organization.administrators ? [item.role === 'guest' ? t('Invité') : t('Membre')] : []), invitationLink(item.token)].join('\t')).join('\n'));
+      setKept(new Set(prepared.map(({ token }) => token)));
       setCopyStatus(plural(prepared.length, 'Lien copié avec son adresse.', '{count} liens copiés, chacun avec son adresse.', { count: prepared.length }));
     } catch { setCopyStatus(t('La copie a été refusée par le navigateur. Copiez les liens depuis la liste.')); }
   }
@@ -94,7 +97,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
     }
   }
 
-  return <Dialog writing={writing} title={t('Inviter dans {name}', { name: organization.name })} icon="people" initialFocus={create} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+  return <Dialog writing={writing} unsaved={prepared.some(({ token }) => !kept.has(token))} title={t('Inviter dans {name}', { name: organization.name })} icon="people" initialFocus={create} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <div className="stack-form">
       <p className="dialog-subtitle">{organization.administrators ? t('Chaque lien ajoute une seule personne. Vous choisirez ensuite ses salons.')
         : t('Chaque lien ajoute une seule personne, comme membre de l’espace. Vous choisirez ensuite ses salons.')}</p>
@@ -110,7 +113,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
       {prepared.length > 0 && <>
         <ul className="admin-prepared" aria-label={t('Liens préparés')}>{prepared.map(item => <li key={item.token}>
           <span><strong><bdi>{item.email}</bdi>{organization.administrators && ` · ${item.role === 'guest' ? t('Invité') : t('Membre')}`}</strong><input aria-label={t('Lien pour {email}', { email: item.email })} value={invitationLink(item.token)} readOnly onFocus={event => event.currentTarget.select()}/></span>
-          <a className="button button-secondary" aria-label={t('Écrire à {email}', { email: item.email })} href={mailTo(item.email, t('Invitation dans l’espace « {name} »', { name: organization.name }), textFor(item))}><Mail size={16} aria-hidden="true"/>{' '}{t('Écrire')}</a>
+          <a className="button button-secondary" aria-label={t('Écrire à {email}', { email: item.email })} onClick={() => setKept(current => new Set([...current, item.token]))} href={mailTo(item.email, t('Invitation dans l’espace « {name} »', { name: organization.name }), textFor(item))}><Mail size={16} aria-hidden="true"/>{' '}{t('Écrire')}</a>
         </li>)}</ul>
         <p className="field-hint">{rich('Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture ; « Invitations » permet de les révoquer.', {
           date: <time dateTime={prepared[0].expiresAt}>{new Date(prepared[0].expiresAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</time> })}</p>

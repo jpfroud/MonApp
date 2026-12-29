@@ -73,6 +73,42 @@ test('H97 · « Précédent » et « Suivant » passent d’une page de l’accu
   await heading(page, 'Accueil');
 });
 
+test('H97 · une fenêtre ouverte reçoit « Précédent » : la page dessous ne change pas, et rien ne se perd sans question', async ({ page }) => {
+  await registerByApi(page, 'Noé Fenêtre');
+  await space(page, 'Studio Horizon', 'Ateliers');
+  await createBoardByApi(page, 'Feuille de route');
+  await page.goto('/');
+  await showHome(page, 'Salons');
+  await openRoom(page, 'Ateliers');
+  await showHome(page, 'Tableaux');
+  await heading(page, 'Tableaux');
+  // Création : le tableau reste dans l’emplacement affiché à l’ouverture.
+  await page.getByRole('button', { name: /^(Créer un tableau|Nouveau tableau)$/u }).first().click();
+  const creation = page.getByRole('dialog').filter({ has: page.getByLabel('Nom du tableau') });
+  await expect(creation).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(creation).toHaveCount(0);
+  await heading(page, 'Tableaux');
+  // Informations d’une tuile : la saisie se défend.
+  await page.getByRole('button', { name: 'Actions de « Feuille de route »', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Informations', exact: true }).click();
+  const details = page.getByRole('dialog').filter({ has: page.getByLabel(/^Description/u) });
+  await details.getByLabel(/^Description/u).first().fill('Texte pas enregistré');
+  await page.evaluate(() => history.back());
+  const question = page.getByRole('dialog', { name: 'Fermer sans enregistrer ?', exact: true }).or(page.getByRole('alertdialog', { name: 'Fermer sans enregistrer ?', exact: true }));
+  await expect(question).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(question).toHaveCount(0);
+  await expect(details.getByLabel(/^Description/u).first()).toHaveValue('Texte pas enregistré');
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: /^(Fermer sans enregistrer|Abandonner|Ne pas enregistrer)/u }).click();
+  await expect(details).toHaveCount(0);
+  await heading(page, 'Tableaux');
+  // Sans fenêtre, « Précédent » reprend son chemin.
+  await page.evaluate(() => history.back());
+  await heading(page, 'Ateliers');
+});
+
 test('H98 · revenir d’un tableau retrouve la liste à la même hauteur', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 600 });
   await registerByApi(page, 'Noé Hauteur');
@@ -249,6 +285,12 @@ test('K51 · plusieurs adresses donnent chacune leur lien, à copier d’un coup
   await expect(links.first().getByRole('link', { name: 'Écrire à ana@example.test', exact: true })).toHaveAttribute('href', /^mailto:ana@example\.test\?subject=.*&body=%C3%80%20lundi%20!/u);
   const copy = dialog.getByRole('button', { name: 'Copier les 2 liens', exact: true });
   await expect(copy).toBeFocused();
+  // Pas encore copiés, ces liens ne se reverraient plus : fermer demande d’abord.
+  await page.keyboard.press('Escape');
+  const question = page.getByText('Fermer sans enregistrer ?', { exact: true });
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
   await copy.click();
   const lines = (await page.evaluate(() => window.copied)).split('\n').map(line => line.split('\t'));
   expect(lines.map(([email]) => email)).toEqual(['ana@example.test', 'bob@example.test']);

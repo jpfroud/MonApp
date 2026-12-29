@@ -8,6 +8,8 @@ export function forgetAccountTraces(accountId: string) {
   // « Déjà vu » ou « à montrer », rien d’autre : l’effacer rouvrirait le guide d’accueil à chaque connexion.
   forget(() => window.localStorage, accountId, `canevif:first-steps:${accountId}`);
   forget(() => window.sessionStorage, accountId);
+  // Le nom de visiteur se propose d’après le compte : il part avec lui.
+  try { window.sessionStorage.removeItem('canevif-visiteur'); } catch { /* Rien n’avait été gardé. */ }
 }
 
 function forget(storageOf: () => Storage, accountId: string, kept?: string) {

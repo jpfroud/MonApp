@@ -87,7 +87,7 @@ export default function VisitorEntry({ visit, signIn, account, identity, rename,
     {alert}
     {children}
     <p className="visitor-account">{account?.covered ? <>{rich('Connecté : {account}. <link>Entrer avec mon compte</link>. Votre nom sera visible des membres du tableau.', { account: account.name, link: accountLink })}</>
-      : account ? <>{rich('Connecté : {account}. Ce compte n’a pas accès au tableau : entrez en visiteur, ou <link>demandez un accès</link>.', { account: account.name, link: accountLink })}</>
+      : account ? <>{rich('Connecté : {account}. Ce compte n’a pas accès au tableau : entrez en visiteur, ou <link>demandez un accès</link>. Si le tableau s’est ouvert à vous entre-temps, vous y entrerez avec votre nom.', { account: account.name, link: accountLink })}</>
         : <>{rich('Vous avez un compte Canevif ? <link>Se connecter</link>', { link: accountLink })}</>}</p>
     <LanguageMenu keep={() => keepLink(cleanVisitorName(name))}/>
   </Card>;

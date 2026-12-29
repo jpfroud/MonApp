@@ -1228,12 +1228,12 @@ function drawStuckTable(context: CanvasRenderingContext2D, object: BoardObject, 
   context.restore();
 }
 
-// Le bord d’un tableau le choisit ; l’intérieur d’une cellule permet d’y écrire.
+// Le bord d’un tableau le choisit ; l’intérieur d’une cellule permet d’y écrire. `reach` nul : deux clics ouvrent aussi la cellule du bord.
 const tableEdgeReach = 6;
-function tableCellAt(object: BoardObject, point: Vector, zoom: number, stuck?: StuckTable): TableCell | undefined {
+function tableCellAt(object: BoardObject, point: Vector, zoom: number, stuck?: StuckTable, reach = tableEdgeReach): TableCell | undefined {
   const box = bounds(object);
   const local = underStuck(box, stuck, rotateShapePoint(object, point, true));
-  const edge = Math.min(tableEdgeReach / zoom, box.width / 4, box.height / 4);
+  const edge = Math.min(reach / zoom, box.width / 4, box.height / 4);
   if (!contains({ x: box.x + edge, y: box.y + edge, width: box.width - edge * 2, height: box.height - edge * 2 }, local)) return;
   const { cells, maxFont } = layoutTable(object, box);
   // Trop petit pour être lu, le tableau se choisit seulement.
@@ -3056,15 +3056,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
   });
   const writtenId = edit?.object.id;
-  // Une saisie ouverte au bord, ou en partie sous un volet, se montre : sinon on écrirait à l’aveugle.
+  // Ce que l’on ouvre pour écrire, surtout hors de la vue ou sous un volet, se montre : sinon on écrirait à l’aveugle. Dès qu’on en voit une
+  // bonne part, rien ne bouge. Sur un téléphone, l’arrivée du clavier s’en charge, puis rend la vue d’avant.
   useEffect(() => {
     const object = writtenId ? objectsById.current.get(writtenId) : undefined;
-    if (!object || lineObject(object) || !initialViewEstablished.current) return;
+    if (!object || lineObject(object) || !initialViewEstablished.current || isCompactBoard() || isTouchScreen()) return;
     const box = enclosingObjectBounds([object], objectsById.current);
-    if (!box) return;
-    const shown = shownArea();
-    // Plus grand que la vue, l’objet n’y tiendrait pas : on n’en demande qu’une bonne part.
-    revealBox({ x: box.x, y: box.y, w: box.width, h: box.height }, box.width <= shown.w && box.height <= shown.h);
+    if (box) revealBox({ x: box.x, y: box.y, w: box.width, h: box.height });
   }, [writtenId]);
 
   /** Appareil tourné pendant une saisie : l’éditeur reste au-dessus des barres et du clavier. */
@@ -3073,7 +3071,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const object = editing.current && (objectsById.current.get(editing.current.object.id) ?? editing.current.object);
     if (!object || activePointer.current !== null || closeUp.again({ ...dimensions.current, top: freeArea().y })) return;
     const { x, y, width, height } = objectBounds(object, objectsById.current, viewport.current.zoom);
-    revealBox({ x, y, w: width, h: height }, true);
+    const seen = cameraTarget('command');
+    if (revealBox({ x, y, w: width, h: height }, true)) closeUp.moved(object.id, seen);
   } };
 
   function makeImage(url: string) {
@@ -7590,7 +7589,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return stuckTable(box, { ...toWorld({ x, y }, camera), width: width / camera.zoom, height: height / camera.zoom }, layout);
   }
 
-  const cellAt = (object: BoardObject, point: Vector) => tableCellAt(object, point, viewport.current.zoom, stuckOf(object));
+  const cellAt = (object: BoardObject, point: Vector, reach?: number) => tableCellAt(object, point, viewport.current.zoom, stuckOf(object), reach);
 
   /** Une cellule choisie au clavier sous un rang figé se dégage : la vue glisse de ce qui la cache. */
   function uncoverCell() {
@@ -7648,7 +7647,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const local = (table: BoardObject) => rotateShapePoint(table, point, true);
     const within = (table: BoardObject) => { const box = bounds(table); return contains({ x: box.x - margin, y: box.y - margin, width: box.width + margin * 2, height: box.height + margin * 2 }, local(table)); };
     const table = canWriteCells(hit) ? hit : near && canWriteCells(near) && within(near) ? near : undefined;
-    if (!table) return tools.hover(null);
+    const { selectedIds } = current.current;
+    const line = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+    // Les bouts d’une liaison choisie se tirent : les traits du tableau, posés par-dessus, en changeraient la taille à la place.
+    if (!table || line && !line.locked && (line.fromId === table.id || line.toId === table.id)) return tools.hover(null);
     const { xs, ys } = layoutTable(table, bounds(table));
     const { x, y } = local(table);
     const rank = (lines: readonly number[], at: number) => clamp(lines.findIndex(line => line > at) - 1, 0, lines.length - 2);
@@ -12035,10 +12037,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (current.current.onOpenObjectLink?.(object)) return;
             if (object.type === 'table') {
               const opened = current.current.tableCells?.selection;
-              const chosen = event.altKey && canWriteCells(object) ? cellAt(object, point) : undefined;
+              const chosen = event.altKey && canWriteCells(object) ? cellAt(object, point, 0) : undefined;
               if (chosen) return noteInCell(object.id, chosen);
               const cell = canWriteCells(object) && (opened?.id !== object.id || opened.chosen)
-                ? cellAt(object, point) : undefined;
+                ? cellAt(object, point, 0) : undefined;
               if (cell && dynamicStyleOf(object)?.columns[cell.column]?.kind === 'check' && cell.row) return;
               if (cell) openTableCell(object, cell);
               // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.

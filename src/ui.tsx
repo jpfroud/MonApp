@@ -137,9 +137,11 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
       if (!restoreFocus?.isConnected) return;
       restoreFocus.focus({ preventScroll: true });
       // Safari ignore parfois ce retour quand la fenêtre se ferme à peine ouverte : il croit encore la page inerte.
-      if (document.activeElement !== restoreFocus) requestAnimationFrame(() => {
-        if (document.activeElement === document.body && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
-      });
+      if (document.activeElement === restoreFocus) return;
+      const again = () => { if (document.activeElement === document.body && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true }); };
+      // Dès que possible : sur une machine lente, `keep-focus` choisirait sinon un bouton voisin avant l’image suivante.
+      window.setTimeout(again);
+      requestAnimationFrame(again);
     };
   }, [initialFocus, restoreFocus]);
   const held = () => unsaved || writing.holds();

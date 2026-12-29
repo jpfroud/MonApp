@@ -1487,6 +1487,7 @@ export default function App() {
 
   const loseSession = useCallback(() => {
     if (!signedOut.current) setSessionLost(true);
+    forgetKeptLinks();
     const leaving = currentBoardIdentity.current;
     endCurrentSession();
     // L’annonce d’un autre compte a pu passer avant que ce tableau se ferme.
@@ -2311,7 +2312,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     ...(compact ? [{ label: t('Aide (nouvel onglet)'), icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: t('Session'), label: t('Se déconnecter'), icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
-      void logout().catch(error => gestureFailed(error, () => void logout().catch(failure => setError(errorText(failure)))));
+      const leave = () => void logout().catch(error => gestureFailed(error, leave));
+      leave();
     } },
   ] : [];
   const chooseSpace = (id: string) => go(place.view === 'room' || place.view === 'spaces' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id });
@@ -2386,7 +2388,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     search={<HomeSearch value={search} setValue={value => {
       setSearch(value);
       if (!value && place.view === 'search') go('home');
-    }} boards={boards ?? []} openings={openings} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text })}/>}
+    }} boards={boards ?? []} openings={openings} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text, ...(place.view === 'search' && place.searchSpace !== undefined && { searchSpace: place.searchSpace }) })}/>}
     actions={<>
       {!compact && <a className="home-icon" href={helpAddress()} target="_blank" rel="noopener" aria-label={t('Aide')} title={t('Aide, dans un nouvel onglet')}>
         <CircleQuestionMark size={20} aria-hidden="true"/></a>}
@@ -17417,18 +17419,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setDialog('commands');
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         openOutline('search');
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (repeatedInVain) return;
         if (event.shiftKey) performRedo(); else performUndo();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); if (!repeatedInVain) performRedo(); return; }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'y') { event.preventDefault(); if (!repeatedInVain) performRedo(); return; }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' && canEdit && aimsAtBoard(event.target)) {
         const selection = getSelection();
         if (selection.some(isGridArea)) {
@@ -17437,12 +17439,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && canEdit && selectedIds.length) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd' && canEdit && selectedIds.length) {
         event.preventDefault();
         if (!repeatedInVain && aimsAtBoard(event.target)) duplicateSelection();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g' && canEdit && selectedIds.length) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'g' && canEdit && selectedIds.length) {
         event.preventDefault();
         if (!repeatedInVain) executeArrangement(event.shiftKey ? 'ungroup' : 'group');
         return;
