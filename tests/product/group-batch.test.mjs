@@ -127,3 +127,42 @@ test('un seul objet verrouillé, supprimé ou rangé dans une grille refuse tout
   await refuse('object_not_found', free);
   assert.equal((await f.send(f.mine, free.filter(object => object !== target).map(object => regroup(object, 'ensemble', null)))).type, 'op');
 });
+
+test('des textes posés sous une grille se groupent et se dissocient, par la nouvelle demande comme par l’ancienne', async t => {
+  const notes = [note(1), note(2)], texts = [0, 1].map(at => ({ id: randomUUID(), type: 'rect', x: 40 + at * 170, y: 90_700, w: 120, h: 80, text: `bloc ${at}` }));
+  const f = await workshop(t, [...notes, note(4)]);
+  await f.call(f.owner, `/api/boards/${f.id}/grid-areas`, 'POST', { id: randomUUID(), draftScope: f.mine.snapshot.draftScope, observedRevision: (await f.read()).revision,
+    areas: [{ id: 'grille', expected: null, next: { x: 0, y: 90_000, w: 600, text: '', noteIds: notes.map(({ id }) => id) } }],
+    notes: notes.map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })) });
+  for (const text of texts) {
+    const op = { id: randomUUID(), kind: 'create', object: { ...text, frameParentId: 'grille' } };
+    f.mine.send({ type: 'op', draftScope: f.mine.snapshot.draftScope, op });
+    const reply = await f.mine.next(message => message.op?.id === op.id || message.opId === op.id || message.operations?.some(entry => entry.op?.id === op.id));
+    assert.equal(reply.code, undefined, reply.message);
+  }
+  const state = async () => (await f.read()).objects.filter(({ id }) => texts.some(text => text.id === id));
+  assert.deepEqual((await state()).map(({ frameParentId }) => frameParentId), ['grille', 'grille']);
+  const outside = (await f.read()).objects.find(({ text }) => text === 'n4');
+  for (const [group, before] of [['ensemble', null], [null, 'ensemble']]) {
+    const reply = await f.send(f.mine, [...texts, outside].map(object => regroup(object, group, before)));
+    assert.equal(reply.code, undefined, reply.message);
+    assert.deepEqual((await state()).map(({ groupId, frameParentId }) => [groupId ?? null, frameParentId]), [[group, 'grille'], [group, 'grille']]);
+  }
+  const mixed = await f.send(f.mine, [texts[0], notes[0]].map(object => regroup(object, 'melange', null)));
+  assert.equal(mixed.code, 'grid_area_managed');
+});
+
+test('le même geste renvoyé par l’autre demande, pendant une mise à jour, garde son reçu', async t => {
+  const objects = Array.from({ length: 6 }, (_, at) => note(at));
+  const f = await workshop(t, objects);
+  for (const [first, second, group] of [['op-batch-group', 'op-batch', 'un'], ['op-batch', 'op-batch-group', 'deux']]) {
+    const operations = objects.map(object => regroup(object, group, group === 'un' ? null : 'un'));
+    const as = type => type === 'op-batch' ? operations.map(({ expectedGroupId, ...operation }) => operation) : operations;
+    const done = await f.send(f.mine, as(first), first);
+    assert.equal(done.code, undefined, done.message);
+    const { revision } = await f.read();
+    const again = await f.send(f.mine, as(second), second, done.batch);
+    assert.equal(again.type, 'ack', `${second} : ${again.message}`);
+    assert.equal((await f.read()).revision, revision);
+  }
+});

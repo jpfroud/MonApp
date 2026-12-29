@@ -112,6 +112,17 @@ Deux agents neufs. **Deux bloquants**, nouveaux ; aucun critique, élevé ni moy
 | Lien gardé par une page 1.0.5 pendant la mise à jour : il sert encore une fois | Sans essai |
 | Traces d’un compte à la fin de sa session, nom de visiteur compris ; phrase de la demande d’accès | Sans essai |
 
+### Neuvième passage : point 10 du lot 135 et grands gestes du 125, code et sécurité
+
+Point 10 : lu, sans défaut. Grands gestes, deux agents neufs : **un bloquant**, un important ; côté sécurité, rien de bloquant ni d’important.
+
+| Corrigé, nouveau | Essai rouge sans le correctif |
+|---|---|
+| Bloquant. Grouper ou dissocier des textes ou des formes posés sous les post-it d’une grille était refusé ; la 1.0.5 l’acceptait. La grille se range ensuite, comme avant | `group-batch` |
+| Important. Groupe écrit, accusé perdu, page reprise par l’autre version : le geste s’annonçait refusé alors qu’il était fait. Les deux versions partagent maintenant le même reçu | `group-batch` |
+
+Laissé : « Grouper » manque au clic droit entre 201 et 600 objets, le raccourci et la palette y suffisent ; au-delà de 200 objets, une page qui passe d’un pod 1.0.6 à un pod 1.0.5 juste après l’écriture se croit refusée ; deux grands groupes par seconde passent, comme pour les zones.
+
 ### Trouvé par la CI, nouveau, corrigé
 
 - « Texte non ajouté » montrait du texte technique autour de la phrase à rendre (lot 133) : `board-facilitators`.
