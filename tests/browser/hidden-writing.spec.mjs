@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, openAtStartView, openFacilitation, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, openAtStartView, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { boardActions, bubble, field as commentField } from './comment-support.mjs';
 import { field, given, returned } from './writing-support.mjs';
 
@@ -35,7 +35,7 @@ async function guarded(page, { later = false } = {}) {
       const answer = network(input, init);
       // Le serveur dit dès cette lecture ce qu’il reste de preuve.
       return sessionStorage.libre || !/^\/api\/boards\/[^/]+$/u.test(pathname) || (init?.method ?? 'GET') !== 'GET' ? answer
-        : answer.then(async response => response.ok ? Response.json({ ...await response.json(), organizationProofRemainingMs: 600_000 }) : response);
+        : answer.then(async response => response.ok ? Response.json({ ...await response.json(), organizationProofRemainingMs: window.proofMs ?? 600_000 }) : response);
     };
   }, { userId: user.id, organizationId: randomUUID(), key: Buffer.alloc(32, 13).toString('base64url') });
   const network = { down: false, ends: undefined, socket: undefined, opened: 0, free: later };
@@ -393,4 +393,78 @@ test('autre compte entré ailleurs avant que cette session finisse : le texte s�
   await expect(login(page)).toBeVisible();
   await expect(waiting(page)).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('précédentes');
+});
+
+test('preuve finie pendant l’ouverture : le texte caché attend encore, puis revient', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' tardives');
+  await board.expire();
+  await page.evaluate(() => { window.proofMs = 1; });
+  const opened = page.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${board.id}`);
+  await board.prove();
+  await opened;
+  await expect(heading(page)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await expect(returned(page)).toHaveCount(0);
+  await page.evaluate(() => { window.proofMs = undefined; });
+  await board.prove();
+  await expect(given(page)).toHaveValue('Idées tardives');
+});
+
+test('réponse sur le compte arrivée après la reconnexion : le texte de la même personne ne s’efface pas', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' retrouvées');
+  await page.request.post('/api/auth/logout');
+  board.network.ends = 'Session ended';
+  await board.network.socket.close({ code: 1008, reason: 'Session ended' });
+  await expect(waiting(page)).toBeVisible();
+  await page.evaluate(() => {
+    const network = window.fetch;
+    window.fetch = async (input, init) => {
+      if (!String(input).endsWith('/api/auth/me') || window.late) return network(input, init);
+      window.late = {};
+      await new Promise(done => { window.late.send = done; });
+      return Response.json({ user: null });
+    };
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    window.denied = true;
+  });
+  board.network.ends = undefined;
+  await board.login();
+  await expect(heading(page)).toBeVisible();
+  await page.evaluate(() => window.late.send());
+  await page.waitForTimeout(200);
+  await expect(waiting(page)).toBeVisible();
+  await board.prove();
+  await expect(given(page)).toHaveValue('Idées retrouvées');
+});
+
+test('quitter le tableau avec un commentaire commencé : il se rend, puis l’accueil s’ouvre', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const owner = await context.newPage();
+    await registerByApi(owner, 'Olga Propriétaire');
+    const id = await createBoardByApi(owner, 'À quitter');
+    await owner.goto('/');
+    await grantByApi(owner, id, await registerByApi(page, 'Lou Départ'), 'commenter');
+    await openAtStartView(page, id, undefined, owner);
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+    await chooseContextCommand(boardActions(page), 'Ajouter un commentaire');
+    await commentField(bubble(page)).fill('Remarque en suspens');
+    // La fermeture du direct devance la réponse au départ.
+    await page.route('**/membership', async route => { if (route.request().method() !== 'DELETE') return route.continue(); const response = await route.fetch(); await expect(page.getByText('Vous avez quitté ce tableau.')).toBeVisible(); await route.fulfill({ response }); });
+    await exactly(page, 'Options du tableau').click();
+    await exactly(page, 'Quitter le tableau').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Quitter', exact: false }).last().click();
+    await expect(given(page)).toHaveValue('Remarque en suspens');
+    await returned(page).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await exactly(page, 'Mes tableaux').click();
+    await expect(page).toHaveURL(url => !url.search.includes('board='));
+    await expect(page.getByText('Vous avez quitté ce tableau.')).toHaveCount(0);
+  } finally { await context.close(); }
 });

@@ -847,8 +847,10 @@ export default function App() {
   const signedOut = useRef(false);
   const lastUser = useRef<string>(undefined);
   const endDeparted = useRef(() => {});
+  /** Relectures du compte pour un texte caché : une réponse partie avant une entrée ne vaut plus. */
+  const hiddenReads = useRef(0);
   /** Entrée d’un compte. Avant tout affichage : rien de la personne d’avant ne passe à celle qui se connecte. */
-  const enter = useCallback((account: User) => { lostWriting.open(account.id); announceIdentity(account.id); setUser(account); }, []);
+  const enter = useCallback((account: User) => { hiddenReads.current++; lostWriting.open(account.id); announceIdentity(account.id); setUser(account); }, []);
   // Déconnexion voulue dans un autre onglet : ce qui était écrit ici s’oublie aussi, au lieu d’attendre sous les yeux de la personne suivante.
   const departures = useRef(0);
   useEffect(() => watchDepartures(account => {
@@ -931,7 +933,11 @@ export default function App() {
   blocked.current = verificationBlocked;
   /** Un autre compte est peut-être entré : le serveur le dit, et ce qui attendait pour un autre s’efface. */
   const confirmHidden = useCallback((erases: boolean) => {
-    if (lostWriting.hidden()) void request<{ user: User | null }>('/auth/me').then(({ user: present }) => { if (present || erases) lostWriting.keepOnly(present?.id); }).catch(() => {});
+    if (!lostWriting.hidden()) return;
+    const read = ++hiddenReads.current;
+    void request<{ user: User | null }>('/auth/me').then(({ user: present }) => {
+      if (read === hiddenReads.current && (present || erases)) lostWriting.keepOnly(present?.id);
+    }).catch(() => {});
   }, []);
   useEffect(() => watchIdentity((account, proven) => {
     if (lostWriting.hidden() && lostWriting.hidden()?.accountId !== account) confirmHidden(false);
@@ -1314,6 +1320,11 @@ export default function App() {
       setArrived(arrived);
       setRevisited(data.board.id in readOpenings(accountId));
       const { organizationProofRemainingMs: budget } = data;
+      // La preuve a fini pendant le chargement : un texte caché le reste, au lieu de se rendre à une page qui se referme.
+      if (budget !== undefined && Math.min(asked.monotonic + budget - performance.now(), asked.wall + budget - Date.now()) <= 0) {
+        requireBoardVerification(boardId, accountId);
+        return;
+      }
       setSnapshot(budget === undefined ? data : { ...data, proof: { monotonic: asked.monotonic + budget, wall: asked.wall + budget } });
       rememberOpening(accountId, data.board.id);
       setCanvasModule(module);
@@ -22528,7 +22539,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setRefusedText(undefined);
     for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
   }}/>;
-  if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">{t('Vous avez quitté ce tableau.')}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>{t('Mes tableaux')}</button></main>;
+  if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">{t('Vous avez quitté ce tableau.')}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>{t('Mes tableaux')}</button>{refusedTextDialog}</main>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? t('La connexion à ce tableau n’a pas pu reprendre.') : t('Vous n’avez plus accès à ce tableau.')}</p>{lostChanges && <p role="status">{lostChanges}</p>}<button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>{t('Mes tableaux')}</button>{refusedTextDialog}</main>;
 
   if (diagramProjection) {
@@ -22555,8 +22566,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }) ? undefined : unavailable;
         },
       } : undefined;
-    return <DiagramFrameViewer BoardCanvas={Canvas} projection={diagramProjection} background={board.background} tagColors={tagColors}
-      describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
+    return <><DiagramFrameViewer BoardCanvas={Canvas} projection={diagramProjection} background={board.background} tagColors={tagColors}
+      describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>{refusedTextDialog}</>;
   }
 
   const exportCommands: { icon: IconName; label: string; action: () => void }[] = canReplicateContent && dialog === 'commands' ? [
