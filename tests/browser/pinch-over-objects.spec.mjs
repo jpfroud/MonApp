@@ -65,6 +65,12 @@ test('une note privée', async ({ page }) => {
   const before = await place();
   await pinch(page, await middle(note), { x: 700, y: 650 });
   expect(await place()).toBe(before);
+  // En pleine saisie, pincer ne ferme pas le texte.
+  await note.dblclick();
+  const text = page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true });
+  await expect(text).toBeFocused();
+  await pinch(page, await middle(note), { x: 760, y: 700 });
+  await expect(text).toBeVisible();
 });
 
 test('le bord d’une colonne', async ({ page }) => {

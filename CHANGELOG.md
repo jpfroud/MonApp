@@ -2,7 +2,19 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.5 · en préparation
+## 1.0.5 · 29 décembre 2026
+
+**En bref**
+
+- **Votre texte et ceux des autres** : objet verrouillé, supprimé ou changé pendant que vous écrivez, coupure, second onglet, mode privé : le texte revient ou se réunit, au lieu de se perdre.
+- **Annuler et rétablir** : un geste arrêté par un verrou ou par une autre personne ne bloque plus les précédents.
+- **Flèches** : plus de crochet entre objets proches ; l’aller et le retour s’écartent.
+- **Tableaux de cellules** : taper dans une ligne ou une colonne neuve, coller une plage et travailler à deux sans erreur.
+- **Ateliers** : une coupure brève n’arrête plus la présentation ; vote, minuteur et mode privé reprennent où ils en étaient.
+- **Téléphone et clavier** : pincer agrandit partout, et le clavier reste où vous étiez.
+- **Installation** : `-Restaurer` sous Windows, un script de mise à jour sous Linux, et des arrêts qui disent quoi faire.
+
+**À savoir avant de mettre à jour** : personne n’a à se reconnecter depuis la 1.0.4. Une étape s’ajoute à la base pendant le service, et le retour à la version d’avant reste possible.
 
 ### Nouveau
 
@@ -43,6 +55,15 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Clavier** : après Échap, `Alt+H` entre de nouveau dans le groupe choisi.
 - **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
 - **Kanban au téléphone** : les dates s’affichent en entier.
+
+**Annuler et rétablir**
+
+- **Geste arrêté par un verrou** : il attend, et les plus anciens s’annulent. Le verrou levé, il s’annule à son tour.
+- **Plusieurs objets changés ensemble, l’un supprimé par quelqu’un** : le changement s’annule sur les autres.
+- **Objet sorti d’une zone, verrouillée ensuite** : il reprend sa place, et la page dit qu’il n’est plus dans la zone.
+- **Objet remis** : il reprend son rang, entre ce qu’il couvrait et ce qui le couvrait. Les copies aussi gardent leur ordre.
+- **`Ctrl+Z`** marche aussi depuis un curseur de réglage.
+- **Clic simple dans une sélection de plusieurs objets** : il ne garde que l’objet cliqué. Glisser emporte toujours tout.
 
 **Tableaux et cellules**
 

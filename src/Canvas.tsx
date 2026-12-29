@@ -94,7 +94,7 @@ import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { watchPinch } from './touch/pinch-handover';
+import { isReturnedTouch, watchPinch } from './touch/pinch-handover';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -9662,7 +9662,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    if (!touching || !editing.current) canvas.focus({ preventScroll: true });
+    // Pas plus qu’un pincement commencé sur une note privée ne ferme le texte qu’on y écrit.
+    if (!touching || !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement))) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;

@@ -344,6 +344,7 @@ import { describeObject, describeSelection, listKinds, readWhole } from './keybo
 import KindChip from './keyboard/KindChip';
 import type { WalkedKind } from './keyboard/kind-walk';
 import { useFocusReturn } from './keyboard/use-focus-return';
+import { boardAsked } from './keyboard/keep-focus';
 import { aimsAtBoard, cutsOnBoard, focusChosenCell } from './keyboard/board-keys';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
@@ -10135,6 +10136,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const closeToBoard = useCallback((close: () => void) => {
     flushSync(close);
     focusBoardSurface();
+    boardAsked();
   }, [focusBoardSurface]);
 
   // Les commentaires des invités se ferment avec l’étape qui masque leur post-it.
