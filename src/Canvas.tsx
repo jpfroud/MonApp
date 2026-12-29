@@ -12043,6 +12043,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
                 ? cellAt(object, point, 0) : undefined;
               if (cell && dynamicStyleOf(object)?.columns[cell.column]?.kind === 'check' && cell.row) return;
               if (cell) openTableCell(object, cell);
+              // Le tableau demande encore ce qu’il suivra : le clavier va à cette question, et les lettres tapées ne changent pas d’outil.
+              else if (dynamicStyleOf(object)?.asking) event.currentTarget.closest('#board-app')?.querySelector<HTMLElement>(`[data-table="${object.id}"] .dynamic-table__starts button`)?.focus({ preventScroll: true });
               // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.
               else tableLayer.current?.querySelector('textarea')?.focus({ preventScroll: true });
               return;
