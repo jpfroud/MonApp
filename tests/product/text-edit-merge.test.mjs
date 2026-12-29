@@ -24,6 +24,7 @@ const refusals = [
   ['l’autre a tout effacé', 'texte', 'texte et suite', ''],
   ['cette personne a tout effacé', 'texte', '', 'texte et suite'],
   ['texte réécrit en entier par les deux', 'un deux trois', 'quatre cinq six', 'sept huit neuf'],
+  ['son ajout est déjà enregistré, suivi de celui d’un autre', 'Idées du jour', 'Idées du jour de juin', 'Nos Idées du jour de juin'],
   ['résultat trop long', '', 'a'.repeat(objectTextLimit), 'b'],
 ];
 for (const [name, base, local, confirmed] of refusals) {

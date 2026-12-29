@@ -9,7 +9,8 @@ test.use({ viewport, serviceWorkers: 'block' });
 const joined = page => page.getByText('Une autre personne écrivait aussi ici : vos deux textes sont réunis.', { exact: true });
 
 /** Anne et Bruno, le même post-it « Idées du jour », « Idées » en gras. */
-async function together({ page, browser, baseURL }, { text = 'Idées du jour', format = bold(text, 0, 5), type = 'sticky' } = {}) {
+async function together({ page, browser, baseURL, prepare }, { text = 'Idées du jour', format = bold(text, 0, 5), type = 'sticky' } = {}) {
+  await prepare?.(page);
   await registerByApi(page, 'Anne Écrit');
   const context = await browser.newContext({ baseURL, viewport });
   const bruno = await context.newPage();
@@ -116,5 +117,58 @@ test('la même cellule d’un tableau, complétée par deux personnes, garde les
     await page.keyboard.press('Escape');
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(last).toBe('Bien relire');
+  } finally { await f.context.close(); }
+});
+
+/** Perd la réponse au premier texte réuni, enregistré pourtant ; `closed()` ferme la liaison d’ici là. */
+async function lostAnswer(page) {
+  const link = { sent: 0, lost: false, away: false, close: () => {} };
+  await page.routeWebSocket(/\/live/u, socket => {
+    if (link.away) { void socket.close({ code: 1001 }); return; }
+    const server = socket.connectToServer();
+    let awaited;
+    link.close = () => { link.away = true; void socket.close({ code: 1001 }); void server.close(); };
+    socket.onMessage(message => {
+      const { type, op } = JSON.parse(String(message));
+      if (type === 'op-rich-text') {
+        link.sent++;
+        if (!link.lost && op.patch.text?.includes('Nos ') && op.patch.text.includes('juin')) awaited = op.id;
+      }
+      server.send(message);
+    });
+    server.onMessage(message => {
+      if (awaited && String(message).includes(awaited)) {
+        link.lost = true;
+        void socket.close({ code: 1001 });
+        void server.close();
+      } else socket.send(message);
+    });
+  });
+  return link;
+}
+for (const held of [false, true]) test(`réponse perdue après la réunion${held ? ' d’un texte gardé sans liaison' : ''} : aucun mot effacé, aucun doublé`, async ({ page, browser, baseURL }) => {
+  let link;
+  const f = await together({ page, browser, baseURL, prepare: async view => { link = await lostAnswer(view); } });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' de juin');
+    if (held) {
+      link.close();
+      await expect(page.locator('#connection-status')).not.toContainText('En direct');
+      await f.finish(page);
+    }
+    await f.open(f.bruno, 'ControlOrMeta+Home');
+    await f.bruno.keyboard.type('Nos ');
+    await f.finish(f.bruno);
+    await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour');
+    if (held) link.away = false;
+    else await page.mouse.click(120, 420);
+    await expect.poll(() => link.lost, { timeout: 30_000 }).toBe(true);
+    await expect(page.locator('#connection-status')).toContainText('En direct', { timeout: 30_000 });
+    await expect(field(page)).toHaveCount(0, { timeout: 15_000 });
+    // Laisse passer les renvois : le texte gardé se présente chaque seconde.
+    await page.waitForTimeout(3000);
+    expect(await f.saved()).toMatchObject({ text: 'Nos Idées du jour de juin', runs: [{ start: 4, end: 9, bold: true }] });
+    await expect(returned(page)).toHaveCount(0);
   } finally { await f.context.close(); }
 });

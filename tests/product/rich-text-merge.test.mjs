@@ -48,3 +48,6 @@ test('laisse la personne choisir : l’autre a récrit la phrase dont un mot vie
   assert.equal(mergeRichTextEdits(plain('Lancement de l’atelier'), styled('Lancement de l’atelier', ['atelier', { underline: true }]), plain('Lancement confirmé')), null);
   assert.equal(mergeRichTextEdits(plain('un atelier ouvert'), styled('un atelier ouvert', ['atelier', { underline: true }]), plain('un entretien fermé')), null);
 });
+test('laisse la personne choisir : l’autre vient de mettre un lien sur le mot récrit ici', () => {
+  assert.equal(mergeRichTextEdits(plain('voir le plan'), plain('voir le budget'), styled('voir le plan', ['plan', { link: 'https://example.test/' }])), null);
+});

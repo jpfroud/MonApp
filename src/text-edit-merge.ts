@@ -21,6 +21,17 @@ function changeBetween(base: string, next: string): Change {
   return { start, end, text: next.slice(start, next.length - (base.length - end)) };
 }
 
+/** Ces mots sont déjà enregistrés à cette place, d’un envoi dont la réponse s’est perdue : les ajouter encore les doublerait. */
+function alreadyThere(base: string, { start, end, text }: Change, confirmed: string) {
+  if (!text.trim()) return false;
+  const around = (/\S+\s*$/u.exec(base.slice(0, start))?.[0] ?? '') + text + (/^\s*\S+/u.exec(base.slice(end))?.[0] ?? '');
+  const places = (value: string) => {
+    for (let at = value.indexOf(around); at >= 0; at = value.indexOf(around, at + 1)) if (isSpace(value[at - 1]) && isSpace(value[at + around.length])) return true;
+    return false;
+  };
+  return places(confirmed) && !places(base);
+}
+
 /** Deux ajouts au même endroit se suivent, sans jamais coller le dernier mot de l’un au premier de l’autre. */
 function joinAdditions(first: string, second: string, alone: boolean) {
   if (isSpace(first.at(-1)) || isSpace(second[0])) return first + second;
@@ -37,6 +48,7 @@ export function mergeTextEdits(base: string, local: string, confirmed: string): 
   if (!local.trim() || !confirmed.trim()) return null;
   const mine = changeBetween(base, local);
   const theirs = changeBetween(base, confirmed);
+  if (alreadyThere(base, mine, confirmed)) return null;
   let merged: string;
   if (mine.start === mine.end && theirs.start === theirs.end && mine.start === theirs.start) {
     // Le même ajout déjà enregistré, par un autre onglet de cette personne : le répéter doublerait ses mots.

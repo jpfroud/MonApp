@@ -213,7 +213,7 @@ function projectTable(object: BoardObject, slide: Slide, linkedCopyIds: Readonly
       const across = within(columns, cell.column, cell.columns), down = within(rows, cell.row, cell.rows);
       const { look, text, shown } = cell;
       if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse(t('un texte est trop long ou contient un caractère incompatible.'));
-      const place = { row: rows.indexOf(down[0]), column: columns.indexOf(across[0]), rows: down.length, columns: across.length, textInset: cell.padding,
+      const place = { row: rows.indexOf(down[0]), column: columns.indexOf(across[0]), rows: down.length, columns: across.length, textInset: cell.padding, fontSize: cell.font,
         fill: cell.fill ? normalizedColor(cell.fill, refuse) : null };
       if (blankText.test(shown)) return place;
       const textColor = normalizedColor(look.color ?? '#242638', refuse);

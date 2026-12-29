@@ -33,7 +33,7 @@ function styleReader(label: Label | undefined) {
   };
 }
 
-/** L’autre a récrit ou retiré des mots que je venais de mettre en forme : ce style n’a plus où se poser. */
+/** L’un a récrit ou retiré des mots que l’autre venait de mettre en forme : ce style, ou ce lien, n’a plus où se poser. */
 function losesStyle(own: string, text: string, untouched: Label | undefined, mine: Label | undefined) {
   let { start, oldEnd } = changedDraftRange(own, text);
   if (start === oldEnd) return false;
@@ -86,7 +86,9 @@ export function mergeRichTextEdits(base: RichTextState, mine: RichTextState, the
   if (text === null) return null;
   // Ce que serait mon texte si je n’avais touché qu’aux mots : tout écart avec lui est un style que j’ai choisi.
   const untouched = rebaseBoardRichTextDraft(from, own, base.format);
-  if (!untouched.ok || losesStyle(own, text, untouched.format?.label, mine.format?.label)) return null;
+  const resaved = rebaseBoardRichTextDraft(from, saved, base.format);
+  if (!untouched.ok || !resaved.ok || losesStyle(own, text, untouched.format?.label, mine.format?.label)
+    || losesStyle(saved, text, resaved.format?.label, theirs.format?.label)) return null;
   const [before, after, other] = [rebaseBoardRichTextDraft(own, text, untouched.format), rebaseBoardRichTextDraft(own, text, mine.format),
     rebaseBoardRichTextDraft(saved, text, theirs.format)];
   if (!before.ok || !after.ok || !other.ok) return null;

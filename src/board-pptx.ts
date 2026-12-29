@@ -411,18 +411,20 @@ function editableTableMarkup(table: EditableBoardPresentationTable, line: string
   for (const cell of table.cells) {
     placed.set(`${cell.row}:${cell.column}`, cell);
     for (let row = 0; row < cell.rows; row++) for (let column = 0; column < cell.columns; column++) {
-      if (row || column) covered.set(`${cell.row + row}:${cell.column + column}`, `${column ? ' hMerge="1"' : ''}${row ? ' vMerge="1"' : ''}`);
+      // Une case couverte répète l’étendue de son axe, comme PowerPoint l’écrit.
+      if (row || column) covered.set(`${cell.row + row}:${cell.column + column}`, `${!row && cell.rows > 1 ? ` rowSpan="${cell.rows}"` : ''}${!column && cell.columns > 1 ? ` gridSpan="${cell.columns}"` : ''}${column ? ' hMerge="1"' : ''}${row ? ' vMerge="1"' : ''}`);
     }
   }
-  const empty = '<a:p><a:endParaRPr/></a:p>';
+  // Sans taille, PowerPoint prend la sienne et agrandit une ligne basse.
+  const empty = (size = 1) => `<a:p><a:endParaRPr sz="${Math.min(400_000, Math.max(100, Math.round(size * scale / 127)))}"/></a:p>`;
   const box = (attributes: string, paragraphs: string, properties: string) =>
     `<a:tc${attributes}><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</a:txBody><a:tcPr${properties}</a:tcPr></a:tc>`;
   const rows = sides(table.rowHeights, table.y).map((height, row) => `<a:tr h="${height}">${table.columnWidths.map((_, column) => {
     const cell = placed.get(`${row}:${column}`);
-    if (!cell) return box(covered.get(`${row}:${column}`) ?? '', empty, `>${borders}${paint}`);
+    if (!cell) return box(covered.get(`${row}:${column}`) ?? '', empty(), `>${borders}${paint}`);
     const inset = textInset(cell.textInset, scale);
     const span = `${cell.rows > 1 ? ` rowSpan="${cell.rows}"` : ''}${cell.columns > 1 ? ` gridSpan="${cell.columns}"` : ''}`;
-    return box(span, editableParagraphs({ ...cell, kind: 'table' }, scale, links) || empty,
+    return box(span, editableParagraphs({ ...cell, kind: 'table' }, scale, links) || empty(cell.fontSize),
       ` marL="${inset}" marR="${inset}" marT="${inset}" marB="${inset}">${borders}${solidFill(cell.fill) || paint}`);
   }).join('')}</a:tr>`).join('');
   return `<a:tbl><a:tblPr/><a:tblGrid>${sides(table.columnWidths, table.x).map(width => `<a:gridCol w="${width}"/>`).join('')}</a:tblGrid>${rows}</a:tbl>`;

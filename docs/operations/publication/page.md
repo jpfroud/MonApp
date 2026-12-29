@@ -55,9 +55,8 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 - **Une faille de plus dans cette image de PostgreSQL**, CVE-2026-155333, haute, dans `vim`, sans correctif. Le fichier fautif n’y est pas. Le propriétaire du projet l’accepte aux mêmes conditions.
 - **Une autre, toute récente, dans le même `vim`**, CVE-2026-160591, haute, sans correctif. Elle demande un réglage éteint dans cette image, et un terminal déjà ouvert dans le conteneur. La 1.0.5 l’a aussi. Le propriétaire du projet l’accepte aux mêmes conditions.
 - **110 visiteurs qui écrivent tous en même temps** : le serveur peut s’arrêter un instant, 0,4 seconde au plus mesurée avec la 1.0.4. Rien ne se perd.
-- **Texte mis en forme que quelqu’un d’autre vient de changer** : le vôtre reste affiché, avec un message. Le copier avant de fermer.
-- **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. Bouger un peu la souris sans lâcher X.
-- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5, et d’un texte supprimé puis rendu. Une version plus ancienne de Canevif refuse une archive JSON qui en contient.
+- **Deux personnes qui récrivent le même mot d’un texte mis en forme** : votre texte reste affiché, avec un message. Le copier avant de fermer. Ailleurs dans le texte, vos deux versions se réunissent.
+- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. Une version plus ancienne de Canevif refuse une archive JSON qui en contient.
 - **Première mise à jour depuis la 1.0.5, Kubernetes à un pod** : une demande déjà partie peut encore rester sans réponse une à deux minutes, car c’est l’ancienne version qui s’arrête. Recharger la page.
 - **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. Pour le garder, régler sa conservation.
 - **Journal de l’espace, export CSV** : il ne signale pas les lignes gardées pour qui ouvre le tableau ; la page du journal le dit.

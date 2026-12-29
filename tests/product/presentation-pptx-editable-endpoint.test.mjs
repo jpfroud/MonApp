@@ -448,3 +448,19 @@ test('une étape masquée n’arrive que sous un rideau à qui ne peut pas la r�
   assert.equal((await read(f.reader, 409)).code, 'presentation_outline_step_hidden');
   assert.match((await read(f.owner, 200)).text, /gardé/u);
 });
+
+test('un tableau de cellules n’est donné, avec ses couleurs, qu’à une page qui sait le dessiner', async t => {
+  const f = await fixture(t);
+  const zone = frame('Suivi');
+  const table = { id: randomUUID(), type: 'table', x: 20, y: 40, w: 300, h: 120, frameParentId: zone.id, text: 'canevif/table\n[["Qui","Quoi"],["Léa","relire"]]', points: [{ x: 1 * 256 + 255, y: 0xffeeaa }] };
+  const board = await f.importBoard([zone, table]);
+  const former = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(former.status, 409);
+  assert.equal(former.data.code, 'editable_presentation_object');
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Tables': '1' });
+  assert.equal(status, 200, data.message);
+  assert.deepEqual(data.objects.find(({ id }) => id === table.id).points, table.points);
+  assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-Canevif-Pptx-Tables': '2' })).status, 400);
+  const [slide] = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats);
+  assert.equal(slide.shapes[0].kind, 'table');
+});

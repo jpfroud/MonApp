@@ -2,6 +2,21 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
+## 1.0.7 · en préparation
+
+### Nouveau
+
+- **Tableaux dans « PowerPoint modifiable »** : un tableau de cellules devient un vrai tableau PowerPoint, avec ses couleurs, ses cellules fusionnées, ses mots mis en forme et ses liens. Les lignes et les colonnes masquées n’y sont pas. Une image, une icône ou un connecteur dans la zone fait encore refuser l’export.
+- **Fenêtre « Actions »** : « tableau dynamique », « planificateur » et « émoji » s’y trouvent, et bien d’autres mots courants y mènent : dessin, sondage, imprimer, calendrier, fond, « suivez-moi ».
+
+### Corrigé
+
+- **Écrire à deux dans un texte mis en forme** : les deux textes se réunissent, avec leurs styles, comme pour un texte simple. Si vous récrivez tous deux le même mot, le vôtre reste affiché, à copier.
+- **Écrire à deux dans la même cellule** : les deux ajouts se réunissent. Une date, un nombre ou un choix ne se mélange jamais.
+- **Copie d’un tableau de cellules, supprimée puis remise** : la duplication s’annule encore.
+- **« Grouper » et « Dissocier » au clic droit** : proposés jusqu’à 600 objets, comme au clavier.
+- **Tableau dynamique qui demande « Que voulez-vous suivre ici ? »** : un double-clic puis la frappe ne changent plus d’outil.
+
 ## 1.0.6 · 29 décembre 2026
 
 **En bref**
