@@ -84,3 +84,9 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 
 - L’essai `unasked-close` « un invité écrit un commentaire quand le post-it disparaît » échoue parfois sous WebKit, sur une machine très chargée : 8 fois sur 50 avec le lot, 7 fois sur 50 sur la 1.0.5 (1fe58579).
 - Cause, lue dans le journal des touches : la première touche après la suppression arrive plus de 700 ms après la précédente. `src/typing/unasked-close.ts` y voit une pause voulue, et la lettre redevient un raccourci. Une personne sur un appareil très lent peut le vivre aussi. Le délai n’est pas changé ici.
+
+## Fusion avec les lots jusqu’au 128 (8ffd122c)
+
+- Cinq fichiers en conflit. Sur téléphone, le clavier qui s’ouvre suit la règle du lot voisin, et l’appareil tourné celle-ci (`src/typing/use-close-up.ts`, `src/Canvas.tsx`). Le bandeau de vote laisse la place de la barre de gauche dès 744 px.
+- 81 fichiers d’essais, ceux du lot et ceux des lots arrivés : 772 passés sous Chromium, 770 sous Firefox et 769 sous WebKit, deux sautés sous chacun des deux derniers. Un échec, sous WebKit : `visitor-workshop` E18, « Visite terminée » absent, passé dix fois sur dix ensuite, cause non établie.
+- La suite produit entière et la suite Chromium entière n’étaient pas finies sur cette fusion au moment de l’envoi : la CI les joue.
