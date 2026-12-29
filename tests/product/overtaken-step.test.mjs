@@ -1,7 +1,7 @@
 // Rejouer une étape n’efface pas ce qu’une autre personne a fait depuis ; ce que le serveur vérifie lui-même lui est laissé.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedObject, changesContent, overtakenStep } from '../../src/overtaken-step.ts';
+import { changedObject, changesContent, keptFromRemoval, overtakenStep } from '../../src/overtaken-step.ts';
 
 const frame = { id: 'z', type: 'frame', x: 0, y: 0, w: 100, h: 100 };
 const step = (next, last, now, extra = {}) => overtakenStep(next, last, () => now, () => extra.foreign ?? true, () => extra.dressed ?? false);
@@ -65,4 +65,14 @@ test('une liaison posée où on la voyait, parce que son objet est parti, n’a 
   const move = [{ kind: 'update', objectId: 'l', patch: moved }], back = [{ kind: 'update', objectId: 'l', patch: { x: 0, y: 0, w: 1, h: 1, points: line.points } }];
   assert.equal(overtakenStep(back, move, id => ({ l: settled, a })[id], () => true), undefined);
   assert.equal(overtakenStep(back, move, id => ({ l: settled, a, b })[id], () => true), 'changed');
+});
+
+test('de plusieurs copies à retirer, celles que quelqu’un a changées restent, avec ce qui les porte ou qu’elles relient', () => {
+  const zone = { ...frame, id: 'zone' }, note = { ...frame, id: 'note', type: 'sticky', frameParentId: 'zone' }, other = { ...frame, id: 'autre', type: 'sticky' };
+  const made = [zone, note, other], now = new Map(made.map(object => [object.id, object]));
+  const kept = (changed, objects = made) => [...keptFromRemoval(objects.map(({ id }) => ({ kind: 'delete', objectId: id })), objects.map(object => ({ kind: 'create', object })),
+    id => changed[id] ?? now.get(id), id => Boolean(changed[id]))].toSorted();
+  assert.deepEqual(kept({ note: { ...note, text: 'Repris' } }), ['note', 'zone']);
+  assert.deepEqual(kept({}), []);
+  assert.deepEqual(kept({ autre: { ...other, text: 'Repris' } }, [other]), [], 'un seul objet : l’étape se juge comme avant');
 });

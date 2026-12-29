@@ -1212,10 +1212,14 @@
   "Copie et sortie du contenu réservées": "Copying and taking content out restricted",
   "IA fermée": "AI turned off",
   "Liens visiteurs refusés": "Visitor links not allowed",
-  "Restriction levée avant ce départ": "Restriction lifted before it left",
+  "Dernière restriction levée avant ce départ": "Last restriction lifted before it left",
   "Avant": "Before",
   "Niveau restreint posé par l’analyse automatique": "Restricted level set by automatic analysis",
   "Après": "After",
   "Restriction levée": "Restriction lifted",
-  "Restriction levée sur un tableau": "Restriction lifted on a board"
+  "Restriction levée sur un tableau": "Restriction lifted on a board",
+  "Invitations par les éditeurs : permises": "Invitations by editors: allowed",
+  "Invitations par les éditeurs : réservées": "Invitations by editors: restricted",
+  "Création de salons par les membres : permise": "Room creation by members: allowed",
+  "Création de salons par les membres : réservée": "Room creation by members: restricted"
 }

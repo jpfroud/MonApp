@@ -7167,7 +7167,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (left.length) librarySearch.removeObjects(boardId, left);
     },
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
-    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits,
+    hasCurtain: boardId => presentationOutline.curtain(boardId) !== null, limitsTools: workshopTools.limits, refusedWrite: refusedGridGeometry,
     sets: createScenePlacementSets(db, {
       requireAllMutable: facilitatorLocks.requireAllMutable, watchPlanner: (...change) => plannerWrites.watch(...change),
       leaveThreads: (...departure) => objectThreads.leave(...departure), threadsAwaiting: (...objects) => objectThreads.awaiting(...objects),
@@ -7181,13 +7181,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireCurrentSession(userId, principal.sessionHash, Date.now());
       return requireWriteBoardWithSso(boardId, userId, scope, principal);
     },
-    requireUnreferenced(boardId, targets, referenced) {
+    /** `among` : ce qui part ensemble, dont les liens entre eux ne retiennent rien. */
+    requireUnreferenced(boardId, targets, referenced, among = targets) {
       const objects = targets.map(({ object }) => object);
       const objectIds = objects.map(({ id }) => id);
       const ids = JSON.stringify(objectIds);
-      requireIndependentCopyGroups(boardId, objects, referenced);
+      const excluded = among === targets ? ids : JSON.stringify(among.map(({ object }) => object.id));
+      if (among === targets) requireIndependentCopyGroups(boardId, objects, referenced);
       if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
-        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || externalObjectLinks.get({ targets: ids, boardId, excluded, structures: 1 })
         || outlinedObject.get(boardId, ids)
         || copiedAmong.get(boardId, ids) && targets.some(({ object, generation }) => isLinkedStep(boardId, object.id, generation))
         || visitorComments.among(boardId, ids) && targets.some(({ object, generation }) => visitorComments.has(boardId, object.id, generation))) throw referenced();

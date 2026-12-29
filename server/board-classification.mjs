@@ -520,6 +520,10 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         // Un niveau plus élevé, mais plus permissif, s’affiche ; l’ancien reste dessous, avec sa restriction.
         floorId = currentId;
       }
+      // Ni l’IA ni les visiteurs : aucun plancher ne garde ces deux-là, le niveau reste donc entier jusqu’à ce qu’une personne le change.
+      const rankOf = id => classification.labels.findIndex(label => label.id === id);
+      const lowers = rankOf(next) < rankOf(classification.labelId);
+      if (lowers && liftedRestrictions(organizationId, classification.labels[rankOf(classification.labelId)], classification.labels[rankOf(next)]).length) return { changed: false };
       writeAssignment(boardId, organizationId, configured, classificationVersion, next);
       if (floorId !== baseId) raiseFloor.run(floorId, boardId, organizationId);
       else if (automatic) keepFloor.run(boardId, organizationId, baseId);

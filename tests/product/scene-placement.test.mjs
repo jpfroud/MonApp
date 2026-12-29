@@ -851,3 +851,49 @@ test('un tracé refusé par l’atelier retient toute la pose, même entre des o
   assert.deepEqual((await f.archive(f.board)).objects, []);
   assert.equal((await place([note(), note()])).status, 201);
 });
+
+test('une grande pose compte ce qu’elle écrit vraiment un par un', async t => {
+  const f = await launch(t);
+  const { draftScope } = (await f.open(f.board)).snapshot;
+  const send = (objects, more = {}) => placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects }, ...more });
+  // La page écrit ces deux champs vides sur chaque copie : ils ne demandent rien.
+  const copies = Array.from({ length: 240 }, () => note('Copie', { locked: false, frameParentId: null }));
+  const place = randomUUID();
+  assert.equal((await send(copies, { id: place })).status, 201);
+  assert.equal((await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: place })).status, 200 + 1);
+  // Des identifiants déjà pris, sous un autre contenu, ne passent pas par les ensembles.
+  denied(await send(copies.map(copy => ({ ...copy, text: 'Autre' }))), 413, 'scene_placement_too_many');
+  // Une zone qui entre dans une autre déjà là emmène tout son contenu.
+  const around = { id: randomUUID(), type: 'frame', x: -100, y: -100, w: 5_000, h: 5_000 };
+  assert.equal((await send([around])).status, 201);
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 900, h: 900, frameParentId: around.id };
+  denied(await send([zone, ...Array.from({ length: 240 }, () => note('Dedans', { frameParentId: zone.id }))]), 413, 'scene_placement_too_many');
+  assert.equal((await f.archive(f.board)).objects.length, 1);
+});
+
+test('retirer une grande copie laisse ce que quelqu’un a changé, commenté ou verrouillé, et ce qui en dépend', async t => {
+  const f = await launch(t);
+  const { live, snapshot: { draftScope } } = await f.open(f.board);
+  const zone = { id: randomUUID(), type: 'frame', x: 0, y: 5_000, w: 900, h: 900, text: 'Zone' };
+  const inside = note('Dedans', { y: 5_100, frameParentId: zone.id });
+  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`));
+  const line = { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: notes[7].id, toId: notes[8].id };
+  const place = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id: place, draftScope, scene: { objects: [zone, inside, ...notes, line] } })).status, 201);
+  const write = async (objectId, patch, more) => {
+    const op = { id: randomUUID(), kind: 'update', objectId, patch, ...more };
+    live.send({ type: 'op', draftScope, op });
+    await live.next(message => message.op?.id === op.id);
+  };
+  await write(inside.id, { text: 'Repris' }, { expectedText: 'Dedans' });
+  await write(line.id, { color: '#aa3355' });
+  await write(notes[3].id, { locked: true });
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À revoir', objectId: notes[20].id })).status, 201);
+  const undo = { action: 'undo', id: randomUUID(), draftScope, previousId: place };
+  assert.notEqual((await placing(f, f.board, undo)).status, 201, 'sans le demander, rien ne part');
+  const done = await placing(f, f.board, { ...undo, id: randomUUID(), keepChanged: true });
+  assert.equal(done.status, 201, JSON.stringify(done.data));
+  const left = [zone, inside, line, notes[7], notes[8], notes[3], notes[20]].map(({ id }) => id).toSorted();
+  assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), left);
+  assert.equal(done.data.receipt.kept, left.length);
+});

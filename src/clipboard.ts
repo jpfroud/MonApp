@@ -150,7 +150,7 @@ function writtenLines(object: BoardObject): string[] {
 /** Objets du tableau collés dans un texte ouvert : leurs mots tels qu’ils sont écrits, sans la prudence due à un tableur. */
 export function clipboardWriting(data: DataTransfer): string | undefined {
   let objects: readonly BoardObject[] | undefined;
-  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true })?.objects; } catch { return undefined; }
+  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true, large: true })?.objects; } catch { return undefined; }
   if (!objects?.length || objects.some(({ type }) => type === 'table')) return undefined;
   const text = [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x).flatMap(writtenLines).join('\n');
   return text.trim() ? text : undefined;

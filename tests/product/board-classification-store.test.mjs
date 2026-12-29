@@ -348,6 +348,19 @@ test('on every installation, neither a detection change nor a new order of level
   assert.equal(f.assign('new', 1, catalogVersion, internal.id, 'Relu').changed, true);
 });
 
+test('an analysis raises a level that closes the AI or refuses visitors, and never lowers it by itself', t => {
+  for (const rules of [{ aiBlocks: id => id === secret.id, visitorsAdmit: () => true }, { aiBlocks: () => false, visitorsAdmit: id => id !== secret.id }]) {
+    const f = fixture(t, ':memory:', { ownerRules: () => rules });
+    f.save(0, { labels: [publicLabel, internal, secret], defaultId: internal.id });
+    f.publish(1);
+    f.init('new');
+    const auto = (classificationVersion, suggestedId) => f.transaction(() => f.service.applyAutomatic('new', 'org-a', { catalogVersion: 1, classificationVersion, suggestedId }));
+    assert.equal(auto(0, secret.id).changed, true);
+    assert.deepEqual(auto(1, null), { changed: false });
+    assert.equal(f.service.label('new', 'org-a').id, secret.id);
+  }
+});
+
 test('a higher level that allows copies is shown, and the restriction below it still holds', t => {
   const f = fixture(t, ':memory:');
   const guarded = { ...secret, restrictReplication: true };

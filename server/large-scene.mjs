@@ -16,17 +16,16 @@ const plainFields = new Set(['id', 'type', 'x', 'y', 'w', 'h', 'text', 'tags', '
   'color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation', 'rotationActive', 'turned',
   'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', ...drawingLookFields]);
 
+/** Un champ vide ou faux ne demande rien : la page écrit « locked: false » sur chaque copie. Seule la racine d’une carte mentale se dit par « null ». */
+const says = (field, value) => value != null && value !== false || field === 'mindMapParentId' && value === null;
 /** Rien dans cet objet ne demande plus que les contrôles communs à toute la pose. */
-export const isPlainObject = object => plainTypes.has(object.type) && Object.keys(object).every(field => plainFields.has(field));
+export const isPlainObject = object => plainTypes.has(object.type) && Object.entries(object).every(([field, value]) => plainFields.has(field) || !says(field, value));
 /** Naître dans une zone de la même pose ne demande rien de plus : la hiérarchie entière est déjà vérifiée. */
 export const withoutArea = ({ frameParentId, ...object }) => object;
 
-/** Combien de ces objets s’écrivent un par un. Un champ vide compte pour absent, sauf la racine d’une carte mentale. */
+/** Combien de ces objets s’écrivent un par un, à première vue ; la pose recompte ce qu’elle écrit vraiment. */
 export function objectsApart(objects, textFormats = []) {
   const ids = new Set(objects.map(({ id }) => id));
   const highlighted = new Set(textFormats.flatMap(({ objectId, format }) => richTextHighlights(format).length ? [objectId] : []));
-  return objects.filter(object => {
-    const bare = Object.fromEntries(Object.entries(withoutArea(object)).filter(([field, value]) => value != null && value !== false || field === 'mindMapParentId' && value === null));
-    return object.frameParentId != null && !ids.has(object.frameParentId) || highlighted.has(object.id) || !isPlainObject(bare);
-  }).length;
+  return objects.filter(object => object.frameParentId != null && !ids.has(object.frameParentId) || highlighted.has(object.id) || !isPlainObject(withoutArea(object))).length;
 }

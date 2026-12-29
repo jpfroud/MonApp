@@ -16,7 +16,7 @@
 | I4, I25 | Corrigés | Lot 138 : `long-gestures` |
 | I18, I33 | Ne se reproduisent plus | Mesures ci-dessous |
 | I22 | Voulu, à trancher | Écrit dans l’[exploitation](../../../docs/operations/runbook.md) ; une purge attend le propriétaire ([lot 133](133-cartes-zones.md)) |
-| I34 | Réduit par le lot 138, qui annonce un commentaire en un nombre fixe d’écritures | `long-gestures`. Reste 2,4 s d’attente au pire pour 200 commentaires envoyés d’un coup |
+| I34 | Réduit par le lot 138, qui annonce un commentaire en un nombre fixe d’écritures | `long-gestures` |
 
 Mesures, même machine, PostgreSQL local, données inventées, une à trois passes : page « Personnes » d’un tableau de 155 000 modifications, 36 à 68 ms, autres écritures 11 à 32 ms ; grille de 199 post-it, service arrêté 37 ms au pire ; 40 relevés d’activité ensemble, 48 ms ; 200 commentaires suivis par 40 personnes, 121 ms.
 
@@ -52,7 +52,6 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 - **Niveau d’avant sur un tableau que l’administration n’ouvre pas** : nommé s’il venait d’une personne, tu s’il venait de l’analyse, dont il révélerait le résultat. Autre choix : tout nommer, ou tout taire. Retour : `foreignLift`, `server/organization-audit.mjs`.
 - **Cent restrictions levées par personne et par jour** dans un espace ; au-delà, le tableau reste protégé.
 - **Une ligne de plus** plutôt qu’un ancien type changé : qui lit le journal par programme retrouve ce qu’il connaît.
-- **Regroupements de post-it** : ils comptent dans les 120 lectures lourdes par minute et par personne, annulation comprise.
 - **60 objets particuliers au plus** dans une copie de plus de 200 : à une demande près de cinq millisecondes chacun, 600 zones retiendraient les autres trois secondes. Retour : `largeSceneLimits`, `server/large-scene.mjs`.
 - **Grande copie posée sur une zone déjà là** : au-delà de 60 objets, elle reste dessus sans y entrer.
 - **Couper** garde ses limites : retirer et reposer sont deux gestes.

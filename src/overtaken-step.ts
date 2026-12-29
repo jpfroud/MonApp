@@ -56,3 +56,20 @@ export function overtakenStep(next: readonly Body[], last: readonly Body[], curr
   });
   return changed ? 'changed' : locked ? 'locked' : undefined;
 }
+
+/**
+ * D’une étape qui ne fait que retirer plusieurs objets, ceux qu’il faut laisser parce qu’une autre personne les a changés, avec ce qui les
+ * porte ou qu’ils relient. Vide s’il n’y en a pas, ou s’il ne resterait rien à retirer : l’étape entière se juge alors comme avant.
+ */
+export function keptFromRemoval(next: readonly Body[], last: readonly Body[], ...[current, foreign, dressed, arranged]: Tail): ReadonlySet<string> {
+  const ids = new Set(next.flatMap(body => body.kind === 'delete' ? [body.objectId] : []));
+  if (ids.size < 2 || ids.size !== next.length) return new Set();
+  const left = new Map(last.map(body => [body.kind === 'create' ? body.object.id : body.objectId, body]));
+  const kept = new Set([...ids].filter(id => foreign(id) && overtakenStep([{ kind: 'delete', objectId: id }], left.has(id) ? [left.get(id)!] : [], current, foreign, dressed, arranged)));
+  for (const id of kept) {
+    const { frameParentId, mindMapParentId, fromId, toId } = current(id) ?? {};
+    for (const other of [frameParentId, mindMapParentId, fromId, toId]) if (other && ids.has(other)) kept.add(other);
+  }
+  return kept.size < ids.size ? kept : new Set();
+}
+type Tail = Parameters<typeof overtakenStep> extends [unknown, unknown, ...infer Rest] ? Rest : never;

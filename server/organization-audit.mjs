@@ -38,7 +38,7 @@ export const eventTypes = new Set([
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed', 'board.restriction.lifted',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed', 'organization.visitor_sso.allowed', 'organization.visitor_sso.closed',
-  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.member_rules.changed', 'organization.identity_link.allowed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
+  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.member_rules.changed', 'organization.editor_invites.opened', 'organization.editor_invites.closed', 'organization.member_rooms.opened', 'organization.member_rooms.closed', 'organization.identity_link.allowed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
@@ -288,7 +288,9 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
     recentLifts: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'board.restriction.lifted' AND actor_id = ? AND created_at > ?",
     lastLift: `SELECT actor_id, created_at, (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS details
-      FROM organization_audit WHERE organization_id = ? AND type = 'board.restriction.lifted' AND board_id = ? ORDER BY ordinal DESC LIMIT 1`,
+      FROM organization_audit WHERE organization_id = ? AND type = 'board.restriction.lifted' AND board_id = ?
+        AND ordinal > coalesce((SELECT max(back.ordinal) FROM organization_audit back WHERE back.organization_id = organization_audit.organization_id
+          AND back.type = 'board.moved_in' AND back.board_id = organization_audit.board_id), 0) ORDER BY ordinal DESC LIMIT 1`,
     exportedToday: `SELECT board_id FROM organization_audit
       WHERE organization_id = ? AND type = 'board.exported' AND actor_id = ? AND created_at >= ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',

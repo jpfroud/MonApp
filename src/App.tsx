@@ -509,7 +509,7 @@ import { defaultBrushPresets } from './brush-settings';
 import { filedSequel } from './history-sequel';
 import { withNudge } from './history-nudge';
 import { refusalsWhileLeaving } from './leaving-page';
-import { changedObject, changesContent, overtakenStep } from './overtaken-step';
+import { changedObject, changesContent, keptFromRemoval, overtakenStep } from './overtaken-step';
 import { painted, returningInOrder, returnRanks } from './paint-order';
 import { freeSteps, locksOf, touches, outsideLockedAreas, stepLost, fitsAreaBatch, type Held } from './stuck-step';
 import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
@@ -12043,7 +12043,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Un texte récrit par quelqu’un d’autre garde ses mots, sans retenir ceux du même geste.
     const rewritten = entry.atomic && entry[direction].length > 1 ? entry[direction].flatMap(body => body.kind === 'update' && body.expectedText !== undefined && sync.foreign.has(body.objectId)
       && readHeld(body.objectId) && (readHeld(body.objectId)!.text ?? null) !== body.expectedText ? [body.objectId] : []) : [];
-    const gone = new Set([...rewritten, ...entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : [])]);
+    const branched = branchedByOthers(sync, entry[direction]);
+    const changed = keptFromRemoval(entry[direction], entry[direction === 'undo' ? 'redo' : 'undo'], id => getProjectedObject(sync, id), id => sync.foreign.has(id) || branched.has(id),
+      id => sync.foreignLook.has(id) || branched.has(id), arrangedWithOthers);
+    const gone = new Set([...rewritten, ...changed, ...entry[direction].flatMap(body => body.kind === 'update' && !arriving.has(body.objectId) && !readHeld(body.objectId) ? [body.objectId] : [])]);
     const replace = (next?: HistoryEntry) => (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.flatMap(candidate => candidate !== entry ? [candidate] : next ? [next] : []));
     const sized = withPresentImages(entry, readHeld);
     if (!gone.size) { if (sized !== entry) replace(sized); return sized; }
@@ -12051,7 +12054,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const [kept] = historyWithout(gone)([{ ...sized, undo: tagsCarried(sized.undo, gone), redo: tagsCarried(sized.redo, gone) }]);
     const next = kept?.[direction].length ? loneStep(kept, readHeld, background) : undefined;
     replace(next);
-    setNotice(rewritten.length ? plural(gone.size, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count: gone.size })
+    setNotice(rewritten.length || changed.size ? plural(gone.size, 'Un objet changé ou supprimé depuis par une autre personne reste tel quel.', '{count} objets changés ou supprimés depuis par une autre personne restent tels quels.', { count: gone.size })
       : !next ? t('Cet objet a été supprimé depuis. Cette étape n’a plus rien à reprendre.')
       : plural(gone.size, 'Un objet supprimé depuis n’a pas pu changer ; les autres suivent.', '{gone} objets supprimés depuis n’ont pas pu changer ; les autres suivent.', { gone: gone.size }));
     return next;
@@ -14962,8 +14965,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (large) {
       if (!sync.largeScenes || !replication.current.allowed) { setNotice(t('Rouvrez le tableau en édition avec un accès à la copie pour confirmer la sélection enrichie.')); return false; }
       const tags = pastedTags.length ? pastedTags : projectedBoardTags(sync);
-      const scene = largeCopyScene({ objects: newObjects, textFormats: textFormats ?? [], ...(tables && { tables }), ...(gridAreas?.length && { gridAreas }) }, [...tags],
-        id => textBackgrounds?.get(sources?.get(id) ?? id));
+      let scene: LibraryScene;
+      // Une commande retenue joue ceci plus tard, hors de ce qui l’a demandé : le refus se dit ici.
+      try { scene = largeCopyScene({ objects: newObjects, textFormats: textFormats ?? [], ...(tables && { tables }), ...(gridAreas?.length && { gridAreas }) }, [...tags],
+        id => textBackgrounds?.get(sources?.get(id) ?? id)); }
+      catch (error) { setNotice(errorText(error)); return false; }
       return placeScene(async () => scene);
     }
     const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
@@ -20143,11 +20149,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return step ? executeLayerStep(step) : false;
   }, () => ({ ...untouchedRule(), ready: settledRule().ready }));
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
-  const eligibleArrangementSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+  const freeSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
-    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
+    && arrangementSelection.length === selectedIds.length
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
+  const eligibleArrangementSelection = freeSelection && arrangementSelection.length <= 200;
   const eligibleSelection = eligibleArrangementSelection && arrangementUnits > 1;
   const canArrangeSelected = contextMenuEnabled && eligibleSelection;
   const areaSelection = packingLayout ? (packingLayout.ok ? packingLayout.objects : []) : arrangementSelection;
@@ -22100,7 +22107,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (single && backward) organization.push(menuItem(t('Ordre'), t('Reculer d’un niveau'), 'layers', () => moveLayer('backward')));
       organization.push(menuItem(t('Ordre'), t('Mettre à l’arrière-plan'), 'layers', () => executeArrangement('back'), { shortcut: 'Control+[ Meta+[' }));
     }
-    const grouping = menuSources && eligibleArrangementSelection && selection.length === arrangementSelection.length
+    const grouping = menuSources && freeSelection && arrangementSelection.length <= (sync.groupBatches ? groupMemberLimit : 200) && selection.length === arrangementSelection.length
       && menuSourcesCurrent(sync, selection.map(object => object.id), menuSources)
       && arrangementSelection.every(object => !isGridArea(object) && !inGridArea(object));
     if (grouping && arrangementUnits > 1 && (sync.drawingChoices || arrangementSelection.every(object => object.rotationActive !== true))) {

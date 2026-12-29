@@ -143,7 +143,7 @@ test('a withdrawn placement comes back in a few writes, whatever its size, excep
   const place = randomUUID();
   const zone = { id: randomUUID(), type: 'frame', x: 0, y: 9000, w: 900, h: 900, text: 'Zone' };
   const bold = { id: randomUUID(), type: 'text', x: 0, y: -300, w: 300, h: 60, text: 'En gras' };
-  const notes = Array.from({ length: 240 }, (_, n) => note(n, n < 40 && { y: 9100, frameParentId: zone.id }));
+  const notes = Array.from({ length: 240 }, (_, n) => note(n, { locked: false, frameParentId: null, ...(n < 40 && { y: 9100, frameParentId: zone.id }) }));
   const scene = { objects: [zone, bold, ...notes], textFormats: [{ objectId: bold.id, format: { version: 1, label: { basis: 'En gras', runs: [{ start: 0, end: 2, bold: true }] } } }] };
   const send = body => f.call(f.owner, `/api/boards/${id}/scene-placements`, 'POST', { draftScope, ...body });
   const seen = async () => { const { objects } = await f.call(f.owner, `/api/boards/${id}`); return objects.map(({ id: at, text, frameParentId = null }) => JSON.stringify([at, text, frameParentId])).toSorted(); };
@@ -152,12 +152,12 @@ test('a withdrawn placement comes back in a few writes, whatever its size, excep
   // Supprimé à la main avant le retrait, un post-it a sa copie de secours : il revient par le chemin d’un seul objet.
   live.send({ type: 'op', draftScope, op: { id: randomUUID(), kind: 'delete', objectId: notes[100].id } });
   await live.next(({ op }) => op?.objectId === notes[100].id);
+  const written = await counted(f, 'board_objects', 'UPDATE');
   await send({ action: 'undo', id: randomUUID(), previousId: place });
   assert.deepEqual(await seen(), []);
-  const written = await counted(f, 'board_objects', 'UPDATE');
   await send({ action: 'place', id: randomUUID(), scene });
   const { statements } = await written();
-  assert.ok(statements < 10, `${statements} écritures`);
+  assert.ok(statements < 14, `${statements} écritures`);
   assert.deepEqual(await seen(), before);
   assert.equal((await query(f.base, "SELECT count(*)::int AS n FROM library_search_documents WHERE board_id = $1 AND kind = 'object'", [id]))[0].n, 242);
   assert.equal((await query(f.base, 'SELECT count(*)::int AS n FROM board_rich_text WHERE board_id = $1 AND format IS NOT NULL', [id]))[0].n, 1);

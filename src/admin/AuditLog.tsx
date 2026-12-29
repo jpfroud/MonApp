@@ -40,7 +40,7 @@ const liftedLabels = { copy: t('Copie et sortie du contenu réservées'), ai: t(
 function LiftedRestriction({ level, lifted, person }: { level: ClassificationAudit; lifted: NonNullable<ClassificationAudit['lifted']>; person: (id: string) => ReactNode }) {
   const names = lifted.restrictions?.map(name => liftedLabels[name]).join(', ');
   return <>
-    {lifted.at && <div><dt>{t('Restriction levée avant ce départ')}</dt><dd>{auditDate.format(new Date(lifted.at))} UTC{lifted.actorId && <>, {person(lifted.actorId)}</>}</dd></div>}
+    {lifted.at && <div><dt>{t('Dernière restriction levée avant ce départ')}</dt><dd>{auditDate.format(new Date(lifted.at))} UTC{lifted.actorId && <>, {person(lifted.actorId)}</>}</dd></div>}
     <div><dt>{t('Avant')}</dt><dd>{names ? <><bdi>{level.previous?.name ?? t('Non classifié')}</bdi> · {names}</> : t('Niveau restreint posé par l’analyse automatique')}</dd></div>
     <div><dt>{t('Après')}</dt><dd><bdi>{level.label?.name ?? t('Non classifié')}</bdi> · {t('Restriction levée')}</dd></div>
     {level.reason && <div><dt>{t('Motif')}</dt><dd>{level.reason}</dd></div>}

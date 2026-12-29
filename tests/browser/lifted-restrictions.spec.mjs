@@ -36,7 +36,7 @@ test('une restriction levée et le départ qui la suit se lisent dans le journal
   await expect(lift).toContainText('Privé · Copie et sortie du contenu réservées');
   await expect(lift).toContainText('Libre · Restriction levée');
   const gone = actions.filter({ hasText: 'Tableau parti vers un autre espace' });
-  await expect(gone).toContainText('Restriction levée avant ce départ');
+  await expect(gone).toContainText('Dernière restriction levée avant ce départ');
   await expect(gone).toContainText('Privé · Copie et sortie du contenu réservées');
   await expect(gone).toContainText(board.id);
   for (const width of [1440, 390]) {

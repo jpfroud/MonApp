@@ -122,7 +122,7 @@ type CopyPlacement = {
 
 function copyWithIds(scene: LibraryScene, center: Point, { above, restoreExternalFrameParents }: CopyPlacement = {}): { scene: LibraryScene; copies: ReadonlyMap<string, string> } {
   const { scene: copy, ids } = copySceneWithIds({ objects: scene.objects, textFormats: scene.textFormats ?? [], ...(scene.gridAreas?.length && { gridAreas: scene.gridAreas }) },
-    center, { shapeLabels: true, restoreExternalFrameParents });
+    center, { shapeLabels: true, restoreExternalFrameParents, large: true });
   const top = above?.reduce((highest, { layer = 0 }) => Math.max(highest, layer), 0) ?? -Infinity;
   const rise = Math.max(0, top - copy.objects.reduce((lowest, { layer = 0 }) => Math.min(lowest, layer), Infinity));
   const follow = <Entry extends { objectId: string }>(entries: Entry[] | undefined) =>

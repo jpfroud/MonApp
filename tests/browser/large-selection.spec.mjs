@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
-import { openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { chooseContextCommand, grantByApi, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -237,3 +237,51 @@ for (const former of [false, true]) {
     }
   });
 }
+
+for (const [name, rich] of [['simples', false], ['avec des mots en gras', true]]) {
+  test(`260 copies ${name} s’annulent en laissant celle que quelqu’un a changée`, async ({ page, browser, baseURL }) => {
+    test.setTimeout(120_000);
+    await registerByApi(page, 'Alix Reprise');
+    const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: at ? 'sticky' : 'text', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
+    const { board: { id } } = await (await page.request.post('/api/boards', { data: { name: 'Repris' } })).json();
+    const { draftScope } = await (await page.request.get(`/api/boards/${id}`)).json();
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const textFormats = rich ? [{ objectId: notes[0].id, format: { version: 1, label: { basis: 'n0', runs: [{ start: 0, end: 1, bold: true }] } } }] : [];
+    const posed = await page.request.post(`/api/boards/${id}/scene-placements`, { headers: { 'X-Canevif-Account': user.id }, data: { action: 'place', id: randomUUID(), draftScope, scene: { objects: notes, textFormats } } });
+    expect(posed.status(), await posed.text()).toBe(201);
+    const context = await browser.newContext({ baseURL });
+    try {
+      const other = await context.newPage();
+      await grantByApi(page, id, await registerByApi(other, 'Bruno Repris'), 'editor');
+      await other.goto('/');
+      await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+      const all = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+      const total = () => expect.poll(async () => (await all()).length, { timeout: 20_000 });
+      await page.getByTestId('board-canvas').press('Control+a');
+      await page.keyboard.press('Control+d');
+      await total().toBe(2 * count);
+      await undoReady(page);
+      const copy = (await all()).find(({ id: made, text }) => text === 'n30' && !notes.some(note => note.id === made));
+      await writeAs(other, id, { kind: 'update', objectId: copy.id, patch: { text: 'Repris' }, expectedText: 'n30' });
+      await page.waitForTimeout(500);
+      await undoReady(page);
+      await page.keyboard.press('Control+z');
+      await total().toBe(count + 1);
+      expect((await all()).find(object => object.id === copy.id).text).toBe('Repris');
+      await expect(page.getByText(/reste (?:tel quel|sur le tableau)/u)).toBeVisible();
+    } finally { await context.close(); }
+  });
+}
+
+test('« Grouper » se propose au clic droit pour 260 objets', async ({ page }) => {
+  await registerByApi(page, 'Alix Menu');
+  const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Menu', objects: notes } })).json();
+  await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+  const canvas = page.getByTestId('board-canvas'), box = await canvas.boundingBox();
+  await canvas.press('Control+a');
+  await page.mouse.click(box.x + box.width / 2 + (notes[133].x + 25) * 0.5, box.y + box.height / 2 + (notes[133].y + 25) * 0.5, { button: 'right' });
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Grouper');
+  await expect.poll(async () => new Set((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ groupId }) => groupId ?? null)).size, { timeout: 20_000 }).toBe(1);
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].groupId).toBeTruthy();
+});

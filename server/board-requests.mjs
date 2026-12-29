@@ -32,6 +32,7 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   const ballots = new Map(); // Tableau → { entries, timer } : les bulletins arrivés ensemble s’enregistrent d’un coup.
 
   const waiting = new Map();
+  const reading = new Map(); // Personne → sa lecture en cours.
   /** Prend une place pour `who` et rend de quoi la rendre ; refuse sans rien mettre en file. */
   function reserve(who) {
     const count = waiting.get(who) ?? 0;
@@ -59,7 +60,17 @@ export function createBoardRequests({ desks, lead, voters = () => undefined, rea
   const fresh = (first, args) => typeof args === 'function' ? () => [...first, ...args()] : [...first, ...args];
   const write = (boardId, name, member, args, publish) => send(member.userId, boardId, 'request', fresh([name, { ...member, language: pageLanguage() }], args), publish, member.userId);
   /** À sa place derrière les gestes déjà reçus, sans rien écrire. */
-  const read = (boardId, name, member, args) => send(member.userId, boardId, 'request', fresh([name, { ...member, language: pageLanguage() }], args), undefined, member.userId, 'read');
+  async function read(boardId, name, member, args) {
+    const work = fresh([name, { ...member, language: pageLanguage() }], args);
+    const release = reserve(`lecture ${member.userId}`);
+    const before = reading.get(member.userId);
+    // Une à la fois par personne : elle ne prend jamais tous les postes.
+    const mine = Promise.resolve(before).then(() => send(member.userId, boardId, 'request', work, undefined, member.userId, 'read'));
+    const done = mine.catch(() => {});
+    reading.set(member.userId, done);
+    try { return await mine; }
+    finally { release(); if (reading.get(member.userId) === done) reading.delete(member.userId); }
+  }
   /** `sessionHash` désigne la visite ; le travail la reçoit en premier argument. */
   const visit = (boardId, name, sessionHash, args, publish) => send(sessionHash, boardId, 'visit', fresh([name, sessionHash], args), publish);
 
