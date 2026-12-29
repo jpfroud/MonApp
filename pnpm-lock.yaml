@@ -68,13 +68,13 @@ importers:
         version: 19.3.0(@types/react@19.3.4)
       '@vitejs/plugin-react':
         specifier: 6.3.1
-        version: 6.3.1(vite@8.4.4)
+        version: 6.3.1(vite@8.4.5)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
       vite:
-        specifier: 8.4.4
-        version: 8.4.4
+        specifier: 8.4.5
+        version: 8.4.5
 
 packages:
 
@@ -801,8 +801,8 @@ packages:
   utrie@1.0.2:
     resolution: {integrity: sha512-1MLa5ouZiOmQzUbjbu9VmjLzn1QLXBhwpUa7kdLUQK+KQ5KA9I1vk5U4YHe/X2Ch7PYnJfWuWT+VbuxbGwljhw==}
 
-  vite@8.4.4:
-    resolution: {integrity: sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==}
+  vite@8.4.5:
+    resolution: {integrity: sha512-D1pBGmAqvuYEVw9z3VK+O6fJfBwr5/C8DFo7oTls79y0gf3lLyXI1zGn8T1mQMenZtdcSPtsB6ag0VsX3sLAhA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -1126,10 +1126,10 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitejs/plugin-react@6.3.1(vite@8.4.4)':
+  '@vitejs/plugin-react@6.3.1(vite@8.4.5)':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
-      vite: 8.4.4
+      vite: 8.4.5
 
   asn1js@4.1.0:
     dependencies:
@@ -1476,7 +1476,7 @@ snapshots:
       base64-arraybuffer: 1.0.2
     optional: true
 
-  vite@8.4.4:
+  vite@8.4.5:
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
