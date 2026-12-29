@@ -9,6 +9,8 @@ type Reads = {
   read: Record<string, string>;
   /** Fils remis « non lus » à la main. */
   unread: string[];
+  /** La lecture des fils résolus se suit aussi. Absent d’un repère d’avant la 1.0.6. */
+  resolved?: true;
 };
 
 const storageKey = (accountId: string, boardId: string) => `canevif:comment-reads:${accountId}:${boardId}`;
@@ -20,7 +22,7 @@ function stored(key: string): Reads | undefined {
     const value = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Reads> | null;
     if (typeof value?.since !== 'string' || !value.read || typeof value.read !== 'object' || !Array.isArray(value.unread)) return;
     return { since: value.since, read: Object.fromEntries(Object.entries(value.read).filter(([, date]) => typeof date === 'string')),
-      unread: value.unread.filter(id => typeof id === 'string') };
+      unread: value.unread.filter(id => typeof id === 'string'), ...(value.resolved === true && { resolved: true as const }) };
   } catch { return undefined; }
 }
 
@@ -46,6 +48,12 @@ export function markedRead(reads: Reads, thread: CommentThread, userId: string):
 
 export const markedUnread = (reads: Reads, id: string): Reads => reads.unread.includes(id) ? reads : { ...reads, unread: [...reads.unread, id] };
 
+/** Avant, un fil résolu ne se disait jamais « non lu » : à la reprise de ces repères, ce qu’il contient déjà compte comme lu. Une seule fois. */
+export function withResolvedReads(reads: Reads, comments: readonly Comment[], userId: string): Reads {
+  if (reads.resolved) return reads;
+  return { ...commentThreads(comments).reduce((next, thread) => thread.root.resolved && !next.unread.includes(thread.root.id) ? markedRead(next, thread, userId) : next, reads), resolved: true };
+}
+
 /** `loaded` : les commentaires du tableau sont arrivés ; avant, leur absence ne dit rien. */
 export function useCommentReads(accountId: string, boardId: string, comments: readonly Comment[], loaded: boolean) {
   const key = storageKey(accountId, boardId);
@@ -55,8 +63,9 @@ export function useCommentReads(accountId: string, boardId: string, comments: re
     setReads(current => {
       const ids = new Set(comments.map(({ id }) => id));
       // Un fil supprimé n’a plus de repère à garder.
-      const next = current ? { ...current, read: Object.fromEntries(Object.entries(current.read).filter(([id]) => ids.has(id))), unread: current.unread.filter(id => ids.has(id)) }
-        : { since: lastDate(comments), read: {}, unread: [] };
+      const known = current && withResolvedReads(current, comments, accountId);
+      const next: Reads = known ? { ...known, read: Object.fromEntries(Object.entries(known.read).filter(([id]) => ids.has(id))), unread: known.unread.filter(id => ids.has(id)) }
+        : { since: lastDate(comments), read: {}, unread: [], resolved: true };
       store(key, next);
       return next;
     });

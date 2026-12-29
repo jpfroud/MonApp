@@ -25,6 +25,7 @@ Les seize numéros ont été reproduits sur `173ab63d`. Les dix-sept essais neuf
 | K39 | Le menu … d’un salon, sur sa tuile | `home-share-finish` |
 | K55 | « Voir mes espaces » toujours offert | `home-share-finish` |
 | D11 | Présentation et groupes d’atelier portent aussitôt le nouveau nom de qui les mène | `home-share-finish`, `breakout-frames` |
+| Lot 132 | Un vieux fil résolu, jamais ouvert, ne paraît plus « Non lu » après la mise à jour. Une réponse reçue juste avant la reprise compte aussi comme lue, une seule fois | `comment-old-resolved`, `comment-reads` |
 
 La fiche 119 ne diffère de la consigne sur aucun numéro.
 
@@ -74,3 +75,4 @@ Relecture de sécurité : ni critique ni élevé, deux moyens, cinq faibles.
 - Après fusion de la 1.0.5 (`1fe58579`) : huit fichiers sous les trois moteurs, 221 sur 222. L’échec, `home:194` sous Firefox, passe six fois sur six rejoué seul.
 - `languages-visitors:19` sous WebKit chargé : défaut de l’essai, pas du produit. Le service worker, installé assez tôt, répondait à la demande que l’essai devait retenir. Reproduit 6 fois sur 18 sous charge ; bloqué, 18 sur 18 sous la même charge.
 - Écrans regardés à 1440 et 390 px : salons, archivés, résultats de recherche, nom d’espace, invitation par adresses. Pas la demande de modification d’un visiteur.
+- Fil résolu : essai rouge puis vert sous les trois moteurs, avec les trois parcours de commentaires voisins, 28 sur 28 par moteur, sur la branche réunie à `366fff45`.

@@ -22,6 +22,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Bloc de texte vidé** : il disparaît au lieu de rester invisible, et « Annuler » le rend.
 - **Rechercher en mode privé** trouve aussi vos propres objets.
 - **Changer de nom pendant une présentation** : les autres voient aussitôt le nouveau.
+- **Commentaires résolus** : un vieux fil jamais ouvert ne paraît plus « Non lu » après la mise à jour ; une réponse neuve, si.
 
 ## 1.0.5 · 29 décembre 2026
 
