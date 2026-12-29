@@ -480,6 +480,7 @@ import { watchTabs } from './tab-drafts';
 import { ForeignChanges } from './foreign-changes';
 import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
+import { mergeRichTextEdits } from './rich-text-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { createHeldKeepers, sameHeldValue, withHeldFormats, withHeldText, type HeldText, type HeldTexts } from './typing/held-texts';
 import { PressWitnessContext } from './use-press-action';
@@ -10146,6 +10147,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const confirmed = sync.objects.get(objectId);
     const mergeable = code === 'text_changed' && wrote && base !== undefined && !sync.richTextFormats.has(objectId)
       && confirmed !== undefined && holdsPlainText(confirmed);
+    // L’autre personne a aussi mis ce texte en forme : la réunion passe par la voie des textes mis en forme, qui rend le mien si elle échoue.
+    if (code === 'text_changed' && wrote && base !== undefined && confirmed && richTextLabel(confirmed) && sync.richTextFormats.has(objectId)
+      && sync.richTextTypes.includes(confirmed.type) && !confirmed.locked && !sync.heldTexts.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current) {
+      setHeldText(objectId, { before: { text: base ?? null, format: null }, after: { text, format: null } });
+      void sendHeldTexts();
+      return;
+    }
     const merged = mergeable ? mergeTextEdits(base ?? '', text, confirmed.text ?? '') : null;
     if (merged !== null && merged === (confirmed?.text ?? '')) return;
     if (merged !== null && attempts < textMergeAttempts) {
@@ -12499,7 +12507,30 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
       }
       const { scope, epoch } = view;
-      const saved = await action.write(() => writeRichText(scope, epoch, objectId, observedRevision, before, after, 'draft', Boolean(waitForCreation)));
+      const write = () => action.write(() => writeRichText(scope, epoch, objectId, observedRevision, before, after, 'draft', Boolean(waitForCreation)));
+      const typed = after.text !== before.text;
+      let saved = await write();
+      // Quelqu’un a changé ce texte ou son style entre-temps : les deux se réunissent, comme pour un texte simple.
+      for (let attempts = 0; saved === 'rich_text_changed' && attempts < textMergeAttempts; attempts++) {
+        const received = () => ({ text: sync.objects.get(objectId)?.text ?? null, format: sync.richTextFormats.get(objectId) ?? null });
+        // Le refus peut devancer ce que l’autre a écrit.
+        for (let waits = 0; typed && waits < 20 && sync.objects.has(objectId) && sameRichTextValue(received(), before); waits++) {
+          await new Promise(resolve => { window.setTimeout(resolve, 100); });
+        }
+        const confirmed = received();
+        const merged = sync.objects.has(objectId) && !sameRichTextValue(confirmed, before) ? mergeRichTextEdits(before, after, confirmed) : null;
+        if (!merged || waitForCreation?.aborted || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) break;
+        const joined = typed && merged.text !== after.text;
+        // À lire avant l’envoi : ma propre écriture compte ensuite comme la dernière.
+        const ownTab = sync.elsewhere.last(objectId) > sync.others.last(objectId);
+        Object.assign(before, confirmed);
+        Object.assign(after, merged);
+        saved = await write();
+        if (joined && typeof saved === 'object') {
+          setNotice(ownTab ? t('Vous écriviez aussi ici dans un autre onglet : vos deux textes sont réunis.')
+            : t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
+        }
+      }
       if (!saved || richTextView.current !== view || richTextScopeKey(sync) !== view.scope) return false;
       if (typeof saved === 'string') {
         setNotice(t('{reason} Relisez la version actuelle.', { reason: richTextConflictNotice[saved] }));
@@ -18251,7 +18282,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
             textFormats?: EditablePowerPointTextFormat[]; plannerColumnIds?: string[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
-            { 'X-Canevif-Account': user.id, 'X-Canevif-Pptx-Text-Formats': '1', 'X-Canevif-Pptx-Planners': '1', 'X-Canevif-Text-Highlights': '1' }),
+            { 'X-Canevif-Account': user.id, 'X-Canevif-Pptx-Text-Formats': '1', 'X-Canevif-Pptx-Planners': '1', 'X-Canevif-Pptx-Tables': '1', 'X-Canevif-Text-Highlights': '1' }),
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
@@ -18269,7 +18300,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const slides = await selector.prepareEditablePowerPointScene(shownObjects(readHiddenSteps(snapshot.objects)), { ...snapshot.sequence, frames: inPlanOrder(
           projectPresentationFrames(snapshot.objects.filter(object => object.frameParentId == null), snapshot.sequence).map(({ frame, omitted }) => ({ id: frame.id, omitted })), view.steps(steps)) },
           new Set(snapshot.linkedCopyIds), snapshot.textFormats, new Set(snapshot.plannerColumnIds),
-          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])), tagColors);
+          new Set(snapshot.objects.flatMap(({ id }) => isGridArea(sync.objects.get(id)) ? [id] : [])), tagColors, tableWords);
         assertEditableAccess();
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
@@ -20121,11 +20152,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return step ? executeLayerStep(step) : false;
   }, () => ({ ...untouchedRule(), ready: settledRule().ready }));
   const arrangementUnits = arrangementUnitCount(arrangementSelection);
-  const eligibleArrangementSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
+  /** Grouper part par sa propre commande : jusqu’à 600 objets, contre 200 pour les ranger. */
+  const groupableSelection = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !sync.terminal
     && !privateRoundActive && !navigationFrame
-    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= 200
+    && arrangementSelection.length === selectedIds.length && arrangementSelection.length <= (sync.groupBatches ? groupMemberLimit : 200)
     && arrangementSelection.every(object => !object.locked && object.opacity !== 0
       && !mindMapView.hidden.has(object.id) && !linkedCopyIds.has(object.id));
+  const eligibleArrangementSelection = groupableSelection && arrangementSelection.length <= 200;
   const eligibleSelection = eligibleArrangementSelection && arrangementUnits > 1;
   const canArrangeSelected = contextMenuEnabled && eligibleSelection;
   const areaSelection = packingLayout ? (packingLayout.ok ? packingLayout.objects : []) : arrangementSelection;
@@ -22078,7 +22111,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (single && backward) organization.push(menuItem(t('Ordre'), t('Reculer d’un niveau'), 'layers', () => moveLayer('backward')));
       organization.push(menuItem(t('Ordre'), t('Mettre à l’arrière-plan'), 'layers', () => executeArrangement('back'), { shortcut: 'Control+[ Meta+[' }));
     }
-    const grouping = menuSources && eligibleArrangementSelection && selection.length === arrangementSelection.length
+    const grouping = menuSources && groupableSelection && selection.length === arrangementSelection.length
       && menuSourcesCurrent(sync, selection.map(object => object.id), menuSources)
       && arrangementSelection.every(object => !isGridArea(object) && !inGridArea(object));
     if (grouping && arrangementUnits > 1 && (sync.drawingChoices || arrangementSelection.every(object => object.rotationActive !== true))) {

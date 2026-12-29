@@ -5430,6 +5430,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
 
+  /** Naissance de la copie à retirer : la sienne, ou celle que cette même personne lui a rendue après l’avoir supprimée. */
+  function returnedTableCopy(board, userId, { op: { object }, receipt: { generation } }, seen) {
+    const row = seen === undefined ? undefined : statement.objectById.get(board.id, object.id);
+    if (!row || row.deleted || row.created_revision <= generation) return generation;
+    const removed = () => new Set(statement.deletedAmong.all(board.id, JSON.stringify([object.id])).map(({ id }) => id));
+    return returnedCopy(board.id, userId, row.created_revision, object.id, removed) ? row.created_revision : generation;
+  }
+
   function applyIndependentTableCopy(board, userId, command, group) {
     const boardId = board.id;
     const { id, action, draftScope, previousId } = command;
@@ -5461,7 +5469,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       generation = revision;
     } else {
       object = origin.op.object;
-      const oldGeneration = origin.receipt.generation;
+      // Supprimée puis remise, une copie a une autre naissance : l’annulation la note, et le rétablissement repart d’elle.
+      const oldGeneration = action === 'undo' ? returnedTableCopy(board, userId, origin, command.observedRevision) : previous.receipt.generation;
       if (action === 'undo') {
         // `observedRevision` : la page répond de tout ce qui a changé la copie jusque-là. Elle doit être revenue à son état d’origine.
         const seen = command.observedRevision;
@@ -7365,7 +7374,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationQuizzes,
     /** Ce dont dépend le contenu qu’un export livre à cette personne, en plus des objets : mode privé, étapes masquées et droit de les révéler. */
     exportVeil: (boardId, userId) => JSON.stringify([privateWorkshop.isActive(boardId), mayRevealSteps(boardId, userId), presentationOutline.covers(boardId)]),
-    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false } = {}) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false, includePlanners = false, includeTables = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -7395,6 +7404,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
           'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
+        // Couleurs, fusions, tailles et colonnes d’un tableau de cellules.
+        const tableFields = [...fields, 'points'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           if (view?.hidden.has(id)) {
@@ -7431,7 +7442,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
             // Only native candidate objects can contribute content to this projection.
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
-              || (includeTextFormats && member.type === 'sticky');
+              || (includeTextFormats && member.type === 'sticky') || includeTables && member.type === 'table';
             if (!supported) {
               const name = frame.text?.trim().slice(0, 160) || phrase('sans titre');
               throw new RequestError(409, 'editable_presentation_object', member.type === 'image'
@@ -7470,7 +7481,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
           const shown = shownFrame(source);
-          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
+          objects.push(Object.fromEntries((source.type === 'table' ? tableFields : fields).filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
           const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true, highlights: includeHighlights });

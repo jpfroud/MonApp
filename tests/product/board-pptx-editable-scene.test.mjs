@@ -72,7 +72,7 @@ test('native branches reject a linked marker, incompatible attachment or nested 
   for (const id of [opening.id, native.id]) {
     assert.throws(() => project([opening, native], undefined, [id]), /Zone repère.*copie liée/u);
   }
-  for (const patch of [{ shape: undefined }, { shape: 'star' }, { type: 'table' }, { type: 'connector' }]) {
+  for (const patch of [{ shape: undefined }, { shape: 'star' }, { type: 'card' }, { type: 'connector' }]) {
     assert.throws(() => project([opening, { ...native, ...patch }]), /Zone repère.*objet rattaché/u);
   }
   const nested = frame('B', { frameParentId: opening.id });
@@ -264,4 +264,33 @@ test('les étiquettes et le lien d’un objet suivent dans PowerPoint, et un tex
   assert.equal(markup.match(/<p:cNvPr id="\d+" name="[^"]*"><a:hlinkClick r:id="rId2"\/><\/p:cNvPr>/gu)?.length, 2);
   assert.match(strFromU8(files['ppt/slides/_rels/slide1.xml.rels']), /Id="rId2"[^>]*Target="https:\/\/example\.test\/fiche" TargetMode="External"/u);
   for (const { x, y, width, height } of slides[0].shapes) assert.ok(x >= 0 && y >= 0 && x + width <= 340 && y + height <= 220);
+});
+
+test('un tableau de cellules devient un vrai tableau : textes, fonds, fusions, lignes masquées et mots mis en forme', async () => {
+  const { writeTableStyle, emptyTableStyle, cellKey } = await import('../../src/table-style.ts');
+  const { serializeTableText } = await import('../../src/table.ts');
+  const { setCellWords } = await import('../../src/table-cells/table-words.ts');
+  const root = frame('A', { x: 0, y: 0, w: 800, h: 450 });
+  const rows = [['Qui', 'Quoi', 'Quand'], ['Léa', 'Relire & signer', 'lundi'], ['Caché', 'ligne', 'masquée'], ['Paul', '', 'https://example.test/plan']];
+  const words = setCellWords(undefined, '1:1', 'Relire & signer', { version: 1, label: { basis: 'Relire & signer', runs: [{ start: 0, end: 6, bold: true, color: '#cc0000' }] } });
+  const points = writeTableStyle({ ...emptyTableStyle, fills: new Map([[cellKey(1, 0), '#ffeeaa']]), merges: [{ row: 3, column: 0, rows: 1, columns: 2 }], hidden: { rows: [2], columns: [] }, words });
+  const table = child('T', root.id, { type: 'table', shape: undefined, x: 40, y: 60, w: 600, h: 240, text: serializeTableText(rows), points, fontSize: 16 });
+  const [slide] = project([root, table]);
+  const [grid] = slide.shapes;
+  assert.equal(grid.kind, 'table');
+  assert.deepEqual([grid.columnWidths.length, grid.rowHeights.length], [3, 3]);
+  assert.ok(Math.abs(grid.rowHeights.reduce((sum, height) => sum + height, 0) - 240) < 0.01);
+  const at = (row, column) => grid.cells.find(cell => cell.row === row && cell.column === column);
+  assert.equal(at(1, 0).fill, '#ffeeaa');
+  assert.deepEqual([at(2, 0).text, at(2, 0).columns, at(2, 1)], ['Paul', 2, undefined]);
+  assert.deepEqual([...at(1, 1).paragraphs()][0].runs.map(({ text, fontWeight, color }) => [text, fontWeight, color === '#cc0000']), [['Relire', 700, true], [' & signer', 500, false]]);
+  assert.ok(!JSON.stringify(slide).includes('masquée'));
+  const files = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx([slide])).arrayBuffer()));
+  const xml = strFromU8(files['ppt/slides/slide1.xml']);
+  if (process.env.KEEP_PPTX) (await import('node:fs')).writeFileSync(process.env.KEEP_PPTX, new Uint8Array(await (await renderEditableBoardPresentationPptx([slide])).arrayBuffer()));
+  assert.equal(xml.match(/<a:tr /gu).length, 3);
+  assert.equal(xml.match(/<a:tc[ >]/gu).length, 9);
+  assert.match(xml, /<a:tc gridSpan="2">.*?Paul.*?<a:tc hMerge="1">/su);
+  assert.match(xml, /Relire<\/a:t>.*?&amp; signer/su);
+  assert.match(strFromU8(files['ppt/slides/_rels/slide1.xml.rels']), /https:\/\/example\.test\/plan/u);
 });

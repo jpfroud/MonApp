@@ -1,7 +1,7 @@
 // Plus de 200 objets choisis : copier, coller, doubler et couper, chacun en une seule annulation.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { chooseContextCommand, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -188,3 +188,19 @@ for (const former of [false, true]) {
     }
   });
 }
+
+test('260 objets se groupent et se dissocient aussi par le clic droit', async ({ page }) => {
+  test.setTimeout(90_000);
+  await registerByApi(page, 'Alix Menu');
+  const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Menu', objects: notes } })).json();
+  await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+  const canvas = page.getByTestId('board-canvas'), box = await canvas.boundingBox();
+  const groups = async () => new Set((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ groupId }) => groupId ?? null));
+  await canvas.press('Control+a');
+  for (const [name, grouped] of [['Grouper', true], ['Dissocier', false]]) {
+    await page.mouse.click(box.x + box.width / 2 + 12, box.y + box.height / 2 + 12, { button: 'right' });
+    await chooseContextCommand(page.getByRole('menu').first(), name);
+    await expect.poll(async () => { const found = await groups(); return [found.size, found.has(null)]; }, { timeout: 20_000 }).toEqual([1, !grouped]);
+  }
+});

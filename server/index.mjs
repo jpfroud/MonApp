@@ -3452,8 +3452,12 @@ export function createCanevifServer({
           if (planners && (planners.length !== 1 || planners[0] !== '1' || !formats)) {
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
+          const tables = request.headersDistinct['x-canevif-pptx-tables'];
+          if (tables && (tables.length !== 1 || tables[0] !== '1' || !formats)) {
+            throw invalid('La version des tableaux du PowerPoint modifiable est invalide.');
+          }
           requirePrincipalSession(request, principal);
-          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+          const readSlides = () => readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners), includeTables: Boolean(tables),
             includeHighlights: readsHighlights(request) } });
           let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
