@@ -79,3 +79,8 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 - **Laissé** : les autres retours « à l’image suivante » partent d’un clic ou d’une touche, que React affiche aussitôt, ou visent un élément déjà là.
 - **Relecture** par `enterprise-reviewer` : aucun bloquant, deux importants, corrigés. Sur un serveur lent, `keep-focus.ts` confiait le clavier au tableau, et le bouton « + » ne le reprenait plus après « Retirer ». Et la réponse prenait le clavier à une personne partie ailleurs. Les corrections nées de cette relecture n’ont pas été relues à leur tour.
 - **Essais** : `focus-once-drawn` et `facilitator-v3-release` retardent l’affichage de 150 ms. Sans la correction, ils échouent sous Chromium et Firefox ; sous WebKit, le lien de relecture et la protection levée passaient déjà. Les deux essais nés de la relecture échouent sans elle sous les trois moteurs.
+
+## Hors du lot : une frappe coupée plus de 700 ms
+
+- L’essai `unasked-close` « un invité écrit un commentaire quand le post-it disparaît » échoue parfois sous WebKit, sur une machine très chargée : 8 fois sur 50 avec le lot, 7 fois sur 50 sur la 1.0.5 (1fe58579).
+- Cause, lue dans le journal des touches : la première touche après la suppression arrive plus de 700 ms après la précédente. `src/typing/unasked-close.ts` y voit une pause voulue, et la lettre redevient un raccourci. Une personne sur un appareil très lent peut le vivre aussi. Le délai n’est pas changé ici.
