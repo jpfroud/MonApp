@@ -737,3 +737,15 @@ function readPrivateIntro() {
 
 /** Attend que cette personne, qui n’écrit pas, ait lu et validé l’explication de la manche en cours. */
 export const privateModeRead = page => expect(page.locator('html')).toHaveAttribute('data-private-mode-read', 'true');
+
+/** Retarde l’affichage qui suit une réponse, une fois `slow` appelé : plusieurs images passent avant lui, comme sur une machine chargée. */
+export async function slowDrawing(page) {
+  await page.addInitScript(() => {
+    const { postMessage } = MessagePort.prototype;
+    MessagePort.prototype.postMessage = function (...message) {
+      if (window.slowDrawing) setTimeout(() => postMessage.apply(this, message), 150);
+      else postMessage.apply(this, message);
+    };
+  });
+}
+export const slow = (page, on = true) => page.evaluate(value => { window.slowDrawing = value; }, on);

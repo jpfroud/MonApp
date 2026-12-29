@@ -73,8 +73,9 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 ## Ajout : le clavier rendu une fois le panneau redessiné
 
 - **Cause** : après une réponse du serveur, le clavier était rendu à l’image suivante, une seule fois. Sur une machine chargée, cette image passe avant que le panneau soit redessiné : le bouton n’existe pas encore.
-- **Correction** : `src/keyboard/use-focus-once-drawn.ts` rend le clavier avec le nouvel affichage lui-même, et attend un bouton absent ou éteint.
-- **Où** : enregistrer ou retirer une couleur personnelle (`ColorPanel.tsx`). Même motif trouvé et corrigé : lien de relecture créé, puis retiré ; participation sans compte quittée ; protection levée dans « Déverrouiller des objets » ; lien d’un texte refusé. Ces deux derniers n’ont pas d’essai propre.
+- **Correction** : `src/keyboard/use-focus-once-drawn.ts` rend le clavier avec le nouvel affichage lui-même. Un bouton absent ou éteint est attendu jusqu’au prochain geste. Une personne partie ailleurs pendant la réponse y reste.
+- **Où** : enregistrer ou retirer une couleur personnelle (`ColorPanel.tsx`). Même motif trouvé et corrigé : lien de relecture créé, puis retiré ; participation sans compte quittée ; protection levée dans « Déverrouiller des objets ».
+- **Retiré** : la même correction dans `BoardRichTextToolbar.tsx`. Ce passage attend une réponse que ses deux appelants ne donnent jamais : il ne s’exécute pas.
 - **Laissé** : les autres retours « à l’image suivante » partent d’un clic ou d’une touche, que React affiche aussitôt, ou visent un élément déjà là.
-- **Essai** : `focus-once-drawn` retarde l’affichage de 150 ms. Sans la correction, ses trois essais échouent sous Chromium et Firefox, et deux sous WebKit, où celui du lien de relecture passe déjà. Avec elle, ils passent sous les trois moteurs, comme six fichiers voisins.
-- Cet ajout n’a pas été relu par `enterprise-reviewer`.
+- **Relecture** par `enterprise-reviewer` : aucun bloquant, deux importants, corrigés. Sur un serveur lent, `keep-focus.ts` confiait le clavier au tableau, et le bouton « + » ne le reprenait plus après « Retirer ». Et la réponse prenait le clavier à une personne partie ailleurs. Les corrections nées de cette relecture n’ont pas été relues à leur tour.
+- **Essais** : `focus-once-drawn` et `facilitator-v3-release` retardent l’affichage de 150 ms. Sans la correction, ils échouent sous Chromium et Firefox ; sous WebKit, le lien de relecture et la protection levée passaient déjà. Les deux essais nés de la relecture échouent sans elle sous les trois moteurs.

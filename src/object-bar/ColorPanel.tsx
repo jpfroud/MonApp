@@ -112,7 +112,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
     // Le focus revient à la commande qui a ouvert la saisie.
     const origin = editing?.color ? modify : add;
     setEditing(undefined);
-    focusOnceDrawn(() => origin.current ?? add.current);
+    focusOnceDrawn(() => origin.current ?? add.current, true);
   }
 
   if (editing) {

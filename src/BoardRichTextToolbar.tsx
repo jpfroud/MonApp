@@ -6,7 +6,6 @@ import { inkBackdrop, inkChoices, selectedValue, textFamilies, type BaseMarks, t
 import { boardRichTextLinks } from './board-rich-text-links';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { StickyColorControl } from './SelectionColorSwatches';
-import { useFocusOnceDrawn } from './keyboard/use-focus-once-drawn';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
 import { t, tc } from './i18n/text.ts';
@@ -98,7 +97,6 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
   const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
   const [linkError, setLinkError] = useState('');
   const [linkSaving, setLinkSaving] = useState(false);
-  const focusOnceDrawn = useFocusOnceDrawn();
   const [colorDraft, setColorDraft] = useState<ColorDraft>();
   const hasSelection = !!selection && selection.start < selection.end;
   const available = !disabled && !styleDisabled && hasSelection;
@@ -189,7 +187,7 @@ export function BoardRichTextToolbar({ selection, text, format, disabled, style,
         if (await confirmation.catch(() => false)) closeLink();
         else {
           setLinkError(t('L’enregistrement du lien n’a pas été confirmé. Relisez le texte avant de réessayer.'));
-          focusOnceDrawn(() => linkInput.current);
+          requestAnimationFrame(() => linkInput.current?.focus({ preventScroll: true }));
         }
       } finally {
         setLinkSaving(false);
