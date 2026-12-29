@@ -77,7 +77,23 @@ describe('relais entre pods', { concurrency: 4 }, () => {
     const closed = once(far.socket, 'close');
     const removed = await request(b.url, `/api/boards/${board}/share?member=${people[1].id}`, { cookie: people[0].cookie, method: 'DELETE' });
     assert.equal(removed.status, 200, JSON.stringify(removed.data));
-    assert.equal((await closed)[0], 1008);
+    // Le pod qui porte la page apprend aussi le retrait par la base : il peut la couper (1012) avant que l’adieu du pod du tableau (1008) ne le traverse.
+    const [code] = await closed;
+    assert.ok([1008, 1012].includes(code), `fermée avec ${code}`);
+    const heard = [];
+    far.socket.on('message', raw => heard.push(raw));
+    const after = sticky('Après');
+    add(near, after);
+    await near.next(({ op }) => op?.id === after.id);
+    // La page qui revient est refusée par les deux pods, et n’a rien reçu depuis sa coupure.
+    for (const server of [a, b]) {
+      const back = connectBoard(server.url, board, people[1].cookie);
+      back.open.catch(() => {});
+      const [, answer] = await once(back.socket, 'unexpected-response');
+      assert.equal(answer.statusCode, 404);
+      answer.destroy();
+    }
+    assert.equal(heard.length, 0);
     near.socket.terminate();
     far.socket.terminate();
   });
