@@ -65,7 +65,7 @@ const cases = {
   'gras à la souris': async (page, f) => {
     await openField(page, f);
     await page.keyboard.press('Control+a');
-    await page.getByRole('group', { name: 'Mise en forme du texte', exact: true }).getByRole('button', { name: /^Gras/u }).click();
+    await page.getByRole('button', { name: 'Gras', exact: true }).click();
     await expect(editor(page)).toBeFocused();
   },
   'ouvert par « Modifier le texte »': async (page, f) => {

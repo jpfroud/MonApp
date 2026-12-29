@@ -63,6 +63,12 @@ const gone = (element: Element | null) => !element?.isConnected || !takesText(el
 const closed = () => gone(field);
 
 export function watchUnaskedClose() {
+  /** Le champ est resté ouvert : Tab dans une liste, Ctrl+Z ou « Gras » n’ont changé que son texte. */
+  function settleAsked() {
+    const active = document.activeElement;
+    if (asked && takesText(active)) window.setTimeout(() => { if (active === document.activeElement && takesText(active)) asked = false; });
+  }
+  window.addEventListener('click', settleAsked, true);
   function swallow(event: KeyboardEvent) {
     pressed.add(event.code);
     event.preventDefault();
@@ -80,9 +86,7 @@ export function watchUnaskedClose() {
     const written = letter || !command && (key === 'Backspace' || key === 'Delete');
     const leaves = /^(?:Escape|Tab|F\d+)$/u.test(key);
     asked = leaves || command && /^(?:z|y|enter)$/iu.test(key);
-    // Le champ est resté ouvert : la touche n’a changé que son texte, comme Tab dans une liste.
-    const active = document.activeElement;
-    if (asked && takesText(active)) window.setTimeout(() => { if (active === document.activeElement && takesText(active)) asked = false; });
+    settleAsked();
     if (takesText(document.activeElement)) {
       endTail();
       if (written || /^(?:Arrow.*|Home|End|Page.*)$/u.test(key)) writing = document.activeElement;
@@ -143,8 +147,7 @@ export function watchUnaskedClose() {
   window.addEventListener('beforeinput', event => { if (!event.inputType.startsWith('history')) asked = false; }, true);
   window.addEventListener('focusin', event => { if (event.target instanceof Element && event.target !== quitted && takesText(event.target)) { writing = event.target; asked = false; } }, true);
   window.addEventListener('pointerdown', ({ target }) => {
-    // Gras, liste ou couleur du texte gardent le curseur dans le champ ; un autre bouton peut retirer l’objet.
-    asked = target !== document.activeElement && !(target instanceof HTMLCanvasElement) && !(target instanceof Element && target.closest('.canevif-rich-text-toolbar'));
+    asked = target !== document.activeElement && !(target instanceof HTMLCanvasElement);
     endTail();
     forget();
     quit();
