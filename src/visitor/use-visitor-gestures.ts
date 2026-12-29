@@ -15,7 +15,7 @@ import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type Cov
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, readTableStyle, writeTableStyle } from '../table-style';
-import { mergeCellText } from '../table-cells/merge-cell';
+import { isSameLine, mergeCellText } from '../table-cells/merge-cell';
 import { settleTable } from '../table-size';
 import { besideSelection, shownPlaces } from '../copy-place';
 import { linkedCopy } from '../linked-object';
@@ -488,15 +488,16 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     return Promise.resolve(changeTable(id, (table, rows) => {
       const next = rows.map(row => [...row]);
       const { all: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      const steps: NonNullable<TableContentChange['steps']>[number][] = [];
       for (const { before, text: value, base, ...origin } of changes) {
         const cell = base === undefined ? origin : followCell(parseTableText(base), rows, origin);
         const now = cell && rows[cell.row]?.[cell.column], overtaken = now !== undefined && now !== before && now !== value;
-        const merged = cell && overtaken && changes.length === 1 && !origin.replaced ? mergeCellText(readTableStyle(table.points), undefined, cell, before, value, now) : null;
-        if (merged !== null) { next[cell!.row][cell!.column] = merged; continue; }
+        const merged = cell && overtaken && changes.length === 1 && !origin.replaced && base !== undefined && isSameLine(parseTableText(base), rows, origin, cell) ? mergeCellText(readTableStyle(table.points), undefined, cell, before, value, now) : null;
+        if (merged !== null) { next[cell!.row][cell!.column] = merged; steps.push({ row: cell!.row, column: cell!.column, steps: [{ text: merged, joined: { before, mine: value } }] }); continue; }
         if (!cell || now === undefined || overtaken || !shown.some(({ row, column }) => row === cell.row && column === cell.column)) return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.');
         next[cell.row][cell.column] = value;
       }
-      return { rows: next };
+      return { rows: next, ...(steps.length && { steps }) };
     }, changes.length === 1 ? changes[0].text : undefined));
   }
 

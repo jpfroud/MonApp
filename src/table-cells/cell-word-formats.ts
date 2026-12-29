@@ -2,7 +2,8 @@ import type { BoardCellTextFormat } from '../../server/board-rich-text.mjs';
 import type { TableFieldState } from '../../server/table-field-data.mjs';
 import type { TableRows } from '../../server/table-text.mjs';
 import { boardRichTextLimits } from '../../server/board-rich-text.mjs';
-import { changedDraftRange, rebaseBoardRichTextDraft, type DraftEditHint } from '../board-rich-text-draft.ts';
+import { changedDraftRange, type DraftEditHint } from '../board-rich-text-draft.ts';
+import { followTextStep, type TextStep } from '../rich-text-merge.ts';
 
 /** Une correction d’un seul tenant dans une cellule : le texte obtenu, et où elle a eu lieu. */
 export interface CellTextStep { text: string; hint: DraftEditHint }
@@ -38,7 +39,7 @@ export function followCellWords(format: BoardCellTextFormat, before: Grid, after
   replaced?: readonly { row: number; column: number }[];
   copied?: { axis: 'row' | 'column'; source: number; index: number };
   /** Corrections faites dans une cellule, rangée par ses identifiants. */
-  steps?: (row: number, column: number) => readonly CellTextStep[] | undefined;
+  steps?: (row: number, column: number) => readonly TextStep[] | undefined;
 } = {}): BoardCellTextFormat | null {
   const followed = format.cells.flatMap(cell => {
     const row = before.lines.indexOf(cell.rowId) + 1, column = before.columns.findIndex(({ id }) => id === cell.columnId);
@@ -55,8 +56,7 @@ export function followCellWords(format: BoardCellTextFormat, before: Grid, after
       let label: typeof cell.format | undefined = cell.format, current = text;
       const made = next === text ? undefined : steps?.(row, column);
       for (const step of [...made?.at(-1)?.text === next ? made : [], ...next === text || made?.at(-1)?.text === next ? [] : [{ text: next, hint: undefined }]]) {
-        const rebased = rebaseBoardRichTextDraft(current, step.text, label ? { version: 1, label } : null, step.hint);
-        label = rebased.ok ? rebased.format?.label : undefined;
+        label = followTextStep(current, label ? { version: 1, label } : null, step)?.label;
         current = step.text;
       }
       return label ? [{ copy, entry: { ...place, format: label } }] : [];

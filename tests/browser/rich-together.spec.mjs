@@ -2,8 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
-import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
-import { bold, field, returned, viewport } from './writing-support.mjs';
+import { chooseCellCommand, grantByApi, openAtStartView, openFacilitation, registerByApi } from './support.mjs';
+import { bold, field, given, returned, viewport } from './writing-support.mjs';
 
 test.use({ viewport, serviceWorkers: 'block' });
 const joined = page => page.getByText('Une autre personne écrivait aussi ici : vos deux textes sont réunis.', { exact: true });
@@ -186,7 +186,7 @@ test('la même cellule d’un tableau, complétée par deux personnes, garde les
 });
 
 /** `lose` perd la réponse au premier texte réuni, enregistré pourtant, et coupe la liaison ; `hold` la retient jusqu’à `resume()`. */
-async function firstAnswer(page, mode) {
+async function firstAnswer(page, mode, mine = ({ patch }) => patch.text?.includes('Nos ') && patch.text.includes('juin')) {
   const link = { sent: [], lost: false, away: false, close: () => {}, resume: () => {} };
   await page.routeWebSocket(/\/live/u, socket => {
     if (link.away) { void socket.close({ code: 1001 }); return; }
@@ -197,7 +197,7 @@ async function firstAnswer(page, mode) {
       const { type, op } = JSON.parse(String(message));
       if (type === 'op-rich-text') {
         link.sent.push(op.id);
-        if (!link.lost && op.patch.text?.includes('Nos ') && op.patch.text.includes('juin')) awaited = op.id;
+        if (!link.lost && mine(op)) awaited = op.id;
       }
       server.send(message);
     });
@@ -268,4 +268,145 @@ test('un texte gardé, repris pendant que sa réunion s’enregistre, garde auss
     await expect.poll(async () => (await f.saved()).text, { timeout: 15_000 }).toBe('Nos Idées du jour de juin 2025');
     await expect(returned(page)).toHaveCount(0);
   } finally { await f.context.close(); }
+});
+
+test('deux ajouts au même endroit : le gras de l’un ne prend pas les mots de l’autre', async ({ page, browser, baseURL }) => {
+  const f = await together({ page, browser, baseURL }, { format: null });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.type(' de juin');
+    await f.open(f.bruno, 'ControlOrMeta+End');
+    await f.bruno.keyboard.type(' à Lyon');
+    await f.finish(f.bruno);
+    await expect.poll(async () => (await f.saved()).text).toBe('Idées du jour à Lyon');
+    await f.finish(page);
+    await expect.poll(async () => (await f.saved()).text).toBe('Idées du jour à Lyon de juin');
+    expect((await f.saved()).runs).toEqual([{ start: 20, end: 28, bold: true }]);
+  } finally { await f.context.close(); }
+});
+
+test('un mot corrigé pendant qu’un premier envoi tarde ne se double pas, et chaque envoi s’annule', async ({ page, browser, baseURL }) => {
+  test.slow();
+  let held = [], send;
+  const f = await together({ page, browser, baseURL, prepare: view => view.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    send = message => server.send(message);
+    socket.onMessage(message => { if (held && JSON.parse(String(message)).type === 'op-rich-text') held.push(message); else server.send(message); });
+    server.onMessage(message => socket.send(message));
+  }) }, { text: 'Idées', format: bold('Idées', 0, 5) });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' de jiun');
+    await page.mouse.click(120, 420);
+    await expect.poll(() => held.length).toBe(1);
+    // Huit secondes sans réponse : le champ se rouvre à la frappe.
+    await expect(page.getByText('L’enregistrement du texte n’a pas pu être confirmé.', { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(field(page)).toBeEditable();
+    await field(page).focus();
+    await page.keyboard.press('ControlOrMeta+End');
+    for (let letters = 0; letters < 4; letters++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('juin');
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click();
+    await expect.poll(() => held.length).toBe(2);
+    const late = held;
+    held = undefined;
+    for (const message of late) send(message);
+    await expect.poll(async () => (await f.saved()).text, { timeout: 15_000 }).toMatch(/juin/u);
+    await expect(field(page)).toHaveCount(0);
+    expect((await f.saved()).text).toBe('Idées de juin');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await f.saved()).text).toBe('Idées de jiun');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await f.saved()).text).toBe('Idées');
+  } finally { await f.context.close(); }
+});
+
+test('réponse perdue après un texte écrit sans liaison : le gras posé par l’autre entre-temps reste', async ({ page, browser, baseURL }) => {
+  let link;
+  const f = await together({ page, browser, baseURL, prepare: async view => { link = await firstAnswer(view, 'lose', ({ patch }) => patch.text?.includes('juin')); } }, { format: null });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' de juin');
+    link.close();
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    await f.finish(page);
+    await f.open(f.bruno, 'ControlOrMeta+a');
+    await f.bruno.keyboard.press('ControlOrMeta+b');
+    await f.finish(f.bruno);
+    await expect.poll(async () => (await f.saved()).runs.length).toBe(1);
+    link.away = false;
+    await expect.poll(() => link.lost, { timeout: 30_000 }).toBe(true);
+    link.away = false;
+    const { length } = link.sent;
+    await expect.poll(() => link.sent.length, { timeout: 30_000 }).toBeGreaterThan(length);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    // Un geste de plus, enregistré après tout ce que ce texte pouvait encore envoyer.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await f.objects())[0].x).toBeGreaterThan(-150);
+    expect(new Set(link.sent).size).toBe(1);
+    expect(await f.saved()).toMatchObject({ text: 'Idées du jour de juin', runs: [{ start: 0, bold: true }] });
+  } finally { await f.context.close(); }
+});
+
+test('cellule dont la ligne est supprimée pendant la frappe : le texte revient, sans aller dans la ligne d’une autre personne', async ({ page, browser, baseURL }) => {
+  const rows = [['Qui', 'Quoi'], ['Léa', 'relire'], ['Paul', 'relire'], ['Zoé', 'appeler']];
+  const f = await together({ page, browser, baseURL }, { type: 'table', format: null, text: `canevif/table\n${JSON.stringify(rows)}` });
+  const last = async () => JSON.parse((await f.saved()).text.slice('canevif/table\n'.length));
+  // Quatre rangées de 75 dans un tableau de 300, centré.
+  const cell = async (who, row) => { const box = await who.getByTestId('board-canvas').boundingBox(); await who.mouse.dblclick(box.x + box.width / 2 + 75, box.y + box.height / 2 - 112 + row * 75); };
+  try {
+    await cell(page, 2);
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' le plan');
+    await cell(f.bruno, 1);
+    await f.bruno.keyboard.press('ControlOrMeta+Home');
+    await f.bruno.keyboard.type('Bien ');
+    await f.bruno.keyboard.press('Tab');
+    await expect.poll(async () => (await last())[1][1]).toBe('Bien relire');
+    await f.bruno.keyboard.press('Escape');
+    await f.bruno.keyboard.press('Escape');
+    const box = await f.bruno.getByTestId('board-canvas').boundingBox();
+    await f.bruno.mouse.click(box.x + box.width / 2 - 75, box.y + box.height / 2 + 38);
+    await f.bruno.mouse.click(box.x + box.width / 2 - 75, box.y + box.height / 2 + 38, { button: 'right' });
+    await chooseCellCommand(f.bruno, 'Supprimer la ligne');
+    await expect.poll(async () => (await last()).length).toBe(3);
+    await page.keyboard.press('Tab');
+    await expect(page.getByText('Cette cellule vient d’être modifiée par quelqu’un d’autre.', { exact: false }).first()).toBeVisible();
+    expect(await last()).toEqual([rows[0], ['Léa', 'Bien relire'], rows[3]]);
+    await expect(joined(page)).toHaveCount(0);
+  } finally { await f.context.close(); }
+});
+
+test('en sous-groupe à navigation limitée, un texte mis en forme qui ne peut pas partir revient aussitôt à son auteur', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport });
+  try {
+    const bruno = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Écrit'), registerByApi(bruno, 'Bruno Écrit')]);
+    const frame = { id: randomUUID(), type: 'frame', x: -600, y: -400, w: 1200, h: 800, text: 'Matin' };
+    const note = { id: randomUUID(), type: 'sticky', x: -100, y: -100, w: 200, h: 200, color: '#fff1aa', text: 'Idées du jour', frameParentId: frame.id };
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    const imported = await page.request.post('/api/boards/import', { headers: { 'X-Canevif-Account': user.id }, data: { format: 'canevif-board', version: 2, name: 'En groupe', scene: { objects: [frame, { ...frame, id: randomUUID(), x: 4000, text: 'Soir' }, note], textFormats: [{ objectId: note.id, format: bold(note.text, 0, 5) }] } } });
+    expect(imported.status(), await imported.text()).toBe(201);
+    const { board: { id } } = await imported.json();
+    await grantByApi(page, id, email, 'editor');
+    await openAtStartView(page, id);
+    await openAtStartView(bruno, id, undefined, page);
+    await openFacilitation(page, 'Groupes d’atelier');
+    const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+    for (const name of ['Matin', 'Soir']) await groups.getByRole('checkbox', { name, exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
+    await groups.getByRole('combobox', { name: 'Groupe de Bruno Écrit', exact: true }).selectOption(frame.id);
+    await groups.getByRole('button', { name: 'Démarrer les groupes', exact: true }).click();
+    await expect(bruno.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
+    const box = await bruno.getByTestId('board-canvas').boundingBox();
+    await bruno.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(bruno)).toBeFocused();
+    await bruno.keyboard.press('ControlOrMeta+End');
+    await bruno.keyboard.type(' de juin');
+    await bruno.keyboard.press('Escape');
+    await expect(returned(bruno)).toBeVisible();
+    await expect(given(bruno)).toHaveValue('Idées du jour de juin');
+  } finally { await context.close(); }
 });

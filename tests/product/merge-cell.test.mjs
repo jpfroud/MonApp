@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mergeCellText } from '../../src/table-cells/merge-cell.ts';
+import { isSameLine, mergeCellText } from '../../src/table-cells/merge-cell.ts';
 
 const columns = [undefined, { kind: 'choice' }, { kind: 'paragraph' }, { kind: 'date' }];
 const merge = (column, before, mine, saved, { row = 1, field } = {}) => mergeCellText({ dynamic: { columns } }, field, { row, column }, before, mine, saved);
@@ -20,3 +20,19 @@ test('une valeur ne se mélange jamais : choix, date, nombre, calcul, cellule vi
 });
 test('le nom d’une colonne typée reste une phrase', () => assert.equal(merge(3, 'Fin', 'Fin prévue', 'Date Fin', { row: 0 }), 'Date Fin prévue'));
 test('une cellule trop longue une fois réunie ne se tronque pas', () => assert.equal(merge(0, 'a', `a ${'b'.repeat(1000)}`, `${'c'.repeat(1000)} a`), null));
+
+test('une cellule ne se réunit que dans sa propre ligne', () => {
+  const base = [['Qui', 'Quoi'], ['Léa', 'relire'], ['Paul', 'relire'], ['Zoé', 'appeler']], paul = { row: 2, column: 1 };
+  const same = (rows, row, from = paul, start = base) => isSameLine(start, rows, from, { row, column: from.column });
+  assert.equal(same([base[0], base[1], ['Paul', 'relire vite'], base[3]], 2), true);
+  assert.equal(same([base[0], ['Paul', 'relire vite'], base[3]], 1), true);
+  // Sa ligne supprimée : celle de Léa n’est pas la sienne.
+  assert.equal(same([base[0], ['Léa', 'Bien relire'], base[3]], 1), false);
+  // Sa ligne doublée, ou remplacée sur place par une autre.
+  assert.equal(same([base[0], base[1], ['Paul', 'relire vite'], ['Paul', 'relire vite'], base[3]], 3), false);
+  assert.equal(same([base[0], base[1], ['Marc', 'relire vite'], base[3]], 2), false);
+  // Une seule colonne, ou des lignes semblables : tout le reste doit être resté en place.
+  const list = [['À faire'], ['relire'], ['appeler']], second = { row: 1, column: 0 };
+  assert.equal(same([['À faire'], ['relire vite'], ['appeler']], 1, second, list), true);
+  assert.equal(same([['À faire'], ['relire vite']], 1, second, list), false);
+});

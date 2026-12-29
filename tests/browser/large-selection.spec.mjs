@@ -90,6 +90,11 @@ test('260 objets avec une grille, un tableau et des mots en gras se doublent et 
     await page.keyboard.press('Control+Shift+z');
     await total().toBe(2 * count);
     await undoReady(page);
+    // Pendant une mise à jour, un serveur plus ancien refuse cette annulation : l’étape reste, et le second essai aboutit.
+    await page.route('**/scene-placements', route => route.fulfill({ status: 400, json: { code: 'invalid_input', message: 'Demande inconnue.' } }), { times: 1 });
+    await page.keyboard.press('Control+z');
+    await expect(page.getByText('Demande inconnue.', { exact: true })).toBeVisible();
+    await undoReady(page);
     await page.keyboard.press('Control+z');
     await total().toBe(count);
   }

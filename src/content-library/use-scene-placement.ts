@@ -196,7 +196,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
         if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
           notify(failure.message);
           // Une demande peut-être déjà écrite reste en attente : la recommencer sous un autre numéro ferait un doublon.
-          if (passing(failure)) return current.uncertain ? 'unanswered' : undefined;
+          // Pendant une mise à jour, un serveur encore ancien ne connaît pas `keepChanged` : l’étape reste, pour un autre essai.
+          if (passing(failure) || failure.status === 400 && 'keepChanged' in body) return current.uncertain ? 'unanswered' : undefined;
           forget([current]);
           return;
         }

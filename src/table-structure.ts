@@ -3,7 +3,7 @@ import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
 import { fullOfWords, roomForWords, cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
-import type { CellTextStep } from './table-cells/cell-word-formats';
+import type { TextStep } from './rich-text-merge';
 import { t } from './i18n/text.ts';
 
 export type TableAxis = 'row' | 'column';
@@ -13,7 +13,7 @@ export interface TableContentChange {
   style?: TableStyle;
   order?: TableOrder;
   /** Corrections faites à la main dans des cellules : les mots mis en forme autour gardent leur style. */
-  steps?: readonly { row: number; column: number; steps: readonly CellTextStep[] }[];
+  steps?: readonly { row: number; column: number; steps: readonly TextStep[] }[];
   /** Cellules dont un collage remplace le texte : les mots mis en forme de l’ancien ne passent pas au nouveau. */
   replaced?: readonly { row: number; column: number }[];
   /** Met en forme des mots d’une cellule ; reçoit la mise en forme actuelle, rend la suivante ou la raison d’un refus. */

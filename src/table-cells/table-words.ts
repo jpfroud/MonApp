@@ -2,11 +2,10 @@ import { boardRichTextLimits, normalizeBoardTextFormat, readBoardRichTextLinks, 
 import { placeWords, readTableExtras, textHash, type TableExtraWords } from '../../server/table-extras.mjs';
 import { tableCellLimit, tableColumnLimit, tableRowLimit } from '../../server/table-text.mjs';
 import type { Point } from '../model';
-import { rebaseBoardRichTextDraft } from '../board-rich-text-draft.ts';
+import { followTextStep, type TextStep } from '../rich-text-merge.ts';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
 import { splitWebAddresses } from '../links/web-address.ts';
 import type { TableLayouts } from '../table-layouts';
-import type { CellTextStep } from './cell-word-formats';
 
 // Les mots mis en forme se rangent dans `points`, avec les autres réglages de la 1.0.6 (server/table-extras.mjs). Ils suivent donc le tableau
 // partout : annuler, copie, bibliothèque, version, visiteur, archive. Chaque cellule porte l’empreinte du texte mis en forme : changé par une
@@ -101,7 +100,7 @@ export function setCellWords(words: StyledWords | undefined, place: string, text
  * Fait suivre les mots quand des textes changent. `words` est déjà dans l’ordre d’arrivée des lignes et des colonnes ; `before` rend le texte
  * qu’avait une cellule d’arrivée, `steps` les corrections faites dedans.
  */
-export function followStyledWords(words: StyledWords | undefined, rows: Rows, before: (row: number, column: number) => string | undefined, steps?: (row: number, column: number) => readonly CellTextStep[] | undefined): StyledWords | undefined {
+export function followStyledWords(words: StyledWords | undefined, rows: Rows, before: (row: number, column: number) => string | undefined, steps?: (row: number, column: number) => readonly TextStep[] | undefined): StyledWords | undefined {
   if (!words) return;
   let changed = false;
   const next = new Map<string, CellWords>();
@@ -112,8 +111,7 @@ export function followStyledWords(words: StyledWords | undefined, rows: Rows, be
     let format: BoardLabelTextFormat | null = labelOf(old, entry) ?? null, current = old;
     const made = steps?.(row, column);
     for (const step of made?.at(-1)?.text === text ? made : [{ text, hint: undefined }]) {
-      const rebased = rebaseBoardRichTextDraft(current, step.text, format, step.hint);
-      format = rebased.ok ? rebased.format : null;
+      format = followTextStep(current, format, step);
       current = step.text;
     }
     if (text && format?.label.runs?.length) next.set(place, { hash: textHash(text), runs: format.label.runs });

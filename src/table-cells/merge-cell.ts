@@ -1,5 +1,6 @@
 import { mergeTextEdits } from '../text-edit-merge.ts';
 import { tableCellLimit } from '../../server/table-text.mjs';
+import type { TableRows } from '../../server/table-text.mjs';
 import type { TableStyle } from '../table-style.ts';
 
 /** Tous les mots de départ sont encore là, dans le même ordre. */
@@ -19,4 +20,18 @@ export function mergeCellText({ dynamic }: Pick<TableStyle, 'dynamic'>, field: {
   if (!/\p{L}/u.test(before) || !keepsWords(before, mine) || !keepsWords(before, saved) || cell.row > 0 && (field?.formula || field?.kind !== undefined && field.kind !== 'text' || kind && kind !== 'text' && kind !== 'paragraph')) return null;
   const merged = mergeTextEdits(before, mine, saved);
   return merged !== null && merged.length <= tableCellLimit ? merged : null;
+}
+
+/**
+ * La ligne retrouvée est bien celle où la personne écrivait. `followCell` devine d’après le contenu : une ligne supprimée, doublée ou remplacée
+ * peut lui en faire prendre une autre. Preuve : les autres cellules sont les mêmes et n’existent qu’ici, ou rien d’autre n’a bougé dans le tableau.
+ */
+export function isSameLine(base: TableRows, rows: TableRows, from: { row: number; column: number }, to: { row: number; column: number }): boolean {
+  if (base[0].length !== rows[0].length || from.column !== to.column) return false;
+  const rest = (cells: readonly string[]) => JSON.stringify(cells.filter((_, index) => index !== from.column));
+  const [before, after] = [base.map(rest), rows.map(rest)], line = before[from.row];
+  if (line === undefined || after[to.row] !== line) return false;
+  const alone = (lines: readonly string[]) => lines.indexOf(line) === lines.lastIndexOf(line);
+  return alone(before) && alone(after)
+    || base.length === rows.length && from.row === to.row && rows.every((cells, row) => row === to.row || JSON.stringify(cells) === JSON.stringify(base[row]));
 }

@@ -62,3 +62,9 @@ test('un ajout déjà enregistré par un autre onglet de la même personne ne se
   assert.equal(mergeTextEdits('Idées', 'Idées neuves', 'Idées belles neuves'), null);
   assert.equal(mergeTextEdits('', 'an', 'Jean'), 'Jean\nan');
 });
+
+test('la fin d’une ligne se complète avant la ligne que l’autre ajoute dessous', () => {
+  assert.equal(mergeTextEdits('Courses', 'Courses samedi', 'Courses\nlait'), 'Courses samedi\nlait');
+  assert.equal(mergeTextEdits('Courses', 'Courses\nlait', 'Courses samedi'), 'Courses samedi\nlait');
+  assert.equal(mergeTextEdits('Courses', 'Courses\npain', 'Courses\nlait'), 'Courses\nlait\npain');
+});

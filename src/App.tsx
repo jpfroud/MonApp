@@ -483,7 +483,7 @@ import { ForeignChanges } from './foreign-changes';
 import { goesInList, listEvery, listLength, replacedState, seenMessage, stillSeen, withSeen, type HeldWrite } from './seen-writes';
 import { mergeTextEdits } from './text-edit-merge';
 import type { TypingPlace } from './typing/typing-previews';
-import { mergeCellText } from './table-cells/merge-cell';
+import { isSameLine, mergeCellText } from './table-cells/merge-cell';
 import { mergeRichTextEdits } from './rich-text-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { createHeldKeepers, sameHeldValue, withHeldFormats, withHeldText, type HeldText, type HeldTexts } from './typing/held-texts';
@@ -2966,7 +2966,7 @@ type RichTextAttempt = {
   scope: string; op: BoardRichTextOperation; before: RichTextValue; after: RichTextValue; intent: RichTextIntent; order: number;
   written?: WrittenText;
 };
-/** Ce que la personne a écrit elle-même, quand l’envoi porte le texte réuni avec celui d’un autre. `landed` : enregistré, puis changé depuis par quelqu’un. */
+/** Ce que la personne a écrit elle-même, tel que le champ l’a rendu : l’envoi peut porter en plus les mots ou le style d’un autre. `landed` : enregistré, puis changé depuis par quelqu’un. */
 type WrittenText = { before: RichTextValue; after: RichTextValue; landed?: true };
 type RichTextWrite = { attempt: RichTextAttempt; timer: number; finish: (result?: RichTextReceipt | RichTextConflict) => void };
 type RichCellResult = { revision: number; previousRevision?: number } | 'blocked' | 'conflict' | 'retry';
@@ -12384,11 +12384,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNoteClusterConflict(undefined);
   }
 
-  /** Ce texte simple peut rejoindre celui que quelqu’un a mis en forme entre-temps. */
+  /** Ce texte simple peut rejoindre celui que quelqu’un a mis en forme entre-temps. En présentation ou en sous-groupe, où rien de tel ne part, il est refusé et rendu. */
   const joinsRichText = (objectId: string, text: string) => {
     const confirmed = sync.objects.get(objectId);
     return Boolean(confirmed && richTextLabel(confirmed) && sync.richTextFormats.has(objectId) && text.trim() && sync.richTextTypes.includes(confirmed.type) && !confirmed.locked
-      && !sync.heldTexts.has(objectId) && !richTextLinkedCopies.current.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current);
+      && !sync.heldTexts.has(objectId) && !richTextLinkedCopies.current.has(objectId) && richTextView.current.scope && richTextView.current.scope === richTextScopeKey(sync) && !cursorChatPrivate.current);
   };
   const richTextScope = !accessLost && !loggingOut && !replication.current.revoked && editorRole && !presenting && !sharedCanvas
     && !privateRoundActive && !navigationFrame ? richTextScopeKey(sync) : undefined;
@@ -12534,6 +12534,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (observedRevision === undefined) return false;
       let before: RichTextValue = { text: expectedText, format: expectedFormat };
       let after: RichTextValue = { text: text === (expectedText ?? '') ? expectedText : text, format };
+      let written: WrittenText = { before: { ...before }, after: { ...after } };
       // Ses propres commandes ont pu changer la mise en forme pendant la saisie : le texte la garde.
       const current = sync.richTextFormats.get(objectId) ?? null;
       if (!sameRichTextFormat(current, expectedFormat) && sameRichTextFormat(format, expectedFormat) && !sync.others.since([objectId], observed)) {
@@ -12546,20 +12547,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const { scope, epoch } = view;
       const received = (): RichTextValue => ({ text: sync.objects.get(objectId)?.text ?? null, format: sync.richTextFormats.get(objectId) ?? null });
       const typed = after.text !== before.text;
-      let written: WrittenText = { before, after }, mergeable = true;
+      const record = (from: RichTextValue, saved: RichTextReceipt & { order: number }, sentFrom: number) => {
+        const initialShapeLabel = from.text === null && saved.text !== null && richTextShapeLabel(sync.objects.get(objectId));
+        if (from.text === null && saved.text !== null && !initialShapeLabel) return;
+        const entry: HistoryEntry = { order: saved.order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
+          richText: { objectId, observedRevision: sentFrom, draftScope, before: initialShapeLabel ? { ...from, text: '' } : from,
+            after: { text: saved.text, format: saved.format } } };
+        setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
+      };
       // Un envoi de ce même texte est resté sans réponse : il a pu être enregistré. Le reprendre pour neuf doublerait des mots, ou effacerait ceux de l’autre.
       const lost = sync.richTextAttempt?.op.objectId === objectId && sync.richTextAttempt.scope === scope ? sync.richTextAttempt : undefined;
-      if (lost?.written && sameRichTextValue(lost.written.before, before)) {
+      if (lost?.written && sameRichTextValue(lost.written.before, written.before)) {
         // Sous le même numéro et la même révision, le serveur dit s’il l’avait déjà.
-        if (sameRichTextValue(lost.written.after, after)) ({ before, after, written, observedRevision } = { ...lost, written: lost.written, observedRevision: lost.op.observedRevision });
-        else if (sameRichTextValue(received(), lost.after)) before = lost.written.after;
-        else mergeable = sameRichTextValue(received(), lost.before);
+        if (sameRichTextValue(lost.written.after, written.after)) ({ before, after, written, observedRevision } = { ...lost, written: lost.written, observedRevision: lost.op.observedRevision });
+        else {
+          // Le texte a changé depuis. L’ancien envoi se règle d’abord : arrivé plus tard, il se mêlerait à sa propre suite.
+          const settled = await action.write(() => writeRichText(scope, epoch, objectId, lost.op.observedRevision, lost.before, lost.after, 'draft', false, lost.written));
+          if (!settled || richTextView.current !== view || richTextScopeKey(sync) !== scope) return false;
+          if (typeof settled === 'object') record(lost.before, settled, lost.op.observedRevision);
+          if (typeof settled === 'object' || lost.written.landed) ({ before, after } = { before: lost.written.after, after: written.after });
+        }
       }
       const revision = observedRevision;
       const write = () => action.write(() => writeRichText(scope, epoch, objectId, revision, before, after, 'draft', Boolean(waitForCreation), written));
       let saved = await write();
       // Quelqu’un a changé ce texte ou son style entre-temps : les deux se réunissent, comme pour un texte simple.
-      for (let attempts = 0; mergeable && saved === 'rich_text_changed' && !written.landed && attempts < textMergeAttempts; attempts++) {
+      for (let attempts = 0; saved === 'rich_text_changed' && !written.landed && attempts < textMergeAttempts; attempts++) {
         // Le refus peut devancer ce que l’autre a écrit.
         for (let waits = 0; typed && waits < 20 && sync.objects.has(objectId) && sameRichTextValue(received(), before); waits++) {
           await new Promise(resolve => { window.setTimeout(resolve, 100); });
@@ -12587,13 +12600,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (before.text === saved.text && sameRichTextFormat(before.format, saved.format)) { action.done(true); return true; }
       setRedoHistory([]);
-      const initialShapeLabel = before.text === null && saved.text !== null && richTextShapeLabel(sync.objects.get(objectId));
-      if (before.text !== null || saved.text === null || initialShapeLabel) {
-        const entry: HistoryEntry = { order: saved.order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
-          richText: { objectId, observedRevision, draftScope, before: initialShapeLabel ? { ...before, text: '' } : before,
-            after: { text: saved.text, format: saved.format } } };
-        setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
-      }
+      record(before, saved, revision);
       return true;
     });
   }, [commands, initialSnapshot.revision, scene.objects, scene.observedRevision, sync, writeRichText]);
@@ -12700,7 +12707,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const written = id === unanswered ? sync.richTextAttempt!.written : undefined;
         // Réuni avec celui d’un autre, le texte arrivé n’est pas le sien : `beginRichText` sait reprendre cet envoi.
         const joined = written && !sameHeldValue(written.after, sync.richTextAttempt!.after);
-        const before = id === unanswered && !held.submit && !joined && sameHeldValue(arrived, sync.richTextAttempt!.after) ? arrived : held.before;
+        // Le même départ que l’envoi sans réponse : `beginRichText` le règle avant d’envoyer la suite.
+        const before = id === unanswered && !held.submit && !joined && !(written && sameHeldValue(written.before, held.before)) && sameHeldValue(arrived, sync.richTextAttempt!.after) ? arrived : held.before;
         const saved = await (id === unanswered && held.submit && !attempts.has(id) ? held.submit : heldSubmit.current)(id, before.text, before.format, after.text ?? '', after.format);
         const latest = sync.heldTexts.get(id);
         if (!latest) continue;
@@ -16030,10 +16038,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         const now = cell && rows[cell.row]?.[cell.column], shown = cell && cells.some(({ row, column }) => row === cell.row && column === cell.column);
         const overtaken = now !== undefined && ![before, text, own].includes(now);
-        const merged = overtaken && shown && edits.length === 1 && !replaced ? mergeCellText(readTableStyle(table.points), fields?.[cell.column], cell, before, text, now) : null;
+        const merged = overtaken && shown && edits.length === 1 && !replaced && base !== undefined && isSameLine(parseTableText(base), rows, place, cell) ? mergeCellText(readTableStyle(table.points), fields?.[cell.column], cell, before, text, now) : null;
         joined = merged !== null;
         if (merged !== null) {
           next[cell!.row][cell!.column] = merged;
+          corrections.push({ row: cell!.row, column: cell!.column, steps: [{ text: merged, joined: { before, mine: text } }] });
           // Reprise après un refus du serveur : l’écriture a déjà rendu la main.
           if (!inside) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
           continue;

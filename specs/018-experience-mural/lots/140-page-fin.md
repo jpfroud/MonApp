@@ -15,7 +15,7 @@ Vérifiés sur le code publié : sept parcours des lots 133 et 136, 53 sur 53 so
 | G76 | Voulu ; le message dit maintenant combien de suggestions s’effacent | `document-suggestions.test` |
 | G29, second cas : « Remplacer l’image » puis Ctrl+Z | Voulu : l’original d’une image remplacée ne reste pas en base (`image-crop.md`, TM-029) | Dit dans le guide |
 | C49 | Le nœud orphelin s’affiche comme une carte et ne se perd plus | `mind-map-neighbours`, lot 133 |
-| A15 | Non reproduit : 12 essais sous chaque moteur, frappe à 0, 8 et 16 ms, après 24 pendant l’enquête. Aucune correction | |
+| A15 | Non reproduit : 12 essais sous chaque moteur, frappe à 0, 8 et 16 ms, après 24 pendant l’enquête ; puis 51 de plus sous WebKit ralenti de 250 ms, jamais revu. Clos, aucune correction | |
 
 ## Partie 2 : limites connues
 
@@ -79,6 +79,7 @@ Rien de surprenant ailleurs : curseurs, texte vu pendant la frappe, branche dép
 - **Trouvé ensuite par les suites**, une fois sous WebKit : un texte simple fini à l’instant où l’autre le met en forme revenait dans « Texte non ajouté » au lieu de se réunir. Rejoué à coup sûr, corrigé (`rich-together`).
 - **Quatrième**, sur les dernières lignes : aucun bloquant, un important et trois mineurs. Corrigés : deux personnes écrivent les mêmes mots, l’une en gras, et ce gras pouvait disparaître (`rich-together`, `rich-text-merge.test`) ; plusieurs cellules collées à la fin d’une session, et ancien texte rendu avec le nouveau, **sans essai**. Laissé : un envoi arrivé tard puis complété par l’autre peut encore doubler un mot, sans rien effacer.
 - **Laissé** : une cellule refusée parce que le tableau a changé, puis la session finie pendant la seconde de reprise : son texte peut encore se perdre. Antérieur au lot, non reproduit.
+- **Reprise par la préparation de la version** : la réunion des textes a été relue encore, deux bloquants corrigés : [lot 141](141-version-1-0-7.md).
 
 ## Contrôles
 
