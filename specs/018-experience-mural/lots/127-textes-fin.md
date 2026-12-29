@@ -105,10 +105,18 @@ Les quatre cas longtemps sans essai en ont un, rouge sans sa correction : manche
 
 ## Contrôles
 
-Sur le code final, après la fusion de la 1.0.5, chaque suite jouée seule :
+**Avant l’envoi**, le 2026-12-29, après la fusion du lot 134 (`ba43379b`) :
+
+- **Suite produit** : 4 353 verts, 58 ignorés, les 5 écarts attendus. `pod-relay` est vert : la branche l’a corrigé depuis, les deux codes de fermeture sont admis.
+- **84 fichiers de parcours** (ce lot, tableaux, cellules) : Chromium 529 verts et 6 rouges ; Firefox 526 et 6 ; WebKit 526 et 7.
+- **Six rouges communs aux trois moteurs** : `focus-table:121` (deux cas), `table-copies:147`, `table-fields-drafts:92`, `:93` et `:94`. Rejoués sous Chromium sur `ba43379b`, sans ce lot : les six mêmes échouent. Laissés au lot 134.
+- **Septième rouge sous WebKit** : `private-workshop:1078`, temps dépassé en pleine charge ; vert trois fois sur trois seul.
+- **Non rejoué** depuis cette fusion : la suite Chromium entière.
+
+**Avant cette fusion**, après celle de la 1.0.5, chaque suite jouée seule :
 
 - **Chromium, les 630 fichiers** : 3 557 verts, 2 rouges, 3 ignorés.
 - **Firefox et WebKit, 26 fichiers touchés** : 271 verts, 1 rouge et 1 ignoré sur chacun.
 - Ces rouges sont deux essais de commentaires (`comment-slow-answers`, `comment-unsaved-revision`). Ils voulaient que la page se quitte sans prévenir après un message supprimé ou un accès perdu. Le texte commencé est maintenant rendu à l’écran, et la page prévient tant qu’il y reste. Essais adaptés : ils vérifient le texte rendu, l’avertissement, puis sa fin. Verts sur les trois moteurs.
-- **Suite produit** : 4 206 verts, 58 ignorés, les 5 écarts attendus et 1 rouge, `pod-relay` : une page retirée du tableau a été fermée avec le code « tableau déplacé » au lieu de « accès retiré ». Vert six fois sur six rejoué seul ; ce lot ne touche pas ce chemin. **Cause non établie.**
+- **Suite produit** : 4 206 verts, 58 ignorés, les 5 écarts attendus et 1 rouge, `pod-relay` : une page retirée du tableau a été fermée avec le code « tableau déplacé » au lieu de « accès retiré ». Vert six fois sur six rejoué seul ; ce lot ne touche pas ce chemin.
 - `private-workshop:1010` sous WebKit : **défaut de l’essai**. Il mesurait la note une image avant que la vue ait glissé. Reproduit à l’identique en retardant l’affichage de 400 ms ; l’essai attend maintenant la vue et reste vert avec ce retard.
