@@ -31,6 +31,12 @@ export function networkBudget(limits, name, { most, wide, window, refuse }) {
       const waited = await own.take(networks.near, count);
       return await around.take(networks.wide, count) || waited;
     },
+    /** Refuse si l’un des deux est plein, sans rien compter. */
+    async ready(address) {
+      const networks = networksOf(address);
+      if (networks.near !== networks.wide) await around.ready(networks.wide);
+      await own.ready(networks.near);
+    },
     charge(address, count) {
       const networks = networksOf(address);
       own.charge(networks.near, count);

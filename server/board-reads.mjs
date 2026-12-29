@@ -28,7 +28,7 @@ export const reads = {
       // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
       ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
       ...(grants && { boardNoteGrants }),
-      ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
+      ...(ai && store.boardAi.offered(boardId, userId, ai.where) && { ai: ai.offer }) });
   } },
   boards: { lists: true, play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
   preview: { play(store, { boardId, userId, principal }) {

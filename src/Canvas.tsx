@@ -31,7 +31,7 @@ import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
+import { type CellTextObject, canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionPointAt as pointAlongLine, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -137,9 +137,12 @@ import type { TableContentChange } from './table-structure';
 import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCellBox } from './table-style';
 import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
+import { gridView } from './dynamic-table/dynamic-table-style';
+import { shownWords, type TableWords } from './table-cells/table-words';
+import { completeWebAddress } from './links/web-address';
 import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue } from './dynamic-table/dynamic-table';
+import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf, isCheckValue, overlayView } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink, type LinePart } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -152,6 +155,7 @@ import { clickedText } from './typing/clicked-text';
 import { clipboardWriting } from './clipboard';
 import { createDraftHistory } from './typing/draft-history';
 import type { KeptText } from './typing/kept-typing';
+import { catchTypedTail, stillWriting } from './typing/unasked-close.ts';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
@@ -1057,9 +1061,15 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
   return { scope, formats };
 }
 
+/** Mots que le serveur garde à part pour un tableau aux colonnes typées. */
+function serverWords(words: ReadonlyMap<string, TableWords> | undefined, id: string): TableCellTextFormats | undefined {
+  const formats = words?.get(id);
+  return formats && { scope: 'mots', formats };
+}
+
 /** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
-function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textAlign'> {
-  return { fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+function richCellBase(look: CellLook): Pick<CellTextObject, 'fontWeight' | 'fontStyle' | 'textAlign' | 'cellWeight'> {
+  return { cellWeight: look.weight === 700 ? 700 : 400, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
 }
 
 /** Cellules qui touchent la surface peinte, et la partie découpée si elle est connue. */
@@ -1102,11 +1112,10 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     const { row, column, shown: text, font, look } = cell;
     context.fillStyle = look.color ?? INK;
     const labelBox = inner(cell);
-    if (richCells) {
-      const address = `${row}:${column}`;
-      const format = richCells.formats.get(address);
-      if (format && drawRichCanvasText(context, {
-        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
+    const address = `${row}:${column}`, format = shownWords(richCells?.formats, cell);
+    if (format) {
+      if (drawRichCanvasText(context, {
+        ...object, id: `${richCells?.scope ?? 'mots'}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
       }, text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
     }
     const { links } = cellDrawing(cell);
@@ -1168,11 +1177,11 @@ function drawLinkedText(context: CanvasRenderingContext2D, cell: TableCellBox, l
 }
 
 /** Lien sous ce point d’une cellule au texte simple ; `local` est déjà ramené au tableau non tourné. */
-function plainCellLinkAt(context: CanvasRenderingContext2D, object: BoardObject, local: Vector, zoom: number): CellLink | undefined {
-  if (!object.text?.includes('://')) return;
+function plainCellLinkAt(context: CanvasRenderingContext2D, object: BoardObject, local: Vector, zoom: number, words?: TableWords): CellLink | undefined {
   const box = bounds(object);
   const { cells, maxFont, inner } = layoutTable(object, box);
   const cell = maxFont * zoom < 7 ? undefined : cells.find(entry => contains(entry, local));
+  if (cell && shownWords(words, cell)) return linkedTableCellLinkAt({ ...object, rotation: 0 }, local, zoom, { scope: 'mots', formats: words ?? new Map() });
   const links = cell && cellDrawing(cell).links;
   if (!cell || !links?.length) return;
   context.save();
@@ -1282,7 +1291,7 @@ function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number,
   if (!cell) return;
   const { row, column, text } = cell;
   const address = `${row}:${column}`;
-  const format = formats.formats.get(address);
+  const format = shownWords(formats.formats, cell);
   if (!format) return;
   const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font, ...richCellBase(cell.look) };
   const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), cell.look.color ?? INK, zoom)
@@ -1635,13 +1644,15 @@ function drawObject(
       const { padding, width } = stickyTextBox(object);
       const size = Math.min(11, padding - 2);
       if (size * zoom >= 7 && width * zoom >= 48) {
-        const x = box.x + padding;
         const y = box.y + padding - size - 1;
         const label = t('Édition · {name}', { name: noteEditor });
         context.font = `650 ${size}px ${BOARD_FONT}`;
         context.textAlign = 'left';
         context.textBaseline = 'top';
         const available = Math.min(context.measureText(label).width + 8, width);
+        // Le nom suit l’alignement du texte qu’il surmonte.
+        const align = object.textAlign ?? 'center';
+        const x = box.x + padding + (align === 'left' ? 0 : (width - available) / (align === 'right' ? 1 : 2));
         roundedRect(context, { x, y, width: available, height: size + 2 }, 3);
         context.fillStyle = '#f5f2ff';
         context.fill();
@@ -1690,8 +1701,7 @@ function drawSyncedFramePreview(context: CanvasRenderingContext2D, placed: Board
 function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, point: Vector, zoom: number, context?: CanvasRenderingContext2D | null) {
   if (object.opacity === 0) return;
   if (copy.type === 'table') {
-    const formats = syncedTableFormats(copy, object.id);
-    return formats && linkedTableCellLinkAt(object, point, zoom, formats);
+    return linkedTableCellLinkAt(object, point, zoom, syncedTableFormats(copy, object.id) ?? { scope: object.id, formats: new Map() });
   }
   if (copy.type !== 'frame') return;
   const layout = linkedFrameLayout(object, copy.framePreview);
@@ -1701,8 +1711,8 @@ function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, poin
   for (let index = drawing.objects.length - 1; index >= 0; index--) {
     const child = drawing.objects[index];
     if (child.opacity === 0 || !hitObject(child, local, zoom * scale, drawing.byId, context)) continue;
-    const formats = drawing.tableFormats?.get(child.id);
-    return child.type === 'table' && formats ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
+    const formats = drawing.tableFormats?.get(child.id) ?? new Map();
+    return child.type === 'table' ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
   }
 }
 
@@ -1815,6 +1825,17 @@ function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, 
 }
 
 /** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
+/** Forme sans fond ni texte : elle entoure sans couvrir. */
+const isHollow = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse') && object.fill === 'transparent' && !object.text?.trim()
+  && !object.linkUrl && object.prototypeTargetId === undefined && !object.prototypeBranch && !object.prototypeControl && !bpmnObjectGeometry(object);
+const encloses = (outer: BoardObject, { x, y, w, h }: BoardObject) => x >= outer.x && y >= outer.y && x + w <= outer.x + outer.w && y + h <= outer.y + outer.h;
+/** Vrai loin de son contour, dans ce que la forme laisse voir. */
+function insideHollow(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>) {
+  const edge = 7 / zoom + (object.strokeWidth ?? 1.8);
+  const { x, y, w, h } = object;
+  return w > 2 * edge && h > 2 * edge && hitObject({ ...object, x: x + edge, y: y + edge, w: w - 2 * edge, h: h - 2 * edge }, point, Infinity, objects);
+}
+
 function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null,
   linking = false) {
   if (lineObject(object)) {
@@ -2465,12 +2486,12 @@ function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<str
 }
 
 /** Cadre peint d’un objet dans un export : un tableau dynamique y porte son nom, et sa vue « Colonnes » peut dépasser. */
-function exportedObjectBounds(object: BoardObject, indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>): Box {
+function exportedObjectBounds(object: BoardObject, indexed: Map<string, BoardObject>, lanes?: ReadonlyMap<string, string>): Box {
   const table = object.type === 'table' ? exportedTable(object, lanes) : undefined;
   return table ? bounds(table.box) : paintedObjectBounds(object, indexed);
 }
 
-function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>): Box {
+function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlyMap<string, string>): Box {
   // Un objet devenu transparent n’agrandit pas la page, et un grand titre de zone monte plus haut que la marge habituelle.
   const shown = objects.filter(object => object.opacity !== 0);
   const box = enclosingObjectBounds(shown, indexed, 35, (object, scene) => exportedObjectBounds(object, scene, lanes)) ?? { x: 0, y: 0, width: 640, height: 360 };
@@ -2487,13 +2508,13 @@ function boardRasterBleed(bounds: Box, scale: number) {
 }
 
 /** Objets qu’une partie cadrée montre, comme le dessin d’une image : un fichier qui garde les textes ne doit pas porter les autres. */
-export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[], lanes?: ReadonlySet<string>) {
+export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[], lanes?: ReadonlyMap<string, string>) {
   const indexed = new Map(referenceScene.map(object => [object.id, object]));
   const box = { x, y, width: w, height: h };
   return (object: BoardObject) => rasterObjectVisible(object, box, indexed, lanes);
 }
 
-function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>) {
+function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>, lanes?: ReadonlyMap<string, string>) {
   if (object.type === 'table') return intersects(exportedObjectBounds(object, indexed, lanes), bleed);
   if (object.type !== 'frame' || frameTitleInside(object)) return objectIsVisible(object, bleed, indexed);
   const titleHeight = (object.fontSize ?? 14) + 8;
@@ -2524,7 +2545,9 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 /** Finesse et fond d’une image : pixels par unité au plus, couleur unie ou `null` pour la transparence, encre des textes sur un fond sombre. */
 export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string;
   /** Tableaux dynamiques à dessiner en vue « Colonnes ». */
-  lanes?: ReadonlySet<string>;
+  lanes?: ReadonlyMap<string, string>;
+  /** Mots mis en forme que le serveur garde à part, par tableau. */
+  tableWords?: ReadonlyMap<string, TableWords>;
   /** Rend à part les icônes que rien ne recouvre, pour un format qui sait les tracer. Le choix, noté ici, vaut pour toutes les images d’un même export. */
   iconsApart?: IconsApart;
   /** Rend aussi les textes lisibles sur l’image, pour un format où ils se cherchent. */
@@ -2534,7 +2557,7 @@ type IconsApart = Map<readonly BoardObject[], Promise<ReadonlyMap<string, PageIc
 /** Au-delà, les icônes suivantes restent dans l’image de la page. */
 const mostIconsApart = 1_000;
 
-async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>) {
+async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlyMap<string, string>) {
   await loadPlacedIcons(objects);
   // Les branches de carte mentale passent sous tout le reste : elles ne recouvrent rien.
   const ordered = lanesLast(orderObjects([...objects]), lanes);
@@ -2565,7 +2588,7 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
 }
 
 /** Ce que chaque objet du tableau peut cacher aux objets d’avant, dans l’ordre du dessin. */
-function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>, backgrounds?: ReadonlyMap<string, string>,
+function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlyMap<string, string>, backgrounds?: ReadonlyMap<string, string>,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
   const budget = coverBudget();
   return lanesLast(orderObjects([...objects]), lanes).map(object => ({ id: object.id,
@@ -2575,7 +2598,7 @@ function textCovers(objects: readonly BoardObject[], indexed: Map<string, BoardO
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, iconsApart: separate, textsApart }: BoardImageLook = {}) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, tableWords, iconsApart: separate, textsApart }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error(t('La zone d’export doit avoir une largeur et une hauteur positives.'));
   }
@@ -2626,7 +2649,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     const table = object.type === 'table' ? exportedTable(object, lanes) : undefined;
     const page = { surface: fill ?? '#ffffff', ink };
     if (!table?.lanes) drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, page), formats?.get(object.id),
-      undefined, undefined, textBackgrounds?.get(object.id), tagColors);
+      undefined, serverWords(tableWords, object.id), textBackgrounds?.get(object.id), tagColors);
     if (table) drawExportedTable(context, table, paperUnderName(object, areas, page), object.opacity);
     for (const text of recorded?.take() ?? []) {
       if (lineObject(object)) texts = texts.filter(covered => !labelCovers(text)(covered));
@@ -2658,10 +2681,10 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
 }
 
 /** Cadre exporté d’un tableau dynamique, nom compris ; rien pour un autre objet. */
-export const exportedTableBox = (object: BoardObject, lanes?: ReadonlySet<string>): FrameBounds | undefined => object.type === 'table' ? exportedTable(object, lanes)?.box : undefined;
+export const exportedTableBox = (object: BoardObject, lanes?: ReadonlyMap<string, string>): FrameBounds | undefined => object.type === 'table' ? exportedTable(object, lanes)?.box : undefined;
 
 /** Tout ce que ces objets occupent, titres de zones et marge compris ; un lien peut mener à un objet de `referenceScene` seulement. */
-export function boardExportArea(objects: BoardObject[], referenceScene: readonly BoardObject[] = objects, lanes?: ReadonlySet<string>): FrameBounds {
+export function boardExportArea(objects: BoardObject[], referenceScene: readonly BoardObject[] = objects, lanes?: ReadonlyMap<string, string>): FrameBounds {
   const { x, y, width, height } = fullExportBounds(objects, new Map(referenceScene.map(object => [object.id, object])), lanes);
   return { x, y, w: width, h: height };
 }
@@ -2746,7 +2769,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const [id] = props.selectedIds;
     const object = props.objects.find(candidate => candidate.id === id);
     if (object?.type === 'table' && !props.linkedCopyIds?.has(id) && !props.syncedCopies?.has(id)) {
-      const links = tableCellLinks(object);
+      const links = tableCellLinks(object, props.tableWords?.get(id));
       return links.length ? { id, object, links } : undefined;
     }
     if (!object || !props.richTextLinks) return undefined;
@@ -2862,7 +2885,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Dernière case cochée ou décochée ici, et le tableau alors affiché. */
   const lastCheck = useRef<{ id: string; base: string | undefined; row: number; column: number; text: string; before: string; at: number; done?: void | Promise<void> }>(undefined);
   /** Tableaux dynamiques que cette personne regarde en colonnes. */
-  const [laneViews, setLaneViews] = useState<ReadonlySet<string>>(new Set());
+  const [laneViews, setLaneViews] = useState<ReadonlyMap<string, string>>(new Map());
   const lanesOf = useRef(laneViews);
   lanesOf.current = laneViews;
   const mindMapToolsLayer = useRef<HTMLDivElement>(null);
@@ -3367,7 +3390,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
       drawObject(target, shown, objects, written, makeImage, zoom, paperUnder(object, areas, appearance), format, current.current.noteEditorLabels?.get(placed.id),
-        syncedTableFormats(copy, placed.id), copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
+        syncedTableFormats(copy, placed.id) ?? serverWords(current.current.tableWords, placed.id), copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
       if (copy?.type === 'frame') drawSyncedFramePreview(target, object, copy.framePreview, zoom);
     };
     let settled = true;
@@ -3444,7 +3467,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         context.globalAlpha = alpha;
           if (placed.opacity !== 0 && isAiObject(placed.id)) drawAiMark(context, placed, camera.zoom);
           const stuck = object.type === 'table' && stuckOf(object, camera);
-          if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
+          if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom, serverWords(current.current.tableWords, placed.id));
         drawReactions(placed);
       }
       context.globalAlpha = 1;
@@ -3506,7 +3529,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           context.globalAlpha = 0.68;
           drawObject(context, presentedObject(source, syncedCopies), action.scene, false, makeImage, camera.zoom, paperUnder(source, areas, appearance),
             copy ? copy.type === 'frame' ? undefined : copy.textFormat : richTextFormats?.get(source.id),
-            undefined, syncedTableFormats(copy, source.id), copy ? undefined : current.current.textBackgrounds?.get(source.id), current.current.tagColors);
+            undefined, syncedTableFormats(copy, source.id) ?? serverWords(current.current.tableWords, source.id), copy ? undefined : current.current.textBackgrounds?.get(source.id), current.current.tagColors);
         }
         context.restore();
       }
@@ -3849,7 +3872,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         // Le nom et les onglets restent à l’écran quand le tableau en déborde à gauche.
         style.setProperty('--bar-x', angle ? '0px' : `${clamp((8 - x) / camera.zoom, 0, Math.max(0, table.w - 160 / camera.zoom))}px`);
       }
-      if (layer === tableToolsLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
+      if (layer === tableToolsLayer.current || layer === tableLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
       style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
         ? ` translate(${table.w / 2}px, ${table.h / 2}px) rotate(${angle}deg) translate(${-table.w / 2}px, ${-table.h / 2}px)` : ''}`;
     }
@@ -4506,6 +4529,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { reach: 28, cell: row === undefined ? undefined : { top: ys[row] * camera.zoom + camera.y, bottom: ys[row + 1] * camera.zoom + camera.y } };
   }
 
+  const fieldUnder = (event: ReactMouseEvent) => event.button === 1 && event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>('textarea, input, [contenteditable="true"]') : null;
+  /** Bouton du milieu sur un texte en saisie : la vue se déplace comme partout ailleurs, et la saisie continue. */
+  function panFromField(event: ReactPointerEvent<HTMLElement>) {
+    if (!fieldUnder(event) || !surface.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY, button, buttons, ctrlKey, shiftKey, altKey, metaKey } = event;
+    surface.current.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary, clientX, clientY, screenX, screenY,
+      button, buttons, ctrlKey, shiftKey, altKey, metaKey }));
+  }
+  /** Ni défilement automatique, ni collage de la sélection sous Linux. */
+  function keepFieldFromMiddle(event: ReactMouseEvent) { if (fieldUnder(event)) event.preventDefault(); }
+
   function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[], header?: ReturnType<typeof stuckHeader>, tableHandles?: ReturnType<typeof handlesOf>) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
@@ -4596,6 +4633,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (header && y < header.bottom) {
       const next = header.bottom + edge;
       y = next > maxTop || header.cell && header.cell.top < next + size.height && header.cell.bottom > next ? maxTop : next;
+    }
+    // Le champ en saisie reste lisible, même quand son objet remplit l’écran : la barre passe dessous, sinon dessus.
+    if (editing.current && editor.current && surface.current) {
+      const field = editor.current.getBoundingClientRect(), { top, left } = surface.current.getBoundingClientRect();
+      const [from, to] = [field.top - top, field.bottom - top];
+      if (field.left - left < x + size.width && x < field.right - left && from < y + size.height && y < to) {
+        if (to + edge <= maxTop) y = Math.max(minTop, to + edge);
+        else if (from - size.height - edge >= minTop) y = from - size.height - edge;
+      }
     }
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -5060,8 +5106,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
-      keepDraft(activeEdit);
-      stopEditing(false);
+      if (props.canEdit && !props.placePrivateNote) closeUnsaved(activeEdit, objectsById.current.has(activeEdit.object.id) ? 'unable' : 'object');
+      else {
+        keepDraft(activeEdit);
+        stopEditing(false);
+      }
     }
     // Objet supprimé ou verrouillé par quelqu’un pendant la frappe : rien ne pourra plus s’enregistrer, le texte revient tout de suite.
     if (!editing.current) editedPresent.current = undefined;
@@ -5245,7 +5294,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.tableWords, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
@@ -5259,6 +5308,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Le fond change l’encre d’un texte posé dessus ; une étiquette a sa couleur.
     for (const tile of overview.current?.values() ?? []) tile.dirty = true;
   }, [props.background, props.textBackgrounds, props.tagColors]);
+
+  const previousWords = useRef(props.tableWords);
+  useLayoutEffect(() => {
+    const previous = previousWords.current, words = props.tableWords;
+    previousWords.current = words;
+    if (previous === words) return;
+    for (const id of new Set([...previous?.keys() ?? [], ...words?.keys() ?? []])) {
+      const placed = objectsById.current.get(id);
+      if (placed && overview.current) updateOverview(overview.current, placed, true);
+    }
+    const formats = new Map([...words ?? []].flatMap(([id, cells]) => [...cells].map(([place, format]) => [`${id}:${place}`, format] as const)));
+    if (formats.size) void preloadRichCanvasFonts(formats);
+  }, [props.tableWords]);
 
   const previousFormats = useRef(props.richTextFormats);
   useLayoutEffect(() => {
@@ -5276,7 +5338,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const repaint = () => {
       forgetMeasures();
       for (const tile of overview.current?.values() ?? []) tile.dirty = true;
-      if (current.current.richTextFormats?.size || editing.current?.rich?.format) clearRichCanvasLayouts();
+      if (current.current.richTextFormats?.size || current.current.tableWords?.size || editing.current?.rich?.format) clearRichCanvasLayouts();
       requestDraw();
     };
     document.fonts.addEventListener('loadingdone', repaint);
@@ -5978,14 +6040,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!pointReachable(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
+    // Une forme sans fond laisse prendre ce qu’elle entoure ; choisie, prise par son bord ou vide, elle se prend elle-même.
+    let around: BoardObject | undefined;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = projections ? presentedObject(objects[index], projections) : objects[index];
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
-      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) return object;
+      if (around && (object.type === 'frame' || !encloses(around, object))) continue;
+      if (!hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) continue;
+      if (!omitLines && isHollow(object) && !current.current.selectedIds.includes(object.id) && insideHollow(object, point, viewport.current.zoom, objectsById.current)) {
+        around ??= object;
+        continue;
+      }
+      return object;
     }
-    return undefined;
+    return around;
   }
 
   /** Le vide d'une zone lui appartient : un clic la sélectionne, un glisser la déplace. Une zone verrouillée reste un fond. */
@@ -6034,7 +6104,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const copy = syncedCopies?.get(object.id);
     if (object.type === 'table' && !copy && !linkedCopyIds?.has(object.id)) {
       const context = surface.current?.getContext('2d');
-      const hit = context && plainCellLinkAt(context, object, underStuck(bounds(object), stuckOf(object), rotateShapePoint(object, point, true)), viewport.current.zoom);
+      const hit = context && plainCellLinkAt(context, object, underStuck(bounds(object), stuckOf(object), rotateShapePoint(object, point, true)), viewport.current.zoom, current.current.tableWords?.get(object.id));
       return hit && authorizeTextLink?.(object.id, hit) !== false ? { objectId: object.id, start: hit.start, end: hit.end, href: hit.href } : undefined;
     }
     if (copy && linkedCellLinkDestination) {
@@ -7130,7 +7200,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
     // Le point visé est celui du geste ; la grille et la note, celles d’à présent.
     const source = latestOwn(drag.source, since);
-    const preview = gridDropPreview({ ...drag, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
+    // Une zone passée en grille pendant le geste reçoit aussi la note.
+    const candidates = previousObjects.current.filter(isGridArea).map(area => area.id);
+    const preview = gridDropPreview({ ...drag, candidates, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
     if (!gridAreaControls || gridAreaControls.busy) {
@@ -7152,6 +7224,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
+    }
+    return true;
+  }
+
+  /** Plusieurs post-it libres lâchés dans une grille s’y rangent de suite, dans leur ordre de lecture, à partir de la case visée par celui que l’on tient. */
+  function enterGridTogether(ids: readonly string[], start: Vector, dx: number, dy: number, since?: number) {
+    const { gridAreaControls, linkedCopyIds, onInteractionError } = current.current;
+    const notes = ids.map(id => objectsById.current.get(id));
+    if (!gridAreaControls || ids.length < 2 || !notes.every(note => note !== undefined && canOrganizeGridNote(note) && !gridAreaParent(note) && !linkedCopyIds?.has(note.id))) return false;
+    const held = (notes as BoardObject[]).filter(note => contains(bounds(note), start)).at(-1) ?? notes[0]!;
+    const drag = observeGridDrag(held, [held.id]);
+    const preview = drag && gridDropPreview(drag, dx, dy, false);
+    const area = preview && objectsById.current.get(preview.areaId);
+    if (!preview || !isGridArea(area)) return false;
+    if (gridAreaControls.busy) onInteractionError?.(t('Attendez que la zone soit prête pour reprendre ce déplacement.'));
+    else if ((notes as BoardObject[]).some(note => since !== undefined && current.current.ownWrites?.changedByOthers(note.id, since))) {
+      onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
+    } else {
+      const noteIds = [...area.gridArea.noteIds];
+      const entering = ([...notes] as BoardObject[]).sort((a, b) => Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y);
+      noteIds.splice(preview.index, 0, ...entering.map(({ id }) => id));
+      gridAreaControls.edit({ kind: 'geometry', source: area, geometry: { x: area.x, y: area.y, w: area.w }, noteIds });
     }
     return true;
   }
@@ -7349,13 +7443,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false,
     known?: ReadonlySet<string>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
+    // Une grille emporte ses post-it : choisis avec elle, ils ne comptent pas à part.
+    const grids = new Set(ids.filter(id => isGridArea(objectsById.current.get(id))));
+    const several = ids.length > 1;
+    if (grids.size && !notePermissions && areaGesturesActive()) ids = ids.filter(id => !grids.has(objectsById.current.get(id)?.frameParentId ?? ''));
+    const movable = grids.size > 0 && !notePermissions && areaGesturesActive() && several;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
-      return object && (isGridArea(object) || gridAreaParent(object));
+      return object && (isGridArea(object) && !movable || gridAreaParent(object));
     })) {
       return current.current.onInteractionError?.(t('Déplacez la zone ou ses post-it individuellement.'));
     }
-    const area = prepared ? undefined : observeAreaDrag(ids, known);
+    const area = movable ? prepareAreaDrag(currentAreas(), ids, known) : prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
@@ -7467,7 +7566,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** La vue Colonnes couvre la grille : ses cellules ne se visent pas. */
-  const showsLanes = (object: BoardObject) => lanesOf.current.has(object.id) && Boolean(dynamicStyleOf(object)?.lanes);
+  const showsLanes = (object: BoardObject) => lanesOf.current.has(object.id) && Boolean(overlayView(dynamicStyleOf(object), lanesOf.current.get(object.id), layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h }).rows[0].length));
 
   function canWriteCells(object: BoardObject | undefined): object is BoardObject {
     const { tableCells, canEdit, tool, linkedCopyIds } = current.current;
@@ -7540,7 +7639,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Un texte tapé juste après avoir coché ou décoché : la case part d’abord, et sa nouvelle valeur ne passe pas pour celle d’un autre. */
-  async function writeAfterCheck(id: string, edits: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
+  async function writeAfterCheck(id: string, typed: Parameters<NonNullable<CanvasProps['tableCells']>['write']>[1]) {
+    const kinds = dynamicStyleOf(objectsById.current.get(id))?.columns;
+    // « exemple.fr » devient une adresse qu’on peut ouvrir.
+    const edits = typed.map(edit => {
+      const address = edit.row && kinds?.[edit.column]?.kind === 'url' ? completeWebAddress(edit.text) : undefined;
+      return address && address !== edit.text ? { ...edit, text: address, steps: undefined } : edit;
+    });
     const check = lastCheck.current, write = current.current.tableCells!.write;
     const mine = check?.id === id && edits.some(edit => edit.row === check.row && edit.column === check.column && edit.before === check.before);
     if (!mine) return await write(id, edits) !== false;
@@ -8316,14 +8421,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Quelqu’un vient de supprimer ou de verrouiller l’objet : son texte ne pourra plus s’enregistrer. */
   function closeUnsaved({ object, value, rich }: Edit, reason: DropReason) {
     if (rich?.saving) interruptedSaves.current.add(rich.session);
+    const writing = stillWriting(editor.current);
     clearRichComposition();
     stopEditing(false);
-    if (rich?.saving || value === fieldText(object) || !value.trim()) return;
+    if (rich?.saving) return;
     const { onDraftKept, ownWrites } = props;
-    if (onDraftKept || !ownWrites) { keepDraft({ object, value }); return; }
+    const typed = value !== fieldText(object) && value.trim() !== '';
     // La suite de la phrase rejoint le texte rendu : le champ n’a plus le curseur quand elle arrive.
-    surface.current?.focus({ preventScroll: true });
-    ownWrites.returnText(value, reason, true);
+    if (writing || typed && !onDraftKept) surface.current?.focus({ preventScroll: true });
+    if (typed && !onDraftKept) ownWrites?.returnText(value, reason, true, writing);
+    else {
+      if (typed) onDraftKept?.(value, object);
+      // Rien d’écrit encore : ce qui se tape maintenant visait ce champ, et revient avec le texte qu’il montrait.
+      if (writing) catchTypedTail(value, whole => {
+        if (whole.trim() === value.trim()) return;
+        if (onDraftKept) onDraftKept(whole, object, typed ? value : undefined);
+        else ownWrites?.returnText(whole, reason);
+      });
+    }
   }
 
   // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
@@ -9714,8 +9829,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    // Pas plus qu’un pincement commencé sur une note privée ne ferme le texte qu’on y écrit.
-    if (!touching || !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement))) canvas.focus({ preventScroll: true });
+    // Pas plus qu’un pincement commencé sur une note privée, ou que le bouton du milieu, ne ferme le texte qu’on y écrit.
+    const writing = Boolean(editing.current) || writesInField(document.activeElement) && Boolean(canvas.parentElement?.contains(document.activeElement));
+    if (touching ? !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement)) : !(event.button === 1 && writing)) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
@@ -10851,6 +10967,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         current.current.onMoveFinished?.();
         return;
       }
+      if (autoParent && enterGridTogether(action.ids, action.start, dx, dy, released.since)) {
+        current.current.onMoveFinished?.();
+        return;
+      }
       if (action.frameSelection && action.ids.some(id => {
         const object = objectsById.current.get(id);
         return object && gridAreaParent(object);
@@ -11717,7 +11837,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
-    <div className="canevif-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
+    <div className="canevif-canvas" onPointerDownCapture={panFromField} onMouseDownCapture={keepFieldFromMiddle} onAuxClickCapture={keepFieldFromMiddle} style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
       onKeyDownCapture={event => {
         if (suggestion && event.key === 'Escape') {
           event.preventDefault();
@@ -11988,10 +12108,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.mindMapTools && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <MindMapTools handle={mindMapTools} layer={mindMapToolsLayer} control={props.mindMapTools} nodes={props.objects} selectedIds={props.selectedIds}
           add={growMindMap} placed={requestDraw}/>}
-      {dynamicObjects.length > 0 && <DynamicTableLayer layer={dynamicLayer} tables={dynamicObjects} {...props.dynamicTables!} voting={Boolean(props.voting)}
+      {dynamicObjects.length > 0 && <DynamicTableLayer tableWords={props.tableWords} layer={dynamicLayer} tables={dynamicObjects} {...props.dynamicTables!} voting={Boolean(props.voting)}
         control={props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement ? props.tableCells : undefined}
         writable={table => !table.locked && !props.linkedCopyIds?.has(table.id)} zoom={() => viewport.current.zoom} selectedIds={props.selectedIds} laneViews={laneViews}
-        showLanes={(id, shown) => { const next = new Set(lanesOf.current); if (shown) next.add(id); else next.delete(id); setLaneViews(next); }}
+        showView={(id, view) => { const next = new Map(lanesOf.current); if (view === gridView) next.delete(id); else next.set(id, view); setLaneViews(next); }}
         select={id => { if (current.current.selectedIds.length !== 1 || current.current.selectedIds[0] !== id) props.onSelection([id]); }}
         menu={tableMenu} context={tableContext}
         placed={requestDraw} leave={() => surface.current?.focus({ preventScroll: true })}/>}
@@ -12006,7 +12126,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const table = objectsById.current.get(id);
             if (table && canWriteCells(table) && !(cell.row && dynamicStyleOf(table)?.columns[cell.column]?.kind === 'check')) openTableCell(table, cell);
           }}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} eraser={cellEraser} object={cellTable} control={{ ...props.tableCells, write: writeAfterCheck }} fontFamily={BOARD_FONT} ink={INK}
+      {cellTable && props.tableCells && <TableCellLayer server={props.tableWords?.get(cellTable.id)} layer={tableLayer} eraser={cellEraser} object={cellTable} control={{ ...props.tableCells, write: writeAfterCheck }} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} redo={props.onRedo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}

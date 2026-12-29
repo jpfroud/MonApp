@@ -396,7 +396,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
 export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2; gridPlace?: GridPlace }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
-      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; boardTags?: BoardTagsChange; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
+      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; /** Réglages du tableau dynamique sur lesquels ce style est calculé. */ expectedTableExtras?: string; expectedTags?: string[]; boardTags?: BoardTagsChange; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedImageSizing?: ImageSizeGuard;
       expectedConnectionStyle?: { observedRevision: number; type: 'line' | 'arrow' | 'connector'; fields: ConnectionStyleWitness; legacyColor?: string | null };
@@ -526,7 +526,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; gridAreaBlocks?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; objectHolds?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; tableColumns?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; gridAreaBlocks?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; objectHolds?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -655,6 +655,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; objectConversionLooks?: true; conversionTextSize?: true; conversionNoteFormats?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
+  | { type: 'document-suggestions-cleared'; count: number }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
   | { type: 'board-settings'; settings: BoardSettings }
@@ -835,7 +836,7 @@ export type CanvasPlacementSurface = {
   /** « Tout sélectionner », demandé quand un bouton garde le clavier. */
   selectAll: (withLocked: boolean) => void;
   /** Tableaux dynamiques que la personne regarde en vue « Colonnes ». */
-  shownLanes: () => ReadonlySet<string>;
+  shownLanes: () => ReadonlyMap<string, string>;
   /** Choix de la colonne de la vue « Colonnes » de ce tableau où tombe ce point. */
   laneAt: (id: string, point: Point) => string | undefined;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
@@ -853,7 +854,9 @@ export interface CanvasProps {
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
   /** Le serveur garde la cellule visée par une liaison. */
   connectorCells?: boolean;
-  dynamicTables?: { people: readonly string[]; expand?: (id: string) => void; /** Tableau caché par un rideau du plan. */ covered?: (table: BoardObject) => boolean };
+  /** Mots mis en forme des cellules, par tableau. */
+  tableWords?: ReadonlyMap<string, ReadonlyMap<string, BoardLabelTextFormat>>;
+  dynamicTables?: { people: readonly string[]; /** Types, choix et vues de la 1.0.6, si le serveur les garde. */ extended?: boolean; expand?: (id: string) => void; /** Tableau caché par un rideau du plan. */ covered?: (table: BoardObject) => boolean };
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (id: string) => void;
@@ -1029,7 +1032,8 @@ export interface CanvasProps {
   /** Faux sans liaison : ce qui se pose attend sur l’appareil. */
   online?: boolean;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
-  onDraftKept?: (text: string, object?: BoardObject) => void;
+  /** `replaces` : le début de ce texte, déjà rendu. */
+  onDraftKept?: (text: string, object?: BoardObject, replaces?: string) => void;
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
   readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;

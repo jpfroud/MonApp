@@ -1,6 +1,6 @@
 # API de lecture d’un tableau
 
-Dans les options du tableau, ouvrez **Jetons de lecture API**. Choisissez un nom et une durée de 1 h ou 24 h. Copiez le secret à sa création et conservez-le dans le gestionnaire de secrets de votre script. La liste du tableau affiche ensuite le nom et la date d’expiration. Depuis cette même liste, le propriétaire peut confirmer une révocation.
+Dans le tableau, tapez `Ctrl+/` (`⌘/` sur Mac) et ouvrez **Jetons de lecture API** ; cette commande est aussi dans **Réglages du tableau**, sous **Accès et collaboration**. Choisissez un nom et une durée de 1 h ou 24 h. Copiez le secret à sa création et conservez-le dans le gestionnaire de secrets de votre script. La liste du tableau affiche ensuite le nom et la date d’expiration. Depuis cette même liste, le propriétaire peut confirmer une révocation.
 
 Utilisez l’en-tête `Authorization: Bearer <jeton>`. Une installation partagée utilise l’origine HTTPS configurée. Avec Docker, l’API demande HTTPS et une adresse publique : démarrer avec `compose.https.yaml`. Sans eux, les jetons sont grisés et l’API répond 404. Lancé sans conteneur, pour un essai, Canevif l’ouvre aussi sur `http://127.0.0.1:4173`.
 

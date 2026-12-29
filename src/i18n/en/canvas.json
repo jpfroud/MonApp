@@ -871,6 +871,7 @@
   "Sélection de la zone de couverture": "Cover area selection",
   "Sélection rangée.": "Selection arranged.",
   "Sélectionner une zone": "Select an area",
+  "Au-delà de {enrichedLimit} objets, une sélection se copie sans zone en grille, tableau, croquis, ni texte mis en forme ou sur fond coloré.": "Above {enrichedLimit} objects, a selection is copied without grid areas, tables, sketches, or text that is formatted or has a colored background.",
   "Sélectionnez au maximum 200 objets pour les organiser.": "Select up to 200 objects to arrange them.",
   "Sélectionnez aussi toutes les cartes synchronisées liées à la carte source.": "Also select every synced card linked to the source card.",
   "Sélectionnez de nouveau le pictogramme dans le tableau en édition.": "Select the icon again with the board open for editing.",

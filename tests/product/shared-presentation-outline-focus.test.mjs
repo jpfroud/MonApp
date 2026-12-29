@@ -436,8 +436,8 @@ test('area focus expires on loss of visibility, unpinning, deletion and reuse of
   const deletion = await write('delete');
   await cleared({ ...canvas, count: 1 });
   await response(call(path + '/history/' + deletion, 'POST', { draftScope, operationId: randomUUID() }));
-  assert.deepEqual((await readOutline()).steps, []);
-  const fresh = await edit('add');
+  // Remise telle quelle, la zone retrouve son étape sous une nouvelle création : l’ancienne ne se montre plus.
+  const [fresh] = (await readOutline()).steps;
   assert.notEqual(fresh.generation, target.generation);
   await expectRejection(host, 'outline-frame-focus', focus(step), 'shared_presentation_outline_unavailable');
   await present(fresh);

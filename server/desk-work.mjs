@@ -52,6 +52,8 @@ const requests = {
   finishReveal: (store, boardId, userId, ...rest) => store.privateWorkshop.change(boardId, userId, ...rest),
   revealFrameStage: (store, boardId, userId, ...rest) => store.frameStages.reveal(boardId, userId, ...rest),
 };
+/** Ce qui est à la personne, pas au tableau : chaque pod l’écrit, sans tenir ce tableau (podBoard, pod-relay.mjs). */
+const personal = new Set(['favorite']);
 /** Les regroupements de post-it, par façon de regrouper. */
 export const noteClusters = (store, mode) => ({
   manual: { preview: store.previewNoteCluster, apply: store.applyNoteCluster, history: store.changeNoteClusterHistory },
@@ -106,7 +108,8 @@ export const deskWork = {
   request(store, boardId, name, member, ...args) {
     if (!Object.hasOwn(requests, name)) throw new Error(`Demande inconnue d’un poste : ${name}`);
     requireMember(store, member);
-    try { return askedBy(member, () => withPageLanguage(member.language, () => store.withinBoard(boardId, () => requests[name](store, boardId, member.userId, ...args)))); }
+    const work = () => requests[name](store, boardId, member.userId, ...args);
+    try { return askedBy(member, () => withPageLanguage(member.language, () => personal.has(name) ? work() : store.withinBoard(boardId, work))); }
     catch (error) {
       // Le bail peut manquer avant même que les droits soient lus : à qui n’en a pas, rien ne dit que ce tableau existe.
       if (isLeaseLost(error) && !store.reaches(boardId, member.userId)) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
@@ -154,6 +157,8 @@ export const deskWork = {
   sessions: readSessions,
   standing: (store, _name, pages) => store.standing(pages),
   reading: readFor,
+  /** La réponse d’une publication intégrée, que tous ses lecteurs partageront (embed-answers.mjs). Elle relit son droit. */
+  embed: (store, _line, live, id, token, language) => withPageLanguage(language, () => live ? store.liveBoardEmbeds.read(id, token) : store.versionEmbeds.answer(id, token)),
 };
 
 const plainPhrase = value => value instanceof Phrase

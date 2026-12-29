@@ -268,7 +268,7 @@ async function main() {
     if (values.attach || values['attach-all']) {
       const { attached, kept } = attachDirectoryAccounts(path, directory, { apply: true, accountIds: values.attach });
       console.log(`Comptes rattachés à l’annuaire : ${attached.length}.`);
-      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local sont propriétaires d’un espace ou y sont invités : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
+      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local, sont propriétaires d’un espace ou y sont invités : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
       return;
     }
     const accounts = attachDirectoryAccounts(path, directory);

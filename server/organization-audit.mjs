@@ -43,7 +43,7 @@ export const eventTypes = new Set([
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.renamed', 'space.described', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
-  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.exported', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
@@ -54,7 +54,7 @@ export const eventTypes = new Set([
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Dix réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Des réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
@@ -96,7 +96,9 @@ const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
+/** Télécharger se répète : une ligne par personne, tableau et jour, et une réserve qui ne chasse aucune modification. */
+const exportEvents = ['board.exported'];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents, exportEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -243,6 +245,8 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
+    exportedToday: `SELECT board_id FROM organization_audit
+      WHERE organization_id = ? AND type = 'board.exported' AND actor_id = ? AND created_at >= ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
     insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
     before: 'SELECT ordinal, type FROM organization_audit WHERE organization_id = ? AND id = ?',
@@ -291,7 +295,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     return statement.page.all({ ...params, ordinal: position.ordinal });
   }
 
-  return {
+  const audit = {
     record(organizationId, {
       type, actorId, subjectId = null, boardId = null, spaceId = null, previousRole = null, role = null,
       classification = null, previousSpaceId = null, createdAt = new Date().toISOString(),
@@ -308,6 +312,20 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       if (classification !== null) statement.insertClassification.run(id, JSON.stringify(classification));
       if (previousSpaceId !== null) statement.insertBoardMove.run(id, previousSpaceId);
       reserves.trim(organizationId, type);
+    },
+    /** Les tableaux dont le téléchargement d’aujourd’hui n’est pas encore inscrit, avec la date de l’inscription. */
+    unrecorded(organizationId, actorId, boards) {
+      const createdAt = new Date().toISOString();
+      // Une seule lecture pour tout le lot : sur un journal plein, elle prend une vingtaine de millisecondes.
+      const known = new Set(statement.exportedToday.all(organizationId, actorId, createdAt.slice(0, 10)).map(row => row.board_id));
+      return boards.filter(({ boardId }) => !known.has(boardId)).map(board => ({ ...board, createdAt }));
+    },
+    exportsToRecord: (organizationId, actorId, boards) => audit.unrecorded(organizationId, actorId, boards).length > 0,
+    /** À appeler avant l’envoi : une ligne par personne, tableau et jour UTC. Vrai si une ligne est écrite. */
+    recordExports(organizationId, actorId, boards) {
+      const missing = audit.unrecorded(organizationId, actorId, boards);
+      for (const board of missing) audit.record(organizationId, { type: 'board.exported', actorId, ...board });
+      return missing.length > 0;
     },
     list(organizationId, userId, query, principal) {
       return transaction(() => {
@@ -370,4 +388,5 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       return auditCsv(rows, filters.details === 'classification');
     },
   };
+  return audit;
 }

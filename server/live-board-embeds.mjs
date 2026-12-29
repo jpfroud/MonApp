@@ -73,7 +73,7 @@ export const liveBoardEmbedSchema = `
 export function liveBoardEmbedOrigin(env, secureCookies) {
   if (env.CANEVIF_LIVE_BOARD_EMBEDS !== '1') return null;
   const origin = embedParentOrigin(env.CANEVIF_PUBLIC_ORIGIN);
-  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS requires secure cookies and a canonical HTTPS public origin');
+  if (!secureCookies || !origin) throw new Error('CANEVIF_LIVE_BOARD_EMBEDS demande CANEVIF_PUBLIC_ORIGIN en https:// et CANEVIF_SECURE_COOKIES=1.');
   return origin;
 }
 
@@ -136,7 +136,7 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
     AND NOT EXISTS (SELECT 1 FROM board_classifications c WHERE c.board_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM board_automatic_classifications c WHERE c.board_id = b.id)`;
   const eligibleBoard = db.prepare(`SELECT 1 FROM boards b WHERE b.id = ? AND ${personal}`);
-  const metadata = `SELECT e.*, b.name FROM board_live_embeds e JOIN boards b ON b.id = e.board_id`;
+  const metadata = `SELECT e.*, b.name, b.revision FROM board_live_embeds e JOIN boards b ON b.id = e.board_id`;
   const byId = db.prepare(`${metadata} WHERE e.id = ?`);
   const current = db.prepare(`${metadata} WHERE e.board_id = ? AND e.retired_at IS NULL AND e.expires_at > ?`);
   const active = db.prepare(`${metadata}
@@ -186,6 +186,21 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
     return body;
   }
 
+  function found(id, token) {
+    if (typeof token !== 'string' || !tokenFormat.test(token)
+      || Buffer.from(token, 'base64url').toString('base64url') !== token) throw unavailable();
+    const { row } = publicPublication(id);
+    const presented = createHash('sha256').update(domain).update(token).digest();
+    if (!timingSafeEqual(Buffer.from(row.digest, 'hex'), presented)) throw unavailable();
+    return { row, stamp: JSON.stringify([row.revision, row.name, readBackground(row.board_id)]), veil: JSON.stringify(readOutlineCovers(row.board_id)) };
+  }
+  function authorized(id, token) {
+    const { row, stamp, veil } = found(id, token);
+    const leaseMs = Math.floor(Math.min(leaseLimitMs, row.expires_at - now()));
+    if (leaseMs < 1) throw unavailable();
+    return { stamp, veil, leaseMs };
+  }
+
   return {
     eligible,
     current(boardId, userId, sessionHash) {
@@ -229,24 +244,21 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
     frame(id) {
       return transaction(() => ({ parentOrigin: publicPublication(id).parentOrigin }), 'DEFERRED');
     },
+    /** Le droit de lire, et ce dont dépend la réponse : révision, nom et fond d’un côté, étapes masquées de l’autre. Voir embed-answers.mjs. */
+    authorize(id, token) {
+      return transaction(() => authorized(id, token), 'DEFERRED');
+    },
+    /** La réponse entière, avec ce dont elle dépend au même instant. */
     read(id, token) {
       return transaction(() => {
-        if (typeof token !== 'string' || !tokenFormat.test(token)
-          || Buffer.from(token, 'base64url').toString('base64url') !== token) throw unavailable();
-        const { row } = publicPublication(id);
-        const presented = createHash('sha256').update(domain).update(token).digest();
-        if (!timingSafeEqual(Buffer.from(row.digest, 'hex'), presented)) throw unavailable();
-
+        const { row, stamp, veil } = found(id, token);
         let body;
-        try { body = payload(row.board_id, row.name, row.expires_at); }
+        try { body = Buffer.from(payload(row.board_id, row.name, row.expires_at)); }
         catch (error) {
           if (error instanceof RequestError || error instanceof SyntaxError) throw unavailable();
           throw error;
         }
-        const leaseMs = Math.floor(Math.min(leaseLimitMs, row.expires_at - now()));
-        if (leaseMs < 1) throw unavailable();
-        const etag = '"' + createHash('sha256').update(id).update(body).digest('hex') + '"';
-        return { body, etag, leaseMs };
+        return { body, etag: '"' + createHash('sha256').update(id).update(body).digest('hex') + '"', stamp, veil };
       }, 'DEFERRED');
     },
     pruneExpired() { return expireBatch.run(now()).changes; },

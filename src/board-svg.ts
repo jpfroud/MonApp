@@ -5,7 +5,7 @@ import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../s
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { cellLinkInk, cellLinks, linkedLines } from './table-cells/table-cell-links.ts';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
+import { type CellTextObject, inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
 import { placedEmoji } from './emoji/placed-emojis.ts';
 import { loadPlacedIcons, placedIcon, placedIconMarkup, wholeIconPlace, type PlacedIcon } from './icon-library/placed-icons.ts';
 import type { BoardPaper } from './board-background.ts';
@@ -31,6 +31,7 @@ import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
 import { exportedTable, exportedTableFont, lanesLast, paperUnderName, type ExportedTable } from './dynamic-table/exported-table.ts';
 import { layoutTable } from './table-style.ts';
+import { shownWords, type TableWords } from './table-cells/table-words.ts';
 import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import { badgePaths, fileTileColors, fileTileLayout, isFileTile } from './files/file-tiles.ts';
@@ -47,6 +48,7 @@ type Scene = {
   hasShadow: boolean;
   /** Ce qui se voit derrière l’objet en cours. */
   paper: BoardPaper;
+  tableWords?: ReadonlyMap<string, TableWords>;
   tagColors?: ReadonlyMap<string, string>;
 };
 
@@ -338,6 +340,11 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
     const { x, y, width, height } = layout.inner(cell);
+    const words = cell.text ? shownWords(scene.tableWords?.get(object.id), cell) : undefined;
+    if (words) {
+      const { look } = cell, child: CellTextObject = { ...object, cellWeight: look.weight === 700 ? 700 : 400, id: `mots:${object.id}:${cell.row}:${cell.column}`, type: 'text', fontSize: cell.font, fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+      return richObjectLabel(scene, child, cell.text, words, { x, y, w: width, h: height }, look.color ?? ink, { surface: cell.paper });
+    }
     return label(scene, object, cell.shown, { x, y, w: width, h: height },
       { size: cell.font, weight: cell.look.weight, color: paint(cell.look.color, ink), leading: cell.font * 1.35, look: cell.look });
   }).join('');
@@ -514,7 +521,9 @@ type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; refere
   /** Objets à écrire ; les autres n’entrent pas dans le fichier, même hors du cadre. */
   visible?: (object: BoardObject) => boolean;
   /** Tableaux dynamiques à dessiner en vue « Colonnes ». */
-  lanes?: ReadonlySet<string> };
+  lanes?: ReadonlyMap<string, string>;
+  /** Mots mis en forme que le serveur garde à part, par tableau. */
+  tableWords?: ReadonlyMap<string, TableWords> };
 
 const svgFontFiles = {
   sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
@@ -546,6 +555,7 @@ export async function renderRichBoardSvg(objects: BoardObject[], options: BoardS
   const shown = options.visible ? objects.filter(options.visible) : objects;
   await loadPlacedIcons(shown);
   const cells = tableFontFormats(shown);
+  for (const { id } of shown) for (const [place, format] of options.tableWords?.get(id) ?? []) cells.set(`${id}:${place}`, format);
   if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {
@@ -564,7 +574,7 @@ export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions 
   return serializeBoardSvg(objects, options);
 }
 
-function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors, visible, lanes }: BoardSvgOptions,
+function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors, visible, lanes, tableWords }: BoardSvgOptions,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error(t('La zone à exporter en SVG est invalide.'));

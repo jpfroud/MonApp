@@ -377,7 +377,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 - **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
 - **Pendant un mode privé**, elle est refusée.
 - **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
-- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0`.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0` et nomme les espaces autorisés dans `CANEVIF_AI_SPACES` : [réglages de l’IA](ia-installation.md#limites).
 
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 
@@ -410,7 +410,9 @@ Il n’est pas utile de les signaler.
 **Un contenu se perd**
 
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
-- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5, et d’un texte supprimé puis rendu. *En attendant* : remettre le fond.
+- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. *En attendant* : remettre le fond.
+- **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : tant que la partie rognée peut servir, ajouter la nouvelle image à côté plutôt que remplacer l’ancienne.
+- **Objet supprimé par quelqu’un pendant que vous y écrivez** : votre texte vous est rendu, mais les mots dictés, ou tapés au clavier d’un téléphone juste après la suppression, peuvent manquer. *En attendant* : relire le texte rendu avant de le recopier.
 - **Même compte dans deux onglets** : annuler dans l’un la création d’un objet le retire, avec ce que l’autre onglet y a ajouté. Rétablir le ramène.
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 

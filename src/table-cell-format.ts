@@ -1,3 +1,5 @@
+import { readTableExtras } from '../server/table-extras.mjs';
+import { readStyledWords } from './table-cells/table-words.ts';
 import { isAutomaticInk } from './canvas-object-style.ts';
 import { tableColumnLimit, tableRowLimit } from '../server/table-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -117,6 +119,9 @@ export function tableFontFormats(objects: Iterable<BoardObject>): Map<string, Bo
     if (type !== 'table' || !points) continue;
     for (const { x, y } of points) {
       const family = x >= textAddress * 256 && x < endAddress * 256 && Number.isInteger(y) && y > 0 ? families[(y >> 4 & 3) - 1] : undefined;
+      if (family) found.set(`table:${family}`, { version: 1, label: { basis: '', defaults: { family } } });
+    }
+    for (const { runs } of readStyledWords(readTableExtras(points).extras?.w)?.values() ?? []) for (const { family } of runs) {
       if (family) found.set(`table:${family}`, { version: 1, label: { basis: '', defaults: { family } } });
     }
     if (found.size === families.length) break;
