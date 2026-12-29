@@ -241,7 +241,7 @@ test('a local password and OIDC proof bind an existing account without email ado
   const callback = provider.authorize(start.data.authorizationUrl, 'stable-subject', { claims: { auth_time: lastProviderAuthentication } });
   const login = await complete(callback, flowCookie(start.cookies));
   assert.equal(login.status, 303);
-  assert.equal(login.location, '/');
+  assert.equal(login.location, '/?oidc=signed');
   assert.match(login.cookies.find((line) => line.startsWith('__Host-canevif_session=')), /SameSite=Strict; .*; Secure$/);
   const oidcCookie = appCookie(login.cookies);
   assert.notEqual(oidcCookie, owner.cookie);
@@ -295,7 +295,7 @@ test('a projected OIDC client secret authenticates both account linking and logi
   const start = await f.callPost(startPath, {});
   const callback = f.provider.authorize(start.data.authorizationUrl, 'projected-subject');
   const login = await f.complete(callback, flowCookie(start.cookies));
-  assert.equal(login.location, '/');
+  assert.equal(login.location, '/?oidc=signed');
   const cookie = appCookie(login.cookies);
   assert.deepEqual(f.proofFor(cookie), { issuer, verifiedAt: f.now() });
   assert.equal((await f.call('/api/auth/me', { cookie })).data.user.id, owner.id);
@@ -361,10 +361,10 @@ test('invalid callbacks share one public result and prevent replay, expiry and r
 
 test('OIDC is opt-in, HTTPS-only and refuses unsupported or redirected provider metadata', { timeout: 15_000 }, async (t) => {
   assert.equal(oidcOptions({}, false), null);
-  assert.throws(() => oidcOptions(environment, false), /secure cookies/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /HTTPS/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /origin without a path/);
-  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /issuer identifier/);
+  assert.throws(() => oidcOptions(environment, false), /CANEVIF_SECURE_COOKIES/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer.replace('https', 'http') }, true), /https:\/\/ complètes/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_PUBLIC_ORIGIN: origin + '/any-path' }, true), /CANEVIF_PUBLIC_ORIGIN n’a pas de chemin/);
+  assert.throws(() => oidcOptions({ ...environment, CANEVIF_OIDC_ISSUER: issuer + '/.well-known/openid-configuration' }, true), /CANEVIF_OIDC_ISSUER est l’identifiant/);
   const currentMode = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
@@ -779,7 +779,7 @@ test('SSO preflight freshness survives the same profile restart and still requir
   const normalFlow = await f.callPost(startPath, {}, undefined);
   assert.equal(normalFlow.status, 200);
   const normalLogin = await f.complete(f.provider.authorize(normalFlow.data.authorizationUrl, subject), flowCookie(normalFlow.cookies));
-  assert.equal(normalLogin.location, '/');
+  assert.equal(normalLogin.location, '/?oidc=signed');
   const siblingCookie = appCookie(normalLogin.cookies);
   assert.ok(siblingCookie);
   const needsProof = { status: 'verification-required', freshUntil: null };
@@ -1233,6 +1233,12 @@ test('SSO live lease fences upgrades, input, output and notification hints acros
   assert.equal(coworker.snapshot.organizationProofRemainingMs, (writerAuthTime + 120) * 1000 - f.now());
   assert.ok(!Object.hasOwn(personalTrusted.snapshot, 'organizationProofRemainingMs'));
   assert.ok(!Object.hasOwn(personalPassword.snapshot, 'organizationProofRemainingMs'));
+  // La lecture d’ouverture le dit aussi : la page protège ses textes avant la première réponse du direct.
+  for (const query of ['', '?metadata=1&members=0']) {
+    const read = async id => (await f.call(`/api/boards/${id}${query}`, { cookie: ownerVerified.cookie, accountId: owner.id })).data;
+    assert.equal((await read(boardId)).organizationProofRemainingMs, (ownerAuthTime + 120) * 1000 - f.now());
+    assert.ok(!Object.hasOwn(await read(personalId), 'organizationProofRemainingMs'));
+  }
 
   async function mention(text) {
     const result = await f.callPost(`${boardApi}/comments`, { text, mentions: [owner.id] }, writerVerified.cookie);
@@ -1400,7 +1406,8 @@ test('SSO direct board access rechecks placement after asynchronous preparation 
   assert.equal(opening.status, 200);
   assert.deepEqual(opening.data, metadata);
   assert.equal((await call(`${board}/native-archive`)).status, 200);
-  assert.equal(visibleState().audit, before.audit + 1);
+  // Les informations changées, puis le fichier téléchargé.
+  assert.equal(visibleState().audit, before.audit + 2);
 
   const batch = (count, label) => ({
     spaceId, importId: randomUUID(), boards: [{
@@ -2239,7 +2246,7 @@ test('protected organization administration checks current identity and ordinary
 
   assert.equal((await h.call(owner, groups)).status, 200);
   assert.equal((await h.call(owner, spaceGroups)).status, 200);
-  assert.deepEqual((await h.call(owner, roster)).data, { members: [] });
+  assert.deepEqual((await h.call(owner, roster)).data.members.map(({ userId, role: right }) => [userId, right]), [[owner.id, 'editor']]);
   const listed = await h.call(owner, members);
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.data.members.map(entry => entry.userId).sort(), [owner.id, member.id].sort());
@@ -4816,4 +4823,70 @@ test('a presenter whose right or session really ends does not keep the presentat
   assert.equal((await h.call(renewed, '/api/auth/logout', { method: 'POST', body: {} })).status, 200);
   assert.equal((await again.closed)[1].toString(), 'Session ended');
   await stoppedFor(id);
+});
+
+test('a password alone never links an identity to a member of a workspace that requires one', { timeout: 30_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, invited, outsider, organization, organizationPath } = h;
+  // Membres d’avant l’exigence, sans identité associée.
+  for (const { id } of [invited, outsider]) f.executeFixtureSql("INSERT INTO organization_members VALUES (?, ?, 'member')", organization.id, id);
+  const link = async (actor, subject, claims) => {
+    const start = await f.callPost(linkPath, { password }, actor.cookie);
+    assert.equal(start.status, 200);
+    return { scope: new URL(start.data.authorizationUrl).searchParams.get('scope'),
+      ...await f.complete(f.provider.authorize(start.data.authorizationUrl, subject, claims && { claims }), flowCookie(start.cookies)) };
+  };
+  const allow = (actor, target, options) => h.call(actor, `${organizationPath}/identity-links/${target.id}`, { method: 'POST', ...options });
+  const awaiting = async () => (await h.call(owner, `${organizationPath}/members?details=1`)).data.members.filter(({ awaitsLink }) => awaitsLink).map(({ userId }) => userId).sort();
+  assert.deepEqual(await awaiting(), [invited.id, outsider.id].sort());
+
+  for (const claims of [undefined, { email: 'intrus@example.test', email_verified: true }, { email: invited.email, email_verified: false }, { email: invited.email }]) {
+    const refused = await link(invited, 'Identite-Intruse', claims);
+    assert.equal(refused.location, '/?oidc=reserved', JSON.stringify(claims));
+    assert.equal(refused.scope, 'openid email');
+  }
+  assert.deepEqual(await awaiting(), [invited.id, outsider.id].sort());
+  // L’autorisation revient à l’administration de cet espace, identité prouvée.
+  assert.equal((await allow(invited, invited)).status, 403);
+  assert.equal((await allow(h.passwordOwner, invited)).data.code, 'organization_sso_required');
+  assert.equal((await allow(owner, owner)).data.code, 'identity_link_unneeded');
+  assert.equal((await allow(owner, { id: randomUUID() })).data.code, 'identity_link_unneeded');
+  assert.equal((await allow(owner, invited, { accountId: invited.id })).status, 403);
+
+  assert.equal((await allow(owner, invited)).status, 200);
+  assert.equal((await link(outsider, 'Identite-Intruse')).location, '/?oidc=reserved', 'an approval names one person');
+  assert.equal((await link(invited, 'Identite-Invitee')).location, '/?oidc=linked');
+  assert.deepEqual(await awaiting(), [outsider.id]);
+  // L’adresse même du compte, certifiée par le fournisseur, suffit.
+  assert.equal((await link(outsider, 'Identite-Exterieure', { email: outsider.email, email_verified: true })).location, '/?oidc=linked');
+  const { events } = (await h.call(owner, `${organizationPath}/audit?type=organization.identity_link.allowed`)).data;
+  assert.deepEqual(events.map(({ actorId, subjectId }) => [actorId, subjectId]), [[owner.id, invited.id]]);
+});
+
+test('an approval to link lasts one day and serves once', { timeout: 30_000 }, async t => {
+  const h = await protectedSharingFixture(t);
+  const { f, owner, invited, organization, organizationPath } = h;
+  f.executeFixtureSql("INSERT INTO organization_members VALUES (?, ?, 'member')", organization.id, invited.id);
+  const link = async subject => {
+    const start = await f.callPost(linkPath, { password }, invited.cookie);
+    return (await f.complete(f.provider.authorize(start.data.authorizationUrl, subject), flowCookie(start.cookies))).location;
+  };
+  assert.equal((await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).status, 200);
+  assert.equal(await link('Identite-Invitee'), '/?oidc=linked');
+  f.executeFixtureSql('DELETE FROM oidc_identities WHERE user_id = ?', invited.id);
+  assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'used once');
+
+  // Une personne désactivée retrouvera l’espace à sa réactivation : ni son mot de passe ni une autorisation déjà donnée n’y associe une identité.
+  const allow = async () => (await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).status;
+  const allowed = async () => (await h.call(owner, `${organizationPath}/audit?type=organization.identity_link.allowed`)).data.events.length;
+  const until = async () => (await h.call(owner, `${organizationPath}/identity-links/${invited.id}`, { method: 'POST' })).data.expiresAt;
+  const first = await until();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(await until(), first, 'repeating it does not extend it');
+  assert.deepEqual([await allow(), await allow(), await allowed()], [200, 200, 2], 'repeating an approval still standing writes no line');
+  f.executeFixtureSql('CREATE TABLE IF NOT EXISTS organization_member_suspensions (organization_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (organization_id, user_id)) STRICT, WITHOUT ROWID');
+  f.executeFixtureSql('DELETE FROM organization_members WHERE user_id = ?', invited.id);
+  f.executeFixtureSql('INSERT INTO organization_member_suspensions VALUES (?, ?)', organization.id, invited.id);
+  assert.equal(await link('Identite-Seconde'), '/?oidc=reserved', 'suspended');
+  f.executeFixtureSql('DELETE FROM organization_member_suspensions');
 });

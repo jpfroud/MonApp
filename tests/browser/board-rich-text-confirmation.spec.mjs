@@ -14,7 +14,7 @@ async function finishEditing(page) {
   await page.getByTestId('canvas-text-editor').press('Escape');
 }
 
-test('an explicit rich text retry after losing confirmation reuses its receipt and restores undo', async ({ page }) => {
+test('a rich text whose confirmation was lost leaves again by itself, reuses its receipt and restores undo', async ({ page }) => {
   await registerByApi(page, 'Anne Confirmation');
   const text = 'Review the draft';
   const note = { id: randomUUID(), type: 'sticky', text, x: -94, y: -80, w: 188, h: 160 };
@@ -78,7 +78,6 @@ test('an explicit rich text retry after losing confirmation reuses its receipt a
   const field = page.getByTestId('canvas-text-editor');
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(text);
-  const existingEditor = await field.elementHandle();
   await field.evaluate(input => input.setSelectionRange(0, 6));
   await field.press('Shift');
   await button(page, 'Format du texte').click();
@@ -100,18 +99,7 @@ test('an explicit rich text retry after losing confirmation reuses its receipt a
   await expect.poll(() => snapshots[1]).toEqual({ connection: 2, revision: committed.revision, scope: snapshots[0].scope,
     textFormats: committed.textFormats });
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect(field).toHaveValue(text);
-  expect(await field.evaluate((element, original) => element === original, existingEditor)).toBe(true);
-  await field.focus();
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).focus();
-  await expect(field).toHaveValue(text);
-  await expect(field).toBeEditable();
-  await expect(undo).toBeDisabled();
-  // The replacement socket has applied its snapshot without replaying the draft.
-  expect(writes).toEqual([first]);
-  expect(acknowledgements).toEqual([]);
-
-  await finishEditing(page);
+  // Le texte ne retient pas la personne : son champ s’est fermé, et le même envoi repart seul.
   await expect.poll(() => acknowledgements).toEqual([{ connection: 2, opId: first.message.op.id, revision: committed.revision,
     richTextTargetCurrent: true }]);
   await expect(field).toHaveCount(0);

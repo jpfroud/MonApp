@@ -30,7 +30,7 @@ export const organizationAuditSchema = `
 `;
 
 export const eventTypes = new Set([
-  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
+  'organization.created', 'organization.renamed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.administrator.added', 'organization.administrator.removed',
   'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted', 'organization.reactivation.declined',
   'organization.member.joined', 'organization.join.accepted', 'organization.join.declined', 'organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed',
@@ -38,13 +38,13 @@ export const eventTypes = new Set([
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed', 'organization.visitor_sso.allowed', 'organization.visitor_sso.closed',
-  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
+  'organization.visitor_duration.changed', 'organization.file_policy.changed', 'organization.member_rules.changed', 'organization.identity_link.allowed', 'organization.color_palette.changed', 'organization.ai_policy.changed',
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.renamed', 'space.described', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
-  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
-  'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.exported', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
+  'board.moved_out', 'board.moved_in', 'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
   'board.visitor_link.created', 'board.visitor_link.role_changed', 'board.visitor_link.revoked',
@@ -54,7 +54,7 @@ export const eventTypes = new Set([
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Dix réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Des réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
@@ -77,8 +77,9 @@ const countedPerDayTogether = 2_000;
 const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
-/** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
-const roomTextEvents = ['space.renamed', 'space.described'];
+const roomsPerDay = 5;
+/** Renommer un espace, renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
+const roomTextEvents = ['organization.renamed', 'space.renamed', 'space.described'];
 /** Qui a donné quel accès : à part, aucun réglage répété ne chasse ces lignes, et leur propre répétition est comptée. */
 const accessEvents = ['space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.join.accepted'];
 /** Par personne et par jour : de quoi ranger un espace plein dans cinq salons, dix fois moins que la réserve. */
@@ -89,14 +90,18 @@ const accessRanks = ['viewer', 'commenter', 'editor'];
 const accessGrantsShare = 3;
 /** Une transmission dit qui possède un tableau : partager le sien en boucle ne l’efface pas. */
 const transferEvents = ['board.ownership.transferred'];
+/** Un tableau sorti de l’espace ne laisse que cette ligne : aucun partage répété ne la chasse. */
+const departureEvents = ['board.moved_out', 'board.moved_in'];
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && ![...responsibilityEvents, ...accessEvents].includes(type) && !roomTextEvents.includes(type));
-const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type) && !transferEvents.includes(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved/u.test(type) && ![...transferEvents, ...departureEvents].includes(type));
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
+/** Télécharger se répète : une ligne par personne, tableau et jour, et une réserve qui ne chasse aucune modification. */
+const exportEvents = ['board.exported'];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, accessEvents, transferEvents, departureEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents, exportEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -175,8 +180,19 @@ export function auditChangesQuery(params) {
   };
 }
 
-const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id }) => ({
+/**
+ * Un tableau que cette personne n’ouvre pas : le journal dit ce qui s’y est passé, jamais lequel. De son classement, il ne garde que le niveau
+ * choisi par une personne : l’ancien et le motif diraient ce qu’une analyse du contenu avait conclu.
+ */
+function withheld(row) {
+  if (!row.closed) return row;
+  const details = JSON.parse(row.classification ?? 'null');
+  return { ...row, board_id: null, classification: details && JSON.stringify({ label: details.label }) };
+}
+
+const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id, closed }) => ({
   id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
+  ...(closed && { boardWithheld: true }),
   previousRole: previous_role, role, createdAt: created_at,
   ...(classification !== null && classification !== undefined && { classification: JSON.parse(classification) }),
   // Un transfert ordinaire vient de l’ancien propriétaire : le nommer n’est utile que si quelqu’un d’autre a décidé.
@@ -198,13 +214,20 @@ function auditCsv(rows, withClassification) {
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }
 
-const events = `SELECT ${auditColumns.join(', ')},
+const closedBoard = `(organization_audit.board_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM board_members opened WHERE opened.board_id = organization_audit.board_id AND opened.user_id = @reader))`;
+/** Une analyse automatique ne se produit que selon le contenu : pour un tableau fermé, son existence même se tait. */
+const readable = `(type <> 'board.classification.automatic_changed' OR NOT ${closedBoard})`;
+/** Parti de l’espace, un tableau reste nommé par son identifiant sur la ligne de son départ : c’est tout ce qui permet de le retrouver. */
+const departed = `(type = 'board.moved_out' AND NOT EXISTS (SELECT 1 FROM organization_boards here
+  WHERE here.board_id = organization_audit.board_id AND here.organization_id = organization_audit.organization_id))`;
+const events = `SELECT ${auditColumns.join(', ')}, (${closedBoard} AND NOT ${departed}) AS closed,
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
   (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id,
   CASE WHEN type = 'board.ownership.transferred' THEN (SELECT t.actor_id FROM board_ownership_transfers t WHERE t.board_id = organization_audit.board_id
     AND t.target_id = organization_audit.subject_id AND t.created_at = organization_audit.created_at ORDER BY t.id DESC LIMIT 1) END AS previous_owner_id
   FROM organization_audit
-  WHERE organization_id = @organizationId`;
+  WHERE organization_id = @organizationId AND ${readable}`;
 const retainedEvents = `${events}
   AND ordinal >= @firstRetained`;
 
@@ -216,7 +239,7 @@ const selectedEvents = floorSql => `${events}
   AND (@type IS NULL OR type IN (SELECT value FROM json_each(@type)))
   AND (@affected IS NULL OR
     subject_id IN (SELECT value FROM json_each(@affected)) OR
-    board_id IN (SELECT value FROM json_each(@affected)) OR
+    board_id IN (SELECT value FROM json_each(@affected)) AND NOT ${closedBoard} OR
     space_id IN (SELECT value FROM json_each(@affected)) OR EXISTS (
       SELECT 1 FROM organization_board_move_audit move WHERE move.event_id = organization_audit.id
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
@@ -241,13 +264,16 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         AND (a.previous_role IS NULL OR a.role = 'editor' AND a.previous_role <> 'editor' OR a.role = 'commenter' AND a.previous_role = 'viewer')
         AND a.type IN ('space.member.role_changed', 'space.group.role_changed', 'organization.invite.created', 'organization.join.accepted')`,
     recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
+    recentRooms: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND actor_id = ? AND type = 'space.created' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
+    exportedToday: `SELECT board_id FROM organization_audit
+      WHERE organization_id = ? AND type = 'board.exported' AND actor_id = ? AND created_at >= ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
     insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
     before: 'SELECT ordinal, type FROM organization_audit WHERE organization_id = ? AND id = ?',
-    oldest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal ASC LIMIT 1`,
-    newest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal DESC LIMIT 1`,
+    oldest: `SELECT id FROM organization_audit WHERE organization_id = @organizationId AND ordinal >= @firstRetained AND ${readable} ORDER BY ordinal ASC LIMIT 1`,
+    newest: `SELECT id FROM organization_audit WHERE organization_id = @organizationId AND ordinal >= @firstRetained AND ${readable} ORDER BY ordinal DESC LIMIT 1`,
     changesFrom: `${retainedEvents} AND ordinal >= @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     changesAfter: `${retainedEvents} AND ordinal > @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     latest: `${selectedEvents(reserves.floorSql)} ORDER BY ordinal DESC LIMIT @limit`,
@@ -280,18 +306,18 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     requireAuditReader(organizationId, userId, principal);
     const floors = reserves.floors(organizationId);
     const params = {
-      organizationId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
+      organizationId, reader: userId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
       from: from === null ? null : `${from}T00:00:00.000Z`, to: to === null ? null : `${to}T23:59:59.999Z`,
       actor: actor.length ? JSON.stringify(actor) : null, type: type.length ? JSON.stringify(type) : null,
       affected: affected.length ? JSON.stringify(affected) : null,
     };
-    if (cursor === null) return statement.latest.all(params);
+    if (cursor === null) return statement.latest.all(params).map(withheld);
     const position = statement.before.get(organizationId, cursor);
     if (!position || position.ordinal < floors[reserves.reserveOf(position.type)]) throw new RequestError(409, 'audit_cursor_changed', 'Actualisez le journal d’audit.');
-    return statement.page.all({ ...params, ordinal: position.ordinal });
+    return statement.page.all({ ...params, ordinal: position.ordinal }).map(withheld);
   }
 
-  return {
+  const audit = {
     record(organizationId, {
       type, actorId, subjectId = null, boardId = null, spaceId = null, previousRole = null, role = null,
       classification = null, previousSpaceId = null, createdAt = new Date().toISOString(),
@@ -309,6 +335,20 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       if (previousSpaceId !== null) statement.insertBoardMove.run(id, previousSpaceId);
       reserves.trim(organizationId, type);
     },
+    /** Les tableaux dont le téléchargement d’aujourd’hui n’est pas encore inscrit, avec la date de l’inscription. */
+    unrecorded(organizationId, actorId, boards) {
+      const createdAt = new Date().toISOString();
+      // Une seule lecture pour tout le lot : sur un journal plein, elle prend une vingtaine de millisecondes.
+      const known = new Set(statement.exportedToday.all(organizationId, actorId, createdAt.slice(0, 10)).map(row => row.board_id));
+      return boards.filter(({ boardId }) => !known.has(boardId)).map(board => ({ ...board, createdAt }));
+    },
+    exportsToRecord: (organizationId, actorId, boards) => audit.unrecorded(organizationId, actorId, boards).length > 0,
+    /** À appeler avant l’envoi : une ligne par personne, tableau et jour UTC. Vrai si une ligne est écrite. */
+    recordExports(organizationId, actorId, boards) {
+      const missing = audit.unrecorded(organizationId, actorId, boards);
+      for (const board of missing) audit.record(organizationId, { type: 'board.exported', actorId, ...board });
+      return missing.length > 0;
+    },
     list(organizationId, userId, query, principal) {
       return transaction(() => {
         const { limit } = query;
@@ -321,17 +361,18 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       return transaction(() => {
         requireAuditReader(organizationId, userId, principal);
         const firstRetained = firstRetainedOrdinal(organizationId);
+        const window = { organizationId, firstRetained, reader: userId };
         if (through === null) {
           if (after !== null) checkpoint(organizationId, after, firstRetained);
-          const latest = statement.newest.get(organizationId, firstRetained)?.id ?? null;
+          const latest = statement.newest.get(window)?.id ?? null;
           if (after !== null) return { after, through: latest };
-          return { start: statement.oldest.get(organizationId, firstRetained)?.id ?? null, through: latest };
+          return { start: statement.oldest.get(window)?.id ?? null, through: latest };
         }
         const lower = checkpoint(organizationId, start ?? after, firstRetained);
         const upper = checkpoint(organizationId, through, firstRetained);
         if (lower > upper) throw invalid('Les repères de la fenêtre du journal d’audit sont inversés.');
         const range = start === null ? statement.changesAfter : statement.changesFrom;
-        const rows = range.all({ organizationId, firstRetained, lower, upper, limit: limit + 1 });
+        const rows = range.all({ ...window, lower, upper, limit: limit + 1 }).map(withheld);
         const events = rows.slice(0, limit).map(summary);
         return { events, through, nextAfter: rows.length > limit ? events.at(-1).id : null };
       }, 'DEFERRED');
@@ -361,6 +402,12 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         throw new RequestError(429, 'organization_return_limited', 'Vous avez quitté cet espace plusieurs fois aujourd’hui. Réessayez demain avec le même lien.');
       }
     },
+    /** Un membre sans responsabilité ne remplit pas à lui seul les salons de l’espace. */
+    admitRoom(organizationId, userId) {
+      if (statement.recentRooms.get(organizationId, userId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count >= roomsPerDay) {
+        throw new RequestError(429, 'room_creation_limited', 'Vous avez créé plusieurs salons aujourd’hui. Réessayez demain, ou demandez à une personne qui administre l’espace.');
+      }
+    },
     /** Entrées libres du dernier jour, tous comptes confondus. */
     arrivals: organizationId => statement.recentArrivals.get(organizationId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count,
     exportCsv(organizationId, userId, filters, principal) {
@@ -370,4 +417,5 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       return auditCsv(rows, filters.details === 'classification');
     },
   };
+  return audit;
 }

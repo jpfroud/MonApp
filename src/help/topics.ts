@@ -31,12 +31,12 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('La flèche à côté propose « Nouveau salon » et « Importer ». Un premier salon demande de créer d’abord une organisation.'),
         ] },
         { title: t('Retrouver'), lines: [
-          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.'),
+          t('La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.'),
           t('« Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».'),
         ] },
         { title: t('Ranger'), lines: [
-          t('Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation.'),
-          t('Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.'),
+          t('Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation. Tout membre de l’espace crée ses salons et peut y écrire. L’administration de l’espace peut se le réserver : « Ce que les membres peuvent faire », dans son partage.'),
+          t('Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Il peut aussi changer de salon, et passer dans un autre de vos espaces : un aperçu dit d’abord qui gagne ou perd l’accès.'),
           t('`Mod` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.'),
           t('Sur le tableau, « Options du tableau » donne « Informations » : qui, quand et où. « Informations du tableau », au même endroit, permet de le décrire. « Couverture du tableau », dans les « Réglages du tableau », rubrique « Affichage », choisit son image.'),
         ] },
@@ -45,7 +45,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration de l’espace », « Membres », « Rejoindre l’espace ».'),
         ] },
         { title: t('Archiver ou quitter'), lines: [
-          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.'),
+          t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.'),
           t('« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.'),
           t('Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.'),
         ] },
@@ -53,7 +53,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. La page d’une personne montre vos tableaux en commun : cliquez sur l’avatar d’une tuile, puis sur « Voir ses tableaux ». « Se déconnecter » est au même endroit.'),
         ] },
       ],
-      who: t('Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.'),
+      who: t('Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient aux personnes qui administrent l’espace.'),
       see: ['partage', 'importer'],
     },
     {
@@ -276,6 +276,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.'),
           t('Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.'),
           t('Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.'),
+          t('Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.'),
           t('Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.'),
         ] },
         { title: t('S’en servir'), lines: [
@@ -387,6 +388,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.'),
           t('Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.'),
           t('Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.'),
+          t('Si le tableau d’origine devient réservé, son modèle est suspendu : personne ne s’en sert plus, et seul son auteur le voit. Il revient quand la copie est de nouveau permise.'),
         ] },
       ],
       who: t('Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.'),
@@ -532,7 +534,8 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
       parts: [
         { title: t('Inviter'), lines: [
           t('Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».'),
-          t('Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.'),
+          t('Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. Le propriétaire du tableau peut l’ouvrir pour l’essayer sans l’user ; toute autre personne l’utilise, même déjà membre. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.'),
+          t('Un éditeur invite de la même façon. Il voit et annule ses seules invitations ; elles se ferment s’il perd ce droit. « Les éditeurs peuvent inviter », dans les « Réglages du tableau », le réserve au propriétaire.'),
           t('Sans connaître l’adresse, passez par « Réglages avancés », onglet « Invitations » : « Créer un lien d’invitation ».'),
           t('Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.'),
         ] },
@@ -540,7 +543,8 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.'),
           t('La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.'),
           t('Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».'),
-          t('Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».'),
+          t('Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Un visiteur peut ouvrir jusqu’à huit liens dans le même navigateur ; « Fermer la visite » ne ferme que celui de l’onglet. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».'),
+          t('Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.'),
         ] },
         { title: t('Les droits'), lines: [
           t('Le propriétaire modifie, anime et gère les accès.'),
@@ -554,7 +558,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('« Transférer la propriété », dans « Réglages avancés », onglet « Tableau », confie le tableau à une autre personne. Vous en devenez éditeur.'),
         ] },
       ],
-      who: t('Seul le propriétaire donne ou retire un accès.'),
+      who: t('Le propriétaire donne, change et retire les accès. Un éditeur peut inviter, au plus avec son propre droit, sauf si le tableau ou l’espace le réserve au propriétaire.'),
       see: ['personnes', 'commentaires'],
     },
     {
@@ -572,6 +576,8 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         ] },
         { title: t('Les curseurs'), lines: [
           t('Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.'),
+          t('« Montrer les animateurs aux visiteurs en lecture », dans les « Réglages du tableau », montre leur nom, eux seuls, à qui ouvre un lien en lecture, qui peut alors suivre leur vue. Le réglage est éteint au départ.'),
+          t('Le pointeur laser, lui, reste visible de tous, même quand votre curseur est masqué.'),
           t('Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.'),
         ] },
       ],
@@ -591,7 +597,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         { title: t('Suivre les échanges'), lines: [
           t('Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.'),
           t('La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.'),
-          t('Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.'),
+          t('Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. Vous suivez d’office les fils que vous ouvrez ; « Ne plus suivre le fil » arrête. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.'),
           t('Un point bleu signale un fil où quelqu’un a écrit depuis votre dernière lecture, dans ce navigateur. Un clic droit sur la pastille résout le fil, le remet en non lu, copie son lien ou masque les commentaires pour vous. `Maj`+`C` les masque et les affiche.'),
           t('« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.'),
         ] },
@@ -608,7 +614,8 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
       parts: [{ title: t('Réagir'), lines: [
         t('« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.'),
         t('Les personnes qui animent lancent des confettis depuis leur avatar, en bas.'),
-        t('« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.'),
+        t('Elles s’arrêtent pendant le mode privé : applaudir au moment d’écrire désignerait son auteur.'),
+        t('« Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.'),
         t('« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.'),
         t('À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.'),
       ] }],
@@ -735,7 +742,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Pendant ce temps, « … » permet de passer la main à une autre personne, de mettre la projection en pause, d’ouvrir le canevas à tous, de lancer un quiz ou d’ouvrir les commentaires.'),
         ] },
         { title: t('Préparer le plan'), lines: [
-          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.'),
+          t('« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.'),
           t('Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.'),
           t('Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.'),
           t('L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.'),

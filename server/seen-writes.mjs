@@ -22,9 +22,9 @@ function chain(ids) {
  * `{ writes: [[opération, révision vue, opérations précédentes de la même file sur cet objet ?], …], own? }`. `own` : la file vient d’une autre page du même
  * compte, dont les propres écritures comptent alors comme celles d’une autre personne.
  */
-export function seenWritesInput(value) {
+export function seenWritesInput(value, most = perMessage) {
   const { writes, own, ...others } = requireRecord(value);
-  if (Object.keys(others).length || own !== undefined && own !== true || !Array.isArray(writes) || !writes.length || writes.length > perMessage) throw invalid('Révision vue invalide.');
+  if (Object.keys(others).length || own !== undefined && own !== true || !Array.isArray(writes) || !writes.length || writes.length > most) throw invalid('Révision vue invalide.');
   return { own: own === true, writes: new Map(writes.map(write => {
     if (!Array.isArray(write) || write.length < 2 || write.length > 3 || !Number.isSafeInteger(write[1]) || write[1] < 0) throw invalid('Révision vue invalide.');
     return [identifier(write[0]), { revision: write[1], ...(write[2] !== undefined && { after: chain(write[2]) }) }];
@@ -45,11 +45,12 @@ function overwritten(operation, fields, own) {
   if (!fields) return true;
   if (operation.kind === 'delete') return !fields.length || fields.some(field => !apart.has(field));
   // Un texte annonce déjà celui qu’il remplace : le serveur en juge avec un message plus précis.
-  const written = touched(Object.keys(operation.patch).filter(field => !apart.has(field) && (own || !arrangedFields.has(field)) && !(field === 'text' && operation.expectedText !== undefined)));
+  // Des réglages que le serveur a joints au texte viennent du tableau d’aujourd’hui : ils n’effacent rien.
+  const written = touched(Object.keys(operation.patch).filter(field => !apart.has(field) && !(field === 'points' && operation.joinedPoints) && (own || !arrangedFields.has(field)) && !(field === 'text' && operation.expectedText !== undefined)));
   return fields.some(field => written.has(field));
 }
 /** Une écriture qui annonce l’état attendu, autrement que par son texte, est jugée sur lui. */
-const announces = operation => Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText' && key !== 'expectedCreatedRevision');
+const announces = operation => Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText' && key !== 'expectedCreatedRevision' && key !== 'expectedTableExtras');
 
 const refusal = (code, message, objectIds) => Object.assign(new RequestError(409, code, message), { objectIds });
 

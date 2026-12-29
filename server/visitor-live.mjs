@@ -7,6 +7,7 @@ import { createStandstill } from './standstill.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorSessionHash } from './visitor-links.mjs';
+import { isAnimatorsMessage } from './visitor-animators.mjs';
 import { isVisitorPresence } from './visitor-presence.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -30,6 +31,12 @@ const projectionDeadlineMs = 8_000;
 const calmIntervalMs = 5_000;
 /** Au-delà, les autres visiteurs attendent que le serveur ait répondu à ce qui est arrivé entre-temps. */
 const longestPassMs = 40;
+/** Visites dont la suite se lit ensemble. */
+const deltaBatch = 16;
+/** Visites dont l’accès se relit à chaque reprise d’un passage. */
+const resumedClients = 32;
+/** Une salle où tout le monde écrit relancerait les passages sans fin : après chacun, le service reprend la main aussi longtemps, dans cette limite. */
+const longestRestMs = reviewIntervalMs;
 const joinedMessageLimit = 120;
 const maximumProjectionBudget = 16 * 1024 * 1024;
 
@@ -60,8 +67,8 @@ function readJoin(message) {
     && typeof message.linkId === 'string' && linkIdPattern.test(message.linkId) ? message.linkId : null;
 }
 
-export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, presence, audience, places = maximumConnections, alive }) {
+export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDeltas,
+  visitorComments, canWatchComments, presence, animators, audience, places = maximumConnections, alive }) {
   const living = () => !alive || alive();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
@@ -72,7 +79,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   /** Tableaux arrivés d’un autre pod à l’instant : { until, back }, avec le nombre de pages déjà revenues de chaque visite. */
   const arrivals = new Map(); // Tableau → jusqu’à quand ses visites reviennent.
   const returned = new Map(); // Visite → retours déjà accordés dans la minute.
-  const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
+  const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDeltas === 'function';
   let closed = false;
   const standstill = createStandstill(joinedMessageLimit);
   const pulse = setInterval(standstill.beat, 100).unref();
@@ -81,13 +88,17 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   /** Visiteurs que le passage en cours n’a pas encore servis : { clients, boards, delay }. `again` : il faudra repasser chez tous. */
   let rest;
   let again = false;
+  /** Moment avant lequel le passage suivant ne part pas. */
+  let restedAt = 0;
+  /** Dernière relecture de l’accès de toutes les visites. */
+  let reviewedAt = -Infinity;
 
   function schedule(soon = false, delay = reviewIntervalMs) {
     if (rest && soon) again = true;
     if (closed || !clients.size || (timer && (!soon || immediate))) return;
     clearTimeout(timer);
     immediate = soon;
-    timer = setTimeout(refresh, soon ? coalesceIntervalMs : delay).unref();
+    timer = setTimeout(refresh, soon ? Math.max(coalesceIntervalMs, restedAt - performance.now()) : delay).unref();
   }
 
   function forget(client) {
@@ -96,6 +107,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     client.leaveBoard?.();
     visitorComments?.forget(client);
     presence?.detach(client);
+    animators?.detach(client);
     audience?.detach(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
@@ -274,6 +286,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
   function receiveJoined(client, message, bytes) {
     if (tooMany(client)) return drop(client);
+    // Un lien en lecture n’a que ces deux messages ; un contributeur suit par sa présence.
+    if (client.watcher && isAnimatorsMessage(message)) {
+      try { animators.receive(client, message); } catch { drop(client); }
+      return;
+    }
     if (presence && isVisitorPresence(message)) {
       try { presence.receive(client, message, bytes); } catch { drop(client); }
       return;
@@ -293,7 +310,36 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   }
 
   const held = new Map();
-  function flushProjection(client, state) {
+  const seenBy = state => JSON.stringify([state.revision, state.contribution, state.comments, state.writable, state.scope, state.expiresAt, state.settings]);
+  /** Cette visite attend-elle une suite ? Rien n’est changé ici ; `flushProjection` en juge de nouveau. */
+  function awaitsDelta({ projection }, state, now) {
+    if (!projection?.active || projection.offeredBasis || projection.outgoing || held.has(state.boardId)
+      || state.boardId !== projection.boardId || state.scope !== projection.scope || projection.active.basis.writable !== state.writable) return false;
+    const { basis, calm } = projection.active;
+    return !(calm?.basis === basis && calm.until > now && calm.seen === seenBy(state));
+  }
+  const askOf = ({ sessionHash, linkId, projection: { active } }) => ({ sessionHash, linkId, capabilities: active.caps, basis: active.basis });
+  /** `ahead` : les suites déjà lues pendant ce passage, avec la base qu’elles prolongent ; `next()` : qui d’autre en attend une. */
+  function deltaOf(client, ahead, next) {
+    if (ahead.get(client)?.basis !== client.projection.active.basis) {
+      let clients = [client, ...next()];
+      let results;
+      try { results = projectionDeltas(clients.map(askOf)); }
+      catch (error) {
+        if (clients.length === 1) throw error;
+        // La lecture d’une autre visite a pu faire échouer l’ensemble : celle-ci se relit seule.
+        results = projectionDeltas([askOf(client)]);
+        clients = [client];
+      }
+      for (const [index, one] of clients.entries()) ahead.set(one, { basis: one.projection.active.basis, result: results[index] });
+    }
+    const { result } = ahead.get(client);
+    ahead.delete(client);
+    if (result?.error) throw result.error;
+    return result;
+  }
+
+  function flushProjection(client, state, ahead, next) {
     const projection = client.projection;
     if (!projection) return null;
     if (state.boardId !== projection.boardId || state.scope !== projection.scope) {
@@ -313,10 +359,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     const { basis, caps } = projection.active;
     // Droit, révision et réglages déjà comparés à cette même base : rien de neuf à lire. L’accès, lui, vient d’être relu.
     const { calm } = projection.active;
-    const seen = JSON.stringify([state.revision, state.contribution, state.comments, state.writable, state.scope, state.expiresAt, state.settings]);
+    const seen = seenBy(state);
     if (calm?.basis === basis && calm.seen === seen && calm.until > now) return null;
     let result;
-    try { result = projectionDelta(client.sessionHash, client.linkId, caps, basis); }
+    try { result = deltaOf(client, ahead, next); }
     catch (error) {
       if ([401, 403, 404].includes(error?.status)) end(client);
       else resetProjection(client, true);
@@ -366,16 +412,23 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     immediate = false;
     const pass = rest;
     rest = undefined;
+    const began = performance.now();
     if (!pass) again = false;
-    const joined = pass ? pass.clients.filter(client => clients.has(client)) : [...clients].filter(client => client.linkId);
+    const waiting = pass ? pass.clients.filter(client => clients.has(client)) : [];
+    const later = waiting.splice(resumedClients);
+    const joined = pass ? waiting : [...clients].filter(client => client.linkId);
     if (!joined.length) {
       if (again) { again = false; schedule(true); } else if (pass && clients.size) schedule(false, Math.max(1, pass.delay));
       return;
     }
+    // Un long passage n’en retient aucune : l’accès de toutes, déjà servies ou non, se relit quatre fois par seconde.
+    const full = !pass || began - reviewedAt >= reviewIntervalMs;
+    const others = pass && full ? [...clients].filter(client => client.linkId && !joined.includes(client)) : [];
+    if (full) reviewedAt = began;
     let states;
-    try { states = readStates(joined); }
+    try { states = readStates([...joined, ...others]); }
     catch {
-      for (const client of joined) {
+      for (const client of new Set([...joined, ...later, ...others])) {
         awaitReturn(client);
         drop(client);
       }
@@ -385,6 +438,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     const boards = pass?.boards ?? new Map();
     const admitted = [];
     const time = Date.now();
+    for (const [index, client] of others.entries()) {
+      const state = states[joined.length + index];
+      if (!state || state.expiresAt <= time) end(client);
+      else if (client.scope !== undefined && client.scope !== state.scope) renew(client);
+    }
     let delay = pass?.delay ?? reviewIntervalMs;
     for (const [index, client] of joined.entries()) {
       const state = states[index];
@@ -411,17 +469,19 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       admitted.push({ client, state });
       delay = Math.min(delay, state.expiresAt - time);
     }
-    const began = performance.now();
+    const ahead = new Map();
+    /** La suite reprendra après ce qui attend, sur des droits relus. */
+    const pause = clients => {
+      const lasted = performance.now() - began;
+      rest = { clients, boards, delay };
+      if (timer) again = true; // Un départ, pendant ce passage, change le nombre de présents.
+      clearTimeout(timer);
+      immediate = true;
+      timer = setTimeout(refresh, Math.min(lasted, longestPassMs)).unref();
+    };
     for (const [index, { client, state }] of admitted.entries()) {
-      // La suite reprendra après ce qui attend, sur des droits relus.
-      if (index && performance.now() - began > longestPassMs) {
-        rest = { clients: admitted.slice(index).map(waiting => waiting.client), boards, delay };
-        if (timer) again = true; // Un départ, pendant ce passage, change le nombre de présents.
-        clearTimeout(timer);
-        immediate = true;
-        timer = setTimeout(refresh, 1).unref();
-        return;
-      }
+      // Une suite déjà lue part tout de suite : la relire coûterait plus que l’envoyer.
+      if (index && !ahead.has(client) && performance.now() - began > longestPassMs) return pause([...admitted.slice(index).map(next => next.client), ...later]);
       const { revision, writable, scope, contribution } = state;
       const participants = boards.get(state.boardId).size;
       const previous = client.lastNotice;
@@ -432,13 +492,17 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const sends = message => offer(client, message);
       if (ready && contribution) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
         writes: () => Boolean(client.lastNotice?.writable), offer: sends, tell: message => send(client, JSON.stringify(message)) });
-      else if (ready) audience?.attach(client, { boardId: state.boardId, offer: sends });
+      else if (ready) {
+        audience?.attach(client, { boardId: state.boardId, offer: sends });
+        animators?.attach(client, { boardId: state.boardId, offer: sends, tell: message => send(client, JSON.stringify(message)) });
+      }
       if (ready && offersProjection) {
         const channel = projectionToken();
         client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };
         projectionChannels.set(channel, client);
       }
-      const deadline = flushProjection(client, state);
+      const deadline = flushProjection(client, state, ahead, () => admitted.slice(index + 1)
+        .filter(other => clients.has(other.client) && awaitsDelta(other.client, other.state, time)).slice(0, deltaBatch - 1).map(other => other.client));
       if (deadline !== null) delay = Math.min(delay, deadline - Date.now());
       if (!clients.has(client)) continue;
       const changed = !previous || previous.writable !== writable || previous.participants !== participants
@@ -447,9 +511,12 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         client.lastNotice = { revision, writable, participants };
         const type = ready ? 'ready' : 'board-changed';
         send(client, JSON.stringify({ type, ...client.lastNotice, ...(ready && { scope }),
-          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }) }));
+          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }), ...(ready && client.watcher && { animators: 1 }) }));
       }
     }
+    if (later.length) return pause(later);
+    // Le repos vaut la dernière part : les précédentes ont déjà eu le leur.
+    restedAt = performance.now() + Math.min(performance.now() - began, longestRestMs);
     if (again) { again = false; schedule(true); } else if (admitted.length || pass) schedule(false, Math.max(1, delay));
   }
 

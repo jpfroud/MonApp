@@ -12,6 +12,10 @@ export interface DraftEntry {
   requiresRowRelations?: boolean;
   /** Écrit pendant une manche privée : la marque survit à un rechargement, sinon le texte se montrerait après elle. */
   privateRound?: boolean;
+  /** Manches sans auteurs déjà connues de la page qui a écrit : s’il en est passé une depuis, ce texte revient à son auteur. */
+  rounds?: number;
+  /** Groupement : chaque écriture porte le groupe qu’elle remplace. Une page plus ancienne l’ignore et renvoie un lot ordinaire. */
+  grouping?: true;
   /** Pour chaque écriture : révision vue, empreinte de ce qu’elle remplace, écritures précédentes sur le même objet. Une page plus ancienne l’ignore. */
   seen?: (readonly [id: string, revision: number, was: string | null, after: readonly string[] | null])[];
 }
@@ -146,9 +150,17 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
 const isSeen = (value: unknown): value is NonNullable<DraftEntry['seen']>[number] => Array.isArray(value) && typeof value[0] === 'string' && Number.isSafeInteger(value[1]) && value[1] >= 0
   && (value[2] === null || typeof value[2] === 'string') && (value[3] === null || Array.isArray(value[3]) && value[3].length > 0 && value[3].length <= 20 && value[3].every(id => typeof id === 'string'));
 
+/** Groupes remplacés, dans l’ordre des écritures : rangés à part, pour que les écritures restent lisibles par une page plus ancienne. */
+const replacedGroups = (operations: BoardOperation[]) => operations.map(operation => operation.kind === 'update' ? operation.expectedGroupId ?? null : null);
+export const withoutReplacedGroup = (operation: BoardOperation): BoardOperation => {
+  if (operation.kind !== 'update') return operation;
+  const { expectedGroupId, ...rest } = operation;
+  return rest;
+};
+
 function decodeEntry(raw: string, id: string): DraftEntry {
-  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; seen?: unknown } = JSON.parse(raw);
-  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
+  const value: { atomic?: unknown; operations?: unknown; privateRound?: unknown; rounds?: unknown; seen?: unknown; groups?: unknown } = JSON.parse(raw);
+  const mark = { ...(value?.privateRound === true && { privateRound: true }), ...(Number.isSafeInteger(value?.rounds) && { rounds: value.rounds as number }), ...(Array.isArray(value?.seen) && { seen: value.seen.filter(isSeen) }) };
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
     throw new Error(t('Brouillon local invalide.'));
   }
@@ -156,10 +168,18 @@ function decodeEntry(raw: string, id: string): DraftEntry {
   if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
     return { id, atomic: true, operations: atomicLifecycleOperations(value.operations, first.kind), ...mark };
   }
-  const operations = value.operations.map(operationInput);
+  // La validation commune ignore cette annonce : sans elle, un brouillon rouvert écraserait les réglages de tableau changés depuis par quelqu’un.
+  const operations = value.operations.map((sent: BoardOperation) => {
+    const operation = operationInput(sent), mark = sent.kind === 'update' ? sent.expectedTableExtras : undefined;
+    return operation.kind === 'update' && operation.patch.points && typeof mark === 'string' && mark.length < 40 ? { ...operation, expectedTableExtras: mark } : operation;
+  });
   if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
     (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
     throw new Error(t('Opérations locales invalides.'));
+  }
+  const { groups } = value;
+  if (value.atomic && Array.isArray(groups) && groups.length === operations.length && groups.every(group => group === null || typeof group === 'string')) {
+    return { id, atomic: true, grouping: true, operations: operations.map((operation, index) => ({ ...operation, expectedGroupId: groups[index] })), ...mark };
   }
   return { id, atomic: value.atomic, operations, ...mark };
 }
@@ -293,9 +313,10 @@ export class BoardOutbox {
   private seal(entries: DraftEntry[], version: CipherVersion): Promise<DraftRecord[]> {
     this.access?.assertCurrent();
     const scope = this.scopeFor(version);
-    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, seen }) => {
+    return Promise.all(entries.map(async ({ id, atomic, operations, privateRound, rounds, grouping, seen }) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ atomic, operations, ...(privateRound && { privateRound }), ...(seen && { seen }) }));
+      const clear = encoder.encode(JSON.stringify({ atomic, operations: grouping ? operations.map(withoutReplacedGroup) : operations,
+        ...(grouping && { groups: replacedGroups(operations) }), ...(privateRound && { privateRound }), ...(rounds !== undefined && { rounds }), ...(seen && { seen }) }));
       const ciphertext = await crypto.subtle.encrypt(this.params(version, id, iv), this.key, clear);
       this.access?.assertCurrent();
       return { userId: this.userId, boardId: this.boardId, scope, id, iv, ciphertext, ...(this.tab && { tab: this.tab }) };

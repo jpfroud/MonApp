@@ -1,7 +1,6 @@
+import { newLineInk } from './board-ink';
 import type { BoardObject, Point } from './model';
 import type { VisitorConnectorStyleTarget } from './visitor-board-api';
-
-export const visitorConnectorColor = '#33404b';
 
 export function sameConnectorStyleTarget(before: VisitorConnectorStyleTarget, current: VisitorConnectorStyleTarget | undefined) {
   return current?.id === before.id && current.scope === before.scope && current.epoch === before.epoch
@@ -17,7 +16,7 @@ export function visitorConnectorObject(id: string, from: BoardObject, end: Point
   const y = Math.min(start.y, finish.y);
   return {
     id, type: 'connector', x, y, w: Math.abs(start.x - finish.x), h: Math.abs(start.y - finish.y),
-    color: visitorConnectorColor, lineAnchors: 'outline', lineEndArrow: 'arrow', fromId: from.id,
+    color: newLineInk, lineAnchors: 'outline', lineEndArrow: 'arrow', fromId: from.id,
     ...(to && { toId: to.id }),
     points: [{ x: start.x - x, y: start.y - y }, { x: finish.x - x, y: finish.y - y }],
   };

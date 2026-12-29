@@ -4,7 +4,7 @@ import { arrangePlanner, columnTag, isPlanner, isPlannerColumn, movedTags, plann
 import { gridSettleLimit } from './grid-area-writes.mjs';
 import { transactionState } from './transaction-state.mjs';
 import { RequestError } from './validation.mjs';
-import { stickyTagLimit } from './sticky-tags.mjs';
+import { stickyTagKey, stickyTagLimit } from './sticky-tags.mjs';
 import { phrase } from './phrase.mjs';
 
 const near = (left, right) => typeof left === 'number' && typeof right === 'number' ? Math.abs(left - right) <= 1e-6 : JSON.stringify(left) === JSON.stringify(right);
@@ -48,7 +48,8 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     return { ...rest, w: others.length ? Math.max(w, widthOfOthers(column, others)) : w, carried };
   }
 
-  function settle(boardId, write, { tags: tagged = true } = {}) {
+  /** `formerTags` : étiquettes à rendre par une annulation, par post-it, si les siennes sont encore celles que le geste avait laissées. */
+  function settle(boardId, write, { tags: tagged = true, formerTags } = {}) {
     const tracked = state();
     if (!tracked.changes.size) return [];
     const seen = tracked.changes;
@@ -206,7 +207,8 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     if (tagged) for (const [id, { note, remove, add }] of labels) {
       // Une note verrouillée garde ses étiquettes : elle ne doit pas empêcher de renommer sa colonne.
       if (isLocked(boardId, note)) continue;
-      const tags = movedTags(note.tags, remove, add, stickyTagLimit);
+      const former = formerTags?.get(id);
+      const tags = former && near(note.tags ?? [], former.expected) ? former.next : movedTags(note.tags, remove, add, stickyTagLimit);
       if (tags) steps.push([id, { tags }]);
     }
     // Une seule écriture par objet : sa place et ses étiquettes ensemble.
@@ -221,6 +223,16 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
   }
 
   return {
+    /** Vrai si ces étiquettes sont celles d’avant, telles que l’entrée dans cette colonne les a changées. */
+    settledTags(boardId, column, before = [], now = []) {
+      const keys = labels => new Set(labels.map(stickyTagKey));
+      const [were, are, tag] = [keys(before), keys(now), columnTag(column.text)];
+      if ([...are].some(key => !were.has(key) && key !== (tag && stickyTagKey(tag)))) return false;
+      const lost = [...were].filter(key => !are.has(key));
+      if (!lost.length) return true;
+      const titles = keys(marked.all(boardId).map(({ payload }) => JSON.parse(payload)).filter(isPlannerColumn).flatMap(({ text }) => columnTag(text) ?? []));
+      return lost.every(key => titles.has(key));
+    },
     /** Une autre écriture peut suivre celle-ci dans la même transaction : le premier état relevé reste celui d’avant le geste. */
     watch(boardId, id, before, after) {
       const { changes, muted } = state();

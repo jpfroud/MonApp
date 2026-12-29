@@ -76,7 +76,7 @@ export const nodeFlaws = version => program('node', version);
 /**
  * Failles du système d’une image CentOS Stream, relevées par Grype. `studied` : failles-etudiees.json. Une faille étudiée reste une alerte, marquée :
  * l’étude n’est pas un accord. Une autre version du paquet, ou un correctif paru depuis, la rend de nouveau ordinaire.
- * `image` et `label` : référence exacte de l’image et version de Canevif, d’où viennent les accords EXC-07 et EXC-08. Chacun ne couvre que ses failles, étudiées et inchangées.
+ * `image` et `label` : référence exacte de l’image et version de Canevif, d’où viennent les accords EXC-07 à EXC-09. Chacun ne couvre que ses failles, étudiées et inchangées.
  */
 export function grypeFlaws(scan, day, studied = [], { image = '', label = '' } = {}) {
   const { status } = scan.descriptor?.db ?? {}, age = (Date.parse(day) - Date.parse(status?.built)) / 86_400_000;

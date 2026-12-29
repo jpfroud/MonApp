@@ -86,13 +86,13 @@ test('guest activities require a canonical HTTPS origin and secure cookies', () 
     [{ CANEVIF_ACTIVITY_AUDIENCE: '1', CANEVIF_PUBLIC_ORIGIN: origin }, false],
   ]) {
     assert.throws(() => withAudienceEnvironment(settings, () => createCanevifServer({ dbPath: ':memory:', secureCookies })),
-      /requires secure cookies and a canonical HTTPS public origin/u);
+      /CANEVIF_ACTIVITY_AUDIENCE demande CANEVIF_PUBLIC_ORIGIN/u);
   }
 });
 
 test('guest quiz ranking cannot be enabled without the HTTPS audience', () => {
   assert.throws(() => withAudienceEnvironment({ CANEVIF_AUDIENCE_QUIZ_RANKING: '1', CANEVIF_PUBLIC_ORIGIN: origin },
-    () => createCanevifServer({ dbPath: ':memory:', secureCookies: true })), /requires CANEVIF_ACTIVITY_AUDIENCE/u);
+    () => createCanevifServer({ dbPath: ':memory:', secureCookies: true })), /demande CANEVIF_ACTIVITY_AUDIENCE/u);
 });
 
 test('guest quiz ranking routes are unavailable by default even when the ordinary audience is enabled', async t => {
@@ -503,7 +503,7 @@ test('guest activity HTTP sessions, ballots and closed aggregate remain isolated
 
   const { data: visitorLink } = await expectStatus(post(`${first}/visitor-link`, { durationHours: 1 }, ownerAccess), 201);
   const visitor = await expectStatus(post('/api/visitors/redeem', { token: visitorLink.token }), 200);
-  assert.equal(visitor.cookies.length, 1);
+  assert.equal(visitor.cookies.length, 2);
   const visitorCookie = visitor.cookies[0].split(';', 1)[0];
   for (const requestOrigin of [null, foreignOrigin, [origin, origin]]) {
     await expectStatus(post(joinPath, { code: invitationA.code }, { requestOrigin }), 403, 'invalid_origin');

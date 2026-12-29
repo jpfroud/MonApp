@@ -28,7 +28,8 @@ test('visitor issuance and redemption recheck mutable access after the password 
   const verified = store.visitorLinks.passwordChallenge(replacement.token, existingHash);
   const next = store.visitorLinks.redeem(replacement.token, existingHash, verified);
   assert.match(next.token, /^p1\.[A-Za-z0-9_-]{43}$/u);
-  assert.throws(() => store.visitorLinks.snapshot(existingHash, null), { code: 'visitor_access_unavailable' });
+  // La visite par un autre lien continue.
+  assert.equal(store.visitorLinks.snapshot(existingHash, null).linkId, original.link.id);
 
   const transferred = store.createBoard(owner.id, 'Transfert en cours');
   store.grant(transferred.id, owner.id, successor.email, 'editor');

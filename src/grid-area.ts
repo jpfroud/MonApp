@@ -14,9 +14,9 @@ type OutsidePlacement = NotePlacement & { frame?: Point & { w: number; h: number
 type NoteSnapshot = NotePlacement & { w: number; h: number };
 type GridNotePlan = { id: string } & (
   | { expected: NoteSnapshot; outside?: OutsidePlacement; remove?: { createdRevision: number; requestId: string };
-      expectedCreatedRevision?: number; create?: never }
+      expectedCreatedRevision?: number; tags?: { expected: string[]; next: string[] }; create?: never }
   | { expected: null; create: { w: number; h: number; text: string } & GridNoteAppearance; deletedRevision?: number;
-      outside?: never; remove?: never; expectedCreatedRevision?: never }
+      outside?: never; remove?: never; expectedCreatedRevision?: never; tags?: never }
 );
 export type GridAreaPlan = {
   observedRevision: number;

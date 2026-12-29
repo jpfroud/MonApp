@@ -82,6 +82,7 @@ export function boardReadGrantInput(value) {
 
 export function boardReadPageQuery(params) {
   const values = params.getAll('cursor');
+  if ([...params.keys()].some(name => name !== 'cursor')) throw invalid('Seul le paramètre « cursor » est accepté.');
   if (params.size !== values.length || values.length > 1 || (values.length === 1 && !cursorPattern.test(values[0]))) throw badCursor();
   return values[0] ?? null;
 }

@@ -1,3 +1,5 @@
+import { normalizeObjectLink } from './object-link.mjs';
+import { wordLinks } from './table-extras.mjs';
 import { frameLevels } from './frame-paint-order.mjs';
 import { normalizeTableFieldState } from './table-field-data.mjs';
 import { readBoardRichTextLinks } from './board-rich-text.mjs';
@@ -109,6 +111,8 @@ const sourceVersionsBackfill = `
     ON CONFLICT DO NOTHING;
 `;
 
+export const maximumSyncedCopies = 200;
+
 export function initializeBoardSyncedCopies(db) {
   db.exec(boardSyncedCopiesSchema);
   const name = 'source-versions-1';
@@ -176,7 +180,11 @@ export function resolveSyncedCellLink(projection, copyId, { witness, row, column
     : preview?.tableTextFormats?.find(value => value.index === frame)?.cells;
   const text = table?.type === 'table' ? parseTableText(table.text)[row]?.[column] : undefined;
   const format = formats?.find(value => value.row === row && value.column === column)?.format;
-  const link = typeof text === 'string' && readBoardRichTextLinks(text, format).find(link => link.start === start && link.end === end);
+  const here = link => link.start === start && link.end === end;
+  const shown = typeof text === 'string' ? text.slice(start, end) : '';
+  const link = typeof text === 'string' && (readBoardRichTextLinks(text, format).find(here) ?? (format ? undefined : wordLinks(table, row, column, parseTableText(table.text)).find(here))
+    // Une adresse écrite à côté de mots mis en forme : elle ne mène qu’à ce qu’on lit.
+    ?? (/^https?:\/\/\S+$/u.test(shown) && normalizeObjectLink(shown) ? { href: normalizeObjectLink(shown) } : undefined));
   if (!link) throw changed();
   return link.href;
 }
@@ -499,6 +507,7 @@ export function createBoardSyncedCopies(db) {
   // Un tableau personnel qui entre dans une organisation garde ses copies liées internes ; celles d’autres tableaux s’arrêtent.
   const adopt = db.prepare(`UPDATE board_synced_copies SET organization_id = ?, personal_owner_id = NULL
     WHERE board_id = ? AND source_board_id = board_id AND personal_owner_id IS NOT NULL`);
+  const follow = db.prepare('UPDATE board_synced_copies SET organization_id = ? WHERE board_id = ? AND source_board_id = board_id AND organization_id IS NOT NULL');
   const outerCount = db.prepare(`SELECT count(*) AS count ${activeTargets}
     WHERE (copy.board_id = @boardId OR copy.source_board_id = @boardId) AND copy.board_id <> copy.source_board_id`);
   const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
@@ -543,7 +552,22 @@ export function createBoardSyncedCopies(db) {
       AND placement.organization_id IS @organizationId AND (@personalOwnerId IS NULL OR b.owner_id = @personalOwnerId)
       AND (@afterBoardId IS NULL OR (copy.board_id, copy.id) > (@afterBoardId, @afterObjectId))
     ORDER BY copy.board_id, copy.id LIMIT 51`);
+  const moveTarget = db.prepare('UPDATE board_synced_copies SET revision = ? WHERE board_id = ? AND id = ? AND revision = ?');
+  const moveSource = db.prepare(`UPDATE board_synced_copies SET source_generation = ?
+    WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ?`);
+  const watchSource = db.prepare(`INSERT INTO board_synced_copy_source_versions (board_id, id, generation, revision) VALUES (?, ?, ?, 1) ON CONFLICT DO NOTHING`);
   return {
+    /**
+     * Une copie, ou son original, vient d’être remise à l’identique après sa suppression : le lien suit sa nouvelle création. Il ne rouvre
+     * rien : chaque lecture vérifie encore les droits sur les deux tableaux, leur espace et la réplication.
+     */
+    rejoin(boardId, id, former, generation) {
+      if (count.get(boardId).count < maximumSyncedCopies) moveTarget.run(generation, boardId, id, former);
+    },
+    rejoinSource(boardId, { id, type }, former, generation) {
+      moveSource.run(generation, boardId, id, former);
+      if (scalarSourceTypes.includes(type)) watchSource.run(boardId, id, generation);
+    },
     find(boardId, id) { return receipt.get(boardId, id); },
     tableEditReceipt(userId, id) { return tableEditReceipt.get(userId, id); },
     recordTableEdit(userId, id, boardId, copyId, digest, revision) {
@@ -551,6 +575,8 @@ export function createBoardSyncedCopies(db) {
       saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
     },
     adoptByOrganization(boardId, organizationId) { adopt.run(organizationId, boardId); },
+    /** D’un espace à l’autre : seules les copies internes au tableau suivent. Les autres gardent leur ancien espace, et s’arrêtent. */
+    followOrganization(boardId, organizationId) { follow.run(organizationId, boardId); },
     outerCount(boardId) { return outerCount.get({ boardId }).count; },
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },

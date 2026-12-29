@@ -50,7 +50,7 @@
 .board-settings__footer { display: flex; grid-column: 2; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-block-start: 14px; border-block-start: 1px solid #e6ecf1; }
 .board-settings__footer .form-error { flex: 1; margin: 0; }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .board-settings { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 14px; height: 100dvh; }
   .board-settings nav { grid-row: auto; flex-flow: row wrap; gap: 6px; padding: 0 0 12px; border: 0; border-block-end: 1px solid #e6ecf1; }
   .board-settings nav button { min-height: 40px; padding: 6px 11px; background: #f1f5f9; font-size: 13px; }

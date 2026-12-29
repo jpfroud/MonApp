@@ -32,7 +32,7 @@ async function fixture(t) {
 }
 
 test('current readers follow legacy nested threads privately, with one ranked notification per reply', { timeout: 15_000 }, async (t) => {
-  const { database, owner, editor, reader, outsider, call, create, path, follows, grant, post, setFollow, inbox, socket } = await fixture(t);
+  const { database, board, owner, editor, reader, outsider, call, create, path, follows, grant, post, setFollow, inbox, socket } = await fixture(t);
   const root = (await post(owner, 'Sujet')).data.comment;
   const child = (await post(editor, 'Ancienne réponse', { parentId: root.id })).data.comment;
   const nested = (await post(owner, 'Ancienne réponse imbriquée', { parentId: child.id })).data.comment;
@@ -52,7 +52,7 @@ test('current readers follow legacy nested threads privately, with one ranked no
   assert.deepEqual((await setFollow(reader, root.id)).data, { commentId: root.id, following: true });
   assert.deepEqual(await personalLive.next(({ type }) => type === 'comment-follows-changed'), { type: 'comment-follows-changed' });
   assert.deepEqual((await call(reader, follows)).data.commentIds, [root.id]);
-  assert.deepEqual((await call(owner, follows)).data.commentIds, []);
+  assert.deepEqual((await call(owner, follows)).data.commentIds, [root.id], 'the author of the thread');
   assert.equal('commentIds' in (await call(owner, path)).data, false);
   const other = (await post(owner, 'Autre sujet')).data.comment;
   await boardLive.next(({ type, comment }) => type === 'comment' && comment.id === other.id);
@@ -66,7 +66,7 @@ test('current readers follow legacy nested threads privately, with one ranked no
   })).data.comment;
   for (const [user, kind] of [[reader, 'board-mention'], [editor, 'mention'], [owner, 'board-mention']]) {
     const page = (await inbox(user)).data;
-    assert.equal(page.notifications.length, 1);
+    assert.equal(page.notifications.length, user === owner ? 2 : 1, 'the author of the thread already heard of the first reply');
     assert.equal(page.notifications[0].commentId, announced.id);
     assert.equal(page.notifications[0].kind, kind);
   }
@@ -101,7 +101,7 @@ test('current readers follow legacy nested threads privately, with one ranked no
     assert.equal((await inbox(editor)).data.notifications.length, 1);
     db.exec('DROP TRIGGER test_thread_reply_failure;');
     assert.equal((await call(owner, path, 'DELETE')).status, 200);
-    assert.equal(db.prepare('SELECT count(*) AS count FROM comment_follows').get().count, 0);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM comment_follows WHERE board_id = ?').get(board.id).count, 0);
   } finally {
     db.close();
   }

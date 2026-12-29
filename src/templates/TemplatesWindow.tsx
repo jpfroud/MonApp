@@ -1,3 +1,4 @@
+import { isTouchScreen } from '../use-compact-board';
 import { useUnsavedWriting } from '../unsaved-writing';
 import { EllipsisVertical, LayoutTemplate, PencilLine, Star, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -184,7 +185,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   }
 
   const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
-  return <Dialog title={t('Modèles')} wide initialFocus={search} restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={t('Modèles')} wide initialFocus={isTouchScreen() ? undefined : search} restoreFocus={restoreFocus} onClose={close}>
     <div className="templates">
       <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={value => { setQuery(value); if (value.trim()) setShelf('all'); }} onKeyDown={event => {
         if (event.key !== 'ArrowDown' || !cards().length) return;
@@ -207,8 +208,10 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         {shown.map(entry => <section key={entry.id} aria-labelledby={`templates-${entry.id}`}>
           <h3 id={`templates-${entry.id}`}>{entry.name}</h3>
           <ul className="templates__grid">{entry.templates.map(template => <li key={template.id} className="template-card">
-            <button type="button" className="template-card__choice" data-template={template.id} aria-describedby={template.description ? `about-${template.id}` : undefined} onClick={() => choose(template)}>
+            <button type="button" className="template-card__choice" data-template={template.id} aria-disabled={template.suspended ?? template.unavailable} aria-describedby={template.suspended || template.unavailable ? `held-${template.id}` : template.description ? `about-${template.id}` : undefined} onClick={() => { if (!template.suspended && !template.unavailable) choose(template); }}>
               <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
+            {template.suspended && <p id={`held-${template.id}`} className="template-card__held">{t('Suspendu : le tableau d’où il vient ne permet plus la copie. Vous seul le voyez encore ; il reviendra si la restriction est levée.')}</p>}
+            {template.unavailable && <p id={`held-${template.id}`} className="template-card__held">{t('Ce modèle n’est pas disponible pour le moment.')}</p>}
             {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
             <div className="template-card__tools">
               {template.manage && <button type="button" className="icon-button" aria-label={t('Actions de « {name} »', { name: template.name })} title={t('Actions')} aria-haspopup="menu" aria-expanded={menu?.template.id === template.id}

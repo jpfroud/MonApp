@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AudienceHttpError, audienceRequest, audienceSessionHeader } from './activity-audience';
 import './audience-quiz-ranking.css';
-import { locale, t } from './i18n/text.ts';
+import { locale, plural, t } from './i18n/text.ts';
 import { pseudonymText } from './audience-pseudonym.ts';
 
 type Clock = { monotonic: number; wall: number };
@@ -216,7 +216,7 @@ export default function AudienceQuizRanking({ scope, deadline, collecting }: { s
     {projection?.state === 'published' && ranking && <>
       <p className="audience-ranking-mine">
         <strong>{t('Votre résultat')}</strong> {projection.mine
-          ? <>{t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: pseudonymText(projection.mine.pseudonym), rank: projection.mine.rank, points: pointsFormat.format(projection.mine.points) })}</>
+          ? <>{plural(projection.mine.points, '{pseudonym}, rang {rank}, {points} point.', '{pseudonym}, rang {rank}, {points} points.', { pseudonym: pseudonymText(projection.mine.pseudonym), rank: projection.mine.rank, points: pointsFormat.format(projection.mine.points) })}</>
           : t('Vous n’avez pas de rang pour ce quiz.')}
       </p>
       {projection.entries.length ? <table>

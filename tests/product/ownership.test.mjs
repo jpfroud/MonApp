@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -87,7 +87,7 @@ test('a failed transfer rolls back owner, grant, audit and invitations; a commit
     const invite = (await call(admin, `${orgPath}/invites`, 'POST')).data.token;
     assert.equal((await call(user, '/api/organization-invites/redeem', 'POST', { token: invite })).status, 200);
   }
-  const space = (await call(admin, `${orgPath}/spaces`, 'POST', { name: 'Espace' })).data.space;
+  const space = outsideRoom(database.path)((await call(admin, `${orgPath}/spaces`, 'POST', { name: 'Espace' })).data.space);
   const roster = `/api/spaces/${space.id}/members`;
   await call(admin, `${roster}/${former.id}`, 'PUT', { role: 'editor' });
   await call(admin, `${roster}/${successor.id}`, 'PUT', { role: 'viewer' });
@@ -128,4 +128,19 @@ test('a failed transfer rolls back owner, grant, audit and invitations; a commit
   assert.equal(retained.board.spaceId, space.id);
   assert.equal(retained.board.role, 'owner');
   assert.deepEqual(retained.members.map(({ userId }) => userId), [successor.id]);
+});
+
+test('a board changes hands twenty times a day at most, each board on its own', { timeout: 30_000 }, async t => {
+  const { owner, reader, call, invite, redeem, create, database } = await fixture(t);
+  const [board, other] = [await create(owner), await create(owner)];
+  const hand = (actor, target, { id }) => call(actor, `/api/boards/${id}/ownership`, 'POST', { userId: target.id });
+  for (const { id } of [board, other]) await redeem(reader, await invite(owner, `/api/boards/${id}`, 'editor'));
+  let [from, to] = [owner, reader];
+  for (let index = 0; index < 20; index += 1) { assert.equal((await hand(from, to, board)).status, 200); [from, to] = [to, from]; }
+  const refused = await hand(from, to, board);
+  assert.deepEqual([refused.status, refused.data.code], [429, 'ownership_transfer_limited']);
+  assert.equal((await hand(owner, reader, other)).status, 200);
+  const db = new DatabaseSync(database.path);
+  try { db.prepare('UPDATE board_ownership_transfers SET created_at = ? WHERE board_id = ?').run(new Date(Date.now() - 25 * 3_600_000).toISOString(), board.id); } finally { db.close(); }
+  assert.equal((await hand(from, to, board)).status, 200, 'the next day it goes on');
 });

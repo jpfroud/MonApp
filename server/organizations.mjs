@@ -3,7 +3,7 @@ import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
 import { guestForbidden } from './organization-guests.mjs';
-import { organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
+import { inviteAuthor, organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 import { phrase } from './phrase.mjs';
@@ -58,11 +58,14 @@ export const organizationSchema = `
   CREATE INDEX IF NOT EXISTS organization_board_grants_by_member ON organization_board_grants(organization_id, user_id);
 `;
 
+const boardConfined = () => new RequestError(403, 'board_replication_restricted', 'La classification de ce tableau interdit la copie : il ne quitte pas son espace.');
 const organizationLimit = 20;
 const organizationMemberLimit = 200;
 const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
+/** Les membres ne remplissent pas l’espace : son administration garde de quoi créer. */
+const spacesForAdministration = 5;
 const spaceBoardLimit = 100;
 /** Tableaux actifs qu’un membre garde hors de tout salon : à lui seul, il ne remplit pas l’espace commun. */
 export const looseBoardLimit = 40;
@@ -82,7 +85,7 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, memberRules, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -93,6 +96,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     organizationExists: 'SELECT 1 FROM organizations WHERE id = ?',
     organizationName: 'SELECT name FROM organizations WHERE id = ?',
     createOrganization: 'INSERT INTO organizations (id, name) VALUES (?, ?)',
+    renameOrganization: 'UPDATE organizations SET name = ? WHERE id = ?',
     organizationCount: "SELECT count(*) AS count FROM organization_members WHERE user_id = ? AND role = 'owner'",
     memberCount: 'SELECT count(*) AS count FROM organization_members WHERE organization_id = ?',
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -155,6 +159,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       LEFT JOIN organization_board_grants g ON g.board_id = ? AND g.user_id = o.user_id AND g.organization_id = o.organization_id
       LEFT JOIN board_draft_scopes s ON s.board_id = b.board_id AND s.user_id = b.user_id
       WHERE o.organization_id = ? AND o.user_id <> ? ORDER BY o.user_id`,
+    boardGrants: 'SELECT user_id, role FROM organization_board_grants WHERE board_id = ?',
+    heldBoard: 'SELECT 1 FROM board_retention_holds WHERE board_id = ? AND held_at IS NOT NULL',
+    forgetHold: 'DELETE FROM board_retention_holds WHERE board_id = ?',
+    detachBoard: 'DELETE FROM organization_boards WHERE board_id = ? AND organization_id = ?',
     clearBoardGrants: 'DELETE FROM organization_board_grants WHERE board_id = ?',
     directRole: 'SELECT role FROM organization_board_grants WHERE board_id = ? AND user_id = ?',
     setDirectRole: `INSERT INTO organization_board_grants (organization_id, board_id, user_id, role) VALUES (?, ?, ?, ?)
@@ -288,13 +296,14 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       .map(organization => withRole(organization, userId));
   }
 
-  /** Un tableau d’organisation y reste ; un tableau personnel peut entrer dans un salon de n’importe laquelle des siennes. */
-  function requireBoardSpace(board, userId, spaceId) {
+  /** Un salon de n’importe lequel de ses espaces. `confined` : la classification interdit la copie, donc aussi de quitter l’espace. */
+  function requireBoardSpace(board, userId, spaceId, { confined = false } = {}) {
     const organizationId = statement.spaceOrganization.get(spaceId)?.organization_id;
-    if (!organizationId || (board.organization_id && organizationId !== board.organization_id)) throw missingSpace();
+    if (!organizationId || !statement.member.get(organizationId, userId)) throw missingSpace();
     const space = requireSpace(spaceId, userId);
     refuseGuest(space.organization_role);
     if (!space.administered && space.role !== 'editor') throw forbidden();
+    if (confined && board.organization_id && organizationId !== board.organization_id) throw boardConfined();
     return { id: space.id, name: space.name };
   }
 
@@ -416,7 +425,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return { changed: true, ...refreshMember(statement.organizationBoards.all(userId, organizationId), userId, { onlyEffectiveChanges: true }) };
     },
     list(userId, principal) {
-      return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');
+      return transaction(() => listOrganizations(userId, principal).map(organization => ({ ...organizationSummary(organization),
+        ...(organization.role !== 'guest' && (administers(organization.role) || memberRules(organization.id).membersCreateRooms) && { createsRooms: true }) })), 'DEFERRED');
     },
     /** Dans une transaction déjà ouverte : ses espaces, avec son rôle dans chacun. */
     visibleTo: listOrganizations,
@@ -436,6 +446,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       const scope = statement.boardScope.get(boardId);
       return Boolean(scope) && roleOf(scope.organization_id, userId) === 'guest';
     },
+    nameOf: organizationId => statement.organizationName.get(organizationId)?.name,
     organizationOfBoard: boardId => statement.boardScope.get(boardId)?.organization_id ?? null,
     /** L’espace de ce tableau, si cette personne y est invitée. */
     guestSpaceOf(boardId, userId) {
@@ -523,6 +534,18 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         return { ...change, changed: true };
       });
     },
+    /** Le nom de l’espace, par qui l’administre ; `people` : qui le voit dans sa liste. */
+    rename(organizationId, userId, name, principal) {
+      return transaction(() => {
+        const organization = requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const changed = organization.name !== name;
+        if (changed) {
+          statement.renameOrganization.run(name, organizationId);
+          audit.record(organizationId, { type: 'organization.renamed', actorId: userId });
+        }
+        return { organization: organizationSummary({ ...organization, name }), people: changed ? statement.members.all(organizationId).map(member => member.user_id) : [] };
+      });
+    },
     createInvite(organizationId, userId, tokenHash, expiresAt, principal, role = 'member') {
       return transaction(() => {
         requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
@@ -566,8 +589,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         requireOrganizationSso(organization_id, userId, principal);
         const current = statement.organization.get(organization_id, userId);
         const membership = current && withRole(current, userId);
-        // Qui gère l’espace peut essayer son lien : il attend toujours la personne invitée. Un membre, lui, le consomme : gardé, il le ferait revenir après un retrait.
-        if (membership && administers(membership.role)) return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false };
+        // Qui gère l’espace peut essayer son propre lien : il attend toujours la personne invitée.
+        if (membership && administers(membership.role) && (invite.invited_by ?? inviteAuthor(db, organization_id, tokenHash)) === userId) {
+          return { organization: organizationSummary(membership), boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false, inviteKept: true };
+        }
         // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
         if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
         let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };
@@ -594,19 +619,33 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           .filter(space => administers(role) || space.role !== null);
       }, 'DEFERRED');
     },
-    createSpace(organizationId, userId, name, principal, requestId) {
+    /** `outside` : salon préparé pour les tableaux d’autres personnes, comme un import. Qui administre l’espace n’y entre pas en le créant. */
+    createSpace(organizationId, userId, name, principal, requestId, { outside = false } = {}) {
       return transaction(() => {
-        requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const { role } = requireOrganizationWithSso(organizationId, userId, principal);
+        refuseGuest(role);
         const asked = requestId && askedId('space', userId, requestId, organizationId);
         const known = asked && statement.spaces.all(organizationId).find(space => space.id === asked);
         if (known) return spaceSummary({ ...known, role: spaceGroupGrants.effectiveRole(asked, userId) ?? null });
+        if (!administers(role)) {
+          if (!memberRules(organizationId).membersCreateRooms) {
+            throw new RequestError(403, 'room_creation_reserved', 'Cet espace réserve la création de salons aux personnes qui l’administrent.');
+          }
+          audit.admitRoom(organizationId, userId);
+          if (statement.spaceCount.get(organizationId).count >= spaceLimit - spacesForAdministration) {
+            throw limited('Les dernières places de salon sont gardées pour les personnes qui administrent l’espace. Demandez-leur ce salon.');
+          }
+        }
         if (statement.spaceCount.get(organizationId).count >= spaceLimit) {
           throw limited('Cette organisation a atteint sa limite de salons.');
         }
         const id = asked || randomUUID();
         statement.createSpace.run(id, organizationId, name);
         audit.record(organizationId, { type: 'space.created', actorId: userId, spaceId: id });
-        return { id, organizationId, name, role: null };
+        // Le salon est vide : y écrire n’ouvre aucun tableau existant. « Salon créé » nomme déjà cette personne au journal.
+        const joins = !outside || !administers(role);
+        if (joins) statement.setSpaceMember.run(organizationId, id, userId, 'editor');
+        return { id, organizationId, name, role: joins ? 'editor' : null };
       });
     },
     spaceMembers(spaceId, userId, principal) {
@@ -649,36 +688,41 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       refuseGuest(role);
       return { organizationId };
     },
-    boardMoveDestinations(board, userId, principal) {
-      const scopes = board.organization_id ? [requireOrganization(board.organization_id, userId)] : listOrganizations(userId, principal);
+    boardMoveDestinations(board, userId, principal, { confined = false } = {}) {
+      const home = board.organization_id && requireOrganization(board.organization_id, userId);
+      // Son espace d’abord ; les autres ne se proposent pas à un tableau qui ne peut pas en sortir.
+      const scopes = home ? [home, ...confined ? [] : listOrganizations(userId, principal).filter(({ id }) => id !== home.id)] : listOrganizations(userId, principal);
       const destinations = scopes.filter(({ role }) => role !== 'guest').flatMap(organization => statement.spaces.all(organization.id)
         .filter(space => space.id !== board.space_id
           && (administers(organization.role) || spaceGroupGrants.effectiveRole(space.id, userId) === 'editor'))
-        .map(({ id, name }) => ({ id, name, ...(!board.organization_id && { organizationName: organization.name }) })));
-      return { source: currentSpace(board), destinations };
+        .map(({ id, name }) => ({ id, name, ...(organization.id !== board.organization_id && { organizationName: organization.name }) })));
+      return { source: currentSpace(board), destinations, ...(home && confined && { confined: true }) };
     },
     boardMoveTarget: requireBoardSpace,
     spaceOrganization: spaceId => statement.spaceOrganization.get(spaceId)?.organization_id,
     /** `destination` nulle : le tableau quitte son salon et reste dans l’organisation. */
     planBoardMove(board, destination) {
       const source = currentSpace(board);
-      const organizationId = board.organization_id ?? statement.spaceOrganization.get(destination.id).organization_id;
-      const entering = !board.organization_id;
-      const fromRoles = new Map(source ? spaceGroupGrants.roster(source.id).map(({ userId, role }) => [userId, role]) : []);
+      const organizationId = destination ? statement.spaceOrganization.get(destination.id).organization_id : board.organization_id;
+      const leaving = Boolean(board.organization_id) && board.organization_id !== organizationId;
+      const entering = !board.organization_id || leaving;
+      // D’un espace à l’autre, seul le droit donné à une personne sur ce tableau la suit : ce que donnait l’ancien salon ou un groupe s’arrête.
+      const own = new Map(leaving ? statement.boardGrants.all(board.id).map(({ user_id, role }) => [user_id, role]) : []);
+      const fromRoles = new Map(source && !leaving ? spaceGroupGrants.roster(source.id).map(({ userId, role }) => [userId, role]) : []);
       const toRoles = new Map(destination ? spaceGroupGrants.roster(destination.id).map(({ userId, role }) => [userId, role]) : []);
       const boardRoles = entering ? new Map() : boardGroupGrants.roster(board.id);
       // Un tableau personnel garde ses invités qui sont membres de l’organisation ; les autres perdent l’accès.
       const outsiders = entering ? statement.outsideMembers.all(board.id, board.owner_id, organizationId)
         .map(row => ({ ...row, fromRole: null, toRole: null, group: null, next: null })) : [];
       const rows = statement.moveBoardMembers.all(board.id, board.id, organizationId, board.owner_id).map(member => {
-        const row = entering ? { ...member, direct: member.previous } : member;
+        const row = leaving ? { ...member, direct: own.get(member.userId) ?? null } : entering ? { ...member, direct: member.previous } : member;
         const fromRole = fromRoles.get(row.userId) ?? null;
         const toRole = toRoles.get(row.userId) ?? null;
         const group = boardRoles.get(row.userId) ?? null;
         const retained = strongerRole(row.direct, group);
         return { ...row, fromRole, toRole, group, next: strongerRole(retained, toRole) };
       });
-      return { source, organizationId, rows: [...rows, ...outsiders], destinationActiveBoards: destination ? statement.spaceBoardCount.get(destination.id).count : 0,
+      return { source, organizationId, leaving, rows: [...rows, ...outsiders], destinationActiveBoards: destination ? statement.spaceBoardCount.get(destination.id).count : 0,
         destinationBoardLimit: spaceBoardLimit,
         organizationFull: entering && statement.organizationBoardCount.get(organizationId).count >= organizationBoardLimit };
     },
@@ -686,7 +730,16 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (plan.destinationActiveBoards >= spaceBoardLimit) {
         throw limited('Ce salon a atteint sa limite de tableaux actifs.');
       }
-      if (!board.organization_id) {
+      if (plan.leaving) {
+        // Sortir puis entrer, comme un tableau personnel : liens visiteurs, intégrations, jetons et activités s’arrêtent avec la première ligne.
+        statement.clearBoardGrants.run(board.id);
+        boardGroupGrants.clearBoard(board.id);
+        suspended.forgetBoard(board.organization_id, board.id);
+        if (statement.heldBoard.get(board.id)) throw new RequestError(409, 'board_retention_hold', 'Votre espace conserve ce tableau : il ne peut pas en partir.');
+        statement.forgetHold.run(board.id);
+        statement.detachBoard.run(board.id, board.organization_id);
+      }
+      if (!board.organization_id || plan.leaving) {
         validateBoardCapacity(plan.organizationId, destination.id);
         statement.attachBoard.run(board.id, plan.organizationId, destination.id);
         for (const { userId, direct } of plan.rows) {
@@ -718,18 +771,21 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     boardScope: (boardId) => statement.boardScope.get(boardId),
     archivedBoardSpace(boardId, ownerId) { return returnSpace(statement.boardScope.get(boardId), ownerId); },
     /** Le salon n’est rendu que s’il a été annoncé à la personne qui restaure ; sinon le tableau revient pour elle seule. */
-    prepareRestore(boardId, ownerId, announcedSpaceId) {
+    /** `checkOnly` : les mêmes refus, sans rien écrire. */
+    prepareRestore(boardId, ownerId, announcedSpaceId, { checkOnly = false } = {}) {
       const scope = statement.boardScope.get(boardId);
       if (!scope) return null;
       refuseGuest(requireOrganization(scope.organization_id, ownerId).role);
       validateBoardCapacity(scope.organization_id, null);
-      statement.clearBoardGrants.run(boardId);
-      boardGroupGrants.clearBoard(boardId);
-      suspended.forgetBoard(scope.organization_id, boardId);
+      if (!checkOnly) {
+        statement.clearBoardGrants.run(boardId);
+        boardGroupGrants.clearBoard(boardId);
+        suspended.forgetBoard(scope.organization_id, boardId);
+      }
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       requireLooseCapacity(scope.organization_id, ownerId, phrase('Vous avez déjà {max} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.', { max: looseBoardLimit }));
-      statement.detachBoardSpace.run(boardId);
+      if (!checkOnly) statement.detachBoardSpace.run(boardId);
       return null;
     },
     /** Retirer d’un tableau une personne désactivée : sa réactivation ne lui rendra pas cet accès. */

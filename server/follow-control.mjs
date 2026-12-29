@@ -31,6 +31,8 @@ export const createFollowRoom = () => ({
   /** La même vue retenue, le temps que l’onglet qui la tenait revienne : { userId, tab, until }. Personne d’autre ne la prend. */
   returning: null,
   hideCursors: false, cursorsHidden: false, animatorSeenAt: 0,
+  /** Réactions réservées aux personnes qui animent, et ce que les pages en savent. */
+  muteReactions: false, reactionsMuted: false,
   /** Personnes dont la liste d’abonnés a changé depuis le dernier envoi. */
   changed: new Set(),
 });
@@ -47,11 +49,11 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   function requireAnimator(client) {
     if (!facilitates(client)) throw new RequestError(403, 'forbidden', 'Cette commande est réservée aux personnes qui animent le tableau.');
   }
-  /** Qui retient la vue, et si les curseurs sont masqués. Rien de plus. */
+  /** Qui retient la vue, si les curseurs sont masqués et si les réactions sont coupées. Rien de plus. */
   function save(room) {
-    const { follow: { hold, returning, hideCursors } } = room;
+    const { follow: { hold, returning, hideCursors, muteReactions } } = room;
     const held = hold ? { userId: userOf(hold.client).id, tab: hold.client.tab } : returning && { userId: returning.userId, tab: returning.tab };
-    keep(room, held || hideCursors ? { hostId: held?.userId ?? null, ...(held && { tab: held.tab }), held: Boolean(held), hideCursors } : null);
+    keep(room, held || hideCursors || muteReactions ? { hostId: held?.userId ?? null, ...(held && { tab: held.tab }), held: Boolean(held), hideCursors, ...(muteReactions && { muteReactions }) } : null);
   }
   const busy = room => Boolean(room.privateRoundActive || room.sharedPresentation || room.breakoutSession);
   const guestsFollowing = (room, userId) => guests?.followersOf(room.boardId, userId) ?? [];
@@ -144,6 +146,14 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
     }
   }
 
+  function applyReactionPolicy(room) {
+    const { follow } = room;
+    follow.reactionsMuted = follow.muteReactions;
+    const message = JSON.stringify({ type: 'reaction-policy', animatorsOnly: follow.reactionsMuted });
+    for (const client of room.clients) if (client.followControls) send(client, message);
+    guests?.muteReactions(room.boardId, follow.reactionsMuted);
+  }
+
   function sendFollowers(room, userId) {
     guests?.followedByMember(room.boardId, userId);
     const people = new Map();
@@ -182,6 +192,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       if (isFollowed(room, id)) room.follow.changed.add(id);
       if (!client.followControls) return;
       if (room.follow.cursorsHidden) send(client, JSON.stringify({ type: 'cursor-policy', animatorsOnly: true }));
+      if (room.follow.reactionsMuted) send(client, JSON.stringify({ type: 'reaction-policy', animatorsOnly: true }));
       const hold = activeHold(room);
       if (!hold) return;
       if (userOf(hold.client).id === id) {
@@ -207,8 +218,13 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
     resume(room, saved, time) {
       const { follow } = room;
       if (saved.hideCursors === true) Object.assign(follow, { hideCursors: true, cursorsHidden: true, animatorSeenAt: time });
+      if (saved.muteReactions === true) {
+        Object.assign(follow, { muteReactions: true, reactionsMuted: true, animatorSeenAt: time });
+        // Un visiteur a pu se relier avant le premier membre.
+        guests?.muteReactions(room.boardId, true);
+      }
       if (saved.held && saved.hostName) follow.returning = { userId: saved.hostId, tab: saved.tab, until: time + graceMs };
-      else if (!follow.hideCursors) keep(room, null);
+      else if (!follow.hideCursors && !follow.muteReactions) keep(room, null);
     },
     /** Plus personne ne suit cette personne : quelqu’un qui revient aussitôt n’est pas retenu. */
     followingEnded: release,
@@ -282,6 +298,17 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       save(client.room);
     },
 
+    setReactionPolicy(client, animatorsOnly, time) {
+      requireAnimator(client);
+      if (typeof animatorsOnly !== 'boolean') throw invalid('Réglage des réactions invalide.');
+      const { follow } = client.room;
+      follow.muteReactions = animatorsOnly;
+      follow.animatorSeenAt = time;
+      save(client.room);
+    },
+    /** Vrai si cette personne ne peut pas réagir : l’animation l’a réservé. */
+    reactionsClosed: client => client.room.follow.muteReactions && !client.animator,
+
     // Les changements partent au rythme de la présence : basculer vite ne multiplie pas les messages.
     flush(room, time) {
       const { follow } = room;
@@ -303,18 +330,19 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
         if (previous) announceHold(room, previous, false);
         if (guide) announceHold(room, guide, true);
       }
-      if (follow.hideCursors) {
+      if (follow.hideCursors || follow.muteReactions) {
         for (const client of room.clients) {
           if (client.animator && client.followControls) { follow.animatorSeenAt = time; break; }
         }
-        // Sans personne pour les rendre, les curseurs reviennent ; une page rechargée garde le réglage, une page plus ancienne n’a pas la commande.
+        // Sans personne pour les rendre, les curseurs et les réactions reviennent ; une page rechargée garde le réglage, une page plus ancienne n’a pas la commande.
         if (time - follow.animatorSeenAt > cursorPolicyGrace) {
-          follow.hideCursors = false;
+          follow.hideCursors = follow.muteReactions = false;
           save(room);
         }
       }
       // Masquer n’attend pas la base ; rendre les curseurs, si.
       if (follow.hideCursors !== follow.cursorsHidden && (follow.hideCursors || isKept(room))) applyCursorPolicy(room);
+      if (follow.muteReactions !== follow.reactionsMuted && (follow.muteReactions || isKept(room))) applyReactionPolicy(room);
       if (!follow.changed.size) return;
       const changed = [...follow.changed];
       follow.changed.clear();

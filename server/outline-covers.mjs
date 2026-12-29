@@ -10,6 +10,11 @@ import { phrase } from './phrase.mjs';
 const actions = new Set(['hide', 'reveal']);
 /** Chaque écriture d’un participant et chaque lecture publique comparent le tableau à toutes les étapes masquées. */
 export const hiddenStepLimit = 200;
+/** Une grande copie se prépare en plusieurs fois : une étape masquée entre-temps y paraîtrait à découvert. */
+export function requireNoNewCover(before, after) {
+  const known = new Set(before);
+  if (after.some(id => !known.has(id))) throw new RequestError(409, 'board_copy_step_hidden', 'Une étape a été masquée pendant la copie. Recommencez.');
+}
 /** Objets qu’une personne peut faire comparer chaque seconde en déplaçant des étapes masquées, gestes refusés compris. */
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
@@ -176,6 +181,12 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
           if (!steps) return;
           const touched = [...former].flatMap(([id, object]) => object ? [{ object, current: read(id) }] : []);
           const after = drawCurtains(steps, read);
+          // Rattaché à sa zone, un nœud de carte mentale resterait caché où qu’on l’emmène : il ne bouge qu’avec elle.
+          for (const { object, current } of touched) {
+            if (!current || object.mindMapParentId === undefined || !object.frameParentId || object.frameParentId !== current.frameParentId || !before.hides(object)) continue;
+            const zone = read(object.frameParentId), origin = former.get(object.frameParentId) ?? zone;
+            if (zone && ['x', 'y'].some(axis => Math.abs(current[axis] - object[axis] - zone[axis] + origin[axis]) > rounding)) throw covered();
+          }
           if (guest) {
             const formerRead = id => former.has(id) ? former.get(id) : read(id);
             // Une étape emporte ce qu’elle porte ; une zone visible emporte aussi une liaison que seul son autre bout cache.

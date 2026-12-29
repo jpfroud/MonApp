@@ -58,6 +58,8 @@ cp --parents compose.yaml compose.oidc.yaml compose.ai.yaml server/ai/config.mjs
   specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
 cp -r kubernetes compose.https.yaml LICENSE THIRD-PARTY-NOTICES.txt "$package"
+# Un lien vers un document que le ZIP n’a pas mène à GitHub, dans ce commit ; les autres restent sur place.
+node "$repo/scripts/agent/liens-paquet.mjs" "$package" "$site/blob/$commit"
 # L’image, le commit et l’indication d’ordre des octets de PowerShell 5.1 y restent exacts.
 for script in scripts/windows/*.ps1; do
   sed -E "s#@NUMERO@#$number#g; s#@COMMIT@#$commit#g" "$script" > "$package/$(basename "$script")"

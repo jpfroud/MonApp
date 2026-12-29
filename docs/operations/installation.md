@@ -38,7 +38,7 @@ Elle télécharge la dernière version dans le dossier `Canevif` de votre compte
 
 | Vous avez | Ce qui se passe |
 |---|---|
-| La 1.0.4 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
+| La 1.0.4 ou la 1.0.5 | **Tout est gardé**, et PostgreSQL ne change pas. Personne ne se reconnecte. Mêmes arrêts que ci-dessous |
 | La 1.0.0, la 1.0.1, la 1.0.2 ou la 1.0.3 | **Tout est gardé**, et PostgreSQL ne change pas. Court arrêt : 15 à 25 secondes avec Docker, 7 à 30 à un pod. À plusieurs pods, le service continue. **En HTTPS, chacun se reconnecte une fois**, deux au plus à plusieurs pods |
 | `17b1daa`, du 26 décembre 2026 | **Tout est gardé.** Court arrêt, le temps de changer PostgreSQL : environ 15 secondes avec Docker, 25 à un pod, 7 à 8 à plusieurs pods |
 | `4b48470` ou `aa058e7`, du 25 décembre 2026 | **Tout est gardé.** Les volumes changent aussi de nom : une à deux minutes d’arrêt, davantage si votre base est grosse, et chacun se reconnecte une fois. [Le détail](passage-ancien-nom.md) |
@@ -93,7 +93,7 @@ Il faut Docker Compose 2.24.4 ou plus récent, sur x86-64. Canevif s’ouvre sur
 |---|---|
 | Installer | `git clone https://github.com/jpfroud/canevif.git canevif && cd canevif && docker compose up --build --detach` |
 | Mettre à jour, dans ce dossier, Canevif en marche | `git fetch --tags origin && git checkout "$(git tag --sort=-version:refname \| grep -Em1 '^v[0-9.]+$')" && bash scripts/mettre-a-jour.sh` |
-| Revenir, par exemple à la 1.0.4 | `bash scripts/mettre-a-jour.sh v1.0.4` |
+| Revenir, par exemple à la 1.0.5 | `bash scripts/mettre-a-jour.sh v1.0.5` |
 | Arrêter, sans perdre les données | `docker compose stop`, puis `docker compose start` pour repartir ; **jamais `down -v`** |
 
 **La mise à jour garde vos réglages** : connexion d’entreprise, HTTPS, IA, inscription fermée. Le script les lit sur le Canevif en marche, sauvegarde la base, construit la nouvelle version, puis remplace l’ancienne. S’il ne retrouve pas un réglage, il s’arrête sans rien changer. **Ne pas employer `docker compose up` seul** si Canevif a été démarré avec des `-f` ou des variables : il ne les reprendrait pas.
@@ -377,7 +377,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 - **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
 - **Pendant un mode privé**, elle est refusée.
 - **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration de l’espace › Données et classification**.
-- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0`.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `CANEVIF_AI_PERSONAL_BOARDS` à `0` et nomme les espaces autorisés dans `CANEVIF_AI_SPACES` : [réglages de l’IA](ia-installation.md#limites).
 
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 
@@ -405,12 +405,15 @@ Il n’est pas utile de les signaler.
 - **Kubernetes, installation laissée arrêtée** : `-MettreAJour` répond que Canevif n’est pas installé. Relancer d’abord la commande avec `-Retour`, ou sans option. Ne pas installer une troisième version à ce moment : `-Retour` ne saurait plus revenir à la première.
 - **Sécurité, mineur** : si la base se remet à répondre juste après une sauvegarde ratée, le retour peut se faire sans sauvegarde neuve. Rien n’est effacé.
 - **Effacer les anciens volumes, Windows** : si un retour vers `4b48470` a été coupé avant de passer à la 1.0.0, `-EffacerAncienNom` refuse, pour ne rien perdre. Laisser ces volumes : ils ne gênent pas Canevif.
-- **PDF de toutes les zones** : il montre aussi, texte compris, une étape encore masquée aux autres. Seul qui peut déjà la lire peut l’exporter.
+- **Tableau classifié** : son propriétaire peut changer sa classification, puis le déplacer vers un autre de ses espaces. *En attendant* : pour garder un tableau dans l’espace, régler sa conservation.
+- **Journal de l’espace, export CSV** : il ne signale pas les lignes qu’il garde pour qui ouvre le tableau. *En attendant* : ouvrir la page du journal, qui le dit.
 
 **Un contenu se perd**
 
 - **Visiteur qui déplace ou dessine pendant une coupure** : le geste est abandonné, son texte est gardé. *En attendant* : refaire le geste après le retour de « En direct ».
-- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5, et d’un texte supprimé puis rendu. *En attendant* : remettre le fond.
+- **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5. *En attendant* : remettre le fond.
+- **« Remplacer l’image » d’une image recadrée** : annuler rend l’ancienne image telle qu’elle était recadrée, sans la partie rognée. *En attendant* : tant que la partie rognée peut servir, ajouter la nouvelle image à côté plutôt que remplacer l’ancienne.
+- **Objet supprimé par quelqu’un pendant que vous y écrivez** : votre texte vous est rendu, mais les mots dictés, ou tapés au clavier d’un téléphone juste après la suppression, peuvent manquer. *En attendant* : relire le texte rendu avant de le recopier.
 - **Même compte dans deux onglets** : annuler dans l’un la création d’un objet le retire, avec ce que l’autre onglet y a ajouté. Rétablir le ramène.
 - **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 
@@ -433,8 +436,10 @@ Il n’est pas utile de les signaler.
 - **Verrou changé juste avant une coupure de plus de dix secondes** : l’objet peut rester déverrouillé, avec un message. *En attendant* : vérifier le cadenas au retour.
 - **Copie d’un tableau de cellules, supprimée puis remise** : la duplication ne s’annule plus. *En attendant* : supprimer la copie.
 - **Archive JSON avec un texte à fond de couleur** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.5 ou une suivante.
-- **Commentaires résolus** : après la mise à jour, un vieux fil que vous n’avez jamais ouvert peut paraître « Non lu » une fois.
-- **« Tout sélectionner » dans la recherche** : les idées d’une branche repliée sont comptées, mais pas choisies. *En attendant* : déplier la branche.
+- **Archive JSON faite sans connexion** : elle ne garde pas les masques du plan. *En attendant* : l’exporter une fois « En direct ».
+- **Archive JSON avec des étapes masquées** : une version de Canevif plus ancienne la refuse, sans rien créer. *En attendant* : l’importer dans la 1.0.6 ou une suivante.
+- **Version rouverte** : une zone masquée ajoutée depuis n’y est pas, et ce qu’elle cache aujourd’hui s’y voit. *En attendant* : regarder la copie avant de la partager.
+- **« Grouper » au clic droit** : absent de 201 à 600 objets. *En attendant* : `Ctrl/⌘` + `G`.
 - **5 000 objets ou plus** : l’ouverture peut prendre environ cinq secondes sur un ordinateur sans carte graphique.
 - **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
 - **PowerPoint modifiable** : une zone qui contient un tableau, une icône, une image ou un connecteur est refusée, avec un message. *En attendant* : exporter en PDF, ou en PowerPoint ordinaire.

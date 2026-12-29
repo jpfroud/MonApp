@@ -1,4 +1,6 @@
+import { createHmac } from 'node:crypto';
 import { archiveQuery, archiveRecoveryWindow, encodeArchiveCursor } from './board-archive.mjs';
+import { signedBy } from './process-keys.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
 export function boardUnderRetentionHold(boardId) {
@@ -63,7 +65,7 @@ function boardSummary(row, time) {
     state: held_at !== null ? 'held' : recoveryDeadline === null ? 'active' : recoveryDeadline <= time ? 'expired' : 'recoverable' };
 }
 
-export function createBoardRetention(db, { transaction, requireAdministrator, requireOwner, isOwner, requireCurrentSession, audit, now = Date.now }) {
+export function createBoardRetention(db, { transaction, requireAdministrator, requireOwner, isOwner, requireCurrentSession, audit, key, now = Date.now }) {
   const scope = `FROM organization_boards o JOIN boards b ON b.id = o.board_id
     LEFT JOIN board_archive_dates a ON a.board_id = b.id AND a.owner_id = b.owner_id AND b.archived = 1
     LEFT JOIN board_retention_holds h ON h.board_id = b.id AND h.organization_id = o.organization_id
@@ -76,6 +78,8 @@ export function createBoardRetention(db, { transaction, requireAdministrator, re
   const newest = db.prepare(`${columns} ${scope} ${order}`);
   const older = db.prepare(`${columns} ${scope} AND (COALESCE(a.archived_at, h.held_at), b.id) < (?, ?) ${order}`);
   const board = db.prepare(`${columns} ${scope} AND b.id = ?`);
+  const every = db.prepare(`SELECT b.id AS board_id ${scope}`);
+  const sameInstant = db.prepare(`SELECT b.id AS board_id ${scope} AND COALESCE(a.archived_at, h.held_at) = ?`);
   const save = db.prepare(`INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) VALUES (?, ?, ?, 1)
     ON CONFLICT (board_id) DO UPDATE SET held_at = excluded.held_at, version = board_retention_holds.version + 1
     WHERE board_retention_holds.organization_id = excluded.organization_id`);
@@ -87,10 +91,31 @@ export function createBoardRetention(db, { transaction, requireAdministrator, re
     requireRole(organizationId, principal.accountId, principal);
   }
 
+  const closedTo = (boardId, principal) => !opens.get(boardId, principal.accountId);
+  /** Ce qui tient lieu d’identifiant à un tableau fermé : propre à cette personne et à cet espace, reconnu par cette seule liste. */
+  const reference = (organizationId, principal, boardId, signing = key) => createHmac('sha256', signing).update(JSON.stringify([organizationId, principal.accountId, boardId])).digest('hex').slice(0, 32);
+  const shownId = (organizationId, principal, boardId) => closedTo(boardId, principal) ? reference(organizationId, principal, boardId) : boardId;
+  /** Le tableau désigné, ou rien : l’identifiant d’un tableau fermé, appris ailleurs, ne confirme pas qu’il est ici. */
+  function named(organizationId, principal, id, rows) {
+    if (/^[0-9a-f]{32}$/u.test(id)) {
+      const found = rows().find(({ board_id }) => signedBy(key, signing => reference(organizationId, principal, board_id, signing) === id));
+      if (found && closedTo(found.board_id, principal)) return found.board_id;
+    }
+    return closedTo(id, principal) ? undefined : id;
+  }
+  /**
+   * Où reprendre la liste. Seul un tableau de cet instant, que la liste a désigné, départage les autres ; sinon l’instant entier se relit.
+   * Comparer un identifiant proposé par la page à celui d’un tableau fermé le ferait deviner signe après signe.
+   */
+  function resume(organizationId, principal, { archived_at: instant, board_id: id }, time) {
+    const rows = sameInstant.all(organizationId, time, instant);
+    const boardId = named(organizationId, principal, id, () => rows);
+    return rows.some(({ board_id }) => board_id === boardId) ? [instant, boardId] : [instant + 1, ''];
+  }
   /** Un administrateur ne lit pas le nom d’un tableau qu’il ne peut pas ouvrir ; le propriétaire de l’espace, si. */
   function visibleSummary(organizationId, principal, row, time) {
-    const summary = boardSummary(row, time);
-    return isOwner(organizationId, principal.accountId) || opens.get(row.board_id, principal.accountId) ? summary : { ...summary, name: null };
+    const summary = { ...boardSummary(row, time), id: shownId(organizationId, principal, row.board_id) };
+    return isOwner(organizationId, principal.accountId) || !closedTo(row.board_id, principal) ? summary : { ...summary, name: null };
   }
 
   return {
@@ -99,18 +124,21 @@ export function createBoardRetention(db, { transaction, requireAdministrator, re
         authorize(organizationId, principal, requireAdministrator);
         const time = now();
         const rows = cursor === null ? newest.all(organizationId, time, limit + 1)
-          : older.all(organizationId, time, cursor.archived_at, cursor.board_id, limit + 1);
+          : older.all(organizationId, time, ...resume(organizationId, principal, cursor, time), limit + 1);
         const page = rows.slice(0, limit);
         return { boards: page.map(row => visibleSummary(organizationId, principal, row, time)),
-          nextCursor: rows.length > limit ? encodeArchiveCursor(page.at(-1)) : null };
+          nextCursor: rows.length > limit ? encodeArchiveCursor({ ...page.at(-1), board_id: shownId(organizationId, principal, page.at(-1).board_id) }) : null };
       }, 'DEFERRED');
     },
-    setHold(organizationId, boardId, principal, { held, expectedVersion }) {
+    setHold(organizationId, id, principal, { held, expectedVersion }) {
+      // Conserver protège des données ; lever la conservation peut les laisser disparaître.
+      const permitted = () => authorize(organizationId, principal, held ? requireAdministrator : requireOwner);
+      // Reconnaître une référence relit les archives de l’espace : avant d’écrire, pour ne retenir personne.
+      const boardId = transaction(() => { permitted(); return named(organizationId, principal, id, () => every.all(organizationId, now())); }, 'DEFERRED');
       return transaction(() => {
-        // Conserver protège des données ; lever la conservation peut les laisser disparaître.
-        authorize(organizationId, principal, held ? requireAdministrator : requireOwner);
+        permitted();
         const time = now();
-        const current = board.get(organizationId, time, boardId);
+        const current = boardId && closedTo(boardId, principal) === (boardId !== id) && board.get(organizationId, time, boardId);
         if (!current) throw new RequestError(404, 'board_not_found', 'Tableau introuvable.');
         if (current.version !== expectedVersion) {
           throw new RequestError(409, 'board_retention_changed', 'L’état du gel a changé. Actualisez la liste.');

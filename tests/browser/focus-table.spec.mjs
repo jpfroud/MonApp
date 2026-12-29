@@ -104,8 +104,8 @@ const cases = {
   } },
   'H125 groupes démarrés': { objects: [zone('Un', -250), zone('Deux', 50)], async act(page) { const window = await groups(page); await press(page, button(window, 'Démarrer les groupes')); await expect(button(window, 'Terminer les groupes')).toBeVisible(); return window; } },
   'H125 groupes terminés': { objects: [zone('Un', -250), zone('Deux', 50)], async act(page) { const window = await groups(page); await button(window, 'Démarrer les groupes').click(); await press(page, button(window, 'Terminer les groupes')); await expect(button(window, 'Démarrer les groupes')).toBeVisible(); return window; } },
-  'H126 vue Colonnes ajoutée': { objects: [dynamic(false)], async act(page) { await press(page, button(page, 'Ajouter la vue Colonnes')); await expect(page.getByTestId('table-lanes')).toBeVisible(); } },
-  'H126 vue Colonnes retirée': { objects: [dynamic(true)], async act(page) { await page.getByRole('tab', { name: 'Colonnes' }).click(); await press(page, button(page, 'Retirer la vue Colonnes')); await expect(page.getByTestId('table-lanes')).toHaveCount(0); } },
+  'H126 vue Colonnes ajoutée': { objects: [dynamic(false)], async act(page) { await press(page, button(page, 'Ajouter une vue')); await press(page, page.getByRole('menuitem', { name: 'Colonnes', exact: true })); await expect(page.getByTestId('table-lanes')).toBeVisible(); } },
+  'H126 vue Colonnes retirée': { objects: [dynamic(true)], async act(page) { await page.getByRole('tab', { name: 'Colonnes' }).click(); await press(page, button(page, 'Actions de la vue Colonnes')); await press(page, page.getByRole('menuitem', { name: 'Supprimer la vue', exact: true })); await expect(page.getByTestId('table-lanes')).toHaveCount(0); } },
   'H126 carte déplacée puis annulée': { objects: [dynamic(true)], async act(page) {
     await page.getByRole('tab', { name: 'Colonnes' }).click();
     const lanes = page.getByTestId('table-lanes');
@@ -186,6 +186,8 @@ test('H118 membre ajouté à un salon', async ({ page }) => {
   const organization = await (await page.request.post('/api/organizations', { headers, data: { name: 'Studio' } })).json();
   const room = await page.request.post(`/api/organizations/${organization.organization?.id ?? organization.id}/spaces`, { headers, data: { name: 'Conception' } });
   expect(room.ok(), await room.text()).toBe(true);
+  // Qui crée un salon y est déjà : l’ajout se vérifie sur une personne qui n’y est pas.
+  expect((await page.request.delete(`/api/spaces/${(await room.json()).space.id}/members/${user.id}`, { headers })).ok()).toBe(true);
   await page.goto('/');
   await button(page, 'Conception').click();
   await button(page, 'Accès et réglages').click();

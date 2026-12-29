@@ -1,6 +1,7 @@
 import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { tableRichCellPosition } from './board-rich-table-cells.mjs';
 import { detachUnavailablePrototypeBranch } from './prototype-targets.mjs';
+import { extrasWithoutColumns } from './table-extras.mjs';
 import { parseTableText, serializeTableText } from './table-text.mjs';
 
 // Ce qu’un tableau devient en modèle : ses objets et leur mise en forme, sans rien qui désigne une personne ni qui soit masqué.
@@ -23,7 +24,7 @@ export function withoutPeople(object) {
   const people = personColumns(object);
   if (!people.size) return object;
   const rows = parseTableText(object.text).map((row, index) => index ? row.map((cell, column) => people.has(column) ? '' : cell) : row);
-  return { ...object, text: serializeTableText(rows) };
+  return { ...object, text: serializeTableText(rows), points: extrasWithoutColumns(object.points, people) };
 }
 
 function cellsWithoutPeople({ objectId, format }, table, layout) {
@@ -37,10 +38,10 @@ function cellsWithoutPeople({ objectId, format }, table, layout) {
 }
 
 /**
- * `board` : le tableau tel que le serveur le garde ; `left(id)` : vrai pour ce qui reste sur le tableau. Ce qui dépend d’un objet laissé
- * reste avec lui : une liaison sans son bout, une carte synchronisée sans la sienne.
+ * Les objets sans ceux que `left(id)` retient, ni ce qui en dépend : une liaison sans son bout, une carte synchronisée sans la sienne. Aucun renvoi
+ * ne reste vers eux.
  */
-export function templateScene({ objects: all, textFormats, layouts, tableTextFormats, stickyTags, textBackgrounds }, left) {
+export function withoutObjects(all, left) {
   const known = new Set(all.map(({ id }) => id));
   const dependents = new Map();
   const gone = new Set(all.filter(left).map(({ id }) => id));
@@ -57,16 +58,32 @@ export function templateScene({ objects: all, textFormats, layouts, tableTextFor
   const kept = all.filter(({ id }) => !gone.has(id));
   const hiddenGroups = new Set(all.filter(({ id, groupId }) => groupId && gone.has(id)).map(({ groupId }) => groupId));
   const byId = new Map(kept.map(object => [object.id, object]));
-  const grids = [];
-  const objects = kept.map(source => {
-    const { gridArea, locked, cardAssigneeId, ...object } = detachUnavailablePrototypeBranch(source, id => byId.get(id));
+  return kept.map(source => {
+    const object = { ...detachUnavailablePrototypeBranch(source, id => byId.get(id)) };
     // Partager un groupe avec un objet laissé en dirait l’existence.
     if (hiddenGroups.has(object.groupId)) delete object.groupId;
-    if (gridArea) grids.push({ objectId: object.id, noteIds: gridArea.noteIds });
     if (object.frameParentId != null && !byId.has(object.frameParentId)) delete object.frameParentId;
     if (object.prototypeTargetId != null && !byId.has(object.prototypeTargetId)) delete object.prototypeTargetId;
-    // L’étiquette d’une branche se lit entre deux nœuds : elle ne survit pas à celui qui reste.
-    if (object.mindMapParentId != null && !byId.has(object.mindMapParentId)) delete object.mindMapBranchLabel;
+    // Privé de son parent, un nœud de carte mentale devient une racine, sans l’allure de sa branche.
+    if (object.mindMapParentId != null && !byId.has(object.mindMapParentId)) {
+      object.mindMapParentId = null;
+      delete object.mindMapBranchStyle;
+      delete object.mindMapBranchLabel;
+    }
+    return object;
+  });
+}
+
+/**
+ * `board` : le tableau tel que le serveur le garde ; `left(id)` : vrai pour ce qui reste sur le tableau.
+ */
+export function templateScene({ objects: all, textFormats, layouts, tableTextFormats, stickyTags, textBackgrounds }, left) {
+  const kept = withoutObjects(all, left);
+  const byId = new Map(kept.map(object => [object.id, object]));
+  const grids = [];
+  const objects = kept.map(source => {
+    const { gridArea, locked, cardAssigneeId, ...object } = source;
+    if (gridArea) grids.push({ objectId: object.id, noteIds: gridArea.noteIds });
     return withoutPeople(object);
   });
   const carried = entries => entries.filter(({ objectId }) => byId.has(objectId));

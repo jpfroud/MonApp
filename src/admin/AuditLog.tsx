@@ -20,6 +20,8 @@ type AuditEvent = {
   /** Seulement si une autre personne que l’ancien propriétaire a décidé du transfert. */
   previousOwnerId?: string;
   boardId: string | null;
+  /** Un tableau que cette personne n’ouvre pas : le journal dit ce qui s’y est passé, jamais lequel. */
+  boardWithheld?: true;
   spaceId: string | null;
   previousRole: AuditRole | null;
   role: AuditRole | null;
@@ -175,10 +177,10 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
                 <div><dt>{t('Salon précédent')}</dt><dd>{room(item.placement.previousSpaceId)}</dd></div>
                 <div><dt>{t('Salon de destination')}</dt><dd>{item.placement.spaceId ? room(item.placement.spaceId) : t('Aucun')}</dd></div>
               </> : item.spaceId && <div><dt>{t('Salon')}</dt><dd>{room(item.spaceId)}</dd></div>}
-              {item.boardId && <div><dt>{t('Tableau')}</dt><dd>{item.boardId}</dd></div>}
+              {(item.boardId || item.boardWithheld) && <div><dt>{t('Tableau')}</dt><dd>{item.boardId ?? t('Un tableau que vous n’ouvrez pas')}</dd></div>}
               {(item.previousRole || item.role) && <div><dt>{t('Rôle')}</dt><dd>{item.previousRole ? roleLabels[item.previousRole] : t('Aucun')} → {item.role ? roleLabels[item.role] : t('Aucun')}</dd></div>}
               {item.classification && <>
-                <div><dt>{t('Niveau précédent')}</dt><dd>{item.classification.previous?.name ?? emptyLevel}</dd></div>
+                {!item.boardWithheld && <div><dt>{t('Niveau précédent')}</dt><dd>{item.classification.previous?.name ?? emptyLevel}</dd></div>}
                 <div><dt>{t('Niveau attribué')}</dt><dd>{item.classification.label?.name ?? emptyLevel}</dd></div>
                 {item.classification.reason && <div><dt>{t('Motif')}</dt><dd>{item.classification.reason}</dd></div>}
               </>}

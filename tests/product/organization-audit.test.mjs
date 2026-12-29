@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { eventTypes } from '../../server/organization-audit.mjs';
 import { auditLabels } from '../../src/admin/audit-labels.ts';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -16,7 +16,7 @@ async function fixture(t) {
   const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(admin, '/api/organizations', 'POST', { name: 'Organisation privée' })).data.organization;
   const path = `/api/organizations/${org.id}`;
-  const space = (await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space;
+  const space = outsideRoom(database.path)((await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space);
   const roster = `/api/spaces/${space.id}/members`;
   const tokens = [];
   for (const user of [editor, reader]) {
@@ -71,12 +71,15 @@ test('organization audit is owner-only, metadata-only and paginates a stable key
   }
   assert.ok(full.length > 10);
   for (const event of full) {
-    assert.deepEqual(Object.keys(event), ['id', 'type', 'actorId', 'subjectId', 'boardId', 'spaceId', 'previousRole', 'role', 'createdAt']);
+    const { boardWithheld, ...shown } = event;
+    assert.equal(boardWithheld, event.type.startsWith('board.') ? true : undefined, 'the administrator opens none of these boards');
+    assert.equal(event.boardId, null);
+    assert.deepEqual(Object.keys(shown), ['id', 'type', 'actorId', 'subjectId', 'boardId', 'spaceId', 'previousRole', 'role', 'createdAt']);
   }
   assert.equal(full.filter(({ type }) => type === 'board.renamed').length, 1);
   assert.equal(full.find(({ type }) => type === 'board.created').spaceId, space.id);
-  assert.equal(full.find(({ type }) => type === 'board.duplicated').boardId, duplicate.id);
-  assert.equal(full.find(({ type }) => type === 'board.version_restored').boardId, restored.id);
+  assert.ok(full.some(({ type }) => type === 'board.duplicated') && full.some(({ type }) => type === 'board.version_restored'));
+  for (const { id } of [board, duplicate, restored]) assert.equal(encoded.includes(id), false, 'which board stays unsaid');
   const ownership = full.find(({ type }) => type === 'board.ownership.transferred');
   assert.equal(ownership.actorId, editor.id);
   assert.equal(ownership.subjectId, reader.id);

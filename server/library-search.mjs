@@ -2,7 +2,7 @@ import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { boardChartText, decodeBoardChart } from './board-chart.mjs';
 import { boardDocumentText, decodeBoardDocument } from './board-document.mjs';
 import { prefixOf } from './former-name.mjs';
-import { invalid, requiredText, RequestError } from './validation.mjs';
+import { identifier, invalid, requiredText, RequestError } from './validation.mjs';
 
 const schemaVersion = 7;
 const resultLimit = 30;
@@ -72,6 +72,12 @@ function objectText(object) {
     // The board displays malformed legacy cells as plain text.
   }
   return text;
+}
+
+/** Ce que la page des résultats resserre : `space`, un espace de travail ou '' pour ce qui n’en a pas ; `owner`, une personne ; `except`, toutes les autres. */
+export function searchFilter({ space, owner, except }) {
+  return { ...(space !== undefined && { space: space === '' ? '' : identifier(space) }),
+    ...(owner !== undefined && { owner: identifier(owner) }), ...(except !== undefined && { except: identifier(except) }) };
 }
 
 export function searchTerms(query) {
@@ -187,7 +193,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     addDocument: 'INSERT INTO library_search_documents (board_id, kind, source_id) VALUES (?, ?, ?)',
     addText: `INSERT INTO library_search_fts (rowid, body)
       SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?`,
-    addNewDocuments: `INSERT INTO library_search_documents (board_id, kind, source_id)
+    addNewDocuments: `INSERT /* board ?0 */ INTO library_search_documents (board_id, kind, source_id)
       SELECT ?, ?, json_extract(entry.value, '$[0]') FROM json_each(?) entry ORDER BY CAST(entry.key AS INTEGER)`,
     // Scan the bounded JSON batch once, then look up each document by its unique key.
     addNewTexts: `INSERT INTO library_search_fts (rowid, body)
@@ -196,7 +202,7 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
       ORDER BY CAST(entry.key AS INTEGER)`,
     removeObjectTexts: `DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents
       WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?)))`,
-    removeObjectDocuments: `DELETE FROM library_search_documents WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?))`,
+    removeObjectDocuments: `DELETE /* board ?0 */ FROM library_search_documents WHERE board_id = ? AND kind = 'object' AND source_id IN (SELECT value FROM json_each(?))`,
     removeDocument: 'DELETE FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?',
     setText: 'INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)',
     removeText: 'DELETE FROM library_search_fts WHERE rowid = ?',
@@ -213,9 +219,23 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     objectsInBoard: `${visibleObjects} AND o.board_id = ?`,
     comments: visibleComments,
     commentsInBoard: `${visibleComments} AND c.board_id = ?`,
-    search: searchQuery(),
-    ...(ssoScoped && { ssoSearch: searchQuery(` AND ${organizationSsoBoardVisibility('b.id', '?')}`) }),
   }).map(([key, sql]) => [key, db.prepare(sql)]));
+
+  const placed = 'EXISTS (SELECT 1 FROM organization_boards place WHERE place.board_id = b.id';
+  const searches = new Map();
+  /** Une requête par forme de filtre, préparée à son premier usage. */
+  function searchWith(filter, scoped) {
+    const { space, owner, except } = filter;
+    const key = [scoped, space && 'space', space === '' && 'none', owner && 'owner', except && 'except'].join();
+    if (!searches.has(key)) searches.set(key, db.prepare(searchQuery([
+      scoped && ` AND ${organizationSsoBoardVisibility('b.id', '?')}`,
+      space !== undefined && (space ? ` AND ${placed} AND place.organization_id = ?)` : ` AND NOT ${placed})`),
+      owner && ' AND b.owner_id = ?', except && ' AND b.owner_id <> ?',
+    ].filter(Boolean).join(''))));
+    return searches.get(key);
+  }
+  if (ssoScoped) searchWith({}, true);
+  searchWith({}, false);
 
   function setDocument(boardId, kind, sourceId, value) {
     const text = normalizedDocumentText(value);
@@ -343,22 +363,26 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    restoreBoard(boardId, name, description) {
+    /** `prepared` : tableau caché où les objets de celui-ci sont déjà rangés. */
+    restoreBoard(boardId, name, description, prepared) {
       indexWrite(() => {
         clearBoardIndex(boardId);
         setDocument(boardId, 'board', boardId, boardText(name, description));
-        addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
+        if (prepared) statement.adoptObjects.run(boardId, prepared);
+        else addNew(boardId, 'object', statement.objectsInBoard.all(boardId).map(({ payload }) => JSON.parse(payload)).map(object => [object.id, objectText(object)]));
         addNew(boardId, 'comment', statement.commentsInBoard.all(boardId).map(({ id, body }) => [id, body]));
         statement.bumpObjectGeneration.run(boardId);
       });
     },
-    search(userId, query, allowedOrganizations = null, shown = results => results) {
+    search(userId, query, allowedOrganizations = null, shown = results => results, filter = {}) {
       const terms = searchTerms(query);
       if (!terms.length) return [];
       const expression = matchExpression(terms);
       const account = { userId };
-      const read = limit => allowedOrganizations === null ? statement.search.all(account, expression, limit)
-        : statement.ssoSearch.all(account, expression, allowedOrganizations, limit);
+      const scoped = allowedOrganizations !== null;
+      const search = searchWith(filter, scoped);
+      const values = [...(scoped ? [allowedOrganizations] : []), ...[filter.space, filter.owner, filter.except].filter(Boolean)];
+      const read = limit => search.all(account, expression, ...values, limit);
       const keep = found => {
         const kept = new Set(shown(found.map(row => ({ kind: row.kind, boardId: row.board_id, sourceId: row.source_id, row }))).map(({ row }) => row));
         return found.filter(row => kept.has(row));

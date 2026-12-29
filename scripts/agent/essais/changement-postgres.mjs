@@ -12,9 +12,9 @@ const { SITE: site, SQL: container, MONTER: forward, REVENIR: back, MEME_POSTGRE
 const shell = (command, input = '') => execFileSync('bash', ['-c', command], { input, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = (text, base = 'canevif') => shell(`${container} psql --no-psqlrc -v ON_ERROR_STOP=1 -qAt ${base}`, text);
 const say = text => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
-const ask = async (path, options = {}, status = 200) => {
+const ask = async (path, { account, ...options } = {}, status = 200) => {
   for (let turn = 0; ; turn++) {
-    const answer = await request(site, path, { ...options, headers: { Origin: site } }).catch(error => ({ status: 0, data: error.message }));
+    const answer = await request(site, path, { ...options, headers: { Origin: site, ...(account && { 'X-Canevif-Account': account }) } }).catch(error => ({ status: 0, data: error.message }));
     if (answer.status === status) return answer;
     if (turn === 60 || ![0, 429, 502, 503].includes(answer.status)) throw new Error(`${path} : ${answer.status} ${JSON.stringify(answer.data)}`);
     await pause(1000);
@@ -34,15 +34,16 @@ async function fill(count) {
     people.push({ ...credentials, id: data.user.id, cookie });
     const objects = notes(people.length);
     const { data: { board } } = await ask('/api/boards/import', { cookie, method: 'POST', body: { name: `${words[people.length % words.length]} ${people.length}`, objects } }, 201);
-    boards.push({ id: board.id, cookie, texts: objects.map(({ text }) => text).sort() });
+    boards.push({ id: board.id, owner: people.at(-1), texts: objects.map(({ text }) => text).sort() });
   }
 }
 
 /** Ce que Canevif dit : connexion, tableaux entiers, recherche. */
 async function readable() {
-  for (const { email, password } of people) await ask('/api/auth/login', { method: 'POST', body: { email, password } });
-  for (const { id, cookie, texts } of boards) assert.deepEqual((await ask(`/api/boards/${id}`, { cookie })).data.objects.map(({ text }) => text).sort(), texts);
-  for (const { cookie } of boards.slice(0, 3)) for (const query of [marker, 'zèbre', '東京', 'Straße']) {
+  // Le témoin de session a changé de nom en 1.0.4 : chacun se reconnecte, comme une personne le ferait depuis une version plus ancienne.
+  for (const person of people) person.cookie = (await ask('/api/auth/login', { method: 'POST', body: { email: person.email, password: person.password } })).cookie;
+  for (const { id, owner: { cookie }, texts } of boards) assert.deepEqual((await ask(`/api/boards/${id}`, { cookie })).data.objects.map(({ text }) => text).sort(), texts);
+  for (const { owner: { cookie } } of boards.slice(0, 3)) for (const query of [marker, 'zèbre', '東京', 'Straße']) {
     assert.ok((await ask('/api/search', { cookie, method: 'POST', body: { query } })).data.results.length > 0, query);
   }
   return `${people.length} connexions, ${boards.length} tableaux de 200 notes relus, recherche juste`;
@@ -78,8 +79,11 @@ async function change(label, command) {
   shell(command);
   await ask('/api/ready');
   const after = print();
-  assert.deepEqual(after, before);
-  say(`${label} : ${Object.keys(after).length} tables identiques, ${Object.values(after).reduce((sum, line) => sum + Number(line.split(' ')[0]), 0)} lignes, en ${Math.round((Date.now() - began) / 1000)} s`);
+  // Une étape de schéma peut ajouter des tables : neuves, elles sont vides, et aucune autre ne change.
+  const added = Object.keys(after).filter(name => !(name in before));
+  for (const name of added) assert.match(after[name], /^0 /u, name);
+  assert.deepEqual(Object.fromEntries(Object.entries(after).filter(([name]) => !added.includes(name))), before);
+  say(`${label} : ${Object.keys(after).length} tables identiques, ${Object.values(after).reduce((sum, line) => sum + Number(line.split(' ')[0]), 0)} lignes, en ${Math.round((Date.now() - began) / 1000)} s${added.length ? ` ; ajoutées, vides : ${added.join(', ')}` : ''}`);
 }
 
 await fill(6);
@@ -89,6 +93,18 @@ const current = await state('Après');
 (same ? assert.equal : assert.notEqual)(current, former);
 assert.equal(sql(`SELECT count(*) FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid)`), '0');
 await fill(3);
+/** Un réglage que l’ancienne version ne connaît pas : il se retrouve tel quel après le retour et la remontée. */
+const [keeperPerson] = people, { id: keeperId } = keeperPerson;
+const { data: { organization } } = await ask('/api/organizations', { cookie: keeperPerson.cookie, method: 'POST', body: { name: 'Règles' } }, 201);
+const rules = `/api/organizations/${organization.id}/member-rules`;
+const readRules = () => ask(rules, { cookie: keeperPerson.cookie, account: keeperId }).then(({ data }) => data);
+const chosen = { editorsInvite: false, membersCreateRooms: false };
+/** À plusieurs pods, l’ancienne version s’éteint après l’arrivée de la nouvelle : elle répond 404 jusque-là. */
+async function rulesServed() {
+  for (let turn = 0; turn < 60 && (await request(site, rules, { cookie: keeperPerson.cookie, headers: { Origin: site, 'X-Canevif-Account': keeperId } }).catch(() => ({}))).status !== 200; turn++) await pause(1000);
+}
+await rulesServed();
+await ask(rules, { cookie: keeperPerson.cookie, account: keeperId, method: 'PUT', body: { ...chosen, expectedRevision: 0 } });
 await state('Écrit par la nouvelle');
 await change('Retour', back);
 assert.equal(await state('Revenu'), former);
@@ -96,3 +112,6 @@ await fill(1);
 await state('Écrit après le retour');
 await change('Nouvelle mise à jour', forward);
 assert.equal(await state('Remonté'), current);
+await rulesServed();
+assert.partialDeepStrictEqual(JSON.parse(JSON.stringify(await readRules())), { rules: chosen });
+say('Le réglage fait avant le retour est toujours là.');

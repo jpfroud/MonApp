@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import SettingsBlock from './admin/shared';
-import { t } from './i18n/text.ts';
+import { plural, t } from './i18n/text.ts';
 
 type Automation = { version: number; publishedVersion: number; enabled: boolean; draftEnabled: boolean | null };
 type ReviewedVersions = { catalogVersion: number; discoveryVersion: number; scheduleVersion: number };
@@ -8,6 +8,8 @@ type Impact = ReviewedVersions & {
   version: number;
   scheduleEnabled: boolean;
   draftEnabled: boolean | null;
+  /** Tableaux que la personne n’ouvre pas : comptés en bloc. */
+  closed?: number;
   total: number;
   current: number;
   promotions: number;
@@ -212,6 +214,7 @@ function AutomationSettings({ path, request }: Props) {
           <tbody>{countKeys.map(key => <tr key={key}><th scope="row">{countLabels[key]}</th><td>{impact[key]}</td></tr>)}</tbody>
         </table>
       </div>
+      {!!impact.closed && <p className="workspace-help">{plural(impact.closed, '{count} tableau que vous n’ouvrez pas n’est pas compté : son analyse reste entre les personnes qui l’ouvrent.', '{count} tableaux que vous n’ouvrez pas ne sont pas comptés : leur analyse reste entre les personnes qui les ouvrent.', { count: impact.closed })}</p>}
       {requiresSchedule && <p className="workspace-error" role="alert">{t('Activez les analyses planifiées avant de publier.')}</p>}
       <div className="workspace-actions">
         <button ref={cancelButton} type="button" className="button button-secondary" onClick={cancelReview}>{t('Annuler')}</button>

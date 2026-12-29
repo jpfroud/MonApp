@@ -2,6 +2,7 @@ import { foldText as folded } from './fold-text.mjs';
 import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 import { invalid, RequestError } from './validation.mjs';
+import { inviteAuthor } from './board-inviters.mjs';
 import { personalInvite } from './general-access.mjs';
 
 const isOwner = role => role === 'owner';
@@ -32,10 +33,11 @@ export const maskedAddress = email => `${[...email][0]}…${email.slice(email.la
  * Inviter sans adresse : les membres de l’espace où vit le tableau, désignés par leur identifiant. Une adresse saisie n’est
  * jamais vérifiée à l’inscription ; elle ne donne donc aucun accès ici.
  */
-export function createBoardInvitees(db, { requireBoard, boardScope, canJoinBoard, accountActive, access, members, updateMembership, transaction }) {
+export function createBoardInvitees(db, { inviters, boardScope, canJoinBoard, accountActive, access, members, updateMembership, transaction }) {
   const people = db.prepare(`SELECT u.id, u.name, u.email FROM organization_members m JOIN users u ON u.id = m.user_id
     WHERE m.organization_id = ? AND m.user_id <> ? AND (? OR NOT EXISTS (SELECT 1 FROM board_members b WHERE b.board_id = ? AND b.user_id = m.user_id))
     ORDER BY u.name COLLATE NOCASE, u.id`);
+  const nameOf = db.prepare('SELECT name FROM users WHERE id = ?');
   const pending = db.prepare(`SELECT token_hash, role, expires_at FROM board_invites
     WHERE board_id = ? AND expires_at > ? AND ${personalInvite} ORDER BY expires_at, token_hash`);
 
@@ -46,7 +48,7 @@ export function createBoardInvitees(db, { requireBoard, boardScope, canJoinBoard
      */
     search(boardId, userId, query, principal) {
       return transaction(() => {
-        requireBoard(boardId, userId, isOwner, principal);
+        inviters.require(boardId, userId, principal);
         const scope = boardScope(boardId);
         const address = query.includes('@') ? query.trim().toLowerCase() : '';
         const words = folded(query).split(/\s+/u).filter(Boolean);
@@ -64,21 +66,23 @@ export function createBoardInvitees(db, { requireBoard, boardScope, canJoinBoard
     /** Donne accès à un membre de l’espace. Tout autre identifiant reçoit la même réponse, qu’un compte existe ou non. */
     add(boardId, userId, memberId, role, principal) {
       return transaction(() => {
-        requireBoard(boardId, userId, isOwner, principal);
+        const { role: ownRole } = inviters.require(boardId, userId, principal, role);
         if (!boardScope(boardId) || memberId === userId || !canJoinBoard(boardId, memberId) || !accountActive(memberId)) {
           throw new RequestError(404, 'invitee_unavailable', 'Cette personne n’est pas membre de l’espace de travail.');
         }
         // Un accès reçu entre-temps ne baisse pas : la liste des personnes sert à le changer.
         const already = Boolean(access(boardId, memberId));
         if (!already) updateMembership(boardId, memberId, role, { auditActorId: userId });
-        return { members: members(boardId, userId, 'owner'), already };
+        return { members: members(boardId, userId, ownRole), already };
       });
     },
     invitations(boardId, userId, principal) {
       return transaction(() => {
-        requireBoard(boardId, userId, isOwner, principal);
-        return pending.all(boardId, Date.now()).map(({ token_hash, role, expires_at }) => (
-          { id: invitationId(token_hash), role, expiresAt: new Date(expires_at).toISOString() }));
+        const board = inviters.require(boardId, userId, principal);
+        return pending.all(boardId, Date.now()).filter(({ token_hash }) => inviters.concerns(board, userId, token_hash)).map(({ token_hash, role, expires_at }) => {
+          const author = inviteAuthor(token_hash);
+          return { id: invitationId(token_hash), role, expiresAt: new Date(expires_at).toISOString(), ...(author && author !== userId && { by: nameOf.get(author)?.name }) };
+        });
       }, 'DEFERRED');
     },
   };

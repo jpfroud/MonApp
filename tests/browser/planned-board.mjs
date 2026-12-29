@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { presentationOutlinePanel } from './support.mjs';
 
@@ -43,4 +44,16 @@ export async function openPlan(page, id) {
   const plan = presentationOutlinePanel(page);
   await expect(plan.getByRole('list', { name: 'Étapes du plan de présentation' })).toBeVisible();
   return plan;
+}
+
+/** La même page passe à une personne qui modifie sans animer : elle ne peut pas révéler une étape masquée. Rouvre le tableau à sa vue de départ. */
+export async function continueAsEditor(page, id) {
+  const credentials = { email: `${randomUUID()}@example.test`, password: randomUUID() };
+  const guest = await page.context().browser().newContext({ baseURL: new URL(page.url()).origin, ignoreHTTPSErrors: true });
+  try { expect((await guest.request.post('/api/auth/register', { data: { name: 'Noa Édition', ...credentials } })).status()).toBe(201); }
+  finally { await guest.close(); }
+  expect((await page.request.post(`/api/boards/${id}/share`, { data: { email: credentials.email, role: 'editor' } })).status()).toBe(200);
+  expect((await page.request.post('/api/auth/login', { data: credentials })).status()).toBe(200);
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
 }

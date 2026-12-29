@@ -139,6 +139,10 @@ export function createCommentFollows(db, { requireBoard, transaction }) {
         return { commentId: thread.id, following, changed };
       });
     },
+    /** L’auteur d’un fil le suit d’office, et peut arrêter. Au-delà des limites, son commentaire part quand même, sans abonnement. */
+    followOwn(boardId, rootId, authorId) {
+      if (statement.countUser.get(boardId, authorId).count < userBoardFollowLimit) statement.insert.run(boardId, rootId, authorId);
+    },
     notifyRoot(boardId, authorId, recipients) {
       for (const { user_id: userId } of statement.boardWatchers.all(boardId, authorId)) {
         if (!recipients.has(userId)) recipients.set(userId, 'board-comment');

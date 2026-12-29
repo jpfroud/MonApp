@@ -26,7 +26,7 @@ test('the owner cancels one invitation or all of them, and a cancelled link open
   const [strong, weak, elsewhere] = [await invite('editor'), await invite('viewer'), await invite('viewer', `/api/boards/${other.id}`)];
 
   // Ni un éditeur, ni une personne étrangère, ni un onglet resté sur un autre compte n’annule une invitation.
-  assert.equal((await cancel(editor, { token: strong })).status, 403);
+  assert.deepEqual((await cancel(editor, { token: strong })).data, { cancelled: 0 }, 'un éditeur n’annule que les siennes');
   assert.equal((await cancel(guest, { token: strong })).status, 404);
   for (const headers of [{}, { 'X-Canevif-Account': editor.id }]) {
     assert.deepEqual([(await cancel(owner, { token: strong }, headers)).data.code, (await cancel(owner, undefined, headers)).data.code], ['board_account_changed', 'board_account_changed']);

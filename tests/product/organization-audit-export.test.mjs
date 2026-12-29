@@ -15,6 +15,7 @@ function fixture(t) {
   db.exec(`
     CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL) STRICT;
     CREATE TABLE boards (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
+    CREATE TABLE board_members (board_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (board_id, user_id)) STRICT;
     ${organizationSchema}
     ${organizationAuditSchema}
     CREATE TABLE board_ownership_transfers (id INTEGER PRIMARY KEY, board_id TEXT, actor_id TEXT, target_id TEXT, created_at TEXT) STRICT;
@@ -47,6 +48,7 @@ function fixture(t) {
     db, owner, member, outsider, organization, secondary, audit,
     event(details, organizationId = organization) {
       return transaction(() => {
+        if (details.boardId) db.prepare('INSERT OR IGNORE INTO board_members VALUES (?, ?)').run(details.boardId, owner); // Un tableau que le lecteur ouvre.
         audit.record(organizationId, { actorId: owner, ...details });
         return last.get(organizationId).id;
       });

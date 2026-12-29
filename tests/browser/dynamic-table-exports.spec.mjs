@@ -63,7 +63,7 @@ test('l’image, le SVG et le PDF portent le nom, le type des colonnes et la vue
   const lanes = await exported(page, 'PNG');
   expect((await colors(page, lanes, { x: 14, y: 100, w: 6, h: 10 }, [233, 235, 243], -64)).share).toBeGreaterThan(0.9);
   const lanesSvg = (await exported(page, 'SVG')).toString();
-  for (const text of ['Équipe', 'À faire', 'En cours', 'Fait', 'Affiche du salon', 'Lou · 2027-03-02', 'Noa · Vu']) expect(lanesSvg).toContain(`>${text}</text>`);
+  for (const text of ['Équipe', 'À faire', 'En cours', 'Fait', 'Affiche du salon', 'Lou · 2 mars 2027', 'Noa · Vu']) expect(lanesSvg).toContain(`>${text}</text>`);
   // Comme à l’écran, la vue couvre le post-it posé sur le tableau.
   expect(lanesSvg.indexOf('Dessous')).toBeLessThan(lanesSvg.indexOf('>Affiche du salon</text>'));
   expect((await colors(page, lanes, { x: 30, y: 70, w: 60, h: 60 }, [255, 0, 0], -64)).share).toBe(0);

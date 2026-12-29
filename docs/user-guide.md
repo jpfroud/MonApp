@@ -33,13 +33,13 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Find**
 
-- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments.
+- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments; you can narrow the results to one workspace or one owner.
 - “Recent” shows the boards opened in this browser. A board’s star keeps it in “Favorites”.
 
 **Arrange**
 
-- A room brings together a team’s boards and who can open them. “Access and settings”, at the top of the room, is where you add people from the organization.
-- A board’s … menu lets you rename it, duplicate it, manage its access or archive it. An organization’s board can also move to another room.
+- A room brings together a team’s boards and who can open them. “Access and settings”, at the top of the room, is where you add people from the organization. Any workspace member can create rooms and edit in them. Workspace administrators can reserve this: “What members can do”, in its sharing settings.
+- A board’s … menu lets you rename it, duplicate it, manage its access or archive it. It can also change rooms, or move to another of your workspaces: a preview first says who gains or loses access.
 - `Ctrl/⌘` + click selects several boards, `Shift` + click takes everything in between. You can then add them to your favorites or download their backups. `Esc` clears the selection.
 - On the board, “Board options” has “Details”: who, when and where. “Board information”, in the same place, is where you describe it. “Board cover”, in “Board settings” under “Display”, sets its image.
 
@@ -50,7 +50,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Archive or leave**
 
-- An archived board disappears for everyone and waits 90 days in “Archived boards”. Once restored, it’s private again.
+- An archived board disappears for everyone and waits 90 days in “Archived boards”, or under “Archived” in its room. Outside a room, it’s private again once restored.
 - “Leave board”, in the … menu, removes you from a board shared with you. Your objects stay on it. To come back, you’ll need to be given access again.
 - Access that comes from a room or a group can’t be left this way: Canevif then tells you who to ask to remove it.
 
@@ -58,7 +58,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 - “My account”, at the top right, contains “Account settings”: your name, your password, mouse or trackpad, notifications and your workspaces, with a page for each. “Manage my sessions” closes the ones you left open elsewhere. On a board, “My profile” changes your name without leaving it. A person’s page shows the boards you have in common: click the avatar on a tile, then “See their boards”. “Sign out” is in the same place.
 
-*Who can do this: Renaming, duplicating, moving, archiving and choosing the cover are up to the board’s owner. Access to a room is up to the organization’s owner.*
+*Who can do this: Only the board owner can rename, duplicate, move or archive a board, or choose its cover. Workspace administrators manage access to rooms.*
 
 See also: [Share a board](#share-a-board), [Import](#import).
 
@@ -304,6 +304,7 @@ An area marks out part of the board. What it contains moves with it.
 - In “Tables and areas”, “Planner” adds three columns: to do, in progress and done. Double-click in a column to add a sticky note to it.
 - Drag a sticky note from one column to another: its tag takes the name of the new one. Double-click a column’s title to rename it, and the tags follow.
 - Select the planner or a column: “Add a column” is in the toolbar. Drag a column by its title to change the order.
+- The “Properties” panel, which opens when you place the planner, also sets the title and the names and order of the columns.
 - If you delete a column and keep its content, its sticky notes land under the planner.
 
 **Use it**
@@ -425,6 +426,7 @@ Start from a board that’s ready to go, and publish your own.
 - Comments, votes, reactions, participant names, hidden or private content, videos and linked copies stay on the board.
 - Check your text and images before you publish: a name written on the board is included.
 - A template’s ⋮ menu lets you edit or remove it. Boards already created with it don’t change.
+- If the original board becomes restricted, its template is suspended: nobody can use it, and only its author sees it. It comes back when copying is allowed again.
 
 *Who can do this: Anyone can publish, for themselves, the boards they can copy. For the workspace, you must be a member of it, and be able to edit this workspace board or own this personal board. Guests can’t publish. A workspace template can be removed by its author or an administrator.*
 
@@ -585,7 +587,8 @@ Give each person the access they need.
 **Invite**
 
 - In “Share”, type the name of a workspace member and choose them: they’re in right away. For anyone else, type their email address, choose an access level, then “Invite”.
-- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The line that counts who has access then lists pending invitations and can cancel them.
+- Canevif doesn’t send email. “Write” prepares the message in your own email app, “Copy” keeps the link. It works once, within 24 hours or 7 days depending on what you choose. The board owner can open it to try it without using it up; anyone else uses it, even if they are already a member. The line that counts who has access then lists pending invitations and can cancel them.
+- An editor invites the same way. They see and cancel only their own invitations, which stop working if they lose that right. “Editors can invite people”, in “Board settings”, reserves this for the owner.
 - If you don’t know the address, use “Advanced settings”, “Invitations” tab: “Create an invitation link”.
 - To invite a team, “Choose a CSV file”, in the same place, takes a column of up to 50 addresses, with one access level for all. You see the lines set aside before you invite, then the outcome for each address.
 
@@ -594,7 +597,8 @@ Give each person the access they need.
 - “Copy link” gives a single link that works for everyone. “Access by link” says who can come in with an account: “Restricted” at first, workspace members, or anyone with an account if your installation allows it. Choose the access level too.
 - People who are covered come in right away and join the list. Others can ask you for access: the request appears in “Share” and in “Activity”, where you accept or decline it. In “Share”, click the line that counts who has access to see requests and change each person’s access level.
 - Going back to “Restricted” closes the door without removing people who are already in. To remove someone and keep them from coming back, choose “Remove and go back to Restricted”.
-- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. A visitor can open up to eight links in the same browser; “End visit” closes only the one in that tab. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- A read-only link shows “Request to edit” at the top of the board: the request goes from your Canevif account to the owner.
 
 **Access levels**
 
@@ -609,7 +613,7 @@ Give each person the access they need.
 - The list next to a name changes its access level. The trash can removes the person’s access; their objects stay on the board.
 - “Transfer ownership”, in “Advanced settings”, “Board” tab, hands the board over to someone else. You become an editor.
 
-*Who can do this: Only the owner gives or removes access.*
+*Who can do this: The owner gives, changes and removes access. An editor can invite people, with no more access than their own, unless the board or the workspace reserves this for the owner.*
 
 See also: [See who’s here and follow each other](#see-whos-here-and-follow-each-other), [Comments and chat](#comments-and-chat).
 
@@ -631,6 +635,8 @@ The people on the board appear at the bottom, and their cursors on the board.
 **Cursors**
 
 - In “Board settings”, under “Display”: “Show cursors” for other people’s, “Share my cursor” for yours. Your avatar, at the bottom, has them too.
+- “Show facilitators to view-only visitors”, in “Board settings”, shows their names, and no one else’s, to anyone with a view-only link, who can then follow their view. It’s off by default.
+- The laser pointer stays visible to everyone, even while your cursor is hidden.
 - With nothing selected, `,` opens a bubble next to your cursor: write, and everyone reads it.
 
 *Who can do this: Writing next to your cursor or offering your view requires being able to edit. Bringing others to your view is for facilitators.*
@@ -652,7 +658,7 @@ Talk about an object or a place on the board, without writing on it.
 
 - Hover over a pin to read the beginning, click it to reply right there. The arrows go to the neighboring thread.
 - The check mark resolves a thread and removes its pin. The “Resolved” tab in “Comments” keeps it and lets you reopen it. A commenter can only resolve the threads they started.
-- A message’s … menu edits or deletes yours and copies its link. “Follow the thread”, in the same place, notifies you of replies. “Board notifications”, in “Board settings” under “Access and collaboration”, makes you follow every thread.
+- A message’s … menu edits or deletes yours and copies its link. “Follow the thread”, in the same place, notifies you of replies. You follow the threads you start automatically; “Stop following the thread” stops that. “Board notifications”, in “Board settings” under “Access and collaboration”, makes you follow every thread.
 - A blue dot marks a thread where someone has written since you last read it, in this browser. Right-click a pin to resolve the thread, mark it as unread, copy its link or hide comments for yourself. `Shift`+`C` hides and shows them.
 - “Activity”, under “My account”, brings together what concerns you across all your boards.
 
@@ -672,7 +678,8 @@ Say what you think with one gesture, without interrupting anyone.
 
 - “React”, at the bottom, sends up an emoji that everyone sees for a few seconds. Click several times to send more.
 - Facilitators launch confetti from their avatar, at the bottom.
-- “Turn off reactions”, in the same place for everyone, hides other people’s on your screen only.
+- They stop during private mode: clapping while writing would give away the author.
+- “Turn off reactions on my screen”, in the same place for everyone, hides other people’s. “Turn off participants’ reactions”, for facilitators, stops them for the whole board.
 - “Sticky note reactions”, in a sticky note’s toolbar, leaves one on it, with a counter. Click the counter to add or remove yours.
 - With the mouse, hover over a sticky note: the button at its corner opens the same reactions without selecting it.
 
@@ -817,7 +824,7 @@ Show the board step by step, in full screen.
 
 **Prepare the outline**
 
-- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, you get an area around them.
+- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them, which you name in the outline.
 - You can do the same with a right-click: “Add to”, then “Outline”. In the panel, drag a step to change the order, and click it to bring the view there.
 - A step’s … menu renames it, removes it or gives it instructions, shown during the presentation. The buttons above the field format them.
 - The eye hides a step and its comments from everyone, until a facilitator reveals it. It’s a curtain, not protection: don’t leave anything confidential there.

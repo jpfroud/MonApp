@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { archiveRecoveryWindow } from '../../server/board-archive.mjs';
 import { createStore } from '../../server/store.mjs';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -19,7 +19,7 @@ async function fixture(t) {
   const { organization } = await post(owner, '/api/organizations', { name: 'Studio Horizon' });
   const path = `/api/organizations/${organization.id}`;
   for (const user of [member, reader]) await post(user, '/api/organization-invites/redeem', { token: (await post(owner, `${path}/invites`)).token });
-  const room = async name => (await post(owner, `${path}/spaces`, { name })).space;
+  const room = async name => outsideRoom(database.path)((await post(owner, `${path}/spaces`, { name })).space);
   const read = async user => (await call(user, `${path}/overview`)).data.overview;
   const people = async () => (await call(owner, `${path}/members?details=1`)).data.members;
   return { database, owner, member, reader, outsider, organization, path, call, post, room, read, people };
@@ -53,12 +53,16 @@ test('the overview counts what the owner manages and never names a board', { tim
   db.prepare('INSERT INTO organization_classification_automation VALUES (?, 1, 0, 0, 1)').run(organization.id);
   db.prepare('INSERT INTO organization_visitor_link_policies VALUES (?, ?, 1, ?)').run(organization.id, 'read', '["interne"]');
   db.prepare('UPDATE board_archive_dates SET archived_at = ? WHERE board_id = ?').run(Date.now() - archiveRecoveryWindow + 3 * day, old.board.id);
+  // Un tableau sans niveau ne se compte que pour qui l’ouvre : une analyse de son contenu suffirait à changer le nombre.
+  db.prepare("INSERT INTO board_members VALUES (?, ?, 'viewer')").run(board.id, owner.id);
+  assert.deepEqual((await read(owner)).checks.filter(({ code }) => code === 'boards_unclassified'), [{ code: 'boards_unclassified', count: 1 }]);
+  db.prepare('DELETE FROM board_members WHERE board_id = ? AND user_id = ?').run(board.id, owner.id);
   const { invites, ...state } = await read(owner);
   assert.equal(invites.pending, 1);
   assert.ok(Date.parse(invites.nextExpiry) > Date.now());
   assert.deepEqual(state, {
     members: { total: 3, limit: 200, suspended: 0 }, rooms: { total: 2, limit: 20 }, boards: { active: 1, archived: 1, limit: 200 },
-    checks: [{ code: 'classification_draft' }, { code: 'boards_unclassified', count: 1 }, { code: 'discovery_unscheduled' },
+    checks: [{ code: 'classification_draft' }, { code: 'discovery_unscheduled' },
       { code: 'automation_draft' }, { code: 'archives_expiring', count: 1 }, { code: 'rooms_empty', count: 1 }],
   }, 'les liens visiteurs, éteints sur ce serveur, ne se signalent pas');
   assert.equal(db.prepare('UPDATE board_retention_holds SET held_at = ? WHERE board_id = ?').run(Date.now(), old.board.id).changes, 1);

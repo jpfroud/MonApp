@@ -210,6 +210,41 @@ test('une classification qui réserve la copie interdit de publier pour l’espa
   assert.deepEqual(templateRows(f), [0, 0]);
 });
 
+test('un modèle dont le tableau devient réservé est suspendu pour tous, et revient avec la copie', async t => {
+  const f = await workspace(t);
+  const label = (id, restrictReplication) => ({ id, name: id, description: '', color: 'red', guidelineUrl: null, restrictReplication });
+  const { state } = await f.ok(f.owner, `${f.path}/classification`, 'PUT', { expectedVersion: 0, catalog: { labels: [label('libre', false), label('prive', true)], defaultId: 'libre' } });
+  const { state: { publishedVersion } } = await f.ok(f.owner, `${f.path}/classification/publish`, 'POST', { expectedVersion: state.version });
+  const boardId = await f.shared(f.member);
+  const { template } = (await f.publish(f.member, boardId, { organizationId: f.organization.id })).data;
+  const { template: own } = (await f.publish(f.member, boardId)).data;
+  const list = async person => (await f.ok(person, '/api/templates')).templates.filter(({ scope }) => scope !== 'canevif');
+  const at = id => `/api/templates/${encodeURIComponent(id)}`;
+  const use = (person, id) => f.call(person, `${at(id)}/boards`, 'POST', { name: 'Tiré du modèle' });
+  assert.equal((await use(f.other, template.id)).status, 201);
+  const assign = async (labelId, reason = null) => {
+    const { draftScope } = await f.ok(f.member, `/api/boards/${boardId}`);
+    const { classification: { version } } = await f.ok(f.member, `/api/boards/${boardId}/classification`);
+    await f.ok(f.member, `/api/boards/${boardId}/classification`, 'PUT', { expectedVersion: version, catalogVersion: publishedVersion, labelId, reason, draftScope });
+  };
+  await assign('prive');
+  for (const person of [f.other, f.admin, f.owner]) {
+    assert.deepEqual(await list(person), []);
+    for (const answer of [await f.call(person, at(template.id)), await use(person, template.id), await f.call(person, at(template.id), 'DELETE')]) refused(answer, 404, 'template_not_found');
+  }
+  assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [true, true]);
+  for (const id of [template.id, own.id]) for (const answer of [await f.call(f.member, at(id)), await use(f.member, id)]) refused(answer, 409, 'template_suspended');
+  await assign('libre', 'Contenu relu');
+  assert.deepEqual((await list(f.member)).map(({ suspended }) => suspended), [undefined, undefined]);
+  assert.equal((await use(f.other, template.id)).status, 201);
+  await assign('prive');
+  // Son auteur n’ouvre plus le tableau : l’état reste, sa cause se tait.
+  f.sql(db => db.prepare('DELETE FROM board_members WHERE board_id = ? AND user_id = ?').run(boardId, f.member.id));
+  assert.deepEqual((await list(f.member)).map(({ suspended, unavailable }) => [suspended, unavailable]), [[undefined, true], [undefined, true]]);
+  refused(await use(f.member, own.id), 409, 'template_unavailable');
+  assert.equal((await f.call(f.member, at(own.id), 'DELETE')).status, 200, 'its author still removes it');
+});
+
 test('ni comment, ni vote, ni personne, ni étape masquée n’entre dans un modèle', async t => {
   const f = await workspace(t);
   const secret = note('Secret masqué', { x: 400 });

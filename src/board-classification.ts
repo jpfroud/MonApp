@@ -43,6 +43,9 @@ export type ClassificationImpact = {
     counts: { active: number; recoverable: number; spaces: number; rules?: number };
     blocked: boolean;
   })[];
+  /** Tableaux que la personne n’ouvre pas ; `unprotected` : le dernier niveau qui interdit la copie disparaîtrait. */
+  closed?: number;
+  unprotected?: boolean;
   blocked: boolean;
 };
 

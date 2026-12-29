@@ -6,7 +6,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
 import { installAdministration } from '../support/contracts.mjs';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 
 /** Un espace, deux salons ; `installed` active le contrat comme le ferait l’exploitant, serveur arrêté. */
@@ -29,7 +29,7 @@ async function workspace(t, { installed = true } = {}) {
     await ok(person, '/api/organization-invites/redeem', 'POST', { token });
   };
   for (const name of ['admin', 'second', 'member']) await join(people[name]);
-  const { space } = await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
+  const space = outsideRoom(database.path)((await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' })).space);
   const role = (actor, person, next, expected) => call(actor, `${path}/administrators/${person.id}`, 'PUT', { role: next, expectedRole: expected });
   const name = (person, actor = people.owner) => role(actor, person, 'administrator', 'member');
   return { ...people, database, call, ok, path, organization, space, role, name, join,
@@ -104,7 +104,7 @@ test('an administrator runs the workspace but opens no board and gives themselve
   assert.equal(code(await f.call(f.admin, `${f.path}/members/${f.member.id}?heir=${f.admin.id}`)), '403 administrator_self_advantage');
   const { token } = await f.ok(f.admin, `${f.path}/members/${f.member.id}?heir=${f.second.id}`);
   assert.equal(code(await f.call(f.admin, `${f.path}/members/${f.member.id}`, 'DELETE', { heirId: f.admin.id, token })), '403 administrator_self_advantage');
-  const { space: mine } = await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' });
+  const mine = outsideRoom(f.database.path)((await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' })).space);
   await f.ok(f.owner, `/api/spaces/${mine.id}/members/${f.admin.id}`, 'PUT', { role: 'viewer', expectedRole: null });
   assert.equal(code(await f.call(f.admin, `/api/spaces/${f.space.id}/removal?destination=${mine.id}`)), '403 administrator_self_advantage');
   assert.equal((await f.call(f.admin, `/api/spaces/${f.space.id}/removal?destination=`)).status, 200);
@@ -120,9 +120,15 @@ test('an administrator runs the workspace but opens no board and gives themselve
   db.prepare('INSERT INTO board_retention_holds (board_id, organization_id, held_at, version) VALUES (?, ?, 1, 1)').run(board.id, f.organization.id);
   db.close();
   assert.equal((await f.ok(f.admin, `${f.path}/retention`)).boards[0].name, null, 'le nom d’un tableau fermé reste masqué');
-  assert.equal((await f.ok(f.owner, `${f.path}/retention`)).boards[0].name, 'Budget confidentiel');
-  assert.equal(code(await f.call(f.admin, `${f.path}/retention/${board.id}`, 'PUT', { held: false, expectedVersion: 1 })), '403 forbidden');
-  assert.equal((await f.call(f.owner, `${f.path}/retention/${board.id}`, 'PUT', { held: false, expectedVersion: 1 })).status, 200);
+  // Une référence propre à chaque personne y remplace l’identifiant ; elle ne sert qu’à celle qui l’a reçue.
+  const listed = async person => (await f.ok(person, `${f.path}/retention`)).boards[0];
+  const [toAdmin, toOwner] = [await listed(f.admin), await listed(f.owner)];
+  assert.equal(toOwner.name, 'Budget confidentiel');
+  assert.equal(new Set([board.id, toAdmin.id, toOwner.id]).size, 3);
+  const release = (person, id) => f.call(person, `${f.path}/retention/${id}`, 'PUT', { held: false, expectedVersion: 1 });
+  assert.equal(code(await release(f.admin, toAdmin.id)), '403 forbidden');
+  for (const id of [board.id, toAdmin.id]) assert.equal(code(await release(f.owner, id)), '404 board_not_found');
+  assert.equal((await release(f.owner, toOwner.id)).data.board.id, toOwner.id);
 });
 
 test('an administrator lifts no copy restriction, names the access they see, and empties no archive towards themselves', async t => {
@@ -138,13 +144,26 @@ test('an administrator lifts no copy restriction, names the access they see, and
   assert.equal((await publish(f.admin, [label('ouvert', false), label('secret', true)])).status, 200, 'poser une restriction reste permis');
   assert.equal(code(await publish(f.admin, [label('ouvert', false), label('secret', false)])), '403 classification_restriction_owner_only');
   assert.equal((await publish(f.owner, [label('ouvert', false), label('secret', false)])).status, 200);
+  // Retirer un niveau que le propriétaire ferme aux visiteurs le leur ouvrirait : lui seul le peut, qu’un tableau le porte ou non.
+  const db = new DatabaseSync(f.database.path);
+  db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids) VALUES (?, 'read', 1, '["ouvert"]')`).run(f.organization.id);
+  assert.equal(code(await publish(f.admin, [label('ouvert', false)])), '403 classification_rules_owner_only');
+  // Même refus pour un niveau où il ferme l’IA.
+  db.prepare("UPDATE organization_visitor_link_policies SET mode = 'closed', version = 2, allowed_label_ids = '[]' WHERE organization_id = ?").run(f.organization.id);
+  const at = new Date().toISOString();
+  db.prepare("INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived) VALUES (?, 'Réglage de l’IA', ?, ?, ?, '#ffffff', 4)").run(`space-ai:${f.organization.id}`, f.owner.id, at, at);
+  db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, 'settings', ?, 0)").run(`space-ai:${f.organization.id}`, JSON.stringify({ id: 'settings', enabled: true, blockedLabels: ['secret'], revision: 1 }));
+  db.close();
+  assert.equal(code(await publish(f.admin, [label('ouvert', false)])), '403 classification_rules_owner_only');
+  assert.equal((await publish(f.admin, [label('ouvert', false), label('secret', false), label('autre', false)])).status, 200, 'le reste du catalogue lui reste ouvert');
+  assert.equal((await publish(f.owner, [label('ouvert', false)])).status, 200);
 
   const roster = `/api/spaces/${f.space.id}/members`;
   assert.equal(code(await f.call(f.admin, `${roster}/${f.member.id}`, 'PUT', { role: 'editor' })), '400 invalid_request');
   assert.equal((await f.call(f.admin, `${roster}/${f.member.id}`, 'PUT', { role: 'editor', expectedRole: null })).status, 200);
   const { board } = await f.ok(f.member, '/api/boards', 'POST', { name: 'Budget', spaceId: f.space.id });
   await f.ok(f.member, `/api/boards/${board.id}/archive`, 'POST', {});
-  const { space: mine } = await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' });
+  const mine = outsideRoom(f.database.path)((await f.ok(f.admin, `${f.path}/spaces`, 'POST', { name: 'Salon ouvert' })).space);
   const removal = `/api/spaces/${f.space.id}/removal?destination=${mine.id}`;
   assert.equal((await f.call(f.admin, removal)).status, 200, 'sans accès à la destination, rien ne s’ouvre');
   await f.ok(f.owner, `/api/spaces/${mine.id}/members/${f.admin.id}`, 'PUT', { role: 'viewer', expectedRole: null });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 const boardsPath = '/api/boards';
 const pathOf = (id) => `${boardsPath}/${id}`;
@@ -34,7 +34,7 @@ test('description and status follow effective board rights on HTTP, realtime, se
     const token = (await f.call(admin, `${orgPath}/invites`, 'POST')).data.token;
     assert.equal((await f.call(participant, '/api/organization-invites/redeem', 'POST', { token })).status, 200);
   }
-  const space = (await f.call(admin, `${orgPath}/spaces`, 'POST', { name: 'Préparation' })).data.space;
+  const space = outsideRoom(f.database.path)((await f.call(admin, `${orgPath}/spaces`, 'POST', { name: 'Préparation' })).data.space);
   const roster = `/api/spaces/${space.id}/members`;
   for (const [participant, role] of [[owner, 'editor'], [editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await f.call(admin, `${roster}/${participant.id}`, 'PUT', { role })).status, 200);
@@ -83,7 +83,7 @@ test('description and status follow effective board rights on HTTP, realtime, se
   const firstAudit = (await f.call(admin, auditPath)).data.events.filter(event => event.type === 'board.details_changed');
   assert.equal(firstAudit.length, 1);
   assert.equal(firstAudit[0].actorId, editor.id);
-  assert.equal(firstAudit[0].boardId, initial.id);
+  assert.deepEqual([firstAudit[0].boardId, firstAudit[0].boardWithheld], [null, true], 'the administrator does not open this board');
   assert.equal(firstAudit[0].spaceId, space.id);
   assert.equal(firstAudit[0].role, null);
   assert.ok(!JSON.stringify(firstAudit).includes('Équinoxe'));

@@ -99,7 +99,7 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
     const { id, deletedAt, text } = comment;
     const revised = revision?.id === id ? revision : undefined;
     return <>
-      {revised?.mode !== 'edit' && <p className={deletedAt ? 'comment-removed' : undefined}>{deletedAt ? t('Commentaire supprimé') : text}</p>}
+      {revised?.mode !== 'edit' && <p dir="auto" className={deletedAt ? 'comment-removed' : undefined}>{deletedAt ? t('Commentaire supprimé') : text}</p>}
       {revised && <CommentRevisionForm key={revised.mode} comment={comment} mode={revised.mode} comments={comments} close={() => {
         const { activeElement } = document;
         setRevision(undefined);

@@ -15,6 +15,13 @@ function confirmSources(store, { userId, principal }, { sources }) {
   if (sources.length && store.stillReadable(sources, userId, principal).size !== sources.length) throw interrupted();
 }
 
+function confirmVeil(store, { boardId, userId }, { veil }) { if (store.exportVeil(boardId, userId) !== veil) throw interrupted(); }
+/** Le fichier de plusieurs tableaux, juste avant l’envoi : ni l’accès, ni ce que cette personne peut révéler, n’a changé pour aucun d’eux. */
+export function confirmArchives(store, { boardIds, userId, principal, busy }, { veils }) {
+  store.requireNativeArchiveBatch(boardIds, principal, busy);
+  if (boardIds.some((id, index) => store.exportVeil(id, userId) !== veils[index])) throw interrupted();
+}
+
 /**
  * `long` : peut prendre une seconde, parfois selon la demande ; une partie des postes seulement s’en charge.
  * `right`, ou `right(demande)` : ce que la lecture exige de plus que l’accès, relu à l’envoi : `owner`, `edit`, `replicate` ou `open` (aucun mode privé). Une salle vit dans le fil principal : ce qu’elle dit arrive en argument.
@@ -22,13 +29,13 @@ function confirmSources(store, { userId, principal }, { sources }) {
  */
 export const reads = {
   board: { long: ({ metadataOnly }) => !metadataOnly, play(store, { boardId, userId, principal, metadataOnly, includeMembers, extra, grants, ai }) {
-    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers }, principal);
+    const { boardNoteGrants, ...snapshot } = store.snapshot(boardId, userId, { metadataOnly, includeMembers, proof: true }, principal);
     return written({ ...snapshot, ...extra,
       ...(store.generalAccess.raises(boardId, userId, snapshot.board.role) && { generalAccessRaise: true }),
       // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
       ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
       ...(grants && { boardNoteGrants }),
-      ...(ai && store.boardAi.offered(boardId, userId, ai.personalBoards) && { ai: ai.offer }) });
+      ...(ai && store.boardAi.offered(boardId, userId, ai.where) && { ai: ai.offer }) });
   } },
   boards: { lists: true, play: (store, { userId, principal, extra }) => written({ boards: store.boards(userId, principal), ...extra }) },
   preview: { play(store, { boardId, userId, principal }) {
@@ -41,10 +48,16 @@ export const reads = {
   replay: { long: true, play: (store, { boardId, userId, replayId, principal }) => ({ body: store.versionReplays.read(boardId, userId, replayId, {}, principal) }),
     // Le partage du parcours a pu se retirer pendant la lecture ; l’accès au tableau, lui, demeure.
     confirm: (store, { boardId, userId, replayId, principal }) => store.versionReplays.read(boardId, userId, replayId, { metadataOnly: true }, principal) },
-  archive: { long: true, right: 'replicate', play: (store, { boardId, userId, principal, version, options }) => written(store.nativeArchiveScene(boardId, userId, principal, version, options)) },
-  archives: { long: true, play: (store, { boardIds, principal, busy }) => ({ body: store.nativeArchiveBatch(boardIds, principal, id => busy.includes(id), 'DEFERRED') }) },
-  search: { long: true, play(store, { userId, query, principal }) {
-    const results = store.searchLibrary(userId, query, principal);
+  /** Une sauvegarde n’emporte les étapes masquées que pour qui peut les révéler : ce droit, ou un masque, a pu changer pendant la lecture. */
+  archive: { long: true, right: 'replicate', confirm: confirmVeil,
+    play: (store, { boardId, userId, principal, version, options }) => ({ veil: store.exportVeil(boardId, userId), ...written(store.nativeArchiveScene(boardId, userId, principal, version, options)) }) },
+  archives: { long: true, play: (store, { boardIds, userId, principal, busy }) => ({ veils: boardIds.map(id => store.exportVeil(id, userId)), omitted: store.omittedSteps(boardIds, userId),
+    body: store.nativeArchiveBatch(boardIds, principal, id => busy.includes(id), 'DEFERRED') }) },
+  /** Le PowerPoint modifiable. Masquer ou révéler une étape pendant la lecture change ce que cette personne peut en recevoir. */
+  editable: { long: true, right: 'replicate', play: (store, { boardId, userId, principal, options }) => ({ veil: store.exportVeil(boardId, userId), ...written(store.editablePresentationScene(boardId, userId, principal, options)) }),
+    confirm: confirmVeil },
+  search: { long: true, play(store, { userId, query, principal, filter }) {
+    const results = store.searchLibrary(userId, query, principal, filter);
     return { results };
   } },
   history: { right: ({ filter }) => filter ? 'edit' : undefined, play: (store, { boardId, userId, filter, principal, before }) => written(store.history(boardId, userId, filter, principal, before)) },
@@ -68,6 +81,9 @@ export const reads = {
     }
     return { href: resolveSyncedCellLink(projection, copyId, link), sources: projection.sources };
   } },
+  /** Page « Personnes » : la dernière modification de chacun se cherche dans tout le journal du tableau. */
+  people: { right: 'owner', play: (store, { boardId, userId, principal }) => written(store.boardPeople.list(boardId, userId, principal)) },
+  presentationSequence: { play: (store, { boardId, userId, principal }) => written({ sequence: store.presentationSequences.read(boardId, userId, principal) }) },
   editors: { right: ({ native }) => native ? 'open' : undefined, play: (store, { boardId, userId, principal, badgesOnly, native, blocked }) => written(store.readNoteLastEditors(boardId, userId, principal, badgesOnly, native, blocked)) },
 };
 

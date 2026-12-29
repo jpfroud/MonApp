@@ -207,7 +207,7 @@ test('only an authorized private round starts and waits for exact group cutoff c
   assert.equal(opened.status, 200);
   assert.equal(opened.data.round.initiatorId, f.owner.id);
   assert.equal((await f.workshop(reader)).data.round.id, opened.data.round.id);
-  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true });
+  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true, anonymousRounds: 1 });
 });
 
 test('an indeterminate group cutoff returns 503 and keeps both the round and another call closed', { timeout: 12_000 }, async t => {
@@ -530,6 +530,6 @@ test('a late cutoff confirmation after the HTTP deadline cannot write the round'
   const fresh = await f.workshop(f.owner, startRound);
   assert.equal(fresh.status, 200);
   assert.equal(fresh.data.round.initiatorId, f.owner.id);
-  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true });
+  assert.deepEqual(await host.next('private-workshop-changed'), { type: 'private-workshop-changed', active: true, anonymousRounds: 1 });
   assert.equal(f.cutoffs.length, 1);
 });

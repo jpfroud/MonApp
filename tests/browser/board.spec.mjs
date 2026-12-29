@@ -1014,7 +1014,7 @@ test('replays an unsent arrangement as a single intact batch after reloading', a
     const server = route.connectToServer();
     route.onMessage(message => {
       const data = JSON.parse(String(message));
-      if (data.type === 'op-batch') {
+      if (data.type === 'op-batch-group') {
         writes.push(data);
         if (dropBatch) return;
       }
@@ -1186,7 +1186,7 @@ test('retries a rate-limited arrangement unchanged and rolls back a definitive r
     const server = route.connectToServer();
     route.onMessage(message => {
       const input = JSON.parse(String(message));
-      if (input.type === 'op-batch') {
+      if (input.type === 'op-batch-group') {
         transmissions.push(input);
         if (reply) {
           route.send(JSON.stringify({ type: 'batch-error', id: input.id, code: reply, message: 'Disposition indisponible pendant cet essai.' }));

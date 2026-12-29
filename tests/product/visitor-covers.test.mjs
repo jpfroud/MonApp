@@ -332,3 +332,23 @@ test('a guest writes no comment on a note under a curtain', { timeout: 15_000 },
   await cover.turn('reveal', zone);
   assert.equal((await comment(secret)).status, 201);
 });
+
+test('a text a guest deletes then undoes comes back to every open page with its background and its step', { timeout: 15_000 }, async t => {
+  const text = { id: randomUUID(), type: 'text', x: 0, y: 0, w: 200, h: 40, text: 'Titre surligné' };
+  const workshop = await visitorWorkshop(t, [text]);
+  const { server, owner, boardId, guest } = workshop;
+  await covers(workshop).pin(text);
+  const member = await server.member(owner, boardId, '&textBackgrounds=1&presentationOutline=1');
+  const { revision } = await server.scene(owner, boardId);
+  await member.write(undefined, undefined, { kind: 'update', objectId: text.id, patch: {},
+    expectedTextBackground: { observedRevision: revision, expectedColor: null, color: '#bde9e1' } }, 'op-text-background');
+  const deletion = randomUUID();
+  await accepted(guest.edit([{ kind: 'delete', objectId: text.id, createdRevision: await guest.generation(text.id) }], deletion));
+  const creation = ({ op }) => op?.kind === 'create' && op.object.id === text.id;
+  const returned = member.next(frame => creation(frame) || frame.operations?.some(creation));
+  const planned = member.next(({ type }) => type === 'presentation-outline-changed');
+  await accepted(guest.history('undo', deletion));
+  const frame = await returned;
+  assert.equal((frame.operations?.find(creation) ?? frame).textBackground, '#bde9e1');
+  await planned;
+});

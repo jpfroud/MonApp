@@ -37,7 +37,8 @@ function readOpening(store, boardId, { userId, sessionHash, principal, request, 
   const extras = extrasFor(request, snapshot);
   const animator = store.canFacilitate(boardId, userId);
   const { objects, ...metadata } = snapshot;
-  return { snapshot: metadata, scene: known === snapshot.revision ? undefined : encodeLiveScene(objects), extras, ssoLease, animator };
+  // En octets : le fil principal les envoie tels quels à chaque page, au lieu de les encoder pour chacune.
+  return { snapshot: metadata, scene: known === snapshot.revision ? undefined : Buffer.from(encodeLiveScene(objects)), extras, ssoLease, animator };
 }
 
 /**
@@ -122,14 +123,15 @@ export function createOpenings(desks) {
       return [asks];
     };
     desks.run(boardId, 'openings', depart, (error, outcomes) => {
-      const scene = outcomes?.find(({ value }) => value?.scene !== undefined)?.value.scene;
+      const bytes = outcomes?.find(({ value }) => value?.scene !== undefined)?.value.scene;
+      const scene = bytes && Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength); // Un poste rend un simple tableau d’octets.
       const broken = [];
       for (const [index, entry] of taken.entries()) {
         const outcome = outcomes?.[index];
         // Une arrivée qui échoue en entrant ne prive pas les autres de leur réponse.
         try {
           if (error || !outcome.ok) entry.done(error ?? outcome.error);
-          else entry.done(undefined, { ...outcome.value, scene: outcome.value.scene ?? scene });
+          else entry.done(undefined, { ...outcome.value, scene });
         } catch (thrown) { broken.push(thrown); }
       }
       if (broken.length) throw broken[0]; // Le journal du serveur la garde (board-desks.mjs).

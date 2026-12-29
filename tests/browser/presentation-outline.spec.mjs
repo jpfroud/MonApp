@@ -638,7 +638,9 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
   } finally { await reader.close(); }
 });
 
-test('un plan reçu en retard ne réattribue pas le repère à une zone supprimée puis restaurée', async ({ browser, baseURL, page }) => {
+// Depuis la 1.0.6, l’étape suit la zone que le journal remet ; une autre zone du même identifiant n’en hérite pas.
+for (const same of [true, false]) test(same ? 'une zone supprimée puis restaurée retrouve son étape, malgré un plan reçu en retard'
+  : 'un plan reçu en retard ne réattribue pas le repère à une autre zone du même identifiant', async ({ browser, baseURL, page }) => {
   const reader = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   let writer, release;
   try {
@@ -685,12 +687,21 @@ test('un plan reçu en retard ne réattribue pas le repère à une zone supprim�
     writer.send({ type: 'op', op, draftScope });
     const deletion = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
     expect(deletion.type).toBe('op');
-    const restored = await page.request.post(path + '/history/' + deletion.revision, { headers,
-      data: { operationId: randomUUID(), draftScope } });
-    expect(restored.status()).toBe(200);
+    if (same) {
+      const restored = await page.request.post(path + '/history/' + deletion.revision, { headers,
+        data: { operationId: randomUUID(), draftScope } });
+      expect(restored.status()).toBe(200);
+    } else {
+      const creation = { id: randomUUID(), kind: 'create', object: { ...frame, text: 'Autre zone' } };
+      writer.send({ type: 'op', op: creation, draftScope });
+      expect((await writer.next(message => message.op?.id === creation.id || message.opId === creation.id)).type).toBe('op');
+    }
     await expect.poll(() => applied).toBe(deletion.revision + 1);
     release();
-    await expect(panel).toContainText(emptyPlan);
-    await expect(button(panel, 'Cadrer ' + frame.text)).toHaveCount(0);
+    if (same) await expect(button(panel, 'Cadrer ' + frame.text)).toBeEnabled();
+    else {
+      await expect(panel).toContainText(emptyPlan);
+      for (const name of [frame.text, 'Autre zone']) await expect(button(panel, 'Cadrer ' + name)).toHaveCount(0);
+    }
   } finally { release?.(); await writer?.close(); await reader.close(); }
 });

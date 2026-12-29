@@ -5,7 +5,7 @@
 // « neuf » : installation neuve, réglages, IA, inscription, réseau, sauvegarde. « suite » : depuis la version sur SQLite, installée par son
 // propre script, puis retour, reprise, version suivante et version suivante qui échoue. « pannes » : chaque commande docker qui change
 // quelque chose échoue une fois, sur l’installation, la mise à jour et les retours. « coupures » : PowerShell est tué à ces mêmes commandes,
-// puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un. « remises » :
+// puis la même commande est relancée. PARCOURS=installation|suivante|retour|reprise n’en joue qu’un, DEPUIS=10 reprend à la dixième commande. « remises » :
 // une version abîmée change la base, et PowerShell est tué pendant chaque commande de la remise en place. « versions » : mise à jour et retour depuis une vraie version plus ancienne, déjà sur PostgreSQL ;
 // « ancien-nom », depuis `4b48470` : tout conteneur ou volume qui garde l’ancien nom est prévu, puis l’effacement avec accord n’en laisse
 // aucun ; ensuite la même chose par passage-ancien-nom.sh. Demande pwsh et jq.
@@ -61,11 +61,14 @@ exit $code
 chmodSync(join(work, 'bin/docker'), 0o755);
 const steps = () => readFileSync(join(work, 'journal'), 'utf8').trim().split('\n');
 const plugins = ['/usr/libexec/docker/cli-plugins', '/usr/local/lib/docker/cli-plugins', '/usr/lib/docker/cli-plugins'].find(existsSync);
+// Un conteneur neuf rendrait à PowerShell toujours le même numéro de processus : sur un PC, il change à chaque lancement, et des noms en dépendent.
+let launched = 0;
 function play(folder, args, env = {}, input = '') {
+  launched += 1;
   for (const name of ['rang', 'journal']) rmSync(join(work, name), { force: true });
   const { status, stdout, stderr } = spawnSync('docker', ['run', '--rm', '-i', '--init', '--network', 'host', '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', `${work}:${work}`, '-v', `${plugins}:/usr/libexec/docker/cli-plugins:ro`, '-w', folder,
     ...Object.entries({ DEJA: 1, XDG_DATA_HOME: join(work, 'profil'), ...env }).flatMap(([name, value]) => ['-e', `${name}=${value}`]), '-e', `PATH=${work}/bin:/usr/bin:/bin`, 'mcr.microsoft.com/powershell:latest',
-    'pwsh', '-NoProfile', '-File', join(folder, 'canevif.ps1'), ...args], { encoding: 'utf8', input });
+    'bash', '-c', `for i in {1..${launched * 3}}; do /bin/true; done; pwsh "$@"; exit $?`, 'bash', '-NoProfile', '-File', join(folder, 'canevif.ps1'), ...args], { encoding: 'utf8', input });
   return { status, text: stdout + stderr };
 }
 /** Par le pwsh de cette machine, sans la bloquer : les versions sont servies d’ici, et l’image de PowerShell n’a pas curl. */
@@ -447,7 +450,7 @@ try {
       const clear = play(scene.folder, scene.args);
       const all = steps();
       check(`${name} sans panne, ${all.length} commandes`, clear.status === 0 && await shows(scene.to), `${clear.text}\n${seen()}`);
-      for (let rank = 1; rank <= all.length; rank += 1) {
+      for (let rank = Number(process.env.DEPUIS ?? 1); rank <= all.length; rank += 1) {
         const step = all[rank - 1].slice(0, 100);
         // Tout reprendre à neuf coûte une minute : garder une installation déjà revenue à son point de départ.
         if (['retour', 'reprise'].includes(name) && served() === image(scene.to)) play(scene.folder, scene.args);

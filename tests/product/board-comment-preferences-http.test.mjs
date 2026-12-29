@@ -41,7 +41,7 @@ test('the board follow preference is private, preserves mention priority and sur
   const explicit = await comment('Fil choisi');
   assert.deepEqual((await call(viewer, `${preferences}/${explicit}`, 'PUT')).data, { commentId: explicit, following: true });
   assert.deepEqual((await pinned(viewer, '', 'PATCH', { followAll: true })).data, { followAll: true, mutedCommentIds: [] });
-  assert.deepEqual((await pinned(owner)).data, { commentIds: [], followAll: false, mutedCommentIds: [] });
+  assert.deepEqual((await pinned(owner)).data, { commentIds: [explicit], followAll: false, mutedCommentIds: [] });
   const automatic = await comment('Ouverture suivie automatiquement');
   assert.deepEqual((await pinned(viewer, `/${automatic}`, 'DELETE')).data, {
     commentId: automatic, following: false, commentIds: [explicit], followAll: true, mutedCommentIds: [automatic],

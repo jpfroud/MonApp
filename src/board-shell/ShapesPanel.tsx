@@ -4,7 +4,8 @@ import type { PictogramChoice } from '../icon-library/IconBrowser';
 import type { CanvasProps } from '../model';
 import { offeredShapes, shapeSections, type ShapeChoice } from '../shape-options';
 import { arrowWords, connectorWords, shapeWords } from '../shape-words';
-import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
+import { useIconDrag } from '../icon-library/use-icon-drag';
+import type { PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import type InfrastructureSectionType from './InfrastructureSection';
 import PanelSearch, { matchesSearch } from './PanelSearch';
@@ -74,13 +75,14 @@ export default function ShapesPanel({ place, placeIcon, surface, active, figures
     void import('./InfrastructureSection').then(module => { if (active) setInfrastructure(() => module.default); }, () => {});
     return () => { active = false; };
   }, []);
-  const { preview, handlers } = usePlacementDrag(place);
+  const list = useRef<HTMLDivElement>(null);
+  const { preview, held, handlers } = useIconDrag(list, place);
   const connectors = connectorChoices.filter(({ label, style }) =>
     matchesSearch(`${label} ${connectorWords} ${style.lineEndArrow === 'none' ? '' : arrowWords}`, query));
   const sections = shapeSections.map(section => ({ ...section,
     choices: offeredShapes(section.choices, figures).filter(({ label, shape }) => matchesSearch(`${label} ${section.label} ${shapeWords[shape] ?? ''}`, query)) })).filter(section => section.choices.length);
   const previewShape = preview && !isConnectorChoice(preview.choice) ? preview.choice : undefined;
-  return <ToolPanel id="shapes-panel" title={t('Formes et connecteurs')} className="shapes-panel" close={close}
+  return <ToolPanel id="shapes-panel" title={t('Formes et connecteurs')} className="shapes-panel" ref={list} close={close}
     hint={t('Reliez vos idées et dessinez vos schémas.')}>
     <PanelSearch label={t('Rechercher une forme')} placeholder={t('Rechercher une forme')} value={query} change={setQuery}/>
     <div className="tool-panel__body">
@@ -88,18 +90,18 @@ export default function ShapesPanel({ place, placeIcon, surface, active, figures
         <summary>{t('Connecteurs')}<ChevronDown size={16} aria-hidden="true"/></summary>
         <div className="tool-panel__grid" role="group" aria-label={t('Connecteurs')} onKeyDown={navigateChoiceGrid}>
           {connectors.map(connector => <button key={connector.id} type="button" aria-label={connector.label} title={connector.label}
-            aria-pressed={active === connector.id} {...handlers(connector)}><ConnectorIcon id={connector.id}/></button>)}
+            aria-pressed={active === connector.id} data-held={held === connector || undefined} {...handlers(connector)}><ConnectorIcon id={connector.id}/></button>)}
         </div>
       </details>}
       {sections.map((section, index) => <details key={section.id} className="tool-panel__section" open={index === 0 || Boolean(query) || undefined}>
         <summary>{section.label}<ChevronDown size={16} aria-hidden="true"/></summary>
         <div className="tool-panel__grid" role="group" aria-label={section.label} onKeyDown={navigateChoiceGrid}>
-          {section.choices.map(shape => <button key={shape.label} type="button" aria-label={shape.label} title={shape.label} {...handlers(shape)}>
+          {section.choices.map(shape => <button key={shape.label} type="button" aria-label={shape.label} title={shape.label} data-held={held === shape || undefined} {...handlers(shape)}>
             <ShapeIcon shape={shape.shape} w={shape.w} h={shape.h}/>
           </button>)}
         </div>
       </details>)}
-      {Infrastructure && placeIcon && <Infrastructure query={query} place={placeIcon} surface={surface} found={setSymbolsFound}/>}
+      {Infrastructure && placeIcon && <Infrastructure list={list} query={query} place={placeIcon} surface={surface} found={setSymbolsFound}/>}
       {!connectors.length && !sections.length && !symbolsFound && <p className="tool-panel__empty" role="status">{t('Aucune forme trouvée.')}</p>}
     </div>
     {connectionPoints && <ConnectionPointsSwitch {...connectionPoints}/>}

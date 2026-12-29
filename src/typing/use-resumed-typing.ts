@@ -5,6 +5,9 @@ import { t } from '../i18n/text.ts';
 
 const retryInterval = 100;
 const retryLimit = 10_000;
+
+/** `gone` : son auteur a supprimé l’objet. `later` : il ne peut pas écrire en ce moment. */
+export type HeldAgain = 'held' | 'gone' | 'later' | 'refused';
 const notices = {
   changed: t('La page s’est fermée pendant votre saisie, et cet objet a changé depuis.'),
   missing: t('La page s’est fermée pendant votre saisie, et cet objet n’est plus là.'),
@@ -23,6 +26,8 @@ export function useResumedTyping({ keeper, ready, ...board }: {
   /** Montre le texte à copier ; `forget` l’efface de l’appareil une fois la fenêtre fermée. */
   giveBack: (text: string, reason: string, forget: () => Promise<void>) => void;
   resumed: () => void;
+  /** Un texte fini sans liaison reprend son attente. Repris, `forget` efface l’ancienne copie une fois la nouvelle écrite. */
+  holdAgain: (kept: KeptText, forget: () => Promise<void>) => HeldAgain;
 }) {
   const latest = useRef(board);
   latest.current = board;
@@ -34,11 +39,14 @@ export function useResumedTyping({ keeper, ready, ...board }: {
     started.current = true;
     void (async () => {
       const found = await keeper.read();
+      const latestTyping = found.filter(({ kept }) => !kept.held).at(-1);
       const closed: Promise<void>[] = [];
-      for (const [index, { kept, forget }] of found.entries()) {
+      // Celle qui rouvre son champ passe la dernière : elle attend les fenêtres, les textes gardés n’ont pas à l’attendre.
+      for (const entry of [...found.filter(entry => entry !== latestTyping), ...latestTyping ? [latestTyping] : []]) {
+        const { kept, forget } = entry;
         if (!alive.current) return;
         if (!kept.text.trim() && !kept.base) await forget();
-        else await settle(kept, forget, index === found.length - 1, closed);
+        else await settle(kept, forget, entry === latestTyping, closed);
       }
     })().catch(() => { /* Sans clé ou sans stockage, rien n’est rendu et rien n’est effacé. */ });
 
@@ -52,6 +60,17 @@ export function useResumedTyping({ keeper, ready, ...board }: {
         if (!alive.current) return;
         const { find, isPrivate, placement } = latest.current;
         const object = find(kept.objectId);
+        if (kept.held && object && isPrivate()) return give('private');
+        if (kept.held) {
+          const answer = latest.current.holdAgain(kept, forget);
+          if (answer === 'gone') return forget();
+          if (answer === 'later' && waited < retryLimit) {
+            await new Promise(resolve => { window.setTimeout(resolve, retryInterval); });
+            continue;
+          }
+          if (answer !== 'held') return give(object ? 'closed' : 'missing');
+          return;
+        }
         if (!object) return give('missing');
         if (!kept.cell && object.text === kept.text) return forget();
         if (isPrivate()) return give('private');

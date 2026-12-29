@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -14,7 +14,7 @@ async function fixture(t) {
   const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(owner, '/api/organizations', 'POST', { name: 'Atelier public de recherche' })).data.organization;
   const orgPath = `/api/organizations/${org.id}`;
-  const space = (await call(owner, `${orgPath}/spaces`, 'POST', { name: 'Travail confidentiel' })).data.space;
+  const space = outsideRoom(database.path)((await call(owner, `${orgPath}/spaces`, 'POST', { name: 'Travail confidentiel' })).data.space);
   const roster = `/api/spaces/${space.id}/members`;
 
   async function join(user) {

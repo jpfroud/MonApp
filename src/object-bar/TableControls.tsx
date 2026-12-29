@@ -4,7 +4,7 @@ import { canonicalFillColor } from '../canvas-object-style';
 import type { BoardObject } from '../model';
 import { selectedRanges, type TableCellSelection } from '../table-cells/table-cells-model';
 import { insertTableLine, removeTableLines, tableAxisFull, type TableAxis, type TableContentChange } from '../table-structure';
-import { commonFill, fillCells, layoutTable, mergeCells, mergedRows, rangesMeet, splitCells, tableRange, type TableRange } from '../table-style';
+import { commonFill, fillCells, layoutTable, mergedTable, rangesMeet, splitCells, tableRange, type TableRange } from '../table-style';
 import ColorControl from './ColorControl';
 import { transparentColor } from './ColorPanel';
 import { WidthControl } from './LineControls';
@@ -26,7 +26,7 @@ export default function TableControls({ table, selection, busy, update, change }
   selection: TableCellSelection | null;
   busy: boolean;
   update: (patch: Pick<BoardObject, 'fill' | 'stroke' | 'strokeWidth'>) => void;
-  change: (next: TableContentChange) => void;
+  change: (next: TableContentChange | string) => void;
 }) {
   const [preferred, setScope] = useState<Scope>('cells');
   const { rows, style, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
@@ -81,7 +81,7 @@ export default function TableControls({ table, selection, busy, update, change }
     </BarGroup>
     <BarGroup>
       {range && !single && <BarAction label={t('Fusionner les cellules')} busy={busy} icon={<TableCellsMerge size={17} aria-hidden="true"/>}
-        run={() => change({ style: mergeCells(style, range), rows: mergedRows(rows, range) })}/>}
+        run={() => change(mergedTable(style, rows, range))}/>}
       {range && merged && <BarAction label={t('Défusionner les cellules')} busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}
         run={() => change({ style: splitCells(style, range) })}/>}
       <BarMenu id="table-structure" label={t('Lignes et colonnes')} icon={<Columns3 size={17} aria-hidden="true"/>} chevron busy={busy} choices={structure}/>

@@ -157,7 +157,7 @@ test('a reading guest neither votes nor keeps reading once the link ends', async
   assert.deepEqual(await read(guest), [200, 200]);
   assert.deepEqual(await read({ ...guest, scope: 'a'.repeat(64) }), [401, 401]);
   f.privateRound();
-  assert.deepEqual(await read(guest), [409, 409], 'mode privé');
+  assert.deepEqual(await read(guest), [200, 200], 'le mode privé laisse lire les totaux d’un vote terminé');
   f.db.prepare('DELETE FROM private_workshop_rounds').run();
   const expiry = f.db.prepare('SELECT expires_at FROM board_visitor_links WHERE id = ?').get(issued.link.id).expires_at;
   f.db.prepare('UPDATE board_visitor_links SET expires_at = ? WHERE id = ?').run(Date.now() - 1, issued.link.id);
@@ -188,7 +188,10 @@ test('finished votes stay closed to a guest without a right to this board', asyn
   assert.deepEqual((await f.call(presenting, foreign)).data, { plan: false, steps: [] });
 
   f.privateRound();
-  assert.deepEqual(await both(guest), [409, 409, 409], 'mode privé');
+  assert.deepEqual(await both(guest), [200, 200, 409], 'mode privé : totaux des votes terminés, jamais le plan');
+  const { session } = (await f.call(`${votes}/${round.id}`, guest)).data;
+  assert.deepEqual(session.entries.map(({ objectId }) => objectId), ['alpha']);
+  for (const secret of ['secret', 'Texte', 'Nour', f.owner.account]) assert.equal(JSON.stringify(session).includes(secret), false, secret);
   f.db.prepare('DELETE FROM private_workshop_rounds').run();
   assert.deepEqual(await both(guest), [200, 200, 200]);
 

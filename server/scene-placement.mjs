@@ -3,6 +3,7 @@ import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
 import { drawingLookFields } from './drawing-looks.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
+import { isPlainObject, leavesPlainly } from './scene-placement-sets.mjs';
 import { shapeRotationDegrees } from './shape-rotation.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
@@ -108,7 +109,7 @@ export function scenePlacementInput(value) {
 
 export function createScenePlacements({
   db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, inVote,
-  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard, indexTexts, sets, hasCurtain, limitsTools,
 }) {
   /**
    * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
@@ -128,7 +129,7 @@ export function createScenePlacements({
   const weight = db.prepare('SELECT SUM(octet_length(payload)) AS bytes FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ?');
 
   /** Toute la pose et ce que le tableau en garde, en quelques demandes, quel que soit le nombre d’objets. */
-  const placedOperations = db.prepare('SELECT revision, payload, user_id FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ? ORDER BY revision');
+  const placedOperations = db.prepare('SELECT /* board ?0 */ revision, payload, user_id FROM board_operations WHERE board_id = ? AND revision BETWEEN ? AND ? ORDER BY revision');
   const presentObjects = db.prepare('SELECT id, payload, created_revision FROM board_objects WHERE board_id = ? AND id IN (SELECT value FROM json_each(?)) AND deleted = 0');
   const presentBackgrounds = db.prepare('SELECT object_id, generation, color FROM board_text_backgrounds WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
 
@@ -140,8 +141,7 @@ export function createScenePlacements({
   }
 
   /** Révision où la même personne a posé ici ce contenu exact, retiré depuis ; cet objet en était le premier. */
-  function formerPlacement(boardId, userId, objectId, request) {
-    const object = statement.objectById.get(boardId, objectId);
+  function formerPlacement(boardId, userId, object, request) {
     const origin = object?.deleted ? statement.operationAtRevision.get(boardId, object.created_revision) : undefined;
     return origin?.user_id === userId && JSON.parse(origin.payload).scenePlacement?.request === request ? object.created_revision : undefined;
   }
@@ -166,7 +166,10 @@ export function createScenePlacements({
     }
   }
 
-  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. */
+  /**
+   * Écrit les opérations dans l’ordre et rend ce que les participants doivent recevoir. `plain` porte l’objet d’une opération sans contrôle
+   * particulier : celles qui se suivent s’écrivent ensemble, avant la première qui en demande un.
+   */
   function writeAll(board, userId, gridIds, items) {
     const time = revisionTime();
     const areaMembers = new Map();
@@ -175,13 +178,19 @@ export function createScenePlacements({
     const curtain = coverGuard(board.id, userId);
     const newTexts = [];
     const leftTexts = [];
-    const write = () => items.map(({ op, proof, permit, verifiedRecovery = false, before, after }, index) => {
+    const together = sets.begin({ boardId: board.id, userId, time, ids: items.flatMap(({ plain }) => plain ? [plain.id] : []), newTexts, leftTexts });
+    const writeEach = () => items.map(({ op, proof, permit, plain, verifiedRecovery = false, before, after }, index) => {
       const revision = board.revision + index + 1;
+      if (plain) {
+        together.add(op, JSON.stringify({ ...op, scenePlacement: proof }), revision, plain);
+        return { op, revision, userId };
+      }
+      together.flush();
       const apply = () => {
         before?.();
         // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
         writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
-          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain, newTexts, leftTexts });
+          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, formatFollows: permit, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain, newTexts, leftTexts });
         if (op.object?.type === 'frame') restoredFrameParents.add(op.object.id);
         return after?.(revision);
       };
@@ -189,6 +198,11 @@ export function createScenePlacements({
       const { prototypeBranchVersion, ...published } = op;
       return { op: published, revision, userId, ...extra };
     });
+    const write = () => {
+      const written = writeEach();
+      together.flush();
+      return written;
+    };
     const commits = gridIds.length ? withGridPermits(board.id, gridIds, write) : write();
     curtain?.check();
     indexTexts(board.id, newTexts, leftTexts);
@@ -204,10 +218,13 @@ export function createScenePlacements({
       return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
     }
     // Rétablir une pose annulée remet le même contenu : comme après une suppression, aucun outil n’est demandé.
-    const former = formerPlacement(board.id, userId, objects[0].id, requestDigest);
+    const formerRows = sets.former(board.id, objects.map(object => object.id));
+    const former = formerPlacement(board.id, userId, formerRows.get(objects[0].id), requestDigest);
     if (former === undefined) requireTool(board.id, userId);
     requireSpace(board.id, [...objects, ...formats.values(), ...layouts.values()]);
     const tagged = boardTags.adopt(board.id, stickyTags);
+    // Une étape masquée ou des outils retirés se vérifient objet par objet.
+    const simple = !hasCurtain(board.id) && !limitsTools(board.id, userId);
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
       // La zone visée peut avoir bougé, disparu ou être verrouillée depuis : le contenu se pose alors à sa place, sans elle.
       const area = areas.get(source.id);
@@ -216,13 +233,14 @@ export function createScenePlacements({
       const table = layouts.get(object.id);
       const background = backgrounds.get(object.id);
       // Un objet reposé sous son identifiant remplace aussi ce que sa première version laisse dans la base.
-      const previous = statement.objectById.get(board.id, object.id);
+      const previous = formerRows.get(object.id);
       const permit = Boolean(format || previous);
       return {
         op: { id: operationId(id, index), kind: 'create', object,
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
         proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
+        ...(simple && !permit && !table && !background && isPlainObject(object) && { plain: object }),
         // Ses cartes synchronisées peuvent revenir après elle si c’est bien cette carte, et non une autre arrivée depuis sous son identifiant.
         verifiedRecovery: object.type === 'card' && previous?.created_revision === former + index,
         // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
@@ -278,10 +296,13 @@ export function createScenePlacements({
     const gridIds = gridAreaIds(objects.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), objects);
     // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
     textFormats.clear(board.id, targets.filter(({ object }) => object.type !== 'table').map(({ object, generation }) => ({ objectId: object.id, generation })));
+    sets.clearBackgrounds(board.id, objects.flatMap(object => object.type === 'text' ? [object.id] : []));
+    const commented = sets.commented(board.id, objects.map(object => object.id));
+    const simple = !hasCurtain(board.id);
     const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
       if (object.type === 'table') tables.remove(board.id, object.id, generation);
-      if (object.type === 'text') statement.clearTextBackground.run(board.id, object.id);
       return {
+        ...(simple && !commented.has(object.id) && leavesPlainly(object) && { plain: object }),
         op: { id: operationId(id, index), kind: 'delete', objectId: object.id, expectedCreatedRevision: generation },
         proof: { id, action: 'undo', index, size: targets.length, placementId: previousId },
       };

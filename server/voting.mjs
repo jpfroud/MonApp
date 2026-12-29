@@ -312,12 +312,8 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       voteCount: hides ? entries.reduce((total, { count }) => total + count, 0) : results.voteCount ?? null, omitted: hides ? 0 : results.omittedEntryCount ?? 0 };
   }
 
-  /** Votes terminés d’un tableau que ce visiteur peut lire, hors mode privé. */
-  const visitedVotes = (visit, read) => transaction(() => {
-    const boardId = authorizeVisitorReader(...visit);
-    requireVisitorTurn(boardId);
-    return read(boardId);
-  }, 'DEFERRED');
+  /** Votes terminés d’un tableau que ce visiteur peut lire. Leurs totaux ne disent rien de la manche privée en cours : aucun vote ne s’y ouvre. */
+  const visitedVotes = (visit, read) => transaction(() => read(authorizeVisitorReader(...visit)), 'DEFERRED');
 
   /**
    * Un objet caché va être supprimé. Son texte, gardé par les votes terminés, ne doit pas reparaître avec sa disparition : tout ce que les

@@ -11,6 +11,8 @@ import { drawTimelineConnections } from './timeline-connections';
 import type { TimelineMilestoneAccess } from './timeline-milestone';
 import { wholeDay } from './typed-day.ts';
 import './timeline.css';
+import { useUnsavedWriting } from './unsaved-writing';
+import { cutFromPaste, cutPasteNotice } from './pasted-length';
 import { locale, plural, t } from './i18n/text.ts';
 
 interface DateDraft {
@@ -109,6 +111,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
   const [newCard, setNewCard] = useState<string | null>(null);
+  useUnsavedWriting(newCard ?? '');
   const [showDependencies, setShowDependencies] = useState(true);
   const milestones = useTimelineMilestoneState(milestoneAccess);
   const drag = useRef<BarDrag | null>(null);
@@ -281,7 +284,11 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
       {canEdit && addCard && newCard === null && <button type="button" className="button button-secondary" disabled={dirty || pending !== null} onClick={() => { setFailure(''); setNewCard(''); }}>{t('Ajouter une carte')}</button>}
     </div>
     {newCard !== null && canEdit && <form className="timeline-filters timeline-create" onSubmit={create}>
-      <label>{t('Titre de la carte')}<input autoFocus value={newCard} maxLength={200} onChange={event => setNewCard(event.currentTarget.value)}/></label>
+      <label>{t('Titre de la carte')}<input autoFocus value={newCard} maxLength={200} onChange={event => { setNewCard(event.currentTarget.value); setFailure(''); }}
+        onPaste={event => {
+          const cut = cutFromPaste(event.currentTarget, event.clipboardData.getData('text/plain'), 200);
+          if (cut) window.setTimeout(() => setFailure(cutPasteNotice(cut, 200)));
+        }}/></label>
       <button type="button" className="button button-secondary" onClick={() => setNewCard(null)}>{t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={!newCard.trim() || !addCard}>{t('Créer la carte')}</button>
       {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}

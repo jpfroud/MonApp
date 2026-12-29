@@ -43,7 +43,13 @@ async function studio(browser, baseURL, owner, name) {
   await Promise.all([registerByApi(owner, 'Camille Martin'), registerByApi(lina, 'Lina Moreau'), registerByApi(malo, 'Malo Lefèvre')]);
   const { organization } = await json(await owner.request.post('/api/organizations', { data: { name } }), 201);
   const path = `/api/organizations/${organization.id}`;
-  const room = async label => (await json(await owner.request.post(`${path}/spaces`, { data: { name: label } }), 201)).space;
+  const { user: creator } = await json(await owner.request.get('/api/auth/me'));
+  const room = async label => {
+    const { space } = await json(await owner.request.post(`${path}/spaces`, { data: { name: label } }), 201);
+    // Qui crée un salon en devient éditeur : cette personne en sort, pour administrer sans y avoir accès.
+    await json(await owner.request.delete(`/api/spaces/${space.id}/members/${creator.id}`));
+    return space;
+  };
   const [produit, recherche] = [await room('Produit'), await room('Recherche')];
   async function join(page) {
     const { token } = await json(await owner.request.post(`${path}/invites`, { data: {} }), 201);

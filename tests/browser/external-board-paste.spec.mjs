@@ -283,17 +283,53 @@ test('a sparse or merged Excel range always requires confirmation, and becomes a
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Terminer', exact: true })).toBeVisible();
-  // Des lignes de texte deviendraient des post-it publics : elles restent refusées.
-  expect(await paste(canvas, 'Un\nDeux')).toBe(true);
-  await expect(page.getByText('Terminez la réflexion privée avant de coller ces données dans le tableau.', { exact: true })).toBeVisible();
-  // Une plage de tableur devient un tableau privé, sans choix de forme.
+  // Des lignes de texte deviennent des post-it privés : rien ne s’en montre aux autres.
   const held = page.locator('.private-note');
-  await expect(held).toHaveCount(0);
+  expect(await paste(canvas, 'Un\nDeux')).toBe(true);
+  await expect(held).toHaveCount(2);
+  expect((await snapshot(page, id)).objects).toEqual([]);
+  // Une plage de tableur devient un tableau privé, sans choix de forme.
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);
-  await expect(held).toHaveCount(1);
+  await expect(held).toHaveCount(3);
   await expect(windowOf(page)).toHaveCount(0);
   expect((await snapshot(page, id)).objects).toEqual([]);
 });
+
+for (const [name, text] of [['des lignes', 'Un secret\nDeux secrets'], ['un paragraphe', 'Un seul secret']]) {
+  test(`mode privé fini pendant que ${name} collées attendent leur tour : le texte revient à son auteur, rien ne se publie`, async ({ page }) => {
+    const late = [];
+    let slow = false;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      socket.connectToServer().onMessage(wire => { if (slow) late.push({ wire: String(wire), send: () => socket.send(wire) }); else socket.send(wire); });
+    });
+    await registerByApi(page, 'Jules Manche');
+    const { id, canvas } = await openEmptyBoard(page, 'Manche brève');
+    await writeAs(page, id, { kind: 'create', object: { id: 'note', type: 'sticky', text: 'Déjà là', x: -100, y: -100, w: 200, h: 200, color: '#fff1aa' } });
+    await openFacilitation(page, 'Mode privé');
+    await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Terminer', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    const { x, y } = await freeAreaCenter(page);
+    const { round } = await (await page.request.get(`/api/boards/${id}/private-workshop`)).json();
+    const { user } = await (await page.request.get('/api/auth/me')).json();
+    await page.mouse.click(x, y + 60);
+    // Le réseau traîne : un déplacement n’est pas confirmé, la commande suivante attend, et le collage attend derrière elle.
+    slow = true;
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ControlOrMeta+BracketRight');
+    expect(await paste(canvas, text)).toBe(true);
+    await expect(page.locator('.private-note')).toHaveCount(0);
+    const closed = await page.request.post(`/api/boards/${id}/private-workshop`, { headers: { 'X-Canevif-Account': user.id }, data: { action: 'close', roundId: round.id } });
+    expect(closed.status(), await closed.text()).toBe(200);
+    const end = () => late.findIndex(({ wire }) => wire.includes('private-workshop-changed'));
+    await expect.poll(end).toBeGreaterThanOrEqual(0);
+    late.splice(end(), 1)[0].send();
+    slow = false;
+    late.splice(0).forEach(({ send }) => send());
+    await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true }).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(text);
+    expect((await objectsOf(page, id)).map(object => object.text)).toEqual(['Déjà là']);
+  });
+}
 
 test('a vertical Excel range keeps quoted lines in one note or one grid cell', async ({ page }) => {
   await registerByApi(page, 'Jules Colonne');

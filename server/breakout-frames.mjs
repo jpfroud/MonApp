@@ -332,6 +332,13 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
       if (state?.host.id !== client.session.user.id || hasHost(room, state)) return;
       if (returns) awaitHost(room, state); else stop(room);
     },
+    /** La personne qui anime a changé de nom. */
+    renamed(room, userId, name) {
+      const state = room.breakoutSession;
+      if (state?.host.id !== userId || state.host.name === name) return;
+      state.host = { ...state.host, name };
+      deliver(room);
+    },
     /** La salle se vide ou change de pod : ses délais s’arrêtent, ce qui est en base y reste. */
     abandon(room) {
       const state = room.breakoutSession;

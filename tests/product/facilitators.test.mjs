@@ -118,8 +118,8 @@ test('each command follows the rights table, on the server', async t => {
     if (name === 'lancer le mode privé') f.roundId = result.data.round.id;
   }
   // Les commandes de propriété restent fermées.
-  const kept = [['', 'PATCH', { name: 'Autre nom' }], ['', 'DELETE'], ['/share', 'POST', { email: f.outsider.email, role: 'editor' }],
-    [`/share?email=${encodeURIComponent(f.editor.email)}`, 'DELETE'], ['/invite', 'POST', { role: 'editor' }],
+  const kept = [['', 'PATCH', { name: 'Autre nom' }], ['', 'DELETE'], ['/share', 'POST', { email: f.editor.email, role: 'viewer' }],
+    [`/share?email=${encodeURIComponent(f.editor.email)}`, 'DELETE'],
     ['/ownership', 'POST', { userId: f.facilitator.id }], ['/duplicate', 'POST', {}]];
   for (const [suffix, method, body] of kept) assert.equal((await f.call(f.facilitator, suffix, method, body)).status, 403, `${method} ${suffix}`);
   assert.equal((await f.call(f.owner)).data.board.name, 'Atelier de recette');

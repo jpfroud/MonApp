@@ -24,6 +24,8 @@ export interface VisitorLiveConnection {
   participants: number;
   observe: ObserveVisitorRoom;
   presence?: VisitorPresenceChannel;
+  /** Lien en lecture : de quoi voir et suivre les animateurs, sans rien montrer de soi. */
+  animators?: VisitorPresenceChannel;
 }
 
 interface VisitorLiveNotice {
@@ -35,6 +37,7 @@ interface VisitorLiveNotice {
   projection?: number;
   projectionChannel?: string;
   presence?: number;
+  animators?: number;
 }
 
 export interface VisitorProjectionRead { channel: string; scope: string; epoch: symbol }
@@ -53,7 +56,7 @@ interface VisitorLiveReads {
 
 const catchupMs = 8000;
 const presenceTypes = new Set<unknown>(['visitor-self', 'visitor-typing', 'visitor-typing-end', 'visitor-typing-rule', 'visitor-typing-batch', 'visitor-motions', 'visitor-people', 'visitor-cursors', 'visitor-cursor-paths', 'visitor-followers', 'visitor-follow-view', 'visitor-follow-ended',
-  'visitor-follow-hold', 'visitor-focus-request', 'visitor-timer', 'visitor-voting', 'visitor-presentation', 'visitor-reactions', 'visitor-laser', 'visitor-laser-clear'] satisfies VisitorPresenceMessage['type'][]);
+  'visitor-follow-hold', 'visitor-focus-request', 'visitor-timer', 'visitor-voting', 'visitor-presentation', 'visitor-reactions', 'visitor-reaction-policy', 'visitor-laser', 'visitor-laser-clear'] satisfies VisitorPresenceMessage['type'][]);
 
 function noticeMessage(input: unknown): input is VisitorLiveNotice {
   if (!input || typeof input !== 'object') return false;
@@ -84,7 +87,8 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       retry = undefined;
       const url = new URL('/api/visitors/live', window.location.href);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-      const peer = new WebSocket(url);
+      // Un navigateur garde une visite par lien : le serveur choisit celle-ci. Un serveur antérieur n’en tient pas compte.
+      const peer = new WebSocket(url, `canevif-visit.${pinnedLink}`);
       watchSilence(peer, () => false); // L’ouverture seule : une visite relit ce qui lui manque par ses propres demandes.
       const epoch = Symbol();
       socket = peer;
@@ -227,7 +231,8 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           if (message.projection === 1 && projectionToken(message.projectionChannel)) channel = message.projectionChannel;
         }
         const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants, observe,
-          presence: message.type === 'ready' ? message.presence === 1 ? presence : undefined : previous?.presence };
+          presence: message.type === 'ready' ? message.presence === 1 ? presence : undefined : previous?.presence,
+          animators: message.type === 'ready' ? message.animators === 1 ? presence : undefined : previous?.animators };
         const changed = first || previous?.revision !== next.revision || previous?.writable !== next.writable;
         previous = next;
         delay = 300;

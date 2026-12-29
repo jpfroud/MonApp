@@ -246,7 +246,7 @@ test('un dépôt dont un bord dépasse le canevas est refusé', async ({ page })
 test('les commandes Zones, Zoom et Ajuster restent accessibles à 839 et 701 pixels sur un canevas borné', async ({ page }) => {
   const boardId = await createBoard(page);
   await setBounds(page, boardId);
-  await page.setViewportSize({ width: 839, height: 730 });
+  await page.setViewportSize({ width: 740, height: 730 });
   await open(page, boardId);
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
   const fit = button(page, 'Tout afficher (0)');

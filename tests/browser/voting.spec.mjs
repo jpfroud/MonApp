@@ -233,6 +233,14 @@ for (const size of Object.keys(sizes)) {
       await expect(pictures).toHaveCount(3);
       for (let index = 0; index < 3; index++) await expect.poll(() => pictures.nth(index).evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
       await expect(rows.nth(1)).toContainText(home.text);
+      if (size === '1440') {
+        // Tablette droite : le nom de l’objet garde de quoi se lire.
+        for (const width of [768, 820]) {
+          await owner.setViewportSize({ width, height: 1024 });
+          expect((await rows.nth(1).locator('.voting-results__words').boundingBox()).width, `${width} px`).toBeGreaterThan(120);
+        }
+        await owner.setViewportSize({ width: 1440, height: 900 });
+      }
       await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('3');
       await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('3');
       for (const secret of ['Mina', 'Nour', warning]) await expect(results).not.toContainText(secret);

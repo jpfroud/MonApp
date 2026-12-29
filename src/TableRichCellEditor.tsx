@@ -28,6 +28,8 @@ export type TableRichCellIdentity = Pick<TableRichCellCommand, 'rowId' | 'column
 
 export type TableEditorRichCells = {
   formats: BoardCellTextFormat | null;
+  /** Cellule dont les mots sont rangés avec le tableau : elle se met en forme sur le tableau blanc. */
+  ownWords?: (row: number, column: number) => boolean;
   lists?: boolean;
   links?: boolean;
   authorizeLink?: (cell: TableRichCellIdentity, range?: CanvasTextLinkRange) => boolean;

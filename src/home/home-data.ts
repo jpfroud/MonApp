@@ -6,12 +6,14 @@ export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'r
 export type RoomRole = 'viewer' | 'commenter' | 'editor';
 export type SpaceRole = 'owner' | 'administrator' | 'member' | 'guest';
 /** `administrators` : l’installation a activé l’administration à plusieurs. */
-export type Organization = { id: string; name: string; role: SpaceRole; administrators?: true; ai?: true };
+export type Organization = { id: string; name: string; role: SpaceRole; administrators?: true; ai?: true; createsRooms?: true };
 /** Un espace où ce compte est désactivé, et l’état de sa demande d’y revenir. */
 export type SuspendedSpace = { id: string; name: string; request: 'none' | 'pending' | 'declined' };
 export const spaceRoleLabels: Record<SpaceRole, string> = { owner: t('Propriétaire'), administrator: t('Administrateur'), member: t('Membre'), guest: t('Invité') };
 /** Seul endroit de l’interface qui décide qui administre un espace ; le serveur le vérifie à chaque demande. */
 export const administers = (organization: Pick<Organization, 'role'> | undefined) => organization?.role === 'owner' || organization?.role === 'administrator';
+/** Un membre crée ses salons, sauf si l’espace le réserve à qui l’administre. */
+export const createsRooms = (organization: Pick<Organization, 'role' | 'createsRooms'>) => administers(organization) || organization.createsRooms === true;
 /** `favorite` et `description` sont absents quand le serveur ne sait pas les garder. */
 export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null; favorite?: boolean; description?: string };
 export type Room = RoomRecord & { canCreate: boolean; organizationName: string };

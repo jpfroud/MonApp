@@ -15,7 +15,7 @@ export function useVisitorVotes({ access, linkId, voting, observe, paused, contr
   linkId: string;
   voting: Voting;
   observe: VisitorLiveConnection['observe'] | undefined;
-  /** Mode privé : le serveur ne donne plus les votes, ils se relisent à sa fin. */
+  /** Mode privé : les totaux des votes terminés restent lisibles, et se relisent à sa fin. */
   paused: boolean;
   /** Ce lien permet de voter : le vote en cours est suivi par ailleurs. */
   contributes: boolean;

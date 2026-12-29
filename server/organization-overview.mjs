@@ -7,7 +7,7 @@ const archiveNotice = 7 * 24 * 60 * 60 * 1000;
  * Lectures de la page Administration, pour qui administre l’espace : des nombres, des états de réglages et les accès
  * des membres. Aucun titre de tableau n’en sort : le propriétaire de l’espace n’a pas d’accès d’office aux tableaux des autres.
  */
-export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, spaceRoster, roleOf, guestInvites, limits, visitorLinksEnabled, now = Date.now }) {
+export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, awaitsLink = () => new Set(), spaceRoster, roleOf, guestInvites, limits, visitorLinksEnabled, now = Date.now }) {
   const boards = `FROM organization_boards placement JOIN boards board ON board.id = placement.board_id
     LEFT JOIN board_archive_dates archive ON archive.board_id = board.id AND archive.owner_id = board.owner_id AND board.archived = 1`;
   const counts = db.prepare(`SELECT
@@ -15,11 +15,13 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
     (SELECT count(*) FROM private_spaces WHERE organization_id = $organizationId) AS rooms,
     (SELECT count(*) FROM organization_invites WHERE organization_id = $organizationId AND expires_at > $today) AS invites,
     (SELECT min(expires_at) FROM organization_invites WHERE organization_id = $organizationId AND expires_at > $today) AS nextExpiry`);
+  // « Sans niveau » ne compte que les tableaux que cette personne ouvre : une analyse automatique suffirait à changer le nombre des autres.
   const boardCounts = db.prepare(`SELECT
       count(*) FILTER (WHERE board.archived = 0) AS active,
       count(*) FILTER (WHERE archive.archived_at > $cutoff) AS archived,
       count(*) FILTER (WHERE archive.archived_at > $cutoff AND archive.archived_at <= $notice) AS expiring,
-      count(*) FILTER (WHERE board.archived = 0 AND classification.label_id IS NULL) AS unclassified
+      count(*) FILTER (WHERE board.archived = 0 AND classification.label_id IS NULL AND EXISTS (SELECT 1 FROM board_members opened
+        WHERE opened.board_id = board.id AND opened.user_id = $reader)) AS unclassified
     ${boards}
     LEFT JOIN board_classifications classification ON classification.board_id = board.id AND classification.organization_id = placement.organization_id
     WHERE placement.organization_id = $organizationId`);
@@ -49,17 +51,17 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
     return (organizationId, principal) => transaction(() => {
       requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
       requireOwner(organizationId, principal.accountId, principal);
-      return work(organizationId, now() - archiveRecoveryWindow);
+      return work(organizationId, now() - archiveRecoveryWindow, principal.accountId);
     }, 'DEFERRED');
   }
 
   return {
-    read: ownerRead((organizationId, cutoff) => {
+    read: ownerRead((organizationId, cutoff, reader) => {
       const invited = guestInvites(organizationId);
       const people = roster.all({ organizationId, cutoff });
       const total = counts.get({ organizationId, today: Date.now() });
       const firstExpiry = [total.nextExpiry, ...invited.map(row => row.expires_at)].filter(Boolean).sort((a, b) => a - b)[0] ?? null;
-      const board = boardCounts.get({ organizationId, cutoff, notice: cutoff + archiveNotice });
+      const board = boardCounts.get({ organizationId, reader, cutoff, notice: cutoff + archiveNotice });
       const state = settings.get({ organizationId });
       const suspended = people.filter(person => person.suspended);
       const suspendedOwners = suspended.filter(person => person.activeBoards).length;
@@ -93,8 +95,9 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
           access.get(userId).push({ id, role, direct: direct.get(`${id} ${userId}`) ?? null });
         }
       }
+      const unlinked = awaitsLink(organizationId);
       return roster.all({ organizationId, cutoff }).map(({ directory, suspended, activeBoards, archivedBoards, ...person }) => ({
-        ...person, role: roleOf(organizationId, person.userId), directory: Boolean(directory), suspended: Boolean(suspended),
+        ...person, ...(unlinked.has(person.userId) && { awaitsLink: true }), role: roleOf(organizationId, person.userId), directory: Boolean(directory), suspended: Boolean(suspended),
         boards: { active: activeBoards, archived: archivedBoards }, rooms: access.get(person.userId) ?? [],
       }));
     }),

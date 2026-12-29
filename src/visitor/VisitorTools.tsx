@@ -11,7 +11,8 @@ import ActionsPanel, { type PanelAction } from '../board-shell/PanelActions';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from '../board-shell/quick-place';
 import ShapesPanel, { isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from '../board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from '../board-shell/TablesPanel';
-import { creationInk, memberShapeStyle } from '../canvas-object-style';
+import { newLineInk } from '../board-ink';
+import { memberShapeStyle } from '../canvas-object-style';
 import { createMindMapRoot } from '../mind-map';
 import { shapeCreation } from '../figure-shapes';
 import { shapeSections } from '../shape-options';
@@ -110,7 +111,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     if (isConnectorChoice(choice)) {
       if (!position) return void arm(choice);
       return placement.current?.place({ w: 162, h: 0, refusal: t('Déposez le connecteur à l’intérieur du canevas.'),
-        create: origin => finish({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: creationInk, ...choice.style }) }, position, commit);
+        create: origin => finish({ id: crypto.randomUUID(), type: 'connector', ...origin, w: 162, h: 0, color: newLineInk, ...choice.style }) }, position, commit);
     }
     const { shape, w, h } = choice;
     return placement.current?.place({ w, h, refusal: t('Déposez la forme à l’intérieur du canevas.'),

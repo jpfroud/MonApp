@@ -34,7 +34,7 @@ export default function SpaceMenu({ organizations, suspended = [], organization,
         icon: <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
     }),
     ...suspended.map(({ name }) => ({ group: t('Changer d’espace'), label: t('{name} (désactivé)', { name }), icon: <Ban size={16}/>, run: showAll })),
-    ...(organizations.length || suspended.length ? [{ group: t('Nouvel espace'), label: t('Voir mes espaces'), icon: <List size={16}/>, run: showAll }] : []),
+    { group: t('Nouvel espace'), label: t('Voir mes espaces'), icon: <List size={16}/>, run: showAll },
     ...(administerAll ? [{ group: t('Nouvel espace'), label: t('Administration générale'), icon: <Settings2 size={16}/>, run: administerAll }] : []),
     { group: t('Nouvel espace'), label: t('Créer une organisation'), icon: <Plus size={16}/>, run: () => create(anchor) },
     ...(departing ? [{ group: t('Départ'), label: t('Quitter {name}', { name: departing.name }), icon: <LogOut size={16}/>, danger: true, run: () => leave(departing, anchor) }] : []),

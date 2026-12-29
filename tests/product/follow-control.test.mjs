@@ -347,6 +347,28 @@ test('le serveur n’envoie plus les curseurs masqués et oublie leur dernière 
   assert.deepEqual([...new Set(places)], [0, 9], 'la place cachée ne paraît ni pendant, ni au retour des curseurs');
 });
 
+test('qui anime coupe les réactions des autres, qui l’apprennent ; les siennes passent encore', { timeout: 15_000 }, async t => {
+  const f = await room(t);
+  const [host, guest, viewer] = [await f.open(f.owner), await f.open(f.editor), await f.open(f.reader)];
+  await f.refuse(guest, { type: 'reaction-policy', animatorsOnly: true }, 'forbidden');
+  await f.refuse(host, { type: 'reaction-policy' }, 'invalid_request');
+  const told = [host, guest, viewer].map(live => live.wait(of('reaction-policy')));
+  host.send({ type: 'reaction-policy', animatorsOnly: true });
+  for (const message of await Promise.all(told)) assert.deepEqual(message, { type: 'reaction-policy', animatorsOnly: true });
+  await f.refuse(guest, { type: 'reaction', kind: 'love' }, 'reactions_closed');
+  const shown = viewer.wait(of('reactions'));
+  host.send({ type: 'reaction', kind: 'confetti' });
+  assert.deepEqual((await shown).reactions.map(({ userId }) => userId), [f.owner.id]);
+  assert.equal((await (await f.open(f.commenter)).next(of('reaction-policy'))).animatorsOnly, true, 'une personne arrivée ensuite le sait');
+
+  const back = guest.wait(of('reaction-policy'));
+  host.send({ type: 'reaction-policy', animatorsOnly: false });
+  assert.equal((await back).animatorsOnly, false);
+  const again = viewer.wait(of('reactions'));
+  guest.send({ type: 'reaction', kind: 'love' });
+  assert.deepEqual((await again).reactions.map(({ userId }) => userId), [f.editor.id]);
+});
+
 test('une connexion muette rend la vue, et les curseurs reviennent quand plus personne n’anime', () => {
   const sent = [];
   let pings = 0;
@@ -388,6 +410,24 @@ test('une connexion muette rend la vue, et les curseurs reviennent quand plus pe
   room.clients.add(Object.assign(client('ancienne', 'owner'), { followControls: false, room }));
   assert.deepEqual(policies(60_000), [], 'une page rechargée garde le réglage');
   assert.deepEqual(policies(60_001), [['invitee', false]]);
+
+  // Les réactions coupées suivent la même règle.
+  room.clients.add(host);
+  control.setReactionPolicy(host, true, 70_000);
+  assert.deepEqual(flush(70_000).filter(([, type]) => type === 'reaction-policy').map(([to, , only]) => [to, only]), [['invitee', true], ['hote', true]]);
+  assert.deepEqual([control.reactionsClosed(guest), control.reactionsClosed(host)], [true, false]);
+  room.clients.delete(host);
+  assert.deepEqual(flush(100_000), []);
+  assert.deepEqual(flush(100_001), [['invitee', 'reaction-policy', false]]);
+  assert.equal(control.reactionsClosed(guest), false);
+});
+
+test('une salle reprise avec les réactions coupées le dit aux visiteurs déjà là', () => {
+  const told = [];
+  const control = createFollowControl({ send: () => {}, unfollow: () => {}, votingOpen: () => false, refreshCursorChat: () => {}, facilitates: () => true,
+    guests: { muteReactions: (boardId, muted) => told.push([boardId, muted]) } });
+  control.resume({ boardId: 'tableau', follow: createFollowRoom() }, { hostId: null, held: false, hideCursors: false, muteReactions: true }, 0);
+  assert.deepEqual(told, [['tableau', true]]);
 });
 
 test('la vue retenue suit l’onglet revenu par un autre réseau avant la fin de l’ancienne liaison', { timeout: 15_000 }, async t => {

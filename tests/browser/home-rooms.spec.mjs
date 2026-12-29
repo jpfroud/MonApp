@@ -236,6 +236,7 @@ test('a room its administrator has not joined says so, and its members are count
   const { user } = await (await member.request.get('/api/auth/me')).json();
   const { user: owner } = await (await page.request.get('/api/auth/me')).json();
   expect((await page.request.put(`/api/spaces/${room.id}/members/${user.id}`, { data: { role: 'editor' }, headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
+  expect((await page.request.delete(`/api/spaces/${room.id}/members/${owner.id}`, { headers: { 'X-Canevif-Account': owner.id } })).ok()).toBe(true);
   await create(member, '/api/boards', { name: 'Notes de Bilal', spaceId: room.id });
   await page.goto('/');
   await openRoom(page, 'Recherche');

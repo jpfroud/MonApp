@@ -25,7 +25,7 @@ const apart = {
     'board_presentation_quiz_guest_grant_uses', 'board_presentation_quiz_guest_cohorts', 'board_presentation_quiz_guest_enrollments', 'board_presentation_quiz_guest_ballot_speed',
     'board_presentation_quiz_guest_scores', 'board_presentation_quiz_guest_ballot_bundles', 'board_rich_text_permit_fence', 'board_rich_text_permits', 'board_grid_area_permit_fence', 'board_grid_area_permits'],
   'une propriété d’un lien, relue à chaque demande ; ses visites et le lien ont leur table': ['board_version_embed_scopes', 'board_visitor_link_secrets', 'board_visitor_link_capacities'],
-  'une préférence, ou une règle relue à chaque demande': ['user_draft_keys', 'account_color_palettes', 'account_notices', 'organization_color_palettes', 'organization_file_policies',
+  'une préférence, ou une règle relue à chaque demande': ['user_draft_keys', 'account_color_palettes', 'account_notices', 'organization_color_palettes', 'organization_file_policies', 'organization_member_rules',
     'organization_discovery', 'organization_discovery_schedule', 'organization_classification_automation', 'board_classification_manual_overrides'],
 };
 
@@ -79,4 +79,39 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
   const born = sql => footprints.rights(sql).born;
   assert.equal(born('UPDATE boards SET name = ?, archived = 0 WHERE id = ? AND owner_id = ? AND archived = 2'), 1);
   assert.equal(born('UPDATE boards SET archived = 0 WHERE id = ?'), undefined);
+});
+
+test('poser, retirer et ranger plusieurs objets reste dans son tableau, sans prendre le verrou de tous', () => {
+  const footprints = new Footprints(files('.sqlite.json').flatMap(text => JSON.parse(text).statements).map(described).filter(Boolean));
+  const from = (file, start) => {
+    const text = readFileSync(new URL(`../../server/${file}.mjs`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    const at = text.indexOf(start);
+    assert.ok(at > 0, start);
+    return text.slice(at, text.indexOf(text[at - 1], at));
+  };
+  for (const [file, start, args, writes] of [
+    ['library-search', 'INSERT /* board ?0 */ INTO library_search_documents', board => [board, 'object', '[]'], true],
+    ['library-search', 'INSERT INTO library_search_fts (rowid, body)\n      SELECT d.document_id', board => ['[]', board, 'object'], true],
+    ['library-search', "DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents\n      WHERE board_id = ? AND kind = 'object'", board => [board, '[]'], true],
+    ['library-search', 'DELETE /* board ?0 */ FROM library_search_documents', board => [board, '[]'], true],
+    ['board-rich-text-store', 'DELETE /* board ?0 */ FROM board_rich_text', board => [board, '[]'], true],
+    ['scene-placement', 'SELECT /* board ?0 */ revision, payload, user_id FROM board_operations', board => [board, 1, 2], false],
+    ['scene-placement-sets', 'INSERT /* board ?0 */ INTO board_objects', board => [board, '[]', '[]', '[]'], true],
+    ['scene-placement-sets', 'UPDATE /* board ?0 */ board_objects', board => [board, '[]'], true],
+    ['scene-placement-sets', 'INSERT /* board ?0 */ INTO board_operations', board => [board, 'personne', 'heure', '[]', '[]', '[]'], true],
+    ['scene-placement-sets', 'SELECT /* board ?0 */ id, deleted', board => [board, '[]'], false],
+    ['scene-placement-sets', 'SELECT /* board ?0 */ DISTINCT object_id', board => [board, '[]'], false],
+    ['scene-placement-sets', 'DELETE /* board ?0 */ FROM board_text_backgrounds', board => [board, '[]'], true],
+    ['facilitator-locks', 'SELECT /* board ?0 */ 1 AS one FROM board_facilitator_locks', board => [board, '[]'], false],
+    ['object-holds', 'SELECT /* board ?1 */ 1 AS one FROM json_each', board => ['[]', board], false],
+    ['visitor-comments', 'SELECT 1 FROM board_visitor_comments WHERE board_id = ? AND object_id IN', board => [board, '[]'], false],
+    ['group-batch', 'SELECT /* board ?0 */ operation_id', board => [board, 'personne', '[]'], false],
+    ['group-batch', 'SELECT /* board ?0 */ 1 AS one FROM board_facilitator_locks', board => [board, '[]'], false],
+    ['group-batch', 'UPDATE /* board ?2 */ board_objects', board => ['[]', '[]', board], true],
+    ['group-batch', 'INSERT /* board ?0 */ INTO board_operations', board => [board, 'personne', 'heure', '[]', '[]', '[]'], true],
+  ]) {
+    const sql = from(file, start);
+    assert.equal(footprints.within(sql, args('ici'), 'ici', writes), true, sql);
+    assert.equal(footprints.within(sql, args('ailleurs'), 'ici', writes), false, sql);
+  }
 });

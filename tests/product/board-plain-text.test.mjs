@@ -41,7 +41,7 @@ test('ineligible selections fail as a whole, empty rows and the normal clipboard
     assert.throws(() => selectionPlainText(selection));
   }
   assert.equal(selectionPlainText([note('A'), note('')]), 'A\n');
-  assert.throws(() => selectionPlainText(Array.from({ length: 201 }, () => note('A'))), /200 objets/);
+  assert.throws(() => selectionPlainText(Array.from({ length: 2001 }, () => note('A'))), /2\s?000 objets/u);
 });
 
 

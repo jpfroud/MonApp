@@ -33,13 +33,13 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 
 **Retrouver**
 
-- La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.
+- La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.
 - « Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».
 
 **Ranger**
 
-- Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation.
-- Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.
+- Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation. Tout membre de l’espace crée ses salons et peut y écrire. L’administration de l’espace peut se le réserver : « Ce que les membres peuvent faire », dans son partage.
+- Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Il peut aussi changer de salon, et passer dans un autre de vos espaces : un aperçu dit d’abord qui gagne ou perd l’accès.
 - `Ctrl/⌘` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.
 - Sur le tableau, « Options du tableau » donne « Informations » : qui, quand et où. « Informations du tableau », au même endroit, permet de le décrire. « Couverture du tableau », dans les « Réglages du tableau », rubrique « Affichage », choisit son image.
 
@@ -50,7 +50,7 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 
 **Archiver ou quitter**
 
-- Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.
+- Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.
 - « Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.
 - Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.
 
@@ -58,7 +58,7 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 
 - « Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. La page d’une personne montre vos tableaux en commun : cliquez sur l’avatar d’une tuile, puis sur « Voir ses tableaux ». « Se déconnecter » est au même endroit.
 
-*Qui peut le faire : Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.*
+*Qui peut le faire : Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient aux personnes qui administrent l’espace.*
 
 Voir aussi : [Partager un tableau](#partager-un-tableau), [Importer](#importer).
 
@@ -304,6 +304,7 @@ Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec
 - Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.
 - Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.
 - Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.
+- Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.
 - Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.
 
 **S’en servir**
@@ -425,6 +426,7 @@ Partez d’un tableau déjà prêt, et publiez les vôtres.
 - Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.
 - Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.
 - Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.
+- Si le tableau d’origine devient réservé, son modèle est suspendu : personne ne s’en sert plus, et seul son auteur le voit. Il revient quand la copie est de nouveau permise.
 
 *Qui peut le faire : Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.*
 
@@ -585,7 +587,8 @@ Donnez à chaque personne le droit dont elle a besoin.
 **Inviter**
 
 - Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».
-- Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.
+- Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. Le propriétaire du tableau peut l’ouvrir pour l’essayer sans l’user ; toute autre personne l’utilise, même déjà membre. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.
+- Un éditeur invite de la même façon. Il voit et annule ses seules invitations ; elles se ferment s’il perd ce droit. « Les éditeurs peuvent inviter », dans les « Réglages du tableau », le réserve au propriétaire.
 - Sans connaître l’adresse, passez par « Réglages avancés », onglet « Invitations » : « Créer un lien d’invitation ».
 - Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.
 
@@ -594,7 +597,8 @@ Donnez à chaque personne le droit dont elle a besoin.
 - « Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.
 - La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.
 - Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».
-- Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».
+- Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Un visiteur peut ouvrir jusqu’à huit liens dans le même navigateur ; « Fermer la visite » ne ferme que celui de l’onglet. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».
+- Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.
 
 **Les droits**
 
@@ -609,7 +613,7 @@ Donnez à chaque personne le droit dont elle a besoin.
 - La liste à côté d’un nom change son droit. La corbeille retire son accès ; ses objets restent sur le tableau.
 - « Transférer la propriété », dans « Réglages avancés », onglet « Tableau », confie le tableau à une autre personne. Vous en devenez éditeur.
 
-*Qui peut le faire : Seul le propriétaire donne ou retire un accès.*
+*Qui peut le faire : Le propriétaire donne, change et retire les accès. Un éditeur peut inviter, au plus avec son propre droit, sauf si le tableau ou l’espace le réserve au propriétaire.*
 
 Voir aussi : [Voir qui est là et se suivre](#voir-qui-est-là-et-se-suivre), [Commentaires et discussion](#commentaires-et-discussion).
 
@@ -631,6 +635,8 @@ Les personnes présentes apparaissent en bas, et leurs curseurs sur le tableau.
 **Les curseurs**
 
 - Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.
+- « Montrer les animateurs aux visiteurs en lecture », dans les « Réglages du tableau », montre leur nom, eux seuls, à qui ouvre un lien en lecture, qui peut alors suivre leur vue. Le réglage est éteint au départ.
+- Le pointeur laser, lui, reste visible de tous, même quand votre curseur est masqué.
 - Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.
 
 *Qui peut le faire : Écrire à côté de son curseur ou proposer sa vue demande de pouvoir modifier. Amener les autres sur sa vue revient aux personnes qui animent.*
@@ -652,7 +658,7 @@ Discutez à propos d’un objet ou d’un endroit du tableau, sans écrire dessu
 
 - Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.
 - La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.
-- Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.
+- Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. Vous suivez d’office les fils que vous ouvrez ; « Ne plus suivre le fil » arrête. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.
 - Un point bleu signale un fil où quelqu’un a écrit depuis votre dernière lecture, dans ce navigateur. Un clic droit sur la pastille résout le fil, le remet en non lu, copie son lien ou masque les commentaires pour vous. `Maj`+`C` les masque et les affiche.
 - « Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.
 
@@ -672,7 +678,8 @@ Donnez votre avis d’un geste, sans interrompre personne.
 
 - « Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.
 - Les personnes qui animent lancent des confettis depuis leur avatar, en bas.
-- « Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.
+- Elles s’arrêtent pendant le mode privé : applaudir au moment d’écrire désignerait son auteur.
+- « Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.
 - « Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.
 - À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.
 
@@ -817,7 +824,7 @@ Montrez le tableau étape par étape, en plein écran.
 
 **Préparer le plan**
 
-- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.
+- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.
 - Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.
 - Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.
 - L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.

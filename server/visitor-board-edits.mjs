@@ -1,3 +1,4 @@
+import { gainsWordLinks, knownLinkedCells, requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -7,7 +8,7 @@ import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { scalesStroke, visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
-import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
+import { boardObjectInput, identifier, invalid, RequestError, requireRecord, objectSignature, signature, validateObjectFields } from './validation.mjs';
 
 /**
  * Modifications ordinaires du tableau ouvertes à un invité : créer, modifier, supprimer, à un ou plusieurs objets.
@@ -191,6 +192,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
   areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
+  const tablesOf = db.prepare(`SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'table'`);
+  // Coupé puis recollé : un tableau retiré depuis peu a encore sa copie de secours, et ses liens restent ceux qu’un membre avait posés.
+  const removedTables = db.prepare(`SELECT payload FROM board_object_preimages WHERE board_id = ? AND expires_at > ? AND json_extract(payload, '$.type') = 'table'`);
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
   // Un croquis se complète trait après trait : son groupe reste ouvert aux traits, tant qu’il n’a rien d’autre ni aucun verrou.
@@ -343,7 +347,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const objectId = operation.objectId ?? operation.object.id;
     if (plannerManaged(boardId, operation)) throw gridAreaManaged();
     const { carried, ...writeOptions } = options;
-    const store = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
+    let changes;
+    const store = () => changes = writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
       captureForRecovery: false, coverGuard: session.curtain, ...writeOptions });
     const write = () => carried ? withGridPermits(boardId, [objectId], store) : store();
     try {
@@ -360,7 +365,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     updateRevision.run(revision, time, boardId);
     const { expectedCreatedRevision, expectedFrameLayout, expectedText, expectedImageAlt, ...broadcast } = operation;
-    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format };
+    return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format,
+      ...(changes?.returnedBackground && { returnedBackground: changes.returnedBackground }), ...(changes?.returnedStep && { returnedStep: true }) };
   }
 
   /** Les anciennes commandes, gardées pour les pages déjà ouvertes, ne sortent pas plus un objet du canevas que la commande générale. */
@@ -414,6 +420,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     return carried;
   }
+
+  const linkedWords = () => new RequestError(409, 'visitor_rich_text_read_only', 'Ce texte contient un lien : seul son style peut changer pendant la visite.');
 
   function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds, scaledIds) {
     const { id: boardId } = session;
@@ -549,12 +557,13 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const shared = new Set([...groups].filter(([group, count]) => count > 1 && !groupTaken.get(boardId, group)).map(([group]) => group));
     const removed = plan.filter(({ kind }) => kind === 'delete').map(({ objectId }) => objectId);
     const recoveryRoom = {}; // Rien ne s’écrit entre deux suppressions qu’une autre suppression.
-    let unused = false;
+    let unused = false, knownLinks;
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
+      if (kind === 'create') requireKnownWordLinks(object, () => knownLinks ??= knownLinkedCells([...tablesOf.all(boardId), ...removedTables.all(boardId, deletedObjects.now())].map(({ payload }) => JSON.parse(payload))), linkedWords);
       if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
-      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId, carried, scaled);
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object, linkedWords), frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);
@@ -601,7 +610,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
       const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
-      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
+      if (objectSignature(object) !== objectSignature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)
         || holdsCells(boardId, object, createdRevision)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision, { ownCreation: true });
     }
@@ -614,7 +623,11 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
     if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))
       || has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw historyConflict();
-    return update(session, revision, id, object, createdRevision, patch, area, carried);
+    // Un geste venu d’une version d’avant n’a pas été contrôlé : rétabli, il n’ajoute aucun lien.
+    if (kind === 'redo' && object.type === 'table' && has(patch, 'points') && gainsWordLinks(object, { ...object, ...patch })) throw historyConflict();
+    // Le geste d’origine n’a écrit que le texte : les mots mis en forme depuis par un membre le suivent, ou l’annulation se refuse.
+    const followed = has(patch, 'text') && !has(patch, 'points') ? visitorTablePatch(patch, object, historyConflict) : patch;
+    return update(session, revision, id, object, createdRevision, followed, area, carried);
   }
 
   const movesOnly = ({ operation }) => operation.kind === 'update' && !operation.visitorText;

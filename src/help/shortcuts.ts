@@ -148,7 +148,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
         { label: t('Zoomer, dézoomer'), keys: t('`+` ou `−`, ou `Mod` + molette'), also: t('agrandir réduire loupe') },
         { label: t('Voir tout le contenu'), keys: t('`0` ou `Alt` + `1`'), also: t('ajuster cadrer') },
         select && { label: t('Voir la sélection de près'), keys: '`Alt` + `2`', also: t('ajuster cadrer') },
-        { label: t('Revenir à 100 %'), keys: '`Mod` + `Alt` + `0`', also: t('taille réelle') },
+        { label: t('Revenir à 100 %'), keys: t('`Mod` + `Alt` + `0`, du pavé numérique en AZERTY'), also: t('taille réelle') },
         { label: t('Zoomer sur un point ou une zone'), keys: t('Maintenir `Z`, puis cliquer ou glisser'), also: t('loupe cadrer') },
         { label: t('Dézoomer depuis un point ou une zone'), keys: t('Maintenir `Alt` + `Z`, puis cliquer ou glisser'), also: t('loupe') },
         { label: t('Déplacer la vue à la souris'), keys: t('Maintenir `Espace` et glisser'), also: t('main') },

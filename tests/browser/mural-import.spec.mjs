@@ -28,7 +28,7 @@ async function exportFolder(folder, murals) {
   return folder;
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 390, 320]) {
   test(`le propriétaire d’un espace essaie, importe, relance et annule, à ${width} px`, async ({ page, browser, browserName, baseURL }, info) => {
     await page.setViewportSize({ width, height: 844 });
     const context = await browser.newContext({ baseURL });

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { boardCopyLinks } from '../../server/board-copy-links.mjs';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase, outsideRoom } from './support.mjs';
 
 async function fixture(t) {
   const database = await temporaryDatabase();
@@ -18,7 +18,7 @@ async function fixture(t) {
     return response.data;
   }
   const { organization: org } = await ok(owner, '/api/organizations', 'POST', { name: 'Studio Horizon' }, 201);
-  const room = async name => (await ok(owner, `/api/organizations/${org.id}/spaces`, 'POST', { name }, 201)).space;
+  const room = async name => outsideRoom(database.path)((await ok(owner, `/api/organizations/${org.id}/spaces`, 'POST', { name }, 201)).space);
   const [design, research] = [await room('Équipe design'), await room('Recherche')];
   for (const user of [editor, reader]) {
     const { token } = await ok(owner, `/api/organizations/${org.id}/invites`, 'POST', undefined, 201);

@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'node:events';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
 import { createCanevifServer } from '../../server/index.mjs';
 
@@ -19,6 +20,13 @@ export async function temporaryDatabase() {
     },
   };
 }
+
+/** Qui crée un salon en devient éditeur. Pour éprouver une administration sans accès, retire cette personne du salon encore vide. */
+export const outsideRoom = path => space => {
+  const db = new DatabaseSync(path);
+  try { db.prepare('DELETE FROM private_space_members WHERE space_id = ?').run(space.id); } finally { db.close(); }
+  return { ...space, role: null };
+};
 
 export async function startServer(dbPath, options = {}) {
   const app = createCanevifServer({ dbPath, authRateLimit: false, ...options });

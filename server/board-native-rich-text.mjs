@@ -6,7 +6,7 @@ import { identifier, invalid, requireRecord } from './validation.mjs';
 const archiveFormat = 'canevif-board';
 const envelopeKeys = ['format', 'version', 'name', 'scene', 'importId'];
 const sceneKeys = ['objects', 'textFormats', 'revision', 'description', 'status', 'background',
-  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds'];
+  'presentationSequence', 'timelineMilestones', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'hiddenSteps', 'textBackgrounds'];
 
 export function nativeRichTextImportScene(input) {
   const gridVersion = input.version === 3;

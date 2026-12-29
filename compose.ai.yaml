@@ -19,6 +19,8 @@ services:
       CANEVIF_AI_TOTAL_PER_HOUR: "${CANEVIF_AI_TOTAL_PER_HOUR:-}"
       CANEVIF_AI_CONCURRENT: "${CANEVIF_AI_CONCURRENT:-}"
       CANEVIF_AI_PERSONAL_BOARDS: "${CANEVIF_AI_PERSONAL_BOARDS:-}"
+      # Espaces autorisés, par identifiant ; les autres suivent alors la règle des tableaux personnels.
+      CANEVIF_AI_SPACES: "${CANEVIF_AI_SPACES:-}"
       # En-têtes de plus : monter le fichier JSON, puis indiquer son chemin.
       CANEVIF_AI_HEADERS_FILE: "${CANEVIF_AI_HEADERS_FILE:-}"
       # Avec une autorité interne : monter son certificat, puis indiquer son chemin.

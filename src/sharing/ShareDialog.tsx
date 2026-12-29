@@ -35,6 +35,8 @@ export interface ShareDialogProps {
   members?: Member[];
   memberReadFailed: boolean;
   canShare: boolean;
+  /** Un éditeur qui peut inviter, sans rien changer aux accès des autres. */
+  canInvite: boolean;
   allowVisitorLinks: boolean;
   allowVisitorContribution: boolean;
   visitorAccessRevision: number;
@@ -87,7 +89,7 @@ type View = 'share' | 'people' | 'advanced';
 
 /** Partager, d’un coup d’œil : inviter, deux droits à choisir, un lien à copier. Les personnes et les réglages ont chacun leur vue, derrière. */
 export default function ShareDialog(props: ShareDialogProps) {
-  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify } = props;
+  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, canInvite, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify } = props;
   const [view, setView] = useState<View>(props.people ? 'people' : 'share');
   const [tab, setTab] = useState<AdvancedTab>('link');
   const showSettings = useCallback(() => { setTab('link'); setView('advanced'); }, []);
@@ -98,7 +100,7 @@ export default function ShareDialog(props: ShareDialogProps) {
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
-  const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations, members: members?.length });
+  const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: (canShare || canInvite) && memberInvitations, members: members?.length });
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set());
   const onPrepared = (id: string) => setPrepared(current => new Set(current).add(id));
   const workspace = memberInvitations && Boolean(board.organizationId);
@@ -178,10 +180,11 @@ export default function ShareDialog(props: ShareDialogProps) {
 
   return <Dialog title={t('Partager « {name} »', { name: board.name })} onClose={close}><div className="share-dialog">
     <div className="share-view" hidden={view !== 'share'}>
-      {canShare && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers}
+      {(canShare || canInvite) && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers}
         onPrepared={onPrepared} notify={setFeedback}/>}
       {view === 'share' && feedbackLine}
-      {canShare && <PendingInvitations state={invitations} only={prepared} boardName={board.name} notify={setFeedback}/>}
+      {canInvite && <p className="field-hint">{t('Vous donnez au plus votre propre droit. Seul le propriétaire change ensuite un accès.')}</p>}
+      {(canShare || canInvite) && <PendingInvitations state={invitations} only={prepared} boardName={board.name} notify={setFeedback}/>}
       <button type="button" className="share-who" onClick={() => show('people')}>
         <span className="share-faces" aria-hidden="true">{members?.slice(0, 4).map(member => <Avatar key={member.userId} name={member.name} small decorative/>)}</span>
         <span><strong>{members ? plural(members.length, '{count} personne a accès', '{count} personnes ont accès', { count: members.length }) : memberReadFailed ? t('Liste des accès indisponible') : t('Personnes ayant accès')}</strong>
@@ -211,7 +214,7 @@ export default function ShareDialog(props: ShareDialogProps) {
     <div className="share-view" hidden={view !== 'people'}>
       {view === 'people' && heading()}
       {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision} onPending={setRequests}/>}
-      {canShare && <PendingInvitations state={invitations} boardName={board.name} notify={setFeedback}/>}
+      {(canShare || canInvite) && <PendingInvitations state={invitations} boardName={board.name} notify={setFeedback}/>}
       {view === 'people' && feedbackLine}
       <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={() => void general.refresh()} onEntryClosed={general.closed} onMembers={onMembers}/>
     </div>

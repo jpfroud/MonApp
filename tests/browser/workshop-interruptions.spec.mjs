@@ -238,7 +238,8 @@ test('E11, D48 · un membre coupé voit la fin du minuteur', async ({ browser, b
     await member.context().setOffline(true);
     await expect(member.locator('#connection-status')).not.toContainText('En direct');
     await expect(timer).toBeVisible();
-    await expect(member.getByText('Temps écoulé', { exact: true })).toBeVisible();
+    // Affiché dix secondes après quatre de compte : une page figée un instant le montre plus tard, mais le montre.
+    await expect(member.getByText('Temps écoulé', { exact: true })).toBeVisible({ timeout: 14_000 });
   } finally { await close(); }
 });
 

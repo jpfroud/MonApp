@@ -105,7 +105,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
       return <li key={member.userId}>
         <Avatar name={member.name} small/>
         <span><strong>{member.name}{member.userId === accountId && <span>{' '}{t('(vous)')}</span>}</strong>{member.email && <small>{member.email}</small>}
-          {member.inheritedRole && <small>{t('Salon · {roleNames}', { roleNames: roleNames[member.inheritedRole] })}</small>}
+          {member.inheritedRole && member.role !== 'owner' && <small>{t('Salon · {roleNames}', { roleNames: roleNames[member.inheritedRole] })}</small>}
           {member.groupRole && <small>{t('Groupe · {roleNames}', { roleNames: roleNames[member.groupRole] })}</small>}</span>
         {changeable || canDesignate && member.role === 'editor' ? <AccessSelect<AccessRight> aria-label={granted && inherited ? t('Droit direct de {name}', { name: member.name }) : t('Droit de {name}', { name: member.name })} busy={busy}
           value={rightOf(member)} onChoose={right => chooseRight(member, right)}>

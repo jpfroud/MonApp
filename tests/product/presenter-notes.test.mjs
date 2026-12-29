@@ -172,7 +172,8 @@ test('multiline limits, atomic comparisons and cleared-note tombstones survive a
   assert.deepEqual((await save(owner, change(cleared, null))).data.note, cleared);
 });
 
-test('frame deletion is atomic and recovery starts empty, while recovering an archived board preserves its owner notes', async t => {
+// Avant la 1.0.6, chacun retrouvait une note vide : décision renversée au lot 136.
+test('frame deletion is atomic and recovery returns each member their own note, while recovering an archived board preserves its owner notes', async t => {
   const { database, owner, members: [guest], board, path, call, grant, read, save, open } = await fixture(t, ['Salomé']);
   const frameId = (await call(owner, path)).data.objects[0].id;
   assert.equal((await grant(guest, 'editor')).status, 200);
@@ -198,12 +199,13 @@ test('frame deletion is atomic and recovery starts empty, while recovering an ar
   const recovered = await call(owner, `${path}/history/${deletion.revision}`, 'POST', { draftScope, operationId: randomUUID() });
   assert.equal(recovered.status, 200);
   const empty = emptyNote(recovered.data.revision);
-  assert.deepEqual((await read(owner)).data.note, empty);
-  assert.deepEqual((await read(guest)).data.note, empty);
+  const [ownerBack, guestBack] = [(await read(owner)).data.note, (await read(guest)).data.note];
+  assert.deepEqual(ownerBack, { ...priorOwner, frameRevision: recovered.data.revision });
+  assert.equal(guestBack.text, 'Texte de l’invitée');
   assert.equal((await save(owner, change(priorOwner, 'Brouillon périmé'))).data.code, 'presenter_frame_changed');
 
-  const ownerNote = (await save(owner, change(empty, 'Je conserve cet aide-mémoire'))).data.note;
-  const guestNote = (await save(guest, change(empty, 'Aide-mémoire privé de l’invitée'))).data.note;
+  const ownerNote = (await save(owner, change(ownerBack, 'Je conserve cet aide-mémoire'))).data.note;
+  const guestNote = (await save(guest, change(guestBack, 'Aide-mémoire privé de l’invitée'))).data.note;
   assert.equal((await grant(guest, 'viewer')).status, 200);
   assert.deepEqual((await read(guest)).data.note, guestNote);
   assert.equal((await call(owner, path, 'DELETE')).status, 200);

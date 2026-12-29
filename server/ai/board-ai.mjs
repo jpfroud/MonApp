@@ -18,6 +18,13 @@ const invalidPolicy = () => invalid('Le réglage de l’IA est invalide.');
 
 export const aiOff = () => new RequestError(403, 'ai_unavailable_here', 'L’IA n’est pas disponible sur ce tableau.');
 
+/**
+ * Un espace compte pour tel si l’exploitation l’a autorisé (`spaces`). Sans liste, tous comptent, sauf si l’IA est fermée hors des espaces :
+ * chacun la rouvrirait en créant le sien. Un espace pas autorisé suit la règle des tableaux personnels.
+ */
+const authorized = (organizationId, { personalBoards, spaces }) => Boolean(organizationId) && (spaces ? spaces.includes(organizationId) : personalBoards);
+export const aiReaches = (organizationId, offer) => offer.personalBoards || authorized(organizationId, offer);
+
 export function aiRequestInput(feature, value) {
   const definition = Object.hasOwn(features, feature) ? features[feature] : undefined;
   if (!definition) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
@@ -70,10 +77,11 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
   }
 
   /** Ni visiteur, ni invité de l’espace, ni lecteur. Une classification qui réserve la copie au propriétaire réserve aussi l’envoi. */
-  function permitted(board, userId, personalBoards) {
+  function permitted(board, userId, offer) {
     if (!canEdit(board.role)) return false;
     const organizationId = board.organization_id;
-    if (!organizationId) return personalBoards;
+    if (!aiReaches(organizationId, offer)) return false;
+    if (!organizationId) return true;
     if (organizations.roleOf(organizationId, userId) === 'guest' || replicationRestricted(board)) return false;
     const { enabled, blockedLabels } = policy(organizationId);
     if (!enabled) return false;
@@ -81,9 +89,9 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     return !label || !blockedLabels.includes(label);
   }
 
-  function requireAllowed(boardId, userId, { draftScope, personalBoards }, principal) {
+  function requireAllowed(boardId, userId, { draftScope, offer }, principal) {
     const board = requireWriteBoard(boardId, userId, draftScope, principal);
-    if (!permitted(board, userId, personalBoards)) throw aiOff();
+    if (!permitted(board, userId, offer)) throw aiOff();
     if (privateRound(boardId)) throw new RequestError(409, 'ai_private_round', 'L’IA attend la fin du mode privé.');
     return board;
   }
@@ -122,7 +130,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
 
   return {
     /** Après la lecture du tableau, dont le droit est déjà établi. */
-    offered: (boardId, userId, personalBoards) => { const board = access(boardId, userId); return Boolean(board) && permitted(board, userId, personalBoards); },
+    offered: (boardId, userId, offer) => { const board = access(boardId, userId); return Boolean(board) && permitted(board, userId, offer); },
     /**
      * Le droit se relit pendant l’attente et avant chaque envoi ; ce qui a été lu doit aussi être resté visible. Rend les objets supprimés depuis.
      * Un vote effacé depuis arrête la demande : ses totaux sont déjà mêlés aux textes. Avec `seen`, les objets ne se comparent de nouveau que si le tableau, son plan ou le droit de révéler a changé.
@@ -151,13 +159,14 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
       const { feature, objectIds } = input;
       return transaction(() => {
         const board = requireAllowed(boardId, userId, input, principal);
+        const space = authorized(board.organization_id, input.offer) ? board.organization_id : null;
         const { minimum, first, reads, accepts = () => true } = features[feature];
-        if (reads === 'nothing') return { items: [], skipped: 0, space: board.organization_id };
+        if (reads === 'nothing') return { items: [], skipped: 0, space };
         const hides = mayReveal(boardId, userId) ? null : curtain(boardId);
         if (reads === 'board') {
           const contents = wholeBoard(boardId, hides);
           if (!contents.items.length) throw new RequestError(422, 'ai_nothing_to_read', 'Ce tableau ne contient aucun texte que l’IA puisse lire.');
-          return { ...contents, skipped: 0, space: board.organization_id };
+          return { ...contents, skipped: 0, space };
         }
         let skipped = 0;
         const items = objectIds.flatMap(id => {
@@ -171,7 +180,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
         if (items.length < minimum) {
           throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? phrase('Choisissez au moins {minimum} post-it qui contiennent du texte.', { minimum }) : 'Choisissez au moins un objet qui contienne du texte.');
         }
-        return { items, skipped, space: board.organization_id };
+        return { items, skipped, space };
       }, 'DEFERRED');
     },
     readPolicy(organizationId, principal) {
@@ -180,6 +189,8 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
         return { ...policy(organizationId), mayChange: owner, labels: labelsOf(organizationId) };
       }, 'DEFERRED');
     },
+    /** Le réglage du propriétaire ferme-t-il l’IA à ce niveau ? */
+    blocks: (organizationId, labelId) => policy(organizationId).blockedLabels.includes(labelId),
     changePolicy(organizationId, principal, input) {
       const { enabled, blockedLabels, expectedRevision } = aiPolicyInput(input);
       return transaction(() => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { createLiveSnapshotEncoder } from '../../server/live-snapshot.mjs';
+import { createLiveSnapshotEncoder, snapshotParts } from '../../server/live-snapshot.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 test('a scene encodes as valid JSON when the metadata envelope is empty', () => {
@@ -11,6 +11,13 @@ test('a scene encodes as valid JSON when the metadata envelope is empty', () => 
   assert.equal(encode({ objects }), '{"objects":[]}');
   assert.equal(encode({ objects, omitted: undefined }), '{"objects":[]}');
   assert.deepEqual(JSON.parse(encode({ objects: [{ text: 'Été 🙂' }] })), { objects: [{ text: 'Été 🙂' }] });
+});
+
+test('les morceaux d’un contenu complet forment le même message, et la scène n’est pas recopiée', () => {
+  const objects = [{ text: 'Été 🙂' }], scene = Buffer.from(JSON.stringify(objects));
+  const parts = snapshotParts({ type: 'snapshot', revision: 3, omitted: undefined }, scene);
+  assert.equal(parts[1], scene);
+  assert.deepEqual(JSON.parse(parts.map(String).join('')), { type: 'snapshot', revision: 3, objects });
 });
 
 test('a shared scene encodes once without caching private or optional metadata', () => {

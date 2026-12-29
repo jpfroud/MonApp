@@ -1,3 +1,4 @@
+import { percentText } from '../percent.ts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { personalColorLimit, useAccountColorPalette } from '../AccountColorPalette';
@@ -5,6 +6,7 @@ import { useSpaceColors } from '../SpaceColors';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import { colorContrast, plainAreaFill } from '../canvas-object-style';
 import { colorGrid } from '../color-grid';
+import { useFocusOnceDrawn } from '../keyboard/use-focus-once-drawn';
 import { usePressAction } from '../use-press-action';
 import ColorEditor from './ColorEditor';
 import './color-panel.css';
@@ -47,9 +49,9 @@ function OpacitySlider({ value, disabled, change }: { value: number; disabled?: 
   };
   return <label className="color-panel__opacity">
     <span>{t('Opacité')}</span>
-    <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={`${shown} %`}
+    <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={percentText(shown)}
       onChange={event => setDraft(event.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}/>
-    <output>{shown} %</output>
+    <output>{percentText(shown)}</output>
   </label>;
 }
 
@@ -102,6 +104,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
   const [editing, setEditing] = useState<{ color?: string }>();
   const add = useRef<HTMLButtonElement>(null);
   const modify = useRef<HTMLButtonElement>(null);
+  const focusOnceDrawn = useFocusOnceDrawn();
   const kept = managed && colors.includes(managed) ? managed : undefined;
   const full = colors.length >= personalColorLimit;
 
@@ -109,7 +112,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
     // Le focus revient à la commande qui a ouvert la saisie.
     const origin = editing?.color ? modify : add;
     setEditing(undefined);
-    requestAnimationFrame(() => (origin.current ?? add.current)?.focus({ preventScroll: true }));
+    focusOnceDrawn(() => origin.current ?? add.current, true);
   }
 
   if (editing) {
@@ -179,7 +182,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
             if (!saved) return;
             setManaged(undefined);
             if (colors.length === 1) setManaging(false);
-            if (document.activeElement === document.body) add.current?.focus({ preventScroll: true });
+            focusOnceDrawn(() => add.current, true);
           });
         }}><Trash2 size={14} aria-hidden="true"/>{t('Retirer')}</button>
       </div>}

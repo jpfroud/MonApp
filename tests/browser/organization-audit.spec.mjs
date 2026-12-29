@@ -27,13 +27,16 @@ test('the organization owner browses audit pages without seeing private board co
     expect(editor).toBeTruthy();
     const granted = await page.request.put(`/api/spaces/${space.id}/members/${editor.userId}`, { data: { role: 'editor' } });
     expect(granted.ok()).toBeTruthy();
+    // Qui crée un salon en devient éditeur : la direction en sort pour cet essai.
+    const creator = directory.find(person => person.role === 'owner');
+    expect((await page.request.delete(`/api/spaces/${space.id}/members/${creator.userId}`)).ok()).toBeTruthy();
     const createdBoard = await member.request.post('/api/boards', { data: { name: 'Cahier confidentiel', spaceId: space.id } });
     expect(createdBoard.status()).toBe(201);
     const { board } = await createdBoard.json();
     const boardPath = `/api/boards/${board.id}`;
     const hidden = await page.request.get(boardPath);
     expect(hidden.status()).toBe(404);
-    for (let revision = 1; revision <= 17; revision++) {
+    for (let revision = 1; revision <= 16; revision++) {
       const renamed = await member.request.patch(boardPath, { data: { name: `Cahier confidentiel ${revision}` } });
       expect(renamed.ok()).toBeTruthy();
     }
@@ -45,7 +48,8 @@ test('the organization owner browses audit pages without seeing private board co
     await expect(actions).toHaveCount(20);
     await expect(actions.first()).toContainText('Tableau renommé');
     await expect(actions.first()).toContainText('Sami Aït Ali');
-    await expect(actions.first()).toContainText(board.id);
+    await expect(actions.first()).toContainText('Un tableau que vous n’ouvrez pas');
+    await expect(list).not.toContainText(board.id);
     await expect(actions.last()).toContainText('Membre ajouté à l’organisation');
     await expect(list).not.toContainText('Cahier confidentiel');
     await expect(list).not.toContainText(editor.email);

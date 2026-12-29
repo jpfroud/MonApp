@@ -23,5 +23,7 @@ export const accordBase = {
 };
 /** EXC-08 : une seule faille de plus, `vim`, même image et mêmes versions. Écrite à part : EXC-07 reste à ses 17. */
 export const accordVim = { ...accordBase, exception: 'EXC-08', critical: [], flaws: [{ id: 'CVE-2026-155333', composant: 'vim', version: '9.1.083-26.el10' }] };
-export const accordsBase = [accordBase, accordVim];
+/** EXC-09 : une autre faille de `vim`, elle seule, aux mêmes conditions. */
+export const accordVi = { ...accordVim, exception: 'EXC-09', flaws: [{ id: 'CVE-2026-160591', composant: 'vim', version: '9.1.083-26.el10' }] };
+export const accordsBase = [accordBase, accordVim, accordVi];
 export const trivy = 'aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'; // 0.77.0

@@ -340,6 +340,20 @@ test('les curseurs restent masqués quand la personne qui anime est coupée et q
   await back.next(({ type, animatorsOnly }) => type === 'cursor-policy' && animatorsOnly);
 });
 
+test('les réactions restent coupées après un redémarrage, puis se rendent', options, async t => {
+  const f = await fixture(t);
+  const [owner, guest] = [await f.open(f.owner), await f.open(f.guest)];
+  owner.send({ type: 'reaction-policy', animatorsOnly: true });
+  await guest.next(({ type, animatorsOnly }) => type === 'reaction-policy' && animatorsOnly);
+  await ended(() => f.rows().some(({ state }) => JSON.parse(state).muteReactions) ? [] : [1]);
+  await f.restart();
+  const [back, again] = [await f.open(f.owner, owner.tab), await f.open(f.guest)];
+  await again.next(({ type, animatorsOnly }) => type === 'reaction-policy' && animatorsOnly);
+  back.send({ type: 'reaction-policy', animatorsOnly: false });
+  await again.next(({ type, animatorsOnly }) => type === 'reaction-policy' && !animatorsOnly);
+  await ended(() => f.rows());
+});
+
 test('une zone présentée sous sa pause, puis oubliée par une panne, se repose depuis le canevas', options, async t => {
   const f = await fixture(t);
   const [host, guest] = [await f.open(f.editor), await f.open(f.guest)];

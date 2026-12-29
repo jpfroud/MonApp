@@ -1,3 +1,4 @@
+import { sharedLimit } from './adjustable-share.mjs';
 import { createHash, createHmac, randomBytes, scrypt as derivePassword, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { asks } from './asker.mjs';
@@ -31,7 +32,7 @@ export async function passwordDigest(password) {
 /** Inscription par mot de passe : ouverte par défaut. La fermer laisse entrer les comptes qui existent. */
 export function passwordRegistrationOpen(env) {
   const value = env.CANEVIF_PASSWORD_REGISTRATION;
-  if (value !== undefined && value !== '0' && value !== '1') throw new Error('CANEVIF_PASSWORD_REGISTRATION requires 0 or 1');
+  if (value !== undefined && value !== '0' && value !== '1') throw new Error('CANEVIF_PASSWORD_REGISTRATION doit être 0 ou 1.');
   return value !== '0';
 }
 
@@ -80,11 +81,16 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
   }
 
   const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessayez dans quelques minutes.');
+  // Une ou deux salles de 120 personnes s’inscrivent ensemble derrière une même adresse.
+  const registrations = sharedLimit('CANEVIF_REGISTRATIONS_PER_NETWORK', 300, 10_000);
+  const refuseRegistration = () => new RequestError(429, 'registration_rate_limited',
+    'Trop d’inscriptions depuis votre réseau. Si vous avez déjà un compte, connectez-vous ; sinon, réessayez dans quelques minutes.');
   const attempts = !authRateLimit ? null : Object.fromEntries(Object.entries({
     email: 12, known: 12, registration: 12, join: 60,
   }).map(([name, most]) => [name, limits.budget(`auth:${name}`, { most, window: attemptWindow, refuse })]).concat(Object.entries({
-    ip: [500, 2000], 'join-ip': [1000, 4000], oidc: [oidcStartsPerAddress, 4080], 'oidc-local': [localOidcStartsPerAddress, 480],
-  }).map(([name, [most, wide]]) => [name, networkBudget(limits, `auth:${name}`, { most, wide, window: attemptWindow, refuse })])));
+    ip: [500, 2000], 'registration-ip': [registrations, 4 * registrations], taken: [20, 80], 'join-ip': [1000, 4000], oidc: [oidcStartsPerAddress, 4080], 'oidc-local': [localOidcStartsPerAddress, 480],
+  }).map(([name, [most, wide]]) => [name, networkBudget(limits, `auth:${name}`, { most, wide, window: attemptWindow,
+    refuse: ['registration-ip', 'taken'].includes(name) ? refuseRegistration : refuse })])));
 
   const deviceSeal = (key, row, nonce, expires) => createHmac('sha256', key)
     .update(JSON.stringify(['device', row.id, row.password_hash, nonce, expires])).digest('base64url');
@@ -119,8 +125,13 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       gone: () => request.socket?.destroyed === true,
       async before() {
         if (!attempts) return;
+        if (registering) {
+          // Bien moins que des connexions : une inscription dit si une adresse est connue.
+          await attempts['registration-ip'].take(address);
+          await attempts.registration.take(email);
+          return;
+        }
         await attempts.ip.take(address);
-        if (registering) return void await attempts.registration.take(email);
         const known = knownKey(request, email);
         await (known ? attempts.known.take(known) : attempts.email.take(email));
       } }, action);
@@ -160,7 +171,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
     const time = Date.now();
     const hash = tokenDigest(token);
     const user = persist(previous, hash, time, time + sessionDuration);
-    if (!user || user.associationRequired) return user;
+    if (!user || user.associationRequired || user.associationReserved) return user;
     asks({ user, hash });
     setSession(request, response, token, sessionDuration / 1000);
     return { user, previous };
@@ -219,7 +230,7 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
           if (!identity.email || email !== identity.email) throw unavailable();
           const { user, passwordHash } = await verifyPassword(request, email, confirmation.password);
           if (user.id !== confirmation.accountId || !await confirmation.current()) throw unavailable();
-          local = { accountId: user.id, passwordHash };
+          local = { accountId: user.id, passwordHash, cleared: confirmation.cleared };
         }
         const result = issueSession(request, response, (previous, hash, createdAt, expiresAt) =>
           store.completeOidcLogin(previous, hash, createdAt, expiresAt, identity, local));
@@ -252,7 +263,13 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
       const email = nameText(emailAddress(input.email), 'L’adresse e-mail', 254);
       const password = passwordInput(input.password, true);
       const digest = await inTurn(request, email, () => passwordDigest(password), { registering: true });
-      const started = startSession(request, response, store.createUser(name, email, digest), 'password');
+      let user;
+      try { user = store.createUser(name, email, digest); } catch (error) {
+        // Au-delà, la même réponse qu’un réseau qui s’inscrit trop : elle ne nomme pas l’adresse. Une adresse neuve passe encore et crée un compte : `registration-ip` borne donc seul qui sonde.
+        if (error.code === 'email_taken') await attempts?.taken.take(clientAddress(request));
+        throw error;
+      }
+      const started = startSession(request, response, user, 'password');
       rememberDevice(request, response, email);
       return started;
     },

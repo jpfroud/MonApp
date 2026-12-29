@@ -594,7 +594,8 @@
   "Les tableaux reviennent avec leur texte, sans types de colonnes ni mise en forme des cellules.": "Tables come back with their text, without column types or cell formatting.",
   "Les textes, une ligne par objet, pour un tableur.": "The text, one row per object, for a spreadsheet.",
   "Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi. Les étapes masquées du plan le restent.": "The board’s supported items and their upcoming changes will be visible, read only, on the site you choose. Hidden outline steps stay hidden.",
-  "Les étapes masquées du plan sont exportées avec leur contenu.": "Hidden outline steps are exported with their content.",
+  "Vous pouvez révéler les étapes masquées : ce fichier contiendra leur contenu.": "You can reveal hidden steps, so this file will include their content.",
+  "Une étape masquée sort sous un rideau, sans son contenu.": "A hidden step is exported as a placeholder, without its content.",
   "Libération du lot…": "Releasing the batch…",
   "Lien": "Link",
   "Lien de relecture": "Replay link",
@@ -1028,7 +1029,6 @@
     "one": "1 object stays out of the file.",
     "other": "{count} objects stay out of the file."
   },
-  "un objet texte est vide.": "a text object is empty.",
   "un post-it dessiné exige un export de présentation en image.": "a sticky note with a drawing has to be exported as a picture presentation.",
   "un style de texte n’est pas pris en charge.": "a text style isn’t supported.",
   "un texte est trop long ou contient un caractère incompatible.": "a text is too long or has an unsupported character.",

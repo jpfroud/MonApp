@@ -4,7 +4,7 @@ import type { GrantedRole } from './access';
 
 export type InvitationHours = 24 | 168;
 /** `token` et `email` ne sont connus que de l’onglet qui a créé l’invitation : le serveur ne garde ni l’un ni l’autre. */
-export interface Invitation { id: string; role: GrantedRole; expiresAt: string; token?: string; email?: string; message?: string }
+export interface Invitation { id: string; role: GrantedRole; expiresAt: string; /** Créée par quelqu’un d’autre, sous les yeux du propriétaire. */ by?: string; token?: string; email?: string; message?: string }
 interface Prepared { boardId: string; role: GrantedRole; expiresAt: string; token: string; email?: string; message?: string }
 
 /** En mémoire de l’onglet et pour ce compte seulement, jamais dans le stockage du navigateur : fermer Partager ne perd pas un lien. */

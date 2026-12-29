@@ -128,3 +128,6 @@
   .reaction-choice { transition: none; }
   .board-reaction-badge { animation: none; }
 }
+
+/* « Désapprouver » ne tient pas dans un tiers d’un petit téléphone. */
+@media (max-width: 380px) { .reaction-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

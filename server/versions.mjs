@@ -11,6 +11,8 @@ import { joinHighlights, versionHighlightBytes } from './board-text-highlights.m
 import { createVersionExtras, versionExtrasBytes } from './version-extras.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { maximumTimelineMilestones, timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
+import { hiddenStepLimit, requireNoNewCover } from './outline-covers.mjs';
+import { phrase } from './phrase.mjs';
 import { detachVideoAttachment, RequestError, stripCardAssignee } from './validation.mjs';
 import { withTableFormulaDefinitions } from './table-field-data.mjs';
 
@@ -176,7 +178,7 @@ function versionTableFields(layouts) {
 }
 
 export function createVersions(db, {
-  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
+  requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, iterateObjects, createFilledBoard, requireSameOrigin, earlierBoard, recordBoard, hiddenSteps = () => [], readTags = () => [], readPresentation, readTimelineMilestones, restoreTimelineMilestones,
   readTableFields, writeVersionNoteText, boardRichText,
   now = Date.now, limits = automaticLimits,
 }) {
@@ -479,6 +481,8 @@ export function createVersions(db, {
       };
       let startedIn;
       let extras;
+      let present;
+      let covered;
       return createFilledBoard({ check() {
         const earlier = requestId && earlierBoard(userId, requestId, digest, principal);
         if (earlier) return earlier;
@@ -489,6 +493,12 @@ export function createVersions(db, {
         startedIn = source.organization_id;
         const copyName = name ?? `${version.name.slice(0, 112).trimEnd()} (copie)`;
         const objects = JSON.parse(version.snapshot);
+        present = new Set(objects.map(({ id }) => id));
+        covered = hiddenSteps(boardId).filter(id => present.has(id));
+        // Refuser plutôt qu’en laisser à découvert.
+        if (covered.length > hiddenStepLimit) {
+          throw new RequestError(409, 'version_hidden_limit', phrase('Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.', { max: hiddenStepLimit }));
+        }
         const payloads = objects.map(object => JSON.stringify(object));
         const tableFields = typeof version.table_fields === 'string' ? versionTableFields(version.table_fields) : undefined;
         const columnLayouts = tableFields && new Map(tableFields.map(({ objectId, ...layout }) => [objectId, layout]));
@@ -499,10 +509,13 @@ export function createVersions(db, {
           thumbnailColor: version.thumbnail_color, organizationId: source.organization_id, auditType: 'board.version_restored',
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
           stickyTags: readTags(boardId), textBackgrounds: extras.textBackgrounds, background: extras.background ?? earlierBackground(version),
+          // Une étape masquée aujourd’hui le reste dans la copie, même si la version date d’avant.
+          hiddenSteps: covered,
         }];
       }, after(board) {
         const { source, version } = authorized();
         requireSameOrigin(startedIn, source);
+        requireNoNewCover(covered, hiddenSteps(boardId).filter(id => present.has(id)));
         if (version.kind === 'automatic') {
           if (extras.milestones) restoreTimelineMilestones(board.id, JSON.stringify(extras.milestones));
           recordAutoRestore.run(board.id, boardId, versionId, version.revision, version.created_at);
