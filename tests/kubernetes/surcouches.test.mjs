@@ -177,8 +177,8 @@ test('plusieurs pods : jamais un pod de moins, un arrêt qui tient dans son dél
 test('les connexions de tous les pods tiennent dans celles de PostgreSQL, et chaque module qui en ouvre une est compté', () => {
   const read = name => readFileSync(new URL(`../../server/${name}`, import.meta.url), 'utf8');
   const opening = readdirSync(new URL('../../server/', import.meta.url)).filter(file => file.endsWith('.mjs') && /(?:openDatabase|createStore)\(/u.test(read(file).replace(/function \w+\(/gu, '')));
-  // Un nouveau nom ici demande une part de plus ci-dessous. manage-accounts est un outil, hors du service ; store et index sont la même connexion.
-  assert.deepEqual(opening.sort(), ['board-version-capture-worker.mjs', 'desk-worker.mjs', 'index.mjs', 'manage-accounts.mjs', 'organization-discovery-worker.mjs', 'presentation-quiz-rank-worker.mjs', 'store.mjs']);
+  // Un nouveau nom ici demande une part de plus ci-dessous. manage-accounts et review-tables sont des outils, hors du service, une connexion le temps d’une commande ; store et index sont la même connexion.
+  assert.deepEqual(opening.sort(), ['board-version-capture-worker.mjs', 'desk-worker.mjs', 'index.mjs', 'manage-accounts.mjs', 'organization-discovery-worker.mjs', 'presentation-quiz-rank-worker.mjs', 'review-tables.mjs', 'store.mjs']);
   for (const name of several) {
     const desks = Number(setting(appOf(every[name]), 'CANEVIF_BOARD_DESKS'));
     const perPod = Object.values({ service: 1, postes: desks, versions: 1, classification: Number(/maximumWorkers = (\d)/u.exec(read('organization-discovery-worker.mjs'))[1]), quiz: 2, canal: 1, limites: 4 }).reduce((sum, each) => sum + each);
