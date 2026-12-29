@@ -69,6 +69,14 @@ Mineurs laissés :
 - Après fusion de la branche : `desks`, `pod-visits`, `pod-rights`, `reads` : 71 sur 71 ; types, compilation, secrets : bons.
 - Non joués : navigateurs, suite entière.
 
+- Après fusion avec la 1.0.5 (1fe58579) : domaines touchés, 1 025 essais, 1 014 réussis, 9 ignorés, 2 écarts attendus ; `long-gestures` 16 sur 16. Pose 325 ms, annulation 248 ms, réouverture 156 ms, une passe.
+
+## Essai des vingt pods
+
+`pods.test.mjs` échouait parfois dans la suite entière. **Cause : la mesure de l’essai.** Il comptait les demandes par les statistiques de PostgreSQL, qui se rangent avec jusqu’à dix secondes de retard : l’ouverture des pods se comptait dans la période calme, plus ou moins selon la charge. Le même échec s’obtient avec la vraie 1.0.4, quarante processus occupant la machine au début (3,00 demandes par seconde à quatre pods, 4,59 à vingt).
+
+La cadence du serveur n’a pas bougé : 0,60 à 0,70 renouvellement par seconde et par pod, à quatre comme à vingt, chargé ou non, pour un toutes les 1,5 s prévu. L’essai lit maintenant le journal de PostgreSQL et compte chaque demande. Il exige que la cadence ne dépasse pas celle prévue et que chaque renouvellement ne demande pas plus à vingt pods qu’à quatre. Avec une cadence doublée exprès, il échoue. Ses délais n’ont pas changé.
+
 ## Décisions prises en autonomie
 
 - **Repos entre deux passages de visiteurs**, égal à la dernière part, 250 ms au plus : une salle qui écrit sans arrêt voit les gestes des autres un peu plus tard, et le service répond. Retour : `longestRestMs` à zéro.
