@@ -137,6 +137,8 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     const draft = 'Brouillon à conserver si la note est verrouillée.';
     await (await openNoteMenu(guest)).getByRole('menuitem', { name: 'Commenter le post-it', exact: true }).click();
     await expect(composer).toBeFocused();
+    // Un champ de Canevif, pas celui du navigateur : son cadre actif ne mord pas l’étiquette.
+    expect(await composer.evaluate(field => { const { borderRadius, paddingLeft } = getComputedStyle(field); return [borderRadius, paddingLeft]; })).toEqual(['8px', '11px']);
     await expect(thread.getByText('Aucun commentaire.', { exact: true })).toBeVisible();
     await composer.fill(saved);
     await button(thread, 'Publier').click();

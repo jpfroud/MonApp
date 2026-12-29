@@ -8728,7 +8728,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const digest = requestId && createHash('sha256').update(signature({ duplicate: boardId, name: name ?? null, spaceId: spaceId ?? null })).digest('hex');
       const authorized = () => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
-        const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
+        const copyName = name ?? `${source.name.slice(0, 111).toWellFormed().replace(/\uFFFD$/u, '')} (copie)`;
         const placement = authorizeBoardPlacement(spaceId, userId, principal);
         if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
           throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
@@ -8826,13 +8826,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireOrganizationSso(placement?.organization_id ?? null, userId, principal);
         const member = access(invite.board_id, userId);
         const author = inviteAuthor(invite.token_hash);
-        // Un éditeur fait entrer quelqu’un, il ne relève personne : le lien reste pour qui n’a pas encore d’accès.
-        if (author && member) { unchanged(); return boardSummary(member); }
-        if (placement) {
-          if (member?.role !== 'owner') {
-            // Le journal nomme l’éditeur qui a donné cet accès, et la personne entrée.
-            updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: author ?? userId });
-          }
+        // Qui l’a créée peut l’essayer : elle attend toujours la personne invitée. Un membre, lui, la consomme : gardée, elle le ferait revenir après un retrait.
+        if (member?.role === 'owner' || author && author === userId) { unchanged(); return boardSummary(member); }
+        if (author && member) {
+          // Un éditeur fait entrer quelqu’un, il ne relève personne.
+          unchanged();
+        } else if (placement) {
+          // Le journal nomme l’éditeur qui a donné cet accès, et la personne entrée.
+          updateMembership(invite.board_id, userId, invite.role, { preserveStronger: true, auditActorId: author ?? userId });
         } else if (!member || roleLevels.get(member.role) < roleLevels.get(invite.role)) {
           updateMembership(invite.board_id, userId, invite.role);
         }
@@ -9712,15 +9713,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objectId = parent.object_id;
         } else requireCommentPlace(boardId, objectId);
         // Une mention refusée laisse sa place à l’avis de réponse, s’il est accepté.
-        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }));
+        const withheld = [];
+        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }, withheld));
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
+        // Une personne qui suit le fil ou le tableau est prévenue à ce titre, comme pour tout commentaire.
+        const unreached = withheld.filter(person => !recipients.has(person));
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
         if (!parent) commentFollows.followOwn(boardId, id, userId);
         librarySearch.setComment(boardId, id, text);
         notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
-        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
+        return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()],
+          ...(unreached.length && { withheld: unreached }) };
       });
     },
     updateComment(boardId, userId, commentId, { text, expectedVersion }, principal) {

@@ -1724,7 +1724,6 @@
   "Trop de dépendances entre les lignes.": "Too many dependencies between rows.",
   "Trop de fichiers sont en cours de transfert. Réessayez.": "Too many files are being transferred. Try again.",
   "Trop de lectures en peu de temps. Réessayez dans une minute.": "Too many reads in a short time. Try again in a minute.",
-  "Trop de mentions directes vers la même personne. Réessayez plus tard.": "Too many direct mentions of the same person. Try again later.",
   "Trop de messages de signalisation. Patientez avant de réessayer.": "Too many signaling messages. Wait a moment before you try again.",
   "Trop de messages ont été envoyés. Réessayez dans un instant.": "Too many messages have been sent. Try again in a moment.",
   "Trop de modifications groupées. Réessayez dans un instant.": "Too many group changes. Try again in a moment.",
@@ -2096,5 +2095,6 @@
   "Vous avez sorti 20 tableaux de cet espace en une journée. Réessayez demain.": "You have moved 20 boards out of this workspace in one day. Try again tomorrow.",
   "Un niveau retiré ferme l’IA ou les liens visiteurs, pas celui qui le remplacerait. Seul le propriétaire de l’espace peut le retirer.": "A level you are removing turns off AI or visitor links, and the one that would replace it does not. Only the workspace owner can remove it.",
   "Cette version ramènerait plus de {max} étapes masquées : elle ne peut pas être rouverte.": "This version would bring back more than {max} hidden steps, so it can’t be reopened.",
-  "Une étape a été masquée pendant la copie. Recommencez.": "A step was hidden while the copy was being made. Try again."
+  "Une étape a été masquée pendant la copie. Recommencez.": "A step was hidden while the copy was being made. Try again.",
+  "Cette demande a déjà été traitée. Rechargez la page.": "This request has already been handled. Reload the page."
 }

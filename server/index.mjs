@@ -1411,9 +1411,10 @@ export function createCanevifServer({
         return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true, ...ai })), boardsInSpace, ...(suspended.length && { suspended }) });
       }
       if (method === 'POST') {
-        const { name } = await readJson(request, false, 1024);
+        const { name, requestId } = await readJson(request, false, 1024);
         auth.requireSession(request);
-        const organization = store.organizations.create(user.id, nameText(name, 'Le nom de l’organisation', 120));
+        const organization = store.organizations.create(user.id, nameText(name, 'Le nom de l’organisation', 120), requestId == null ? undefined : identifier(requestId),
+          libraryPrincipal(request, user, hash));
         return json(response, 201, { organization });
       }
       return failNotFound();
@@ -1851,9 +1852,9 @@ export function createCanevifServer({
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
         if (method === 'GET') return json(response, 200, { spaces: store.roomNotes.annotate(user.id, store.organizations.listSpaces(organizationId, user.id, principal)), roomNotes: true });
         if (method === 'POST') {
-          const { name } = await readJson(request, false, 1024);
+          const { name, requestId } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
+          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal, requestId == null ? undefined : identifier(requestId));
           return json(response, 201, { space: store.roomNotes.annotate(user.id, [space])[0] });
         }
       }
@@ -2730,7 +2731,7 @@ export function createCanevifServer({
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const { text, parentId } = input;
-          const { comment, duplicate } = await boardRequests.write(boardId, 'createComment', member, [{
+          const { comment, duplicate, withheld } = await boardRequests.write(boardId, 'createComment', member, [{
             text: requiredText(text, 'Le commentaire', 4000), objectId: commentPlaceInput(input),
             parentId: parentId == null ? null : identifier(parentId), requestId: input.requestId == null ? undefined : identifier(input.requestId),
             ...commentMentions(input),
@@ -2741,7 +2742,7 @@ export function createCanevifServer({
             }
             return result;
           });
-          return json(response, duplicate ? 200 : 201, { comment });
+          return json(response, duplicate ? 200 : 201, { comment, ...(withheld && { withheld }) });
         }
         if (method === 'PATCH' && itemId) {
           const input = await readJson(request);

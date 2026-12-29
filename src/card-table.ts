@@ -1,3 +1,4 @@
+import { foldText as fold } from '../server/fold-text.mjs';
 import { cardFields, cardPriorities, cardPriorityLabels, cardStatuses, cardStatusLabels, defaultCardFields, type CardPriority, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors.ts';
 import type { BoardObject } from './model';
@@ -41,7 +42,6 @@ export interface CardTableProjection {
 const pageSize = 24;
 const csvByteLimit = 8 * 1024 * 1024;
 const titleCollator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 const compare = (left: number | string, right: number | string) => left < right ? -1 : left > right ? 1 : 0;
 
 export function cardTableTitle(card: BoardObject): string {

@@ -2,7 +2,19 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.5 · en préparation
+## 1.0.5 · 29 décembre 2026
+
+**En bref**
+
+- **Votre texte et ceux des autres** : objet verrouillé, supprimé ou changé pendant que vous écrivez, coupure, second onglet, mode privé : le texte revient ou se réunit, au lieu de se perdre.
+- **Annuler et rétablir** : un geste arrêté par un verrou ou par une autre personne ne bloque plus les précédents.
+- **Flèches** : plus de crochet entre objets proches ; l’aller et le retour s’écartent.
+- **Tableaux de cellules** : taper dans une ligne ou une colonne neuve, coller une plage et travailler à deux sans erreur.
+- **Ateliers** : une coupure brève n’arrête plus la présentation ; vote, minuteur et mode privé reprennent où ils en étaient.
+- **Téléphone et clavier** : pincer agrandit partout, et le clavier reste où vous étiez.
+- **Installation** : `-Restaurer` sous Windows, un script de mise à jour sous Linux, et des arrêts qui disent quoi faire.
+
+**À savoir avant de mettre à jour** : personne n’a à se reconnecter depuis la 1.0.4. Une étape s’ajoute à la base pendant le service, et le retour à la version d’avant reste possible.
 
 ### Nouveau
 
@@ -44,6 +56,15 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Chat du curseur** : la bulle ne se cache plus sous la barre d’outils.
 - **Kanban au téléphone** : les dates s’affichent en entier.
 
+**Annuler et rétablir**
+
+- **Geste arrêté par un verrou** : il attend, et les plus anciens s’annulent. Le verrou levé, il s’annule à son tour.
+- **Plusieurs objets changés ensemble, l’un supprimé par quelqu’un** : le changement s’annule sur les autres.
+- **Objet sorti d’une zone, verrouillée ensuite** : il reprend sa place, et la page dit qu’il n’est plus dans la zone.
+- **Objet remis** : il reprend son rang, entre ce qu’il couvrait et ce qui le couvrait. Les copies aussi gardent leur ordre.
+- **`Ctrl+Z`** marche aussi depuis un curseur de réglage.
+- **Clic simple dans une sélection de plusieurs objets** : il ne garde que l’objet cliqué. Glisser emporte toujours tout.
+
 **Tableaux et cellules**
 
 - **« + » d’une ligne ou d’une colonne** : le nom se tape aussitôt dans la cellule neuve, au lieu de choisir un outil.
@@ -70,6 +91,19 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Aligner et ranger** : une idée emmène sa branche, et un objet tourné compte comme on le voit.
 - **Zone pleine** : le post-it suivant se pose entièrement dehors, plus à cheval sur le bord.
 - **Zone en grille** : même contour gris que les autres zones, sauf couleur choisie.
+
+**Téléphone, clavier et affichage**
+
+- **Pincer à deux doigts** sur une carte, une note privée, une cellule, un commentaire ou un recadrage agrandit le tableau, au lieu de déplacer ou de modifier l’objet. Pendant qu’on écrit, la page ne grossit plus.
+- **Clavier** : après un bouton qui s’éteint ou disparaît, on reste au même endroit au lieu de repartir du haut de la page. Dans ce cas, `Suppr` attend votre geste suivant.
+- **Volets** : Commentaires et Question à choix prennent le clavier quand on les ouvre avec lui. Échap ferme aussi le Journal d’activité, la Discussion et la Question à choix.
+- **Clavier suisse ou allemand** : `Ctrl+-` réduit de nouveau la page au lieu d’ouvrir « Actions ».
+- **Téléphone couché** : la barre d’outils, les panneaux d’outils et les réglages restent entiers et défilent.
+- **Stylet** : il déplace un objet même paume posée, et son bouton ouvre le menu.
+- **Au doigt** : les champs des fenêtres et des volets s’écrivent en plus grand.
+- **Contraste élevé et fonds foncés** : les couleurs, l’outil choisi et les numéros de ligne se voient.
+- **Tableau dynamique** : le « + » ne passe plus par-dessus une liste ouverte, et le tableau blanc ne glisse plus quand on parcourt les colonnes au clavier.
+- **Consigne de la carte mentale** : visible sur ordinateur.
 
 **Exports, fichiers reçus et versions**
 
@@ -99,6 +133,21 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Ligne à coller** : elle réemploie le dossier déjà téléchargé, ne laisse plus de dossier incomplet et s’arrête si le réseau se fige. Elle accepte un proxy avec mot de passe.
 - **Kubernetes** : Canevif démarre même si le DNS extérieur ne répond pas.
 - **Certificat de la base** fabriqué un jour où l’horloge avançait : il se refait seul avec Compose et sous Windows.
+
+**Commentaires, partage et recherche**
+
+- **« Partager mon curseur »** décoché le reste, après un rechargement et dans tous vos onglets du même navigateur.
+- **Long fil** : la réponse d’une autre personne ne vous ramène plus en bas. Les réponses ont le même ordre pour tous, et « Non lu » suit entre vos onglets.
+- **Fil résolu** : une réponse écrite après sa résolution s’y signale « Non lu ».
+- **Mentionner souvent la même personne** : au-delà de dix fois en dix minutes, le commentaire part quand même, sans nouvel avis pour elle.
+- **« Activité »** reste dépliée quand elle s’actualise.
+- **Suivre au doigt** : toucher un avatar ouvre son menu, la vue ne saute plus. « Rassembler » marche juste après « Demander à être suivi ».
+- **Recherche** : « l'école » trouve « l’école », « coeur » trouve « cœur », et les espaces insécables ne gênent plus. Les descriptions, étiquettes et libellés de branche se trouvent dans tous les modes.
+- **« Tout afficher »** montre un contenu très étendu et les étapes masquées. **100 %** garde le centre de votre vue. `Ctrl` et la molette sur une barre agrandissent le tableau, pas la page.
+- **Onglet du navigateur** : il porte le nom du tableau ou de la page.
+- **Lien d’invitation** : l’ouvrir vous-même pour l’essayer ne le détruit plus, si le tableau est à vous ou si vous administrez l’espace.
+- **Espace ou salon** : réessayer après une réponse perdue n’en crée plus un second.
+- **Créer un compte** : l’adresse déjà tapée reste. Le menu d’un tableau défile dans une fenêtre basse.
 
 **Présenter, voter et animer**
 

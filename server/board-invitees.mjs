@@ -1,3 +1,4 @@
+import { foldText as folded } from './fold-text.mjs';
 import { sealedName } from './former-name.mjs';
 import { createHash } from 'node:crypto';
 import { invalid, RequestError } from './validation.mjs';
@@ -27,7 +28,6 @@ export function inviteeQuery(input) {
 
 /** Assez pour distinguer deux homonymes, pas pour relever les adresses de l’espace. */
 export const maskedAddress = email => `${[...email][0]}…${email.slice(email.lastIndexOf('@'))}`;
-const folded = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 
 /**
  * Inviter sans adresse : les membres de l’espace où vit le tableau, désignés par leur identifiant. Une adresse saisie n’est

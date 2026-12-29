@@ -34,15 +34,20 @@ export function useResumedTyping({ keeper, ready, ...board }: {
     started.current = true;
     void (async () => {
       const found = await keeper.read();
+      const closed: Promise<void>[] = [];
       for (const [index, { kept, forget }] of found.entries()) {
         if (!alive.current) return;
         if (!kept.text.trim() && !kept.base) await forget();
-        else await settle(kept, forget, index === found.length - 1);
+        else await settle(kept, forget, index === found.length - 1, closed);
       }
     })().catch(() => { /* Sans clé ou sans stockage, rien n’est rendu et rien n’est effacé. */ });
 
-    async function settle(kept: KeptText, forget: () => Promise<void>, last: boolean) {
-      const give = (reason: keyof typeof notices) => latest.current.giveBack(kept.text, notices[reason], forget);
+    async function settle(kept: KeptText, forget: () => Promise<void>, last: boolean, closed: Promise<void>[]) {
+      const give = (reason: keyof typeof notices) => void closed.push(new Promise(resolve => {
+        latest.current.giveBack(kept.text, notices[reason], () => { resolve(); return forget(); });
+      }));
+      // La fenêtre des textes rendus prendrait le clavier au champ rouvert : il attend qu’elle soit fermée.
+      if (last) await Promise.all(closed);
       for (let waited = 0; ; waited += retryInterval) {
         if (!alive.current) return;
         const { find, isPrivate, placement } = latest.current;

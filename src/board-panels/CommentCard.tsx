@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import type { Member } from '../model';
 import { IconButton } from '../ui';
-import { commentPlace } from './comment-threads';
+import { canAnswer, commentPlace } from './comment-threads';
 import CommentForm from './CommentForm';
 import CommentMessages from './CommentMessages';
 import { newComment, type BoardComments } from './use-board-comments';
@@ -37,9 +37,18 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
     if (!element.current?.contains(document.activeElement)) element.current?.focus({ preventScroll: true });
   }, [id]);
 
+  const reading = useRef<{ id: string; atEnd: boolean }>({ id: '', atEnd: true });
+  const ownReply = openThread?.replies.at(-1)?.userId === comments.user.id;
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [id, replies]);
+    const messages = list.current;
+    if (!messages) return;
+    // La réponse d’une autre personne ne déplace pas celle qui relit le début du fil, ou qui modifie un message.
+    if (reading.current.id !== id || ownReply || reading.current.atEnd && !messages.querySelector('form')) messages.scrollTop = messages.scrollHeight;
+    reading.current = { id, atEnd: messages.scrollHeight - messages.scrollTop - messages.clientHeight < 24 };
+    const scrolled = () => { reading.current.atEnd = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 24; };
+    messages.addEventListener('scroll', scrolled, { passive: true });
+    return () => messages.removeEventListener('scroll', scrolled);
+  }, [id, ownReply, replies]);
 
   useEffect(() => {
     let pressed: { pointer: number; x: number; y: number; focused: Element | null } | undefined;
@@ -112,7 +121,7 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
         {close}
       </div>}
       <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: neighbours.length > 1 ? undefined : close, list }}/>
-      {canComment && <CommentForm key={`reply:${id}`} name={id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
+      {canComment && canAnswer(openThread) && <CommentForm key={`reply:${id}`} name={id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
         focus={!touch} send={async draft => { await comments.send(id, { parentId: id }, draft); }}/>}
     </> : <>
       <div className="comment-card__title"><h2>{t('Nouveau commentaire')}</h2>{close}</div>

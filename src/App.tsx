@@ -92,6 +92,7 @@ import { PlaceNumber } from './board-panels/PlaceNumber';
 import SearchPanel from './board-panels/SearchPanel';
 import { isShape, objectIcons, objectLabel, objectLabels, objectRowLabel, ObjectRow, shapeOf } from './board-panels/ObjectRow';
 import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
+import { useTabTitle } from './tab-title';
 import { foldSearch } from './board-panels/fold-search';
 import { followEndedNotice, heldLeaveDelay, heldLeaveNotice, noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
@@ -343,6 +344,7 @@ import { describeObject, describeSelection, listKinds, readWhole } from './keybo
 import KindChip from './keyboard/KindChip';
 import type { WalkedKind } from './keyboard/kind-walk';
 import { useFocusReturn } from './keyboard/use-focus-return';
+import { boardAsked } from './keyboard/keep-focus';
 import { aimsAtBoard, cutsOnBoard, focusChosenCell } from './keyboard/board-keys';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
@@ -661,6 +663,8 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
   const invitationPending = invitation !== null;
   const [chosenMode, setMode] = useState<'login' | 'register'>('login');
   const mode = registration ? chosenMode : 'login';
+  /** Adresse déjà tapée, gardée en passant de la connexion à la création du compte. */
+  const [address, setAddress] = useState('');
   const [working, setWorking] = useState<'form' | 'demo' | null>(null);
   const [workingIdentity, setWorkingIdentity] = useState(false);
   const lost = useSyncExternalStore(lostWriting.watch, lostWriting.read);
@@ -709,7 +713,7 @@ function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestina
     <p>{participationId ? t('Identifiez-vous pour participer à l’atelier.') : replayDestination ? t('Identifiez-vous pour lire le parcours partagé.') : invitationPending ? t('Identifiez-vous pour accepter l’invitation.') : boardPending ? t('Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.') : mode === 'login' ? t('Retrouvez vos tableaux et votre équipe.') : t('Créez un tableau et invitez votre équipe.')}</p>
     <form className="stack-form" onSubmit={submit} key={mode}>
       {mode === 'register' && <label>{t('Nom')}<input name="name" placeholder={t('Camille Martin')} autoComplete="name" required maxLength={100}/></label>}
-      <label>{t('Adresse e-mail')}<input name="email" type="email" placeholder={t('vous@exemple.fr')} autoComplete="email" required maxLength={254}/></label>
+      <label>{t('Adresse e-mail')}<input name="email" type="email" value={address} onChange={event => setAddress(event.target.value)} placeholder={t('vous@exemple.fr')} autoComplete="email" required maxLength={254}/></label>
       <label>{t('Mot de passe')}<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : undefined} maxLength={256} required/>{mode === 'register' && <span className="field-hint">{t('Au moins 8 caractères.')}</span>}</label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? t('Connexion en cours…') : mode === 'login' ? t('Se connecter') : t('Créer mon compte')}<Icon name="arrow" size={17}/></button>
@@ -1720,6 +1724,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setFavoriteBatchNotice('');
     setArchiveNotice('');
     setRefusedSpace('');
+    // Un échec d’étoile ou de lecture ne suit pas la personne d’une page à l’autre.
+    setError('');
     if (view !== 'search') setSearch('');
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
@@ -1855,7 +1861,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
 
   useEffect(() => {
     if (!cardMenu) return;
-    const dismissOnScroll = () => closeCardMenu(false);
+    // Dans une fenêtre basse, le menu défile lui-même : ses dernières commandes doivent rester à portée.
+    const dismissOnScroll = (event: Event) => { if (!(event.target instanceof Element && event.target.closest('[role="menu"]'))) closeCardMenu(false); };
     window.addEventListener('scroll', dismissOnScroll, true);
     return () => window.removeEventListener('scroll', dismissOnScroll, true);
   }, [cardMenu, closeCardMenu]);
@@ -2178,6 +2185,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const titles: Record<HomeView, string> = { application: applicationPage.label, home: t('Accueil'), recent: t('Récents'), favorites: t('Favoris'), boards: t('Tableaux'), rooms: t('Salons'), spaces: t('Mes espaces'), account: accountPage.label,
     people: boards?.some(({ id }) => id === place.boardId) ? t('Personnes de «\u00a0{name}\u00a0»', { name: boards.find(({ id }) => id === place.boardId)!.name }) : t('Personnes du tableau'), person: t('Personne'),
     room: selectedSpace?.name ?? t('Salon'), search: t('Résultats pour « {query} »', { query }), organization: administration.label };
+  useTabTitle(place.view === 'home' ? undefined : titles[place.view]);
   const roomNotes = Boolean(rooms?.some(room => room.favorite !== undefined));
   const favoriteRooms = rooms?.filter(room => room.favorite) ?? [];
   const hints: Partial<Record<HomeView, string>> = {
@@ -3421,9 +3429,17 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
 
 function mergeComment(comments: Comment[], comment: Comment) {
   const existing = comments.find(entry => entry.id === comment.id);
-  if (!existing) return [...comments, comment];
+  // Deux réponses proches n’arrivent pas partout dans le même ordre : celui du serveur, par date, vaut pour tous.
+  if (!existing) return [...comments, comment].sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1);
   if ((existing.version ?? 0) > (comment.version ?? 0)) return comments;
   return comments.map(entry => entry.id === comment.id ? comment : entry);
+}
+
+/** Un compte renommé signe aussitôt ses commentaires de son nouveau nom. */
+function withCurrentNames(comments: Comment[], members: readonly Member[]) {
+  const names = new Map(members.map(({ userId, name }) => [userId, name]));
+  const stale = ({ userId, authorName }: Comment) => names.has(userId) && names.get(userId) !== authorName;
+  return comments.some(stale) ? comments.map(comment => stale(comment) ? { ...comment, authorName: names.get(comment.userId)! } : comment) : comments;
 }
 
 function ignorePresence() {}
@@ -5335,8 +5351,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lastVisibleGrid = useRef<Exclude<GridPreferences['style'], 'none'>>(grid.style === 'lines' ? 'lines' : 'dots');
   const backgroundChanges = useRef(0);
   const [showCursors, setShowCursors] = useState(true);
-  const [ownCursorHidden, setOwnCursorHidden] = useState(false);
-  const ownCursorHiddenRef = useRef(false);
+  /** Curseur masqué : un choix de vie privée, gardé par compte dans ce navigateur, pour tous ses onglets. */
+  const ownCursorKey = `canevif:cursor-hidden:${user.id}`;
+  useTabTitle(board.name);
+  const [ownCursorHidden, setOwnCursorHidden] = useState(() => { try { return localStorage.getItem(ownCursorKey) === '1'; } catch { return false; } });
+  const ownCursorHiddenRef = useRef(ownCursorHidden);
   const [showMinimap, setShowMinimap] = useState(false);
   const [contentInView, setContentInView] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -5452,6 +5471,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const AiStudio = aiStudioModule?.default;
   const aiHeading = useRef<HTMLHeadingElement>(null);
   const aiKept = useRef<AiKept>({});
+  /** Commentaires et question : au clavier seulement, le titre reçoit le focus. À la souris, il reste où il était. */
+  const keyboardHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const from = document.activeElement;
+    // Ouvert par un menu, le volet laisse le clavier au bouton de ce menu ; la question, elle, attend une réponse.
+    if (panel === 'comments' && from?.matches('button:focus-visible:not([aria-haspopup])') || panel === 'workshop' && from?.matches('body, button:focus-visible')) keyboardHeading.current?.focus({ preventScroll: true });
+  }, [panel]);
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
@@ -5581,7 +5607,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const viewTimer = useRef(0);
   const followingRef = useRef<BoardParticipant | null>(null);
   const localNavigationAt = useRef(-Infinity);
-  const focusRequestedAt = useRef(-Infinity);
+  const focusRequestedAt = useRef({ ask: -Infinity, gather: -Infinity });
   const reactionOrigin = useRef<HTMLElement | null>(null);
   const fileJobs = useRef(0);
   const sendWindow = useRef({ since: 0, count: 0 });
@@ -8485,6 +8511,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             applyPresentationCommentRole(currentMember?.role);
             if (!currentMember) discardPresentationCommentContext();
             setMembers(data.members);
+            publishComments(withCurrentNames(commentCache.current, data.members));
             if (currentMember) {
               updateReplicationAccess({ role: currentMember.role, facilitator: Boolean(currentMember.facilitator) });
               setBoard(current => ({ ...current, role: currentMember.role }));
@@ -9640,6 +9667,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const writes = code === 'text_changed' ? textChain(textWrites(objectId), refused) : [refused];
     const base = writes[0].expectedText;
     const text = writes.at(-1)!.patch.text ?? '';
+    const ownTab = sync.elsewhere.last(objectId) > sync.others.last(objectId);
     const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));
     const steps = new Set(writes.flatMap(({ id }) => sync.textSteps.get(id) ?? []));
     const step = sync.textSteps.get(refused.id);
@@ -9660,13 +9688,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const write = () => enqueueOperations([operation]);
       if (step === undefined ? write() : commands.retry(step, write)) {
         followTypedText(sync, operation.id, attempts + 1);
-        if (merged !== text) setNotice(t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
+        if (merged !== text) setNotice(ownTab ? t('Vous écriviez aussi ici dans un autre onglet : vos deux textes sont réunis.')
+          : t('Une autre personne écrivait aussi ici : vos deux textes sont réunis.'));
         return;
       }
     }
     for (const order of steps) commands.refuse(order);
     if (wrote && text.trim()) returnTypedText(text, refusedTextNotice(message, code));
-    else setNotice(code === 'text_changed' ? t('Une autre personne a changé ce texte entre-temps : le sien est gardé.') : message);
+    else setNotice(code === 'text_changed' ? ownTab ? t('Vous avez changé ce texte dans un autre onglet : le plus récent est gardé.') : t('Une autre personne a changé ce texte entre-temps : le sien est gardé.') : message);
   };
   useEffect(() => {
     if (editingOpens) return;
@@ -9816,6 +9845,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function toggleOwnCursor() {
     const hidden = !ownCursorHiddenRef.current;
+    try { if (hidden) localStorage.setItem(ownCursorKey, '1'); else localStorage.removeItem(ownCursorKey); } catch { /* Le choix vaut pour cet onglet seulement. */ }
+    hideOwnCursor(hidden);
+  }
+
+  const followOwnCursor = useEffectEvent((event: StorageEvent) => {
+    if (event.key === ownCursorKey && (event.newValue === '1') !== ownCursorHiddenRef.current) hideOwnCursor(event.newValue === '1');
+  });
+  useEffect(() => {
+    const changed = (event: StorageEvent) => followOwnCursor(event);
+    window.addEventListener('storage', changed);
+    // Le choix a pu changer dans un autre onglet entre l’ouverture de la page et cette écoute.
+    followOwnCursor(new StorageEvent('storage', { key: ownCursorKey, newValue: (() => { try { return localStorage.getItem(ownCursorKey); } catch { return ownCursorHiddenRef.current ? '1' : null; } })() }));
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+
+  function hideOwnCursor(hidden: boolean) {
     ownCursorHiddenRef.current = hidden;
     setOwnCursorHidden(hidden);
     typing.refresh();
@@ -10047,6 +10092,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const closeToBoard = useCallback((close: () => void) => {
     flushSync(close);
     focusBoardSurface();
+    boardAsked();
   }, [focusBoardSurface]);
 
   // Les commentaires des invités se ferment avec l’étape qui masque leur post-it.
@@ -10379,12 +10425,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const connection = socket.current;
     if (!canEdit || !sync.ready || connection?.readyState !== WebSocket.OPEN) return;
     const now = performance.now();
-    if (now - focusRequestedAt.current < 5000) {
+    if (now - focusRequestedAt.current[mode] < 5000) {
       setNotice(t('Patientez quelques secondes avant une nouvelle demande.'));
       return;
     }
-    focusRequestedAt.current = now;
+    focusRequestedAt.current[mode] = now;
     changeFollowing(null);
+    setFocusOffer(null);
     publishView(true);
     connection.send(JSON.stringify({ type: 'focus-request', userId: participant?.userId, mode }));
     setNotice(mode === 'gather' ? participant ? t('Vue partagée avec {name}.', { name: participant.name }) : t('Vue partagée avec les participants présents.')
@@ -16427,7 +16474,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing
-        && (event.key.toLowerCase() === 'k' || event.key === '/' || event.code === 'Slash')) {
+        && (event.key.toLowerCase() === 'k' || event.key === '/' || event.code === 'Slash' && !'-_+='.includes(event.key))) {
         event.preventDefault();
         setDialog('commands');
         return;
@@ -18082,7 +18129,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     properties: t('Propriétés'), people: t('Personnes'), comments: t('Commentaires'), discussion: t('Discussion du tableau'), history: t('Journal d’activité'), 'object-history': t('Activité de l’objet'), workshop: workshopTitles[workshopSection], shortcuts: t('Raccourcis clavier'), ai: t('IA') };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : panel === 'ai' ? aiHeading
+        : panel === 'comments' || panel === 'workshop' ? keyboardHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
     properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people', shortcuts: 'keyboard', ai: 'spark' };
   function changeGrid(preferences: GridPreferences) {
@@ -22119,7 +22167,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
       {toolbarMoveTarget && <MoveHandle objectId={toolbarMoveTarget.id}
         label={selectedIds.length > 1 ? t('Déplacer la sélection') : toolbarMoveTarget.type === 'sticky' ? t('Déplacer le post-it') : t('Déplacer l’objet')}
-        run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
+        run={() => {
+          if (placeableTarget) { startNotePlacement(placeableTarget); return; }
+          focusBoardSurface();
+          setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: t('Déplacez avec les flèches, plus vite avec Maj.') }));
+        }}/>}
       {lock}
     </BarGroup>;
     const content = selectedIds.length > 1 ? allLocked ? null : <>
@@ -22275,7 +22327,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const followBlocked = followPaused ?? (canFollowParticipant ? undefined : t('Le suivi reprend avec la connexion au tableau.'));
   // Une proposition ne survit pas à une activité qui arrête le suivi ; reçue à la reconnexion, elle attend que le tableau soit prêt.
   if (focusOffer && followPaused) setFocusOffer(null);
-  const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
+  const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) && following?.userId !== focusOffer.userId ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const accessRequested = boardOwner && inbox.requestedBoards.has(board.id);
   const canEmbedLive = allowLiveBoardEmbeds && boardOwner && !board.organizationId && status === 'live';
@@ -22671,7 +22723,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ];
     const settingsCommands = boardSettingsGroups().flatMap(group => group.items.flat()).flatMap(item => item && !('items' in item) ? [item] : []);
     return [...items, ...actionGroup('Ouvrir', [...menuCommands, ...settingsCommands].filter(({ label }) => !listed.has(label)).map(({ label, checked, disabled, run }) => ({
-      icon: checked ? 'check' as const : 'settings' as const, label, unavailable: disabled ? t('Attendez que le tableau soit chargé.') : undefined, action: run })))];
+      icon: checked ? 'check' as const : 'settings' as const, label, checked, unavailable: disabled ? t('Attendez que le tableau soit chargé.') : undefined, action: run })))];
   }
 
   /**
@@ -23298,7 +23350,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {!presenting && !navigationFrame && editorRole && breakoutSession && <BreakoutNotice session={breakoutSession} open={openBreakoutFrames}/>}
           {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
             accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
-            followed={following ? { ...peers.find(peer => peer.userId === following.userId), name: following.name, held: viewIsHeld } : undefined}
+            followed={following ? { ...peers.find(peer => peer.userId === following.userId), name: peers.find(peer => peer.userId === following.userId)?.name ?? following.name, held: viewIsHeld } : undefined}
             stop={() => { resumeNavigation(); focusBoardSurface(); }} leave={() => { leaveHeldView(); focusBoardSurface(); }}
             followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
             hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
@@ -23409,7 +23461,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' || panel === 'comments' ? 'plain' : undefined)}
-        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' || panel === 'ai' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' || panel === 'ai'
+            || panel === 'history' || panel === 'object-history' || panel === 'discussion' || panel === 'workshop' ? 'idle' : undefined}>
         {panel === 'ai' && aiPanel()}
         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
@@ -24419,9 +24472,11 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
   const { accountId, revision, interval, setUnread, refresh } = inbox;
   const reading = useRef<AbortController>(null);
   const writePending = useRef(false);
+  const shown = useRef(0);
+  shown.current = page?.notifications.length ?? 0;
 
-  const fetchPage = useCallback((signal: AbortSignal, cursor?: string) => {
-    const query = new URLSearchParams({ limit: '30' });
+  const fetchPage = useCallback((signal: AbortSignal, cursor?: string, limit = 30) => {
+    const query = new URLSearchParams({ limit: String(limit) });
     if (unreadOnly) query.set('unread', '1');
     if (cursor) query.set('cursor', cursor);
     return request<InboxPage>(`/notifications?${query}`, 'GET', undefined, signal, { 'X-Canevif-Account': accountId });
@@ -24434,7 +24489,17 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       const controller = new AbortController();
       reading.current = controller;
       setError('');
-      fetchPage(controller.signal).then(result => {
+      const wanted = shown.current;
+      const nextLimit = (known: number) => Math.min(100, Math.max(30, wanted - known));
+      // Une liste dépliée le reste : l’actualisation relit autant de lignes qu’il y en a à l’écran.
+      (async () => {
+        let result = await fetchPage(controller.signal, undefined, nextLimit(0));
+        while (result.nextCursor && result.notifications.length < wanted) {
+          const next = await fetchPage(controller.signal, result.nextCursor, nextLimit(result.notifications.length));
+          result = { ...result, nextCursor: next.nextCursor, notifications: [...result.notifications, ...next.notifications] };
+        }
+        return result;
+      })().then(result => {
         if (controller.signal.aborted) return;
         setPage(result);
         markAnswersSeen(accountId, result.accessRequests);

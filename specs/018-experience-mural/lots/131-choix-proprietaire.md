@@ -44,7 +44,7 @@ Demande de la session parente du même jour : les étapes masquées du plan rest
 - **Un invité de l’espace n’invite pas**, même éditeur : il ferait entrer des personnes que l’espace ne connaît pas. Retour : `allowedHere`, `board-inviters.mjs`.
 - **L’invitation d’un éditeur porte son compte** à la suite de l’empreinte. Une 1.0.4 ne la trouve pas : le lien reste fermé après un retour, au lieu d’ouvrir sans vérifier son auteur.
 - **Cinquante invitations pour le propriétaire, vingt par éditeur**, deux cents pour tous les éditeurs d’un tableau.
-- **Le lien d’un éditeur ne relève personne** : qui a déjà un accès le garde tel quel, et le lien reste pour une autre personne.
+- **Le lien d’un éditeur ne relève personne** : qui a déjà un accès le garde tel quel. Comme depuis la 1.0.5, un membre qui ouvre le lien le consomme ; seule la personne qui l’a créé peut l’essayer.
 - **Un droit perdu efface les liens donnés**, sans retour quand il est rendu. Propriétaire suspendu ou parti de l’espace : aucun éditeur n’invite.
 - **Cinq salons par jour** pour un membre qui n’administre pas l’espace : et les cinq dernières places, sur vingt, restent à l’administration.
 - **Une personne seulement invitée dans des espaces** peut encore créer le sien avec son premier salon ; le champ le dit.

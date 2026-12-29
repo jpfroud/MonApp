@@ -316,7 +316,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     preview(id, 0);
   }
 
-  return <><div className="canvas-comment-pins" ref={layer}>
+  return <><div className="canvas-comment-pins" data-yields-pinch="" ref={layer}>
     <div className="comment-drop-target" ref={target} hidden/>
     {pins.map(pin => <Pin key={pin.id} pin={pin} active={pin.id === card?.id} surface={surface} suppressClick={suppressClick} open={open}
       menu={menu && ((anchor, held) => pinMenu(pin.id, anchor, held))}

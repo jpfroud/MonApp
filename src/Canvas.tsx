@@ -93,6 +93,7 @@ import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
 import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, followingNotes, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { isReturnedTouch, watchPinch } from './touch/pinch-handover';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
@@ -466,7 +467,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return long ? remember(longLabels, key, label, 400) : remember(wrappedLabels, key, label);
 }
 
@@ -1106,7 +1107,7 @@ function linkedCellParts(context: CanvasRenderingContext2D, cell: TableCellBox, 
 function placedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
   return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
     let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
@@ -4722,11 +4723,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         animate ? 'command' : undefined);
       return;
     }
-    const box = enclosingObjectBounds(orderedObjects.current, objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
-    const minZoom = current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : MIN_ZOOM;
+    // Comme la vue d’ensemble : ses objets privés et les étapes masquées comptent, sinon la vue s’ouvrirait sur du vide.
+    const box = enclosingObjectBounds([...orderedObjects.current, ...(current.current.worldObjects ?? []).filter(object => canvasObjectNavigable(object))], objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
     const area = freeArea();
     const [marginX, marginY] = area.framed ? [64, 64] : [160, 150];
-    const zoom = toScale ?? clamp(Math.min((area.width - marginX) / Math.max(1, box.width), (area.height - marginY) / Math.max(1, box.height)), minZoom, 1);
+    const zoom = toScale ?? clamp(Math.min((area.width - marginX) / Math.max(1, box.width), (area.height - marginY) / Math.max(1, box.height)), MIN_FRAME_ZOOM, 1);
     setCamera({ x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom, y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom, zoom },
       animate ? 'command' : undefined);
   }
@@ -4878,7 +4879,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = cameraTarget(kind);
     // Accumulate wheel input at the target scale, with the point the user can see as the anchor.
     const world = toWorld(point, kind === 'wheel' ? viewport.current : camera);
-    const zoom = clamp(scale, navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    // Une vue d’ensemble peut descendre plus bas que le zoom à la main : réduire ne doit pas agrandir.
+    const zoom = clamp(scale, navigationMinimumZoom(Math.min(camera.zoom, MIN_ZOOM)), MAX_ZOOM);
     if (zoom === camera.zoom) return;
     setCamera({ x: point.x - world.x * zoom, y: point.y - world.y * zoom, zoom }, kind);
   }
@@ -4896,7 +4898,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const factor = Math.max(1, Math.min(availableWidth / Math.max(1, box.width), availableHeight / Math.max(1, box.height)));
     const camera = viewport.current;
     const center = toWorld({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, camera);
-    const zoom = clamp(camera.zoom * (out ? 1 / factor : factor), navigationMinimumZoom(MIN_ZOOM), MAX_ZOOM);
+    const zoom = clamp(camera.zoom * (out ? 1 / factor : factor), navigationMinimumZoom(Math.min(camera.zoom, MIN_ZOOM)), MAX_ZOOM);
     setCamera({ x: width / 2 - center.x * zoom, y: height / 2 - center.y * zoom, zoom }, 'command');
   }
 
@@ -5222,6 +5224,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
+
+  useEffect(() => surface.current ? watchPinch(surface.current) : undefined, []);
 
   useLayoutEffect(() => {
     requestDraw();
@@ -5667,7 +5671,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (command.action === 'fit') {
       fit(undefined, true);
       if (command.hold) heldFit.current = cameraTarget('command');
-    } else if (command.action === 'reset') fit(1, true);
+    } else if (command.action === 'reset') {
+      const { width, height } = dimensions.current;
+      if (current.current.navigationFrame ?? activeBoardBounds()) fit(1, true);
+      else zoomAtScale({ x: width / 2, y: height / 2 }, 1, 'command');
+    }
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
     } else zoomAt(selectionZoomPoint() ?? { x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
@@ -9557,14 +9565,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const sketch = current.current.stickySketchMode;
     if (sketch) { startStickySketchGesture(event, sketch); return; }
     stickySketchClick.current = false;
-    const secondary = event.button === 2 && event.pointerType === 'mouse' && Boolean(current.current.onContextMenu);
+    const secondary = event.button === 2 && event.pointerType !== 'touch' && Boolean(current.current.onContextMenu);
     if (event.button !== 0 && event.button !== 1 && !secondary) return;
     const touching = event.pointerType === 'touch';
     touched.current = touching;
     const touch = touchGesture.current;
     const inking = current.current.canEdit && inkTools.has(current.current.tool);
-    if (event.pointerType === 'pen' && event.button === 0 && inking) {
-      stylusInk.current = true;
+    if (event.pointerType === 'pen' && (event.button === 0 || event.button === 2)) {
+      if (inking && event.button === 0) stylusInk.current = true;
+      // La paume posée d’abord ne retient pas le stylet, quel que soit l’outil.
       if (touch.points.size) dropTouches(event.currentTarget);
     }
     const active = activePointer.current;
@@ -9622,7 +9631,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // A compatibility mouse press must not steal focus after the touch opens the editor.
     if (touching && (editing.current || opensInlineEditor)) event.preventDefault();
     // A second contact can still turn this into navigation without blurring an open text editor.
-    if (!touching || !editing.current) canvas.focus({ preventScroll: true });
+    // Pas plus qu’un pincement commencé sur une note privée ne ferme le texte qu’on y écrit.
+    if (!touching || !editing.current && !(isReturnedTouch(event.nativeEvent) && writesInField(document.activeElement))) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
     const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
@@ -11928,7 +11938,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
           aria-label={!edit ? t('Écrire dans l’objet sélectionné') : lineObject(edit.object) ? t('Libellé de la ligne') : t('Texte de l’objet')}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
-          className="canevif-canvas__editor"
+          data-yields-pinch="" className="canevif-canvas__editor"
           placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}

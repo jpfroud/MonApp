@@ -1,3 +1,4 @@
+import { foldText as fold } from './fold-text.mjs';
 import { invalid } from './validation.mjs';
 
 const keys = new Set(['q', 'status', 'matches', 'level']);
@@ -5,7 +6,6 @@ const statuses = new Set(['all', 'current', 'stale', 'pending']);
 const matchFilters = new Set(['all', 'present', 'none']);
 const unclassified = '~unclassified';
 const levelId = /^[a-z0-9_-]{1,64}$/u;
-const fold = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 
 export function discoveryReportQuery(params) {
   for (const [key] of params) {

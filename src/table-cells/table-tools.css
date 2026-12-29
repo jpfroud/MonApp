@@ -115,3 +115,5 @@
   .table-tools__add::before,
   .table-tools__grip::before { inset: -11px; }
 }
+/* Une liste de valeurs ouverte recouvre les outils : un toucher choisit, il n’ajoute pas de ligne. */
+.canevif-canvas:has([data-testid='table-picker']) .table-tools { display: none; }

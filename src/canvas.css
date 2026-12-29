@@ -4,7 +4,8 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  /* `clip` : le navigateur ne peut pas faire défiler le tableau pour montrer ce qui prend le clavier. */
+  overflow: clip;
   isolation: isolate;
   background: var(--board-surface, #f7f8fc);
 }
@@ -426,6 +427,8 @@
 }
 
 .canevif-canvas__editor {
+  /* Pincer agrandit le tableau, pas la page (`src/touch/pinch-handover.ts`). */
+  touch-action: pan-x pan-y;
   position: absolute;
   z-index: 2;
   resize: none;

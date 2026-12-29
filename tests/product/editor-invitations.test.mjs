@@ -98,9 +98,11 @@ test('a link made by an editor lets someone in but raises nobody', { timeout: 20
   const f = await fixture(t);
   const { token } = (await f.invite(f.editor, 'editor')).data;
   assert.equal((await f.call(f.viewer, '/api/invites/preview', 'POST', { token })).data.role ?? 'viewer', 'viewer');
+  assert.equal((await f.redeem(f.editor, token)).status, 200, 'its author tries it without using it up');
   assert.equal((await f.redeem(f.viewer, token)).status, 200);
   assert.equal((await f.call(f.viewer, f.path)).data.board.role, 'viewer');
-  assert.equal((await f.redeem(f.outsider, token)).status, 200, 'the link still serves someone new');
+  // Utilisé par un membre, il ne le ferait pas revenir après un retrait.
+  for (const person of [f.viewer, f.outsider]) assert.equal((await f.redeem(person, token)).status, 404);
   const raised = (await f.invite(f.owner, 'editor')).data.token;
   await f.redeem(f.viewer, raised);
   assert.equal((await f.call(f.viewer, f.path)).data.board.role, 'editor', 'the owner still raises');

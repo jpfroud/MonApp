@@ -3078,8 +3078,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         pruneLaserStreams(room.laser, time);
         if (!room.laser.timer && !room.laser.streams.size) room.laser = undefined;
       }
-      for (const [userId, lastRequest] of room.focusRequests) {
-        if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
+      for (const [request, lastRequest] of room.focusRequests) {
+        if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(request);
       }
       for (const [userId, lastReaction] of room.reactionTimes) {
         if (time - lastReaction.at >= liveReactionLimits.confetti) room.reactionTimes.delete(userId);

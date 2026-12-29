@@ -1,5 +1,5 @@
 /**
- * Étape 0007, les règles des membres : posée pendant que la 1.0.4 sert, elle la laisse servir, à côté de la version d’ici puis seule après un retour ;
+ * Étape 0007, les règles des membres : posée pendant qu’une version publiée sert, elle la laisse servir, à côté de la version d’ici puis seule après un retour ;
  * les réglages attendent la remontée. Une sauvegarde d’avant l’étape se restaure, une sauvegarde d’après garde les réglages.
  */
 import assert from 'node:assert/strict';
@@ -15,11 +15,11 @@ import { serve } from './pod-servers.mjs';
 import { folder, query, root, serviceBase } from './support.mjs';
 
 const exec = promisify(execFile);
-/** Canevif 1.0.4, comme version-return.test.mjs. */
-const publishedCommit = 'f89b4010';
+/** Les versions publiées d’où l’on monte. */
+const published = [['1.0.4', 'f89b4010'], ['1.0.5', '1fe58579']];
 const closed = { editorsInvite: false, membersCreateRooms: false };
 
-test('les règles des membres : deux versions côte à côte, retour à la 1.0.4, remontée, sauvegardes', { timeout: 240_000 }, async t => {
+for (const [version, publishedCommit] of published) test(`les règles des membres : la ${version} à côté, retour vers elle, remontée, sauvegardes`, { timeout: 240_000 }, async t => {
   const former = join(folder, `avant-${randomUUID()}`);
   await exec('git', ['worktree', 'add', '--detach', former, publishedCommit], { cwd: root });
   t.after(async () => { await exec('git', ['worktree', 'remove', '--force', former], { cwd: root }); await rm(former, { recursive: true, force: true }); });
@@ -65,7 +65,7 @@ test('les règles des membres : deux versions côte à côte, retour à la 1.0.4
   assert.deepEqual(await kept(), saved);
   const after = await dump(join(base.files, 'apres.dump'));
 
-  // Retour : la 1.0.4 seule, redémarrée sur cette base, sans rien taper.
+  // Retour : l’ancienne version seule, redémarrée sur cette base, sans rien taper.
   await stop(fresh);
   await stop(old);
   old = await serve(t, base.address(), 'pod-ancien', { code: former });
