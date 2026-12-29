@@ -766,7 +766,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-54.3 | Une étape masquée est présentée sous son rideau à tout le monde. Une zone masquée garde son titre, comme avant ; un post-it, un texte ou une forme dit « Étape masquée » | — |
 | A-54.4 | Une page ancienne suit un plan : une zone lui arrive comme avant, une autre étape comme un canevas ouvert et cadré. Elle ne peut pas en prendre la conduite | — |
 | A-54.5 | Le quiz et les commentaires de zone restent liés aux zones de premier niveau : une étape qui n’en est pas une ne les propose pas | — |
-| A-54.6 | « Couper les réactions » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
+| A-54.6 | « Couper les réactions sur mon écran » vaut pour son écran et jusqu’à la fermeture de la page ; les siennes s’affichent toujours | — |
 | A-54.7 | « Outils des participants » garde ce nom, plus clair que « Barre personnalisée » | — |
 
 ### [Lot 55 · Voir bouger en direct, poser à côté](../../specs/018-experience-mural/lots/55-direct-et-place-libre.md)
@@ -823,6 +823,15 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-79.5 | Une annonce sur le tableau dit à chaque éditeur que des groupes sont ouverts, et le sien | — |
 | A-79.6 | « Rejoindre la présentation » reste un clic | Déplacer tout le monde d’office |
 | A-79.7 | Visiteurs qui écrivent en mode privé : à décider par le propriétaire, rien de construit | — |
+
+### [Lot 128 · La fin du chantier des ateliers](../../specs/018-experience-mural/lots/128-ateliers-fin.md)
+
+Retenus par délégation le 28 décembre 2026 : choix recommandés, à revoir par le propriétaire.
+
+| N° | Choix | Autre option |
+|---|---|---|
+| A-128.1 | Un navigateur garde une visite par lien visiteur, huit au plus. « Fermer la visite » ne ferme que celle de l’onglet | Une seule visite : un second lien ferme le premier |
+| A-128.2 | Qui anime coupe les réactions des participants et des visiteurs pour tout le tableau, et garde les siennes ; chacun peut toujours les couper sur son écran | Les couper aussi pour qui anime |
 
 ### [Lot 12 · Clôture du développement](../../specs/018-experience-mural/lots/12-cloture.md)
 

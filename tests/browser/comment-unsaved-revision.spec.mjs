@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { button, card, message, panel, pin, pins, unloadHeld, viewport, workshop } from './comment-support.mjs';
+import { given, returned } from './writing-support.mjs';
 import { commentOption, openFacilitation } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
@@ -124,17 +125,21 @@ test('une fenêtre ou le mode privé ferment la carte sans perdre la modificatio
     await button(card(other), 'Reprendre après relecture').click();
     await button(card(other), 'Enregistrer le commentaire').click();
     await expect(message(card(other), 'Deux idées par personne, au plus')).toBeVisible();
-    expect((await comments()).map(({ text }) => text)).toEqual(['Deux idées par personne, au plus']);
+    await expect.poll(async () => (await comments()).map(({ text }) => text)).toEqual(['Deux idées par personne, au plus']);
     await revise(card(other));
     await expect(revision(card(other))).toHaveValue('Deux idées par personne, au plus');
     await expect(card(other).locator('[data-unsaved]')).toHaveCount(0);
 
-    // Un accès perdu emporte le texte : plus rien ne pourrait l’enregistrer.
+    // Un accès perdu rend le texte à copier : plus rien ne pourrait l’enregistrer.
     await revision(card(other)).fill('Une seule idée');
     expect(await unloadHeld(other)).toBe(true);
     const { user } = await (await other.request.get('/api/auth/me')).json();
     expect((await other.request.delete(`${path}/membership`, { headers: { 'X-Canevif-Account': user.id } })).ok()).toBe(true);
     await expect(other.getByText('Vous n’avez plus accès à ce tableau.', { exact: true })).toBeVisible();
+    await expect(given(other)).toHaveValue('Une seule idée');
+    expect(await unloadHeld(other)).toBe(true);
+    await returned(other).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await expect(returned(other)).toHaveCount(0);
     expect(await unloadHeld(other)).toBe(false);
   } finally { await context.close(); }
 });

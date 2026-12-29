@@ -1,4 +1,4 @@
-import { knownLinkedCells, requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
+import { gainsWordLinks, knownLinkedCells, requireKnownWordLinks, visitorTablePatch } from './table-extras.mjs';
 import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
@@ -193,6 +193,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const tablesOf = db.prepare(`SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'table'`);
+  // Coupé puis recollé : un tableau retiré depuis peu a encore sa copie de secours, et ses liens restent ceux qu’un membre avait posés.
+  const removedTables = db.prepare(`SELECT payload FROM board_object_preimages WHERE board_id = ? AND expires_at > ? AND json_extract(payload, '$.type') = 'table'`);
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
   // Un croquis se complète trait après trait : son groupe reste ouvert aux traits, tant qu’il n’a rien d’autre ni aucun verrou.
@@ -559,7 +561,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') requireKnownWordLinks(object, () => knownLinks ??= knownLinkedCells(tablesOf.all(boardId).map(({ payload }) => JSON.parse(payload))), linkedWords);
+      if (kind === 'create') requireKnownWordLinks(object, () => knownLinks ??= knownLinkedCells([...tablesOf.all(boardId), ...removedTables.all(boardId, deletedObjects.now())].map(({ payload }) => JSON.parse(payload))), linkedWords);
       if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
       if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, visitorTablePatch(patch, object, linkedWords), frameParentId, carried, scaled);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
@@ -621,6 +623,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
     if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))
       || has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw historyConflict();
+    // Un geste venu d’une version d’avant n’a pas été contrôlé : rétabli, il n’ajoute aucun lien.
+    if (kind === 'redo' && object.type === 'table' && has(patch, 'points') && gainsWordLinks(object, { ...object, ...patch })) throw historyConflict();
     // Le geste d’origine n’a écrit que le texte : les mots mis en forme depuis par un membre le suivent, ou l’annulation se refuse.
     const followed = has(patch, 'text') && !has(patch, 'points') ? visitorTablePatch(patch, object, historyConflict) : patch;
     return update(session, revision, id, object, createdRevision, followed, area, carried);

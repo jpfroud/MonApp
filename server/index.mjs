@@ -145,7 +145,7 @@ import { networksOf } from './networks.mjs';
 import { createBodyBudget, createEmbedAnswers, placeWith } from './embed-answers.mjs';
 import { createPassphraseTries } from './passphrase-tries.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEntryCookies, visitorLinkCheck, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds, expiredLinkBatch } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
@@ -400,7 +400,9 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : sessionCookieName(secureCookies || encryptedOf(request))}=`;
+    // Un visiteur garde un témoin par lien : c’est sa visite, et non un témoin qu’il pourrait omettre ou inventer, qui compte.
+    if (addressOf(request).startsWith('/api/visitors/')) return visitorSessionHash(request);
+    const name = `${sessionCookieName(secureCookies || encryptedOf(request))}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -1113,14 +1115,16 @@ export function createCanevifServer({
       if (method === 'POST' && path === '/api/visitors/redeem') {
         requireCanonicalOrigin(request, visitorOrigin);
         const address = ingress.clientAddress(request);
-        await limitVisitors('redeem', address);
+        const check = visitorLinkCheck(request);
+        await limitVisitors(check ? 'check' : 'redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
-        const previous = visitorSessionHash(request);
+        const opened = store.visitorLinks.linkOf(token);
+        const previous = visitorSessionHash(request, opened);
         const counted = store.visitorLinks.recognized(token, previous);
         if (counted) await limitVisitors('redeem-link', counted);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
-          if (passphrase === null) throw visitorPassphraseRequired();
+          if (check || passphrase === null) throw visitorPassphraseRequired();
           let wrong;
           // Avant d’attendre son tour, puis juste avant le calcul : des essais envoyés ensemble ne passent pas devant le compte des premiers.
           const admit = async () => { wrong = await passphraseTries.admit(address, challenge.linkId); };
@@ -1130,12 +1134,17 @@ export function createCanevifServer({
           }
           if (response.destroyed) return;
         }
+        if (check) return json(response, 200, { linkId: opened });
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
         const left = previous && visitedHere(store.visitorLinks.seatOf(previous));
         const result = await boardRequests.pass(left, 'enter', previous, [token, previous, challenge]);
-        if (result.token) response.appendHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
-        if (result.token && previous) visitorLive?.invalidate();
         const { linkId, expiresAt, role } = result;
+        if (result.token) {
+          const { answers, left: forgotten } = visitorEntryCookies(request, linkId, result.token, result.maxAgeSeconds, store.visitorLinks.visitedLink);
+          for (const answer of answers) response.appendHeader('Set-Cookie', answer);
+          for (const session of forgotten) await boardRequests.pass(visitedHere(store.visitorLinks.seatOf(session)), 'leave', session, [session, null]);
+          if (previous || forgotten.length) visitorLive?.invalidate();
+        }
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
       if (method === 'GET' && path === '/api/visitors/board') {
@@ -1287,7 +1296,7 @@ export function createCanevifServer({
         const visited = sessionHash && store.visitorLinks.seatOf(sessionHash);
         if (visited) await boardRequests.pass(visitedHere(visited), 'leave', sessionHash, [sessionHash, linkPin], ended => { if (ended) visitorLive?.invalidate(); });
         else if (linkPin !== null) store.visitorLinks.boardOf(sessionHash, linkPin); // Refuse, comme le départ d’une visite que ce lien n’a pas ouverte.
-        if (linkPin === null) response.appendHeader('Set-Cookie', visitorCookie('', 0));
+        response.appendHeader('Set-Cookie', visitorCookie('', 0, linkPin ?? undefined));
         return json(response, 200, { ok: true });
       }
       return failNotFound();

@@ -1612,7 +1612,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
-  function checkSelectionRichFontBatch(board, { observedRevision, items }, target = 'mindMap') {
+  function checkSelectionRichFontBatch(board, { observedRevision, items, marks }, target = 'mindMap') {
     if (observedRevision > board.revision) throw objectReplaced();
     const bounds = boardCanvasBounds.read(board.id).bounds;
     const objects = [];
@@ -1622,7 +1622,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || statement.objectTypeConvertedSince.get(board.id, item.objectId, observedRevision)) throw objectReplaced();
       const object = JSON.parse(current.payload);
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
-      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type)
+      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type) && !(marks && object.type === 'sticky')
         || object.mindMapParentId !== undefined || object.prototypeControl != null
         || (object.shape ?? null) !== item.shape || (object.rotation ?? null) !== item.rotation || (object.rotationActive ?? null) !== item.rotationActive
         : target === 'sticky' ? object.type !== 'sticky' : object.type !== 'rect' || object.mindMapParentId !== item.mindMapParentId;
@@ -8257,8 +8257,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);
-        requireOrganizationSso(board.organization_id, userId, principal);
-        return readSnapshot(boardId, userId, board, options);
+        const lease = requireOrganizationSso(board.organization_id, userId, principal);
+        const snapshot = readSnapshot(boardId, userId, board, options);
+        // `proof` : la page qui ouvre un tableau protégé doit savoir jusqu’à quand elle peut le montrer.
+        return options?.proof && lease ? { ...snapshot, organizationProofRemainingMs: Math.max(1, Math.floor(lease.validUntil - (organizationSsoNow ?? Date.now)())) } : snapshot;
       }, 'DEFERRED');
     },
     liveAdmission(boardId, principal) {

@@ -296,3 +296,19 @@ test('deux réglages de filtre donnés coup sur coup se gardent malgré un rése
   await expect(panel.getByRole('combobox', { name: 'Condition du filtre 1' })).toHaveValue('above');
   await expect(grid(page).locator('[data-row]')).toHaveCount(2);
 });
+
+test('un choix ajouté ou renommé, puis un clic hors du volet : rien de tapé ne se perd', async ({ page }) => {
+  const id = await openBoard(page);
+  const open = async () => { await button(page, 'Type de État : Choix').click(); await page.getByRole('menuitem', { name: 'Régler les choix…' }).click(); };
+  await open();
+  await page.getByRole('textbox', { name: 'Nom du choix Fait', exact: true }).fill('Terminé');
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 60);
+  await expect(page.getByRole('textbox', { name: 'Nom du choix Fait', exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await rows(page, id))[1][1]).toBe('Terminé');
+  await open();
+  await page.getByRole('textbox', { name: 'Nom du choix Terminé', exact: true }).fill('Abandonné');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect((await rows(page, id))[1][1]).toBe('Terminé');
+});

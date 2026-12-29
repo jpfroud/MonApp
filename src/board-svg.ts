@@ -12,6 +12,7 @@ import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
+import { lineAlign, lineDirections } from './bidi.ts';
 import { clearRichCanvasLayouts, plainCanvasBaseline, plainCanvasLines, preloadRichCanvasFonts, readRichCanvasTextLayout, visitRichCanvasText } from './board-rich-text-canvas.ts';
 import { boardRichTextFontFamilies, boardRichTextFontFamily, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
@@ -189,8 +190,9 @@ function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: P
   if (scene.measure) scene.measure.font = `${italic} ${weight} ${size}px ${fontFamily}`;
   const label = layoutConnectionLabel(area, text => scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.55);
   if (!label) return '';
+  const rtl = lineDirections(object.text ?? '', label.rows.map(row => row.text));
   return `<rect ${rect(label, 5)} fill="${connectionLabelBackground}"/>`
-    + label.rows.map(row => `<text x="${n(label.center.x)}" y="${n(row.y)}" dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(label.size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(row.text)}</text>`).join('');
+    + label.rows.map((row, index) => `<text x="${n(label.center.x)}" y="${n(row.y)}"${rtl?.[index] ? ' direction="rtl"' : ''} dominant-baseline="central" text-anchor="middle" font-family="${fontFamily}" font-size="${n(label.size)}" font-weight="${weight}" font-style="${italic}" fill="${paint(color, ink)}">${xml(row.text)}</text>`).join('');
 }
 
 function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
@@ -213,15 +215,31 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   // Une adresse web se voit dans une cellule, comme à l’écran.
   const links = style.look ? cellLinks(text) : [];
   const linked = links.length ? linkedLines(text, lines, links) : undefined;
-  const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${linked
-    ? linked[i].map(part => part.link ? `<tspan fill="${cellLinkInk}" text-decoration="underline">${written(part.text)}</tspan>` : written(part.text)).join('') : written(line)}</tspan>`).join('');
+  const content = (line: string, i: number) => linked
+    ? linked[i].map(part => part.link ? `<tspan fill="${cellLinkInk}" text-decoration="underline">${written(part.text)}</tspan>` : written(part.text)).join('') : written(line);
+  const rtl = lineDirections(text, lines);
+  const chosen = style.look ? style.look.natural ? undefined : style.look.align : object.textAlign;
+  const lineEdge = (i: number) => lineAlign(align ?? 'left', chosen, rtl?.[i]);
   const area = { x: box.x, width: box.w };
   const rules = !style.look?.underline && !style.look?.strikethrough ? '' : lines.flatMap((line, i) =>
-    cellRules(style.look!, style.size, area, baseline + i * style.leading, measure(line.replaceAll('\t', '    '))))
+    cellRules(rtl ? { ...style.look!, align: lineEdge(i) } : style.look!, style.size, area, baseline + i * style.leading, measure(line.replaceAll('\t', '    '))))
     .map(rule => `<rect ${rect(rule)} fill="${style.color}"/>`).join('');
   const clip = `clip-path="${scene.clip(box)}"`;
-  return `<text xml:space="preserve" font-family="${style.look?.family ? xml(family) : family}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" ${clip}>${spans}</text>`
-    + (rules && `<g ${clip}>${rules}</g>`);
+  const look = `font-family="${style.look?.family ? xml(family) : family}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}"`;
+  const words = rtl ? directedLines(lines.map((line, i) => ({ content: content(line, i), align: lineEdge(i), y: baseline + i * style.leading })), rtl, box, `${look} fill="${style.color}" ${clip}`)
+    : `<text xml:space="preserve" ${look} text-anchor="${anchor}" fill="${style.color}" ${clip}>${lines.map((line, i) =>
+      `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${content(line, i)}</tspan>`).join('')}</text>`;
+  return words + (rules && `<g ${clip}>${rules}</g>`);
+}
+
+/** Le sens d’un texte SVG vaut pour toutes ses lignes : celles qui se lisent autrement s’écrivent chacune dans le sien. */
+function directedLines(lines: readonly { content: string; align: 'left' | 'center' | 'right'; y: number }[], rtl: readonly boolean[], box: Box, look: string) {
+  return lines.map(({ content, align, y }, index) => {
+    const x = box.x + (align === 'center' ? box.w / 2 : align === 'right' ? box.w : 0);
+    // De droite à gauche, le début d’une ligne est à droite.
+    const anchor = align === 'center' ? 'middle' : (align === 'right') === rtl[index] ? 'start' : 'end';
+    return `<text xml:space="preserve" x="${n(x)}" y="${n(y)}" direction="${rtl[index] ? 'rtl' : 'ltr'}" text-anchor="${anchor}" ${look}>${content}</text>`;
+  }).join('');
 }
 
 function stickyLabel(scene: Scene, object: BoardObject, text: string) {
@@ -231,6 +249,8 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const anchor = layout.align === 'center' ? 'middle' : layout.align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
   const baseline = box.y + layout.offset + layout.baseline;
+  if (layout.rtl) return directedLines(layout.lines.map((line, index) => ({ content: xml(line.replaceAll('\t', '    ')), align: layout.align, y: baseline + index * layout.leading })), layout.rtl, box,
+    `font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip({ ...box, x: object.x, w: object.w })}"`);
   const spans = layout.lines.map((line, index) =>
     `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip({ ...box, x: object.x, w: object.w })}">${spans}</text>`;
@@ -270,9 +290,9 @@ function richObjectLabel(scene: Scene, object: BoardObject, text: string, format
   const markup: string[] = [];
   visitRichCanvasText(layout, box, {
     highlight: (area, color) => { markup.push(`<rect ${rect({ x: area.x, y: area.y, w: area.width, h: area.height })} fill="${paint(color, 'none')}"/>`); },
-    text(value, x, baseline, style) {
+    text(value, x, baseline, style, rtl) {
       const family = style.family ? boardRichTextFontFamily(style.family) : sticky ? stickyTextFont : fontFamily;
-      markup.push(`<text x="${n(x)}" y="${n(baseline)}" font-family="${xml(family)}" font-weight="${n(style.fontWeight)}" font-style="${style.fontStyle === 'italic' ? 'italic' : 'normal'}" fill="${paint(style.color, baseColor)}">${xml(value)}</text>`);
+      markup.push(`<text x="${n(x)}" y="${n(baseline)}"${rtl ? ' direction="rtl" text-anchor="end"' : ''} font-family="${xml(family)}" font-weight="${n(style.fontWeight)}" font-style="${style.fontStyle === 'italic' ? 'italic' : 'normal'}" fill="${paint(style.color, baseColor)}">${xml(value)}</text>`);
     },
     rule(x, y, w, h, color) {
       markup.push(`<rect ${rect({ x, y, w, h })} fill="${paint(color, baseColor)}"/>`);
@@ -590,6 +610,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
     hasShadow: false,
     paper: { surface: '#ffffff' },
     tagColors,
+    tableWords,
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));

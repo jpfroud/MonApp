@@ -198,6 +198,12 @@ function linkedCells({ text, points }) {
   return linked.map(([row, column, hash, runs]) => textHash(rows[row]?.[column] ?? '') === hash ? JSON.stringify([rows[row][column], hash, runs]) : stale);
 }
 
+/** Vrai si `after`, le même tableau récrit, porte un lien que `before` n’a pas. */
+export function gainsWordLinks(before, after) {
+  const had = new Set(linkedCells(before));
+  return linkedCells(after).some(cell => !had.has(cell));
+}
+
 /** Un tableau qu’un visiteur duplique garde ses liens ; il n’en crée pas : chaque cellule en lien existe déjà, identique, dans `known`. */
 export const knownLinkedCells = tables => new Set(tables.flatMap(linkedCells).filter(cell => cell !== stale));
 export function requireKnownWordLinks(object, known, refuse) {
@@ -230,8 +236,20 @@ export function extrasWithoutColumns(points, columns) {
   const { extras, newer } = readTableExtras(points), plain = points.filter(point => !isTableExtra(point));
   if (newer || !extras) return plain;
   const v = extras.v.map(view => view.f ? { ...view, f: view.f.filter(([column, , value]) => !value || !columns.has(column)) } : view);
+  const c = extras.c.map((column, rank) => column && columns.has(rank) ? { ...column, o: undefined } : column);
   // Récrit, un bloc abîmé peut dépasser sa place : il part plutôt que d’emporter un nom.
-  try { return [...plain, ...writeTableExtras({ ...extras, v, w: extras.w.filter(([row, column]) => !row || !columns.has(column)) })]; } catch { return plain; }
+  try { return [...plain, ...writeTableExtras({ c, v, w: extras.w.filter(([row, column]) => !row || !columns.has(column)) })]; } catch { return plain; }
+}
+
+/** Ce qu’un tableau intégré montre à tous : ni adresse sous un mot, ni vue et ses filtres, ni choix absent des cellules. */
+export function publishedTable(table) {
+  if (table.type !== 'table' || !(table.points ?? []).some(isTableExtra)) return table;
+  const plain = table.points.filter(point => !isTableExtra(point)), { extras } = readTableExtras(table.points);
+  if (!extras) return { ...table, points: plain };
+  const rows = parseTableText(table.text ?? '');
+  const c = extras.c.map((column, rank) => column?.o ? { ...column, o: (Array.isArray(column.o) ? column.o : []).filter(option => typeof option?.[0] === 'string' && rows.some(row => row[rank]?.includes(option[0]))) } : column);
+  const w = placeWords(extras.w, rows).map(([row, column, hash, runs]) => [row, column, hash, runs.map(run => run.slice(0, 4))]);
+  try { return { ...table, points: [...plain, ...writeTableExtras({ c, w })] }; } catch { return { ...table, points: plain }; }
 }
 
 /** Change l’adresse des mots en lien. La place manque : le bloc reste tel quel. */

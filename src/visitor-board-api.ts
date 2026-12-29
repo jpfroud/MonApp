@@ -142,7 +142,7 @@ function retryAt(value: string | null) {
 }
 
 export async function visitorRequest<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal,
-  linkId?: string, scope?: string, projectionChannel?: string): Promise<T> {
+  linkId?: string, scope?: string, projectionChannel?: string, check?: boolean): Promise<T> {
   const negotiateEditing = method === 'POST' && path === '/notes'
     || method === 'GET' && (path === '/board' || path.startsWith('/board?'));
   const response = await fetch(`/api/visitors${path}`, {
@@ -152,6 +152,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(linkId && { 'X-Canevif-Visit': linkId }),
       ...(scope && { 'X-Canevif-Visit-Scope': scope }),
       ...(projectionChannel && { 'X-Canevif-Visit-Projection-Channel': projectionChannel }),
+      ...(check && { 'X-Canevif-Visit-Check': '1' }),
       ...(negotiateEditing && { 'X-Canevif-Visitor-Edits': '1' }),
       ...(projectionChannel && { 'X-Canevif-Visitor-Wide-Projection': '1' }),
     },

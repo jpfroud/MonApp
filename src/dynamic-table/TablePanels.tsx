@@ -14,7 +14,12 @@ function Panel({ label, close, children }: { label: string; close: () => void; c
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     root.current?.querySelector<HTMLElement>('input, select, button')?.focus({ preventScroll: true });
-    const press = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) latest.current(); };
+    const press = (event: PointerEvent) => {
+      if (root.current?.contains(event.target as Node)) return;
+      // Le champ ouvert s’enregistre en perdant le clavier : fermé d’abord, le volet emporterait ce qui vient d’être tapé.
+      if (document.activeElement instanceof HTMLElement && root.current?.contains(document.activeElement)) document.activeElement.blur();
+      latest.current();
+    };
     document.addEventListener('pointerdown', press, true);
     return () => { document.removeEventListener('pointerdown', press, true); if (before?.isConnected && (!document.activeElement || document.activeElement === document.body)) before.focus({ preventScroll: true }); };
   }, []);

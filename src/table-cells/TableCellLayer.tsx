@@ -18,6 +18,7 @@ import { shownWords, type TableWords } from './table-words';
 import { formatChosenCells, toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
+import { typedWithin } from '../typing/unasked-close.ts';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 import { t } from '../i18n/text.ts';
@@ -114,6 +115,8 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
   latestEdit.current = control.edit;
   const latestDraft = useRef(control.onDraft);
   latestDraft.current = control.onDraft;
+  const latestInterrupted = useRef(control.interrupted);
+  latestInterrupted.current = control.interrupted;
   const latestTyping = useRef(typing);
   latestTyping.current = typing;
 
@@ -207,7 +210,12 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
     const current = draft.current;
     if (current && (current.id !== object.id || `${current.row}:${current.column}` !== address)) void save();
   }, [object.id, address]);
-  useLayoutEffect(() => () => { void save(); }, []);
+  useLayoutEffect(() => () => {
+    const { current } = draft;
+    void save();
+    // Fermée au milieu d’une phrase : étape masquée, tableau retiré par quelqu’un. Le début s’enregistre ici, la suite revient à son auteur.
+    if (current && current.text !== current.before && typedWithin(1500)) latestInterrupted.current?.(current.text);
+  }, []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
     const press = (event: PointerEvent) => { if (event.target !== field.current && !textBar.current?.contains(event.target as Node)) void save(); };
@@ -579,7 +587,7 @@ export default function TableCellLayer({ server, layer, object, control, fontFam
       onDoubleClick={event => event.stopPropagation()}
       style={{ ...({ '--left': `${inner.x}px`, '--top': `${inner.y}px` } as CSSProperties), left: inner.x, top: inner.y, width: inner.width, height: inner.height,
         color: cell.look.color ?? ink, fontFamily: cellFontFamily(cell.look, fontFamily), fontSize: cell.font, fontStyle: cell.look.italic ? 'italic' : 'normal',
-        fontWeight: cell.look.weight, textAlign: cell.look.align,
+        fontWeight: cell.look.weight, textAlign: cell.look.natural ? 'start' : cell.look.align,
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}

@@ -1,3 +1,4 @@
+import { publishedTable } from './table-extras.mjs';
 import { sealedName } from './former-name.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { drawingLookFields } from './drawing-looks.mjs';
@@ -125,7 +126,7 @@ function publicObjects(rows) {
       fields.mindMapParentId = mindMapParentId;
       if (branchLabel) fields.mindMapBranchLabel = branchLabel;
     }
-    return boardObjectInput(fields);
+    return boardObjectInput(publishedTable(fields));
   });
   return { objects, scene };
 }

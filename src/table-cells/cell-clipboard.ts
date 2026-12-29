@@ -15,7 +15,9 @@ export function pastedRows(text: string, html: string): { rows: TableRows } | { 
   if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(html))) return;
   const block = text.length > csvFileByteLimit ? null : readCopiedRows(text.replace(/^\uFEFF/u, ''));
   if (block?.length === 1 && block[0].length === 1) return { text: block[0][0] };
-  return block?.length && block.every(cells => cells.length === block[0].length) ? { rows: block } : { refused: tooLarge };
+  if (block?.length && block.every(cells => cells.length === block[0].length)) return { rows: block };
+  // Aucun tableur ne copie des lignes inégales : un texte indenté par des tabulations reste un texte.
+  return block?.length && !/<table(?:\s|>)/iu.test(html) ? undefined : { refused: tooLarge };
 }
 
 /** Écrit une plage à partir d’une cellule, sauf sur une colonne calculée. */

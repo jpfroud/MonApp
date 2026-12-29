@@ -166,7 +166,11 @@ function decodeEntry(raw: string, id: string): DraftEntry {
   if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
     return { id, atomic: true, operations: atomicLifecycleOperations(value.operations, first.kind), ...mark };
   }
-  const operations = value.operations.map(operationInput);
+  // La validation commune ignore cette annonce : sans elle, un brouillon rouvert écraserait les réglages de tableau changés depuis par quelqu’un.
+  const operations = value.operations.map((sent: BoardOperation) => {
+    const operation = operationInput(sent), mark = sent.kind === 'update' ? sent.expectedTableExtras : undefined;
+    return operation.kind === 'update' && operation.patch.points && typeof mark === 'string' && mark.length < 40 ? { ...operation, expectedTableExtras: mark } : operation;
+  });
   if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
     (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
     throw new Error(t('Opérations locales invalides.'));

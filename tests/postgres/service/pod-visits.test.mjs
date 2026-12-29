@@ -115,27 +115,43 @@ describe('visites entre pods', { concurrency: 3 }, () => {
     }
   });
 
-  test('visite quittée ou remplacée par l’autre pod : la réponse attend que le pod du tableau ait coupé la page', options, async t => {
+  test('visite quittée par l’autre pod : la réponse attend que le pod du tableau ait coupé la page', options, async t => {
+    const { servers: [a, b], owner, board, visits } = await open(t);
+    await member(a, board, owner.cookie);
+    const guest = await enter(b, visits);
+    const page = await visit(a, guest);
+    let answered = false;
+    a.child.kill('SIGSTOP');
+    const answer = call(b, '/api/visitors/session', { method: 'DELETE', cookie: guest.cookie, headers: { 'X-Canevif-Visit': guest.linkId } }).finally(() => { answered = true; });
+    try {
+      await pause(900);
+      assert.equal(answered, false, 'répondu avant que la page soit coupée');
+    } finally { a.child.kill('SIGCONT'); }
+    await ok(answer);
+    assert.ok([1006, 1008].includes(await page.closed));
+  });
+
+  test('deux liens dans un navigateur : chaque page garde sa visite, relayée ou non', options, async t => {
     const { servers: [a, b], owner, board, visits } = await open(t);
     await member(a, board, owner.cookie);
     const { data: { board: { id: elsewhere } } } = await call(b, '/api/boards', { ...owner.access, method: 'POST', body: { name: 'Ailleurs' } });
-    const { data: { token } } = await call(b, `/api/boards/${elsewhere}/visitor-link`, { ...owner.access, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
-    for (const depart of [
-      guest => call(b, '/api/visitors/session', { method: 'DELETE', cookie: guest.cookie, headers: { 'X-Canevif-Visit': guest.linkId } }),
-      guest => call(b, '/api/visitors/redeem', { method: 'POST', cookie: guest.cookie, body: { token } }),
-    ]) {
-      const guest = await enter(b, visits);
-      const page = await visit(a, guest);
-      let answered = false;
-      a.child.kill('SIGSTOP');
-      const answer = depart(guest).finally(() => { answered = true; });
-      try {
-        await pause(900);
-        assert.equal(answered, false, 'répondu avant que la page soit coupée');
-      } finally { a.child.kill('SIGCONT'); }
-      await ok(answer);
-      assert.ok([1006, 1008].includes(await page.closed));
+    await member(b, elsewhere, owner.cookie);
+    const others = await issue(b, owner, elsewhere);
+    const first = await enter(b, visits);
+    const own = ({ cookie, linkId }) => cookie.replace('=', `_${linkId}=`);
+    const page = await visit(b, first);
+    const { cookie: last } = await ok(call(b, '/api/visitors/redeem', { method: 'POST', cookie: `${first.cookie}; ${own(first)}`, body: { token: others.token } }));
+    const cookie = `${last}; ${own(first)}; ${own({ cookie: last, linkId: others.id })}`;
+    for (const server of [a, b]) for (const [link, shown] of [[visits, board], [others, elsewhere]]) {
+      const guest = { cookie, linkId: link.id };
+      const { code, pins, socket, closed } = await visit(server, guest);
+      assert.equal(code, 101);
+      assert.equal((await ok(read(server, guest, pins))).data.board.id, shown);
+      await ok(write(server, guest, pins, sticky()));
+      socket.close();
+      await closed;
     }
+    assert.equal(page.socket.readyState, 1, 'la première page a été coupée');
   });
 
   test('lien passé en lecture seule : plus une écriture, d’où qu’elle vienne', options, async t => {

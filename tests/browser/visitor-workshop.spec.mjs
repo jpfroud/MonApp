@@ -32,22 +32,73 @@ test('E40, E41 · une phrase secrète changée se comprend, et se lit à voix ha
   await visiting(browser, {}, async ({ board, guest, linkId, address }) => {
     const changed = await board.owner.request.patch(`${board.boardPath}/visitor-link/${linkId}`, { headers: board.headers, data: { passphrase: 'Une phrase secrète neuve' } });
     expect(changed.status()).toBe(200);
-    await expect(guest.getByRole('alert')).toContainText('sa phrase secrète changée. Rouvrez le lien reçu', { timeout: 20_000 });
-    // La même adresse demande la nouvelle phrase.
-    await guest.goto('about:blank');
-    await guest.goto(address);
+    await expect(guest.getByRole('alert')).toContainText('Ce lien demande sa phrase secrète : si elle a changé, saisissez la nouvelle.', { timeout: 20_000 });
+    // La nouvelle phrase se tape ici, et la visite reprend sans rouvrir le lien.
+    const field = guest.getByLabel('Phrase secrète du lien');
+    await expect(field).toBeFocused();
+    await field.fill('Une phrase qui n’est pas la bonne');
     await button(guest, 'Entrer en visiteur').click();
-    await expect(guest.getByLabel('Phrase secrète du lien')).toBeVisible();
+    await expect(guest.getByText('La phrase secrète est incorrecte. Réessayez.')).toBeVisible();
+    await field.fill('Une phrase secrète neuve');
+    await button(guest, 'Entrer en visiteur').click();
+    await live(guest);
+    expect(await guest.evaluate(() => [location.href, JSON.stringify(history.state), JSON.stringify(sessionStorage), JSON.stringify(localStorage)].join(' ')))
+      .not.toContain(address.split('=').at(-1));
   });
 });
 
-test('E16 · ouvrir un second lien explique la fermeture du premier', async ({ browser }) => {
+test('E40 · un lien retiré se dit retiré, sans proposer d’y revenir', async ({ browser }) => {
+  await visiting(browser, {}, async ({ board, guest, linkId }) => {
+    expect((await board.owner.request.delete(`${board.boardPath}/visitor-link/${linkId}`, { headers: board.headers })).status()).toBe(200);
+    await expect(guest.getByRole('alert')).toContainText('Ce lien a expiré ou a été retiré.', { timeout: 20_000 });
+    await expect(button(guest, 'Entrer en visiteur')).toHaveCount(0);
+  });
+});
+
+test('E40 · fermer sa visite ne propose pas d’y revenir, même si l’annonce du serveur précède sa réponse', async ({ browser }) => {
   await visiting(browser, {}, async ({ board, guest }) => {
+    let release;
+    board.hooks.intercept = (request, response) => {
+      if (request.method !== 'DELETE' || request.url !== '/api/visitors/session') return false;
+      board.hooks.intercept = undefined;
+      const end = response.end.bind(response);
+      response.end = (...body) => { release = () => end(...body); return response; };
+      return false;
+    };
+    await leaveVisit(guest);
+    await expect(guest.getByRole('heading', { name: 'Visite terminée', exact: true })).toBeVisible();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    release();
+    await guest.waitForTimeout(800);
+    await expect(guest.getByRole('heading', { name: 'Visite terminée', exact: true })).toBeVisible();
+    await expect(button(guest, 'Entrer en visiteur')).toHaveCount(0);
+  });
+});
+
+test('E16 · deux liens ouverts dans le même navigateur restent ouverts, et se rechargent chacun', async ({ browser }) => {
+  await visiting(browser, { objects: [note('Premier', -80, -80)] }, async ({ board, guest }) => {
     const other = await (await board.owner.request.post('/api/boards', { headers: board.headers, data: { name: 'Autre atelier' } })).json();
     const issued = await (await board.owner.request.post(`/api/boards/${other.board.id}/visitor-link`, { headers: board.headers, data: { durationHours: 24, role: 'contribute' } })).json();
     const second = await guest.context().newPage();
     await enterVisit(second, `/visiteur#visiteur=${issued.token}`, { name: 'Ana' });
-    await expect(guest.getByText(/^Un autre lien visiteur a été ouvert dans ce navigateur/u)).toBeVisible({ timeout: 20_000 });
+    await live(second);
+    // Le premier suit encore son tableau, écrit, et revient après un rechargement.
+    const stage = await canvasStage(guest);
+    await stage.canvas.press('n');
+    await stage.click(300, 200);
+    await guest.keyboard.type('Toujours là');
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await board.scene()).objects.map(({ text }) => text)).toContain('Toujours là');
+    await guest.reload();
+    await live(guest);
+    await expect(guest.getByRole('heading', { name: 'Atelier ouvert' }).or(guest.getByText('Atelier ouvert')).first()).toBeVisible();
+    await second.reload();
+    await live(second);
+    await expect(second.getByText('Autre atelier').first()).toBeVisible();
+    // Fermer l’un laisse l’autre.
+    await leaveVisit(second);
+    await guest.reload();
+    await live(guest);
   });
 });
 

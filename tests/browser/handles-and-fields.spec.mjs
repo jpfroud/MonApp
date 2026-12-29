@@ -75,6 +75,11 @@ test('un dessin choisi puis coupé à la gomme garde tous ses morceaux choisis',
   await drag(page, b.at(-34, -40), [0, 80], 8);
   await expect.poll(async () => (await b.objects()).length).toBe(2);
   await page.keyboard.press('v');
+  // Le serveur a les deux morceaux avant que la page ait lu sa réponse et les ait choisis.
+  await expect(async () => {
+    await page.keyboard.press('Alt+KeyD');
+    await expect(page.getByTestId('canvas-object-announcement')).toHaveText(/^2 objets sélectionnés/u, { timeout: 300 });
+  }).toPass({ timeout: 8000 });
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await b.objects()).length).toBe(0);
 });

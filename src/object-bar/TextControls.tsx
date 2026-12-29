@@ -1,7 +1,8 @@
 import { useContext, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrdered, Strikethrough, Type, Underline } from 'lucide-react';
 import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
-import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
+import { maxObjectLinkLength } from '../../server/object-link.mjs';
+import { completeWebAddress } from '../links/web-address';
 import { inkBackdrop, inkChoices, textFamilies, type TextInkAppearance } from '../board-rich-text-marks';
 import { canonicalFillColor, isAutomaticInk } from '../canvas-object-style';
 import type { QueuedCommand } from '../command-queue';
@@ -110,10 +111,6 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
   </BarPanel>;
 }
 
-function completeAddress(value: string) {
-  const address = value.trim();
-  return normalizeObjectLink(address) ?? (/^[^\s:/?#]+\.[^\s]+$/u.test(address) ? normalizeObjectLink(`https://${address}`) : undefined);
-}
 
 function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
   const { leave } = useObjectBar();
@@ -126,7 +123,7 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
 
   async function save(remove: boolean) {
     if (saving) return;
-    const href = remove ? null : completeAddress(address);
+    const href = remove ? null : completeWebAddress(address);
     if (href === undefined) { setError(t('Saisissez une adresse HTTP ou HTTPS complète.')); return; }
     // Les boutons se désactivent pendant l’écriture : le champ, en lecture seule, garde le clavier.
     field.current?.focus({ preventScroll: true });

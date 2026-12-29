@@ -23,6 +23,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; }
 button, input, select, textarea { font: inherit; }
+/* Chaque paragraphe saisi se lit dans le sens de ses premières lettres : l’arabe et l’hébreu commencent à droite. */
+input, textarea { unicode-bidi: plaintext; }
 button { touch-action: manipulation; }
 button:enabled { cursor: pointer; }
 button:disabled { cursor: default; }
