@@ -2,7 +2,7 @@
 
 **But.** Un objet supprimé puis remis par Ctrl+Z ou par le journal retrouve ce qui lui était lié. Ensuite, les constats laissés par les lots [112](112-annuler.md) et [126](126-annuler-fin.md). Une seule garde, une seule mécanique.
 
-**État.** Parties 1 et 2 enregistrées en local et relues six fois. Rien de poussé avant « DÉGEL ».
+**État.** Parties 1 et 2 enregistrées en local et relues six fois. Envoyées avec la 1.0.6.
 
 ## Partie 1 : la racine commune
 
@@ -129,6 +129,7 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 | Neuf parcours du lot, trois moteurs, même version | 91 sur 91 sous chacun |
 | Sept parcours de frappe voisins, trois moteurs, avant la dernière fusion | 76 sur 76 sous chacun |
 | Banc « annuler sans cesse », graines neuves, Chromium | 13601 à 13608 : aucun défaut. 13611 à 13618 : un défaut, graine 13612, voir dessous. Après sa correction : 13621 à 13624, et 13612 six fois, aucun défaut ; le moment exact ne s’y est pas reproduit, ce sont les essais dédiés qui le couvrent |
+| Après la fusion du lot 122, avant l’envoi | 290 essais serveur touchés : 281 verts, 8 sautés, 1 écart attendu ; treize parcours, 132 sur 132 sous chacun des trois moteurs ; banc, graines 13631 à 13634, aucun défaut. **La suite entière n’a pas été rejouée depuis la correction 13303** |
 | Écrans à 1440 et 390 px | Texte rendu à un membre et à un visiteur, avis d’une conversion annulée en partie : rien ne déborde ni ne se chevauche |
 
 **Lettres perdues, trouvées par le banc (graine 13612), antérieures au lot, corrigées à la demande du pilotage.** Quelqu’un supprime ou verrouille un objet pendant qu’une autre personne l’ouvre ou y écrit : le champ se ferme, et les lettres suivantes tombaient dans le vide ou servaient de raccourcis. Elles rejoignent maintenant le texte rendu, jusqu’à une pause d’une seconde et demie : « Texte non ajouté » pour un membre, « Texte non enregistré » pour un visiteur. Si la personne retire elle-même l’objet (Ctrl+Z), la lettre suivante reste un raccourci.
