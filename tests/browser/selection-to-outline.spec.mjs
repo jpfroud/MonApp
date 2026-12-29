@@ -393,6 +393,61 @@ test('K10 · au clic droit, la zone rejoint le plan aussitôt, sans fenêtre, et
   expect((await plan()).steps.map(({ id }) => id)).toEqual([summary.id, note.id, frame.id, area.id]);
 });
 
+test('K10 · la zone rejoint le plan sans prendre le clavier à qui écrit déjà ailleurs', async ({ page }) => {
+  // L’accord du serveur se fait attendre : la personne a le temps de commencer autre chose.
+  let hold = false;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(raw => { if (hold) waiting.push(() => socket.send(raw)); else socket.send(raw); });
+  });
+  const { plan, scene, before, note, paragraph, summary, frame } = await fixture(page);
+  const point = object => canvas(page).evaluate((node, obj) => ({ x: node.clientWidth / 2 + obj.x + obj.w / 2, y: node.clientHeight / 2 + obj.y + obj.h / 2 }), object);
+  const second = await point(paragraph);
+  await canvas(page).click({ position: await point(note) });
+  await canvas(page).click({ position: second, modifiers: ['Control'] });
+  await canvas(page).click({ position: second, button: 'right' });
+  const command = await item(page, toOutline);
+  hold = true;
+  await command.click();
+  await canvas(page).dblclick({ position: { x: 640, y: 620 } });
+  const field = page.getByTestId('canvas-text-editor');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Une idée');
+  hold = false;
+  for (const send of waiting.splice(0)) send();
+  await expect.poll(async () => (await plan()).steps.length).toBe(4);
+  await page.waitForTimeout(600);
+  await expect(field).toBeFocused();
+  await page.keyboard.type(' de plus');
+  await expect(field).toHaveValue('Une idée de plus');
+  await expect(presentationOutlinePanel(page)).toHaveCount(0);
+  const area = (await scene()).objects.find(({ id, type }) => type === 'frame' && !before.objects.some(object => object.id === id));
+  expect((await plan()).steps.map(({ id }) => id)).toEqual([summary.id, note.id, frame.id, area.id]);
+});
+
+test('K10 · autour d’objets déjà rangés dans une zone, la fenêtre reste et l’étape rejoint le plan', async ({ page }) => {
+  await registerByApi(page, 'Anne Atelier');
+  const area = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -400, y: -250, w: 800, h: 500 };
+  const inside = [-200, 60].map((x, index) => ({ id: randomUUID(), type: 'sticky', text: `Idée ${index + 1}`, x, y: -50, w: 120, h: 96, frameParentId: area.id }));
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Rangés', objects: [area, ...inside] } });
+  expect(imported.status()).toBe(201);
+  const { id } = (await imported.json()).board;
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+  await load(page, id);
+  const at = await canvas(page).evaluate(node => ({ x: node.clientWidth / 2, y: node.clientHeight / 2 }));
+  await canvas(page).click({ position: { x: at.x - 140, y: at.y } });
+  await canvas(page).click({ position: { x: at.x + 120, y: at.y }, modifiers: ['Shift'] });
+  await canvas(page).click({ position: { x: at.x + 120, y: at.y }, button: 'right' });
+  await expect(await contextCommand(actions(page), 'Plan, une étape par objet (2)', 'Ajouter à')).toBeVisible();
+  // Une zone posée dans une autre n’est pas une étape : la fenêtre, elle, en fait une de premier niveau.
+  await (await item(page, toOutline)).click();
+  const form = await preview(page);
+  await confirm(form).click();
+  await expect(form).toHaveCount(0);
+  await expectOrder(await openPlan(page), [{ text: title }]);
+});
+
 test('un serveur compatible avec la zone simple conserve ce geste seul sur une sélection multiple', async ({ page }) => {
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     const server = socket.connectToServer();

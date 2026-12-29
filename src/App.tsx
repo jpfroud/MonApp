@@ -131,7 +131,7 @@ import LeaveBoardDialog from './LeaveBoardDialog';
 import { canvasToolAllowed, creationAllowed, noHiddenTool, hiddenTools, offeredPaste, operationAllowed, workshopToolUnavailable, writtenText, type HiddenTools } from './facilitation/participant-limits';
 import RefusedText from './facilitation/RefusedText';
 import ArchiveDialog from './ArchiveBoardDialog';
-import { catchTypedTail, typedWithin, writingNow } from './typing/unasked-close.ts';
+import { catchTypedTail, fieldOpen, typedWithin, writingNow } from './typing/unasked-close.ts';
 import { lostWriting, receiveWriting, useUnsavedWriting, writingOpen } from './unsaved-writing';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
@@ -10780,7 +10780,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let waiting = 0;
     let stopped = false;
     const partly = (reason: string) => plural(added, 'Une étape ajoutée, pas toutes : {reason}', '{added} étapes ajoutées, pas toutes : {reason}', { added, reason });
-    void runPresentationOutlineAction(outlineOpen, async (signal, current) => {
+    // Fermer le volet n’arrête pas l’ajout d’une zone déjà posée pour lui.
+    void runPresentationOutlineAction(outlineOpen && !named, async (signal, current) => {
       let { outline } = await readPresentationOutline(signal);
       try {
         for (const id of ids) {
@@ -10798,7 +10799,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } finally { if (added && current()) setOutlineRefresh(value => value + 1); }
       if (!current()) return;
       const reason = stopped ? t('la connexion ou vos droits ont changé.') : t('certains objets s’enregistrent encore. Recommencez dans un instant.');
-      if (named && added) setOutlineRename(named);
+      if (named && added && outlineOpen) setOutlineRename(named);
       if (stopped || waiting) say(added ? partly(reason) : t('Rien n’est ajouté au plan : {reason}', { reason }));
       else say(added ? plural(added, 'Étape ajoutée au plan.', '{added} étapes ajoutées au plan.', { added }) : t('Le plan contient déjà ces objets.'));
     }, error => say(added ? partly(errorText(error)) : errorText(error)));
@@ -10809,13 +10810,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [outlineRename, setOutlineRename] = useState<string>();
   useEffect(() => {
     if (!areaAsStep) return;
-    // Refusée, annulée ou restée sans droit : rien à ajouter.
-    if (!getProjectedObject(sync, areaAsStep) || !canEditOutline) { setAreaAsStep(undefined); return; }
-    if (!sync.objects.has(areaAsStep) || sync.pendingByObject.has(areaAsStep) || outlineBusy) return;
-    if (!outlineOpen) { openPresentationOutline(); return; }
+    // Refusée ou annulée : rien à ajouter.
+    if (!getProjectedObject(sync, areaAsStep)) { setAreaAsStep(undefined); return; }
+    // Une coupure passe ; un droit perdu ou une manche privée, non, et cela se dit.
+    if (status !== 'live' || !sync.ready) return;
+    if (!canEditOutline) {
+      setAreaAsStep(undefined);
+      setNotice(t('La zone est créée, mais pas ajoutée au plan : il ne peut plus être modifié pour l’instant.'));
+      return;
+    }
+    if (!sync.objects.has(areaAsStep) || sync.pendingByObject.has(areaAsStep) || outlineBusy || outlineAction.current) return;
+    // La personne écrit déjà ailleurs, ou a ouvert une fenêtre : l’étape s’ajoute sans prendre sa place.
+    if (!outlineOpen && !dialog && !fieldOpen()) { openPresentationOutline(); return; }
     setAreaAsStep(undefined);
     addOutlineSteps([areaAsStep], areaAsStep);
   });
+  // Un volet fermé avant que l’étape paraisse n’ouvrira pas son titre plus tard.
+  useEffect(() => { if (!outlineOpen) setOutlineRename(undefined); }, [outlineOpen]);
 
   function coverOutlineStep(id: string, generation: number, hide: boolean) {
     const draftScope = sync.draftScope;
@@ -10857,7 +10868,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return !presentationOutlineSource(id) || (sketch ?? chosen).some(item => outlineRows?.has(item.id)) ? undefined : () => addToOutline(id);
     }
     const scope = outlineAreaAvailable;
-    return !scope ? undefined : surroundingArea() ? surroundAsStep : areaRoots ? () => openSettledCluster('area', undefined, scope) : undefined;
+    return !scope ? undefined : surroundingStep() ? surroundAsStep : areaRoots ? () => openSettledCluster('area', undefined, scope) : undefined;
   }
 
   function movePresentationOutlineStep(id: string, anchorId: string, side: 'before' | 'after') {
@@ -19144,8 +19155,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || presentationOpen || sharedPresentation || presentationOffer || breakoutSession) return;
     return areaAround(currentAreaScene(), selectedIds, 32, declaredCanvasBounds, newFrameTitleRoom);
   }
-  function surroundSelection(asStep = false) {
+  /** Le plan ne prend pas une zone posée dans une autre : pour des objets déjà rangés, la fenêtre en fait une de premier niveau. */
+  function surroundingStep() {
     const box = surroundingArea();
+    if (!box || !canvasModule) return;
+    const object = { ...canvasModule.createPanelObject('frame', box), ...box };
+    return createArea(currentAreaScene(), object, selectedIds, canvasPlacement.current?.moving()).parentId ? undefined : box;
+  }
+  function surroundSelection(asStep = false) {
+    const box = asStep ? surroundingStep() : surroundingArea();
     if (!box) { setNotice(t('La sélection a changé. Rouvrez le menu pour réessayer.')); return; }
     if (hasRichTextWork()) { setNotice(t('Terminez la saisie en cours avant d’ajouter une zone.')); return; }
     const object = { ...canvasModule.createPanelObject('frame', box), ...box };
@@ -21151,7 +21169,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const sketch = canEditOutline && sync.presentationOutlineSketches ? selectedSketch(selection, sync.objects) : undefined;
     if (sketch && presentationOutlineSource(sketch[0].id)) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => addToOutline(sketch[0].id), { captureOnPress: true }));
-    } else if (wholeSelection && selection.length > 1 && outlineAreaAvailable && surroundingArea()) {
+    } else if (wholeSelection && selection.length > 1 && outlineAreaAvailable && surroundingStep()) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', surroundAsStep, { captureOnPress: true }));
     } else if (areaRoots && wholeSelection && outlineAreaAvailable) {
       destinations.push(menuItem(t('Destination'), t('Plan de présentation'), 'layers', () => openSettledCluster('area', undefined, outlineAreaAvailable), { captureOnPress: true }));

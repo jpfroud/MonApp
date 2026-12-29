@@ -21,6 +21,7 @@ import { shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import './outline-move.css';
 import './outline/outline-panel.css';
 import { t } from './i18n/text.ts';
+import { fieldOpen } from './typing/unasked-close.ts';
 
 export type PresentationOutlineState = {
   version: string;
@@ -294,9 +295,10 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
   const newStep = rename && !busy && titleAccess ? sources.find(row => row.id === rename) : undefined;
   useLayoutEffect(() => {
     if (!newStep || !listButton.current) return;
-    setTitleTarget({ id: newStep.id, generation: newStep.generation, trigger: listButton.current });
+    // Le champ ne prend jamais le clavier à qui écrit déjà, ici ou sur le tableau.
+    if (!titleTarget && !instruction && !fieldOpen()) setTitleTarget({ id: newStep.id, generation: newStep.generation, trigger: listButton.current });
     onRenaming?.();
-  }, [newStep, onRenaming]);
+  }, [newStep]);
 
   function closeTitle(restoreFocus = true) {
     setTitleTarget(undefined);
