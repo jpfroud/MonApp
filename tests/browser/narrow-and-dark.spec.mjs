@@ -104,8 +104,12 @@ test('au plus étroit, rien ne dépasse : dessin, réactions, versions (H22, H32
   await button(menu, 'Historique des versions').or(menu.getByRole('button', { name: /^Historique/u })).first().click();
   const history = page.getByRole('dialog', { name: 'Historique des versions', exact: true });
   const back = history.getByRole('button', { name: 'Revenir au tableau', exact: true });
-  const [title, leave] = [await history.getByRole('heading', { level: 2 }).first().evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().right; }), await back.boundingBox()];
-  expect(title).toBeLessThanOrEqual(leave.x + 1);
+  // Les deux bords se lisent ensemble : l’un après l’autre, une mise en page en cours les séparerait.
+  await expect.poll(() => back.evaluate(leave => {
+    const range = document.createRange();
+    range.selectNodeContents(leave.closest('dialog, [role="dialog"]').querySelector('h2'));
+    return range.getBoundingClientRect().right - leave.getBoundingClientRect().x;
+  })).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 320, height: 256 });
   expect(await back.evaluate(element => { const { x, y, width, height } = element.getBoundingClientRect(); return [.1, .5, .9].every(part => element.contains(document.elementFromPoint(x + width * part, y + height * .85))); })).toBe(true);
 });
