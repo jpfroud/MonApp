@@ -58,6 +58,10 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 | Très grand tableau refusé à la copie | Fermé sans code : le plus chargé qu’une page puisse écrire compte environ 6 000 points, pour une limite de 8 192. Calculé, non joué | — |
 | Script Windows tué pendant la copie de la clé | Le conteneur resté là part au lancement suivant | `tests/windows/canevif.mjs`, sous PowerShell 7 |
 
+## De la 1.0.5 à la 1.0.6, un pod, k3s à trois nœuds
+
+Vrais ZIP publiés, installés par `canevif-kubernetes.ps1` sous PowerShell 7, données inventées. Mise à jour, retour, nouvelle mise à jour : 229 tables identiques à chaque passage, la table neuve arrive vide, et le réglage des membres se retrouve après le retour. Coupures : 10,8 s, 9,7 s et 6,8 s. Aucune demande n’est restée muette plus de 11,4 s. Non joué : la Route d’OpenShift.
+
 ## Décisions prises en autonomie
 
 - **Après une annulation partielle, « Rétablir » n’est pas proposé** pour une copie enrichie de plus de 200 objets : reposer le tout doublerait ce qui est resté.
