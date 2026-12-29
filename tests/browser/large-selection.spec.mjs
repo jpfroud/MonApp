@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { chooseContextCommand, grantByApi, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides, writeAs } from './support.mjs';
 
-test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
+test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 test.beforeEach(({ page }) => withoutGuides(page));
 const count = 260;
 

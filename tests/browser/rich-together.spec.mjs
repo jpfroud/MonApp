@@ -2,14 +2,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
-import { chooseCellCommand, grantByApi, openAtStartView, openFacilitation, registerByApi } from './support.mjs';
+import { chooseCellCommand, grantByApi, openAtStartView, openFacilitation, registerByApi, undoReady } from './support.mjs';
 import { bold, field, given, returned, viewport } from './writing-support.mjs';
 
 test.use({ viewport, serviceWorkers: 'block' });
 const joined = page => page.getByText('Une autre personne écrivait aussi ici : vos deux textes sont réunis.', { exact: true });
 
 /** Anne et Bruno, le même post-it « Idées du jour », « Idées » en gras. */
-async function together({ page, browser, baseURL, prepare }, { text = 'Idées du jour', format = bold(text, 0, 5), type = 'sticky' } = {}) {
+async function together({ page, browser, baseURL, prepare }, { format = bold('Idées du jour', 0, 5), type = 'sticky', ...given } = {}) {
+  const { text } = { text: 'Idées du jour', ...given };
   await prepare?.(page);
   await registerByApi(page, 'Anne Écrit');
   const context = await browser.newContext({ baseURL, viewport });
@@ -315,8 +316,10 @@ test('un mot corrigé pendant qu’un premier envoi tarde ne se double pas, et c
     await expect.poll(async () => (await f.saved()).text, { timeout: 15_000 }).toMatch(/juin/u);
     await expect(field(page)).toHaveCount(0);
     expect((await f.saved()).text).toBe('Idées de juin');
+    await undoReady(page);
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await f.saved()).text).toBe('Idées de jiun');
+    await undoReady(page);
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await f.saved()).text).toBe('Idées');
   } finally { await f.context.close(); }
@@ -347,6 +350,25 @@ test('réponse perdue après un texte écrit sans liaison : le gras posé par l�
     await expect.poll(async () => (await f.objects())[0].x).toBeGreaterThan(-150);
     expect(new Set(link.sent).size).toBe(1);
     expect(await f.saved()).toMatchObject({ text: 'Idées du jour de juin', runs: [{ start: 0, bold: true }] });
+  } finally { await f.context.close(); }
+});
+
+test('forme neuve écrite puis vidée sans liaison, après une réponse perdue : elle reste vide', async ({ page, browser, baseURL }) => {
+  let link;
+  const f = await together({ page, browser, baseURL, prepare: async view => { link = await firstAnswer(view, 'lose', ({ patch }) => patch.text === 'Plan'); } }, { type: 'rect', text: undefined, format: null });
+  try {
+    await f.open(page, 'ControlOrMeta+b');
+    await page.keyboard.type('Plan');
+    await page.mouse.click(120, 420);
+    await expect.poll(() => link.lost).toBe(true);
+    await expect.poll(async () => (await f.saved()).text).toBe('Plan');
+    await expect(page.locator('#connection-status')).not.toContainText('En direct');
+    await f.finish(page);
+    await f.open(page, 'ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await f.finish(page);
+    link.away = false;
+    await expect.poll(async () => (await f.saved()).text ?? '', { timeout: 30_000 }).toBe('');
   } finally { await f.context.close(); }
 });
 

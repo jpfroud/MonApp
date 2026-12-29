@@ -19,10 +19,13 @@ Deux agents neufs, en lecture seule : la réunion de deux textes, puis les renco
 | Fin d’une ligne complétée pendant que l’autre en ajoute une dessous : l’ajout allait sur la mauvaise ligne | `text-edit-merge.test` |
 | Mise à jour pod par pod : l’annulation d’une grande copie, reçue par un serveur 1.0.6, sortait de l’historique. Elle reste, pour un second essai | `large-selection` |
 
+Seconde relecture, un agent neuf, sur ces corrections : **aucun bloquant**. Un important, apporté par elles et jamais publié : une forme neuve écrite, puis vidée sans liaison après une réponse perdue, gardait son ancien texte. Corrigé (`rich-together`, rouge sans le correctif). `rich-together` et `large-selection` : 87 verts sur 87 sous les trois moteurs ; 44 parcours voisins sous Chromium, 442 sur 442.
+
 ### Laissé, sans perte
 
 - Texte enregistré dont la réponse s’est perdue, page fermée aussitôt, puis mot remplacé par quelqu’un avant la réouverture : le mot d’origine revient à côté du nouveau.
 - Texte enregistré, puis changé par quelqu’un avant sa réponse : il n’a pas d’étape d’annulation.
+- Deux envois de suite sans réponse, puis l’objet verrouillé par quelqu’un et déverrouillé : un mot corrigé peut encore se doubler.
 - Cellule réunie à la reprise d’un refus : l’avis de réunion précède d’un instant la réponse du serveur.
 - Deux lignes pareilles hors de la cellule écrite, ou une autre cellule de la même ligne changée au même moment : pas de réunion, le texte revient à son auteur, comme en 1.0.6.
 - Mise à jour pod par pod : rétablir la copie d’un tableau de cellules annulée en 1.0.7 peut être refusé par un pod encore en 1.0.6.

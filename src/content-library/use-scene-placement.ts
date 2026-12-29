@@ -89,6 +89,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   const arrival = useRef<{ revision: number; resolve: () => void }>(undefined);
   /** L’écriture est redevenue possible pendant un envoi. */
   const woken = useRef(false);
+  /** Combien de fois chaque étape a été refusée comme une demande inconnue. */
+  const unknown = useRef(new WeakMap<object, number>());
   const [progress, setProgress] = useState<{ action: 'place' | 'undo'; state: 'sending' | Hold }>();
   const [pending, setPending] = useState(false);
   const { access, revision, writing } = options;
@@ -196,8 +198,10 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
         if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
           notify(failure.message);
           // Une demande peut-être déjà écrite reste en attente : la recommencer sous un autre numéro ferait un doublon.
-          // Pendant une mise à jour, un serveur encore ancien ne connaît pas `keepChanged` : l’étape reste, pour un autre essai.
-          if (passing(failure) || failure.status === 400 && 'keepChanged' in body) return current.uncertain ? 'unanswered' : undefined;
+          // Pendant une mise à jour, un serveur encore ancien ne connaît pas `keepChanged` : l’étape reste, pour deux autres essais.
+          const refused = failure.status === 400 && 'keepChanged' in body && current.history ? (unknown.current.get(current.history) ?? 0) + 1 : 0;
+          if (refused) unknown.current.set(current.history!, refused);
+          if (passing(failure) || refused > 0 && refused < 3) return current.uncertain ? 'unanswered' : undefined;
           forget([current]);
           return;
         }

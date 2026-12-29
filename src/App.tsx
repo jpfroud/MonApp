@@ -12565,7 +12565,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const settled = await action.write(() => writeRichText(scope, epoch, objectId, lost.op.observedRevision, lost.before, lost.after, 'draft', false, lost.written));
           if (!settled || richTextView.current !== view || richTextScopeKey(sync) !== scope) return false;
           if (typeof settled === 'object') record(lost.before, settled, lost.op.observedRevision);
-          if (typeof settled === 'object' || lost.written.landed) ({ before, after } = { before: lost.written.after, after: written.after });
+          if (typeof settled === 'object' || lost.written.landed) ({ before, after } = { before: lost.written.after,
+            // Vidée, une forme neuve n’a pas « aucun texte » : elle avait déjà reçu celui-ci.
+            after: { ...written.after, text: written.after.text ?? (lost.written.after.text === null ? null : '') } });
         }
       }
       const revision = observedRevision;
