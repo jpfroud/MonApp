@@ -720,18 +720,21 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     boardScope: (boardId) => statement.boardScope.get(boardId),
     archivedBoardSpace(boardId, ownerId) { return returnSpace(statement.boardScope.get(boardId), ownerId); },
     /** Le salon n’est rendu que s’il a été annoncé à la personne qui restaure ; sinon le tableau revient pour elle seule. */
-    prepareRestore(boardId, ownerId, announcedSpaceId) {
+    /** `checkOnly` : les mêmes refus, sans rien écrire. */
+    prepareRestore(boardId, ownerId, announcedSpaceId, { checkOnly = false } = {}) {
       const scope = statement.boardScope.get(boardId);
       if (!scope) return null;
       refuseGuest(requireOrganization(scope.organization_id, ownerId).role);
       validateBoardCapacity(scope.organization_id, null);
-      statement.clearBoardGrants.run(boardId);
-      boardGroupGrants.clearBoard(boardId);
-      suspended.forgetBoard(scope.organization_id, boardId);
+      if (!checkOnly) {
+        statement.clearBoardGrants.run(boardId);
+        boardGroupGrants.clearBoard(boardId);
+        suspended.forgetBoard(scope.organization_id, boardId);
+      }
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       requireLooseCapacity(scope.organization_id, ownerId, phrase('Vous avez déjà {max} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.', { max: looseBoardLimit }));
-      statement.detachBoardSpace.run(boardId);
+      if (!checkOnly) statement.detachBoardSpace.run(boardId);
       return null;
     },
     /** Retirer d’un tableau une personne désactivée : sa réactivation ne lui rendra pas cet accès. */

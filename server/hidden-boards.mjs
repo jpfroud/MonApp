@@ -46,6 +46,7 @@ export function createHiddenBoards(db, { transaction, now = Date.now, removeInde
       statement.touch.run(forsaken, id);
       nextLook = 0;
     },
+    exceeds: (id, limit) => statement.objects.all(id, limit + 1).length > limit,
     complete: (id, total) => statement.count.get(id).total === total,
     discard: id => statement.discard.run(id),
     /** Une part de ménage ; un reste que rien ne retire n’arrête pas les suivants. */

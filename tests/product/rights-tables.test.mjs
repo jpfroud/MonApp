@@ -80,3 +80,25 @@ test('une écriture se range d’après ce qu’elle change, déclencheurs et ca
   assert.equal(born('UPDATE boards SET name = ?, archived = 0 WHERE id = ? AND owner_id = ? AND archived = 2'), 1);
   assert.equal(born('UPDATE boards SET archived = 0 WHERE id = ?'), undefined);
 });
+
+test('poser, retirer et ranger plusieurs objets reste dans son tableau, sans prendre le verrou de tous', () => {
+  const footprints = new Footprints(files('.sqlite.json').flatMap(text => JSON.parse(text).statements).map(described).filter(Boolean));
+  const from = (file, start) => {
+    const text = readFileSync(new URL(`../../server/${file}.mjs`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    const at = text.indexOf(start);
+    assert.ok(at > 0, start);
+    return text.slice(at, text.indexOf(text[at - 1], at));
+  };
+  for (const [file, start, args, writes] of [
+    ['library-search', 'INSERT /* board ?0 */ INTO library_search_documents', board => [board, 'object', '[]'], true],
+    ['library-search', 'INSERT INTO library_search_fts (rowid, body)\n      SELECT d.document_id', board => ['[]', board, 'object'], true],
+    ['library-search', "DELETE FROM library_search_fts WHERE rowid IN (SELECT document_id FROM library_search_documents\n      WHERE board_id = ? AND kind = 'object'", board => [board, '[]'], true],
+    ['library-search', 'DELETE /* board ?0 */ FROM library_search_documents', board => [board, '[]'], true],
+    ['board-rich-text-store', 'DELETE /* board ?0 */ FROM board_rich_text', board => [board, '[]'], true],
+    ['scene-placement', 'SELECT /* board ?0 */ revision, payload, user_id FROM board_operations', board => [board, 1, 2], false],
+  ]) {
+    const sql = from(file, start);
+    assert.equal(footprints.within(sql, args('ici'), 'ici', writes), true, sql);
+    assert.equal(footprints.within(sql, args('ailleurs'), 'ici', writes), false, sql);
+  }
+});

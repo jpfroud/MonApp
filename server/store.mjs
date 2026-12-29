@@ -3461,9 +3461,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   /** Les rangs `start` à `end` d’un contenu vérifié, avec leur mise en forme et leur recherche. */
-  function writeBoardContent(boardId, { rows, gridObjectIds }, start, end, attachmentIds) {
+  function writeBoardContent(boardId, { rows, gridObjectIds }, start, end, attachmentIds, takes = () => true) {
     const searchObjects = [];
     for (let index = start; index < end; index++) {
+      if (!takes(index)) continue;
       const { object: source, source: given, payload: written, background, layout, cellFormat, format } = rows[index];
       const portable = stripCardAssignee(source);
       const attachmentId = portable.type === 'video' ? attachmentIds?.get(portable.attachmentId) : undefined;
@@ -3500,10 +3501,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const begun = transaction(() => { const earlier = check(); return earlier ? { earlier } : { given: content() }; }, 'DEFERRED');
     if (begun.earlier) return begun.earlier;
     const [userId, name, payloads, options] = begun.given;
-    // Une vidéo attend la copie de son fichier, qui appartient déjà au tableau publié.
-    if (payloads.length <= importedObjectChunkSize && payloads.every(payload => payload.length <= importedObjectChunkBytes) && payloads.reduce((sum, { length }) => sum + length, 0) <= importedObjectChunkBytes
-      || payloads.length > 10_000 || options.copyAttachmentsFrom && payloads.some(payload => JSON.parse(payload).attachmentId)) return whole();
+    if (payloads.length <= importedObjectChunkSize && payloads.every(payload => payload.length <= importedObjectChunkBytes) && payloads.reduce((sum, { length }) => sum + length, 0) <= importedObjectChunkBytes) return whole();
     const prepared = boardContent(payloads, options);
+    // Une vidéo attend la copie de son fichier, qui n’appartient qu’au tableau publié : elle s’écrit avec lui.
+    prepared.last = new Set(options.copyAttachmentsFrom ? prepared.rows.flatMap(({ object }, index) => object.attachmentId ? [index] : []) : []);
     const boardId = options.id ?? randomUUID();
     const { rows } = prepared;
     transaction(() => {
@@ -3515,21 +3516,57 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const end = importChunkEnd(rows, start);
         transaction(() => {
           if (!hiddenBoards.touch(boardId)) throw importStagingBusy();
-          writeBoardContent(boardId, prepared, start, end);
+          writeBoardContent(boardId, prepared, start, end, undefined, index => !prepared.last.has(index));
         });
         start = end;
       }
       return transaction(() => {
         const earlier = check();
         if (earlier) { hiddenBoards.forsake(boardId); return earlier; }
-        if (!hiddenBoards.complete(boardId, rows.length)) throw importStagingBusy();
+        if (!hiddenBoards.complete(boardId, rows.length - prepared.last.size)) throw importStagingBusy();
         return after(boardWithObjects(userId, name, payloads, { ...options, id: boardId, prepared }));
       });
     } catch (error) {
-      // Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge.
-      try { transaction(() => hiddenBoards.forsake(boardId)); } catch { /* L’échéance suffit. */ }
+      forsakeHidden(boardId);
       throw error;
     }
+  }
+
+  /** Le ménage suivant retire ce qui était écrit ; si la base ne répond plus, l’échéance s’en charge. */
+  function forsakeHidden(boardId) {
+    // La personne a pu se déconnecter : ce ménage n’est pas son geste.
+    try { unasked(() => transaction(() => hiddenBoards.forsake(boardId))); } catch { /* L’échéance suffit. */ }
+  }
+
+  function archivedBoard(boardId, userId, principal) {
+    const board = boardArchive.find(boardId, userId, archiveNow());
+    if (!board) throw missingBoard();
+    requireOrganizationSso(board.organization_id, userId, principal);
+    if (board.organization_id) {
+      const { labelId, labels, automatic } = boardClassification.read(boardId, board.organization_id);
+      if ([labelId, automatic?.baseLabelId].some(id => id != null && !labels.some(label => label.id === id))) throw missingBoard();
+    }
+    return board;
+  }
+
+  function prepareArchivedSearch(boardId, ownerId, authorize) {
+    const kept = transaction(() => {
+      authorize();
+      const payloads = statement.boardObjects.all(boardId);
+      return { payloads, revision: statement.boardRevision.get(boardId).revision };
+    }, 'DEFERRED');
+    const id = randomUUID();
+    transaction(() => {
+      const time = now();
+      statement.insertStagedBoard.run(id, ownerId, time, time, colors[0]);
+    });
+    try {
+      for (let start = 0; start < kept.payloads.length; start += importedObjectChunkSize) transaction(() => {
+        if (!hiddenBoards.touch(id)) throw importStagingBusy();
+        librarySearch.addNewObjects(id, kept.payloads.slice(start, start + importedObjectChunkSize).map(({ payload }) => JSON.parse(payload)));
+      });
+    } catch (error) { forsakeHidden(id); throw error; }
+    return { id, revision: kept.revision };
   }
 
   /** Une copie se range et se classe comme son origine : si celle-ci a changé d’espace pendant la préparation, tout est à refaire. */
@@ -3551,7 +3588,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       boardAttachments.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
       attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
     }
-    if (!prepared) writeBoardContent(board.id, content, 0, content.rows.length, attachmentIds);
+    if (!prepared || prepared.last.size) writeBoardContent(board.id, content, 0, content.rows.length, attachmentIds, prepared && (index => prepared.last.has(index)));
     boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
@@ -8606,17 +8643,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return archiveBoardRows(boardId, userId, userId);
       });
     },
-    restoreArchivedBoard(boardId, userId, principal, announcedSpaceId) {
+    /** Assez d’objets pour que leur recherche se refasse d’avance. */
+    restoresInParts: (boardId, userId, principal) => transaction(() => {
+      archivedBoard(boardId, userId, principal);
+      return hiddenBoards.exceeds(boardId, importedObjectChunkSize);
+    }, 'DEFERRED'),
+    /** Refait la recherche d’un tableau archivé par parts courtes, sous un tableau caché : elle ne rend rien tant qu’il n’a pas paru. */
+    prepareArchivedRestore: (boardId, userId, principal, announcedSpaceId) => prepareArchivedSearch(boardId, userId, () => {
+      // Tout ce qui refuserait la réouverture la refuse avant ce travail.
+      archivedBoard(boardId, userId, principal);
+      organizations.prepareRestore(boardId, userId, announcedSpaceId, { checkOnly: true });
+    }),
+    /** La réouverture n’a pas eu lieu : ce qui la préparait s’efface au prochain ménage. */
+    forsakeArchivedRestore: ({ id }) => forsakeHidden(id),
+    /** `prepared` : ce que `prepareArchivedRestore` a rendu. */
+    restoreArchivedBoard(boardId, userId, principal, announcedSpaceId, prepared) {
       return transaction(() => {
         const restoredAt = archiveNow();
-        const board = boardArchive.find(boardId, userId, restoredAt);
-        if (!board) throw missingBoard();
-        requireOrganizationSso(board.organization_id, userId, principal);
-        if (board.organization_id) {
-          const { labelId, labels, automatic } = boardClassification.read(boardId, board.organization_id);
-          if ([labelId, automatic?.baseLabelId].some(id => id != null && !labels.some(label => label.id === id))) throw missingBoard();
-        }
-
+        const board = archivedBoard(boardId, userId, principal);
         const time = new Date(restoredAt).toISOString();
         const space = organizations.prepareRestore(boardId, userId, announcedSpaceId);
         clearArchivedBoardState(boardId);
@@ -8626,7 +8670,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         projectMember(boardId, userId, 'owner');
         if (space) organizations.projectSpaceMembers(boardId, space.id, userId);
         const restored = boardSummary(requireBoard(boardId, userId));
-        librarySearch.restoreBoard(boardId, restored.name, restored.description);
+        // Un tableau archivé ne change pas ; s’il avait tout de même changé, sa recherche se refait ici.
+        const ready = prepared && hiddenBoards.touch(prepared.id) && statement.boardRevision.get(boardId).revision === prepared.revision ? prepared.id : undefined;
+        librarySearch.restoreBoard(boardId, restored.name, restored.description, ready);
+        if (ready) hiddenBoards.discard(ready); else if (prepared) hiddenBoards.forsake(prepared.id);
         if (board.organization_id) discoverySchedule.enqueue(boardId, board.organization_id);
         boardArchive.unmark(boardId);
         recordBoardEvent(boardId, 'board.restored', userId, { createdAt: time });
