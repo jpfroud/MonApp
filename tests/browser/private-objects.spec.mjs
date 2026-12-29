@@ -87,8 +87,8 @@ test('texts, shapes, lines and drawings stay with their author, then appear toge
 
     await armTool(member, 'v');
     const drawn = await mine();
-    await button(host, 'Tout révéler').click();
-    await button(host.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+    await button(host, 'Terminer').click();
+    await button(host.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
     for (const page of [host, member]) await expect(bar(page)).toHaveCount(0);
     const { objects } = await read(host);
     expect(objects.map(({ type }) => type).sort()).toEqual(['arrow', 'pen', 'pen', 'rect', 'text']);
@@ -222,8 +222,8 @@ const bring = (page, how, names) => page.getByTestId('board-canvas').evaluate((s
   }
 }, { how, names, png });
 const revealAll = async page => {
-  await button(page, 'Tout révéler').click();
-  await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+  await button(page, 'Terminer').click();
+  await button(page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
 };
 const objectsOf = async (read, page, wanted) => (await read(page)).objects.filter(({ type }) => type === wanted);
 const images = (read, page) => objectsOf(read, page, 'image');

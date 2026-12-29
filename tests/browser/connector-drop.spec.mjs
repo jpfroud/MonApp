@@ -73,14 +73,14 @@ test('le clic sur un point part du bon côté d’une forme tournée, sans menu'
   await expect(palette(page)).toHaveCount(0);
 });
 
-test('un clic sur un point de liaison crée la suite de ce côté, même si la place est prise', async ({ page }) => {
+test('un clic sur un point de liaison crée la suite de ce côté, à côté de ce qui y est déjà', async ({ page }) => {
   const from = source();
   const { id, snapshot } = await seed(page, from, source({ x: -220, y: 110, text: 'Dessous' }));
   const { canvas } = await open(page, id);
   const area = await canvas.boundingBox();
   const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
   await page.mouse.click(...at(-150, 0));
-  // L’autre forme occupe le bas : la suite s’y pose quand même, sans la pousser.
+  // L’autre forme occupe le bas : la suite se range à côté, sans la pousser ni la couvrir.
   await page.mouse.click(...at(-150, 64));
   await expect.poll(async () => (await snapshot()).objects.length).toBe(4);
   await expect(palette(page)).toHaveCount(0);
@@ -88,7 +88,9 @@ test('un clic sur un point de liaison crée la suite de ce côté, même si la p
   const line = objects.find(({ type }) => type === 'connector');
   const next = objects.find(object => object.id === line.toId);
   expect(line.fromId).toBe(from.id);
-  expect(next).toMatchObject({ x: from.x, y: from.y + from.h + 135, w: from.w, h: from.h, type: 'rect', text: '' });
+  expect(next).toMatchObject({ y: from.y + from.h + 135, w: from.w, h: from.h, type: 'rect', text: '' });
+  const under = objects.find(({ text }) => text === 'Dessous');
+  expect(next.x >= under.x + under.w || next.x + next.w <= under.x).toBe(true);
   expect(objects.find(({ text }) => text === 'Dessous')).toMatchObject({ x: -220, y: 110 });
 });
 

@@ -78,7 +78,7 @@ async function addFrom(page, { x, y }) {
   await expect(naming(page)).toBeVisible();
   return naming(page).getByLabel('Nom du contenu');
 }
-/** Part de cette couleur dans une image. */
+/** Part de cette couleur dans une image. WebKit rend parfois une image vide à la première lecture, même décodée : la relire avec `expect.poll`. */
 const share = (image, color) => image.evaluate(async (element, [red, green, blue]) => {
   await element.decode();
   const context = Object.assign(document.createElement('canvas'), { width: element.naturalWidth, height: element.naturalHeight }).getContext('2d');
@@ -203,7 +203,7 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   // La fenêtre montre ce que l’on garde avant de l’enregistrer.
   const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
   await expect(preview).toBeVisible();
-  expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
+  await expect.poll(() => share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
   await page.keyboard.press('Enter');
   await expect(naming(page)).toHaveCount(0);
   await expect(page.getByText('« Parcours client » est dans votre bibliothèque.', { exact: true })).toBeVisible();
@@ -212,8 +212,8 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   const drawing = tile(page, 'Parcours client').locator('img');
   await expect(drawing).toBeVisible();
   // Le dessin est celui du post-it jaune et de son étiquette bleue, pas une image générique.
-  expect(await share(drawing, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
-  expect(await share(drawing, [0x22, 0x66, 0xcc])).toBeGreaterThan(0.005);
+  await expect.poll(() => share(drawing, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
+  await expect.poll(() => share(drawing, [0x22, 0x66, 0xcc])).toBeGreaterThan(0.005);
   expect(await kept(page)).toMatchObject([{ name: 'Parcours client', objects: 1 }]);
 });
 
@@ -603,7 +603,7 @@ test('un fond de texte est gardé, posé et retiré avec son texte', async ({ pa
   await openLibrary(page);
   const drawing = tile(page, 'Surligné').locator('img');
   await expect(drawing).toBeVisible();
-  expect(await share(drawing, [0xff, 0xe0, 0x8a])).toBeGreaterThan(0.05);
+  await expect.poll(() => share(drawing, [0xff, 0xe0, 0x8a])).toBeGreaterThan(0.05);
   await tile(page, 'Surligné').click();
   await expect.poll(() => textsOf(page, id)).toEqual(['Titre surligné']);
   await undoReady(page);
@@ -1045,7 +1045,7 @@ test.describe('quand le réseau tombe', () => {
     await addAll(page);
     const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
     await expect(preview).toBeVisible();
-    expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.01);
+    await expect.poll(() => share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.01);
     await board.cover('hide', secret);
     await expect(naming(page).getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
     await expect(preview).toBeVisible();

@@ -137,9 +137,20 @@ umask 077
 cles=$(mktemp -d)
 openssl rand -hex 32 > "$cles/current"
 # Passage d’un pod seul aux clés communes : reprendre aussi son ancien fichier.
-# oc cp canevif-…:/var/lib/canevif/visitor-link-key "$cles/visitor-link-key"
+# oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('fs').readFileSync('/var/lib/canevif/visitor-link-key'))" > "$cles/visitor-link-key"
 oc create secret generic canevif-cles --from-file="$cles"
 rm -r "$cles"
+```
+
+Le Secret `canevif-cles` existe déjà ? `create` est refusé : y ajouter seulement l’ancienne clé, Canevif à un pod encore en marche.
+
+```bash
+umask 077
+dossier=$(mktemp -d)
+oc exec deployment/canevif -c canevif -- node -e "process.stdout.write(require('fs').readFileSync('/var/lib/canevif/visitor-link-key'))" > "$dossier/cle"
+[ "$(wc -c < "$dossier/cle")" = 32 ] && printf '{"data":{"visitor-link-key":"%s"}}' "$(base64 < "$dossier/cle" | tr -d '\n')" > "$dossier/cle.json" \
+  && oc patch secret/canevif-cles --type=merge --patch-file="$dossier/cle.json"
+rm -r "$dossier"
 ```
 
 **Garder une copie de ce Secret à part des sauvegardes de la base**, comme un mot de passe : avec les deux, on recalcule l’adresse des liens visiteurs.
@@ -160,7 +171,11 @@ Essais de mot de passe, connexions d’entreprise, recherches, visites, lectures
 
 La sauvegarde se fait en service. Copier aussi `visitor-link-key`, du volume `canevif-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
-### Avec Compose, Windows compris
+### Sous Windows, installé par `canevif.ps1`
+
+`-Sauvegarder` copie la base et la clé, `-Restaurer` les remet : [guide](installation.md#windows-avec-docker). Les commandes `docker compose` ci-dessous ne valent pas pour cette installation : lancées depuis le dossier du ZIP, elles viseraient un autre projet, sans le dire.
+
+### Avec Compose
 
 Dans ces commandes, `docker compose` porte les mêmes `-f` qu’au démarrage.
 
@@ -191,17 +206,36 @@ docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, 
 docker compose exec postgres psql canevif_avant_… -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
 ```
 
+**Remettre la clé des liens visiteurs**, sur une machine neuve par exemple. Recopiée seule, elle appartiendrait à `root` et Canevif ne pourrait pas la lire :
+
+```bash
+docker compose cp ./sauvegardes/visitor-link-key canevif:/var/lib/canevif/
+docker run --rm --network none --user 0:0 --volumes-from "$(docker compose ps --all --quiet canevif)" --entrypoint bash \
+  "$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps --all --quiet postgres)")" \
+  -c 'chown 1000:0 /var/lib/canevif/visitor-link-key && chmod 600 /var/lib/canevif/visitor-link-key'
+```
+
 Refaire les retraits et la [préparation du SSO](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
 
 La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
 
 ```bash
-docker compose stop canevif
-docker compose exec postgres psql postgres -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE canevif_avant_… RENAME TO canevif"
-docker compose up -d
+avant=canevif_avant_AAAAMMJJ_HHMMSS   # le nom affiché par la restauration
+docker compose stop canevif \
+  && docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction postgres \
+    -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE $avant RENAME TO canevif" \
+  && docker compose up -d
 ```
 
-### Sur OpenShift
+### Sur OpenShift ou Kubernetes
+
+Les commandes sont écrites pour `oc`, dans le bon projet. Sans lui, définir d’abord, dans Bash, avec le contexte et l’espace de l’installation :
+
+```bash
+oc() { kubectl --context docker-desktop --namespace canevif "$@"; }   # canevif-pods à plusieurs pods
+```
+
+Pour rendre une archive de la nuit plutôt qu’une copie faite à la main, [la sortir de son volume](plusieurs-pods.md#surveiller).
 
 ```bash
 umask 077
@@ -213,29 +247,55 @@ Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le
 
 ```bash
 oc get cronjob/canevif-postgres-sauvegarde -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
-oc create job --from=cronjob/canevif-postgres-sauvegarde sauvegarde-avant-mise-a-jour
-oc wait --for=condition=complete job/sauvegarde-avant-mise-a-jour --timeout=10m
-oc logs job/sauvegarde-avant-mise-a-jour   # « Sauvegarde vérifiée : canevif-….dump »
+copie=sauvegarde-$(date -u +%Y%m%d-%H%M%S)   # un nom neuf : « wait » accepterait la copie d’une autre fois
+oc create job --from=cronjob/canevif-postgres-sauvegarde "$copie" \
+  && oc wait --for=condition=complete "job/$copie" --timeout=10m \
+  && oc logs "job/$copie"   # « Sauvegarde vérifiée : canevif-….dump »
 ```
 
 Restaurer se fait dans une base neuve, l’ancienne restant à côté. Les liens, invitations, jetons et sessions de la sauvegarde se ferment, comme avec Compose : prévenir d’abord les personnes.
 
 ```bash
-oc scale deployment/canevif --replicas=0
-oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'SQL'
-ALTER DATABASE canevif RENAME TO canevif_avant;
-CREATE DATABASE canevif OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+avant=canevif_avant_$(date -u +%Y%m%d_%H%M%S)   # un nom neuf : une seconde restauration serait sinon refusée
+[ -s canevif.dump ] \
+&& oc scale deployment/canevif --replicas=0 && oc rollout status deployment/canevif \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 postgres <<'NEUVE' \
+&& oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif_neuve --no-owner --no-privileges \
+  --exit-on-error --single-transaction < canevif.dump \
+&& oc exec canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 -q -o /dev/null canevif_neuve -c 'SELECT 1 FROM public.cv_schema' \
+&& sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh >| fermer.sql && [ -s fermer.sql ] \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire --single-transaction -At -f - canevif_neuve < fermer.sql \
+&& oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --single-transaction -v avant="$avant" -f - postgres <<'ECHANGE' \
+&& rm fermer.sql && echo "Restaurée. L’ancienne base est $avant."
+DROP DATABASE IF EXISTS canevif_neuve;
+CREATE DATABASE canevif_neuve OWNER canevif_proprietaire TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C';
+NEUVE
+ALTER DATABASE canevif RENAME TO :"avant";
+ALTER DATABASE canevif_neuve RENAME TO canevif;
 REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
 SELECT 'GRANT CONNECT ON DATABASE canevif TO canevif_sauvegarde' FROM pg_roles WHERE rolname = 'canevif_sauvegarde' \gexec
-SQL
-oc exec -i canevif-postgres-0 -- pg_restore --username=canevif_proprietaire --dbname=canevif --no-owner --no-privileges \
-  --exit-on-error --single-transaction < canevif.dump
-# Fermer les sessions, visites, jetons et invitations de la sauvegarde, comme le fait la commande de Compose, et en afficher le nombre :
-sed -n '/^DO \$fermer/,/^SELECT/p' kubernetes/base/postgres/restaurer.sh | \
-  oc exec -i canevif-postgres-0 -- psql -v ON_ERROR_STOP=1 --username=canevif_proprietaire --single-transaction -At canevif
-oc scale deployment/canevif --replicas=1   # l’init « schema » rend ses droits au service et refait les statistiques
+ECHANGE
 ```
+
+Les deux bases ne s’échangent qu’une fois la nouvelle entière, ses sessions, visites, jetons et invitations fermés comme avec Compose ; leur nombre s’affiche. **Sans « Restaurée », la base d’avant est toujours en place** : relancer Canevif la sert.
+
+À un pod, l’init `schema` rend ses droits au service et refait les statistiques :
+
+```bash
+oc scale deployment/canevif --replicas=1
+```
+
+À plusieurs pods, le Job `canevif-schema` s’en charge, et il ne se rejoue pas seul. Sans lui, les pods redémarrent sans fin, faute de droits :
+
+```bash
+oc delete job/canevif-schema --ignore-not-found \
+  && oc apply -k kubernetes/chez-nous -l app.kubernetes.io/name=canevif-schema \
+  && oc wait --for=condition=complete --timeout=30m job/canevif-schema \
+  && oc scale deployment/canevif --replicas=2
+```
+
+Une fois la restauration vérifiée, effacer l’ancienne base : `oc exec canevif-postgres-0 -- dropdb "$avant"`.
 
 La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères se vérifient sans droit de lecture. Pour revenir : arrêter Canevif et échanger les deux noms.
 
@@ -249,12 +309,14 @@ docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate
 docker compose up -d
 ```
 
-Sur OpenShift, l’étape `schema` se joue à chaque démarrage du pod, avant Canevif et avec le compte propriétaire. Changer sa commande suffit ; elle peut rester ainsi. Non essayé sur un vrai cluster.
+Sur OpenShift, à un pod, l’étape `schema` se joue à chaque démarrage du pod, avant Canevif et avec le compte propriétaire. Changer sa commande suffit ; elle peut rester ainsi. Non essayé sur un vrai cluster.
 
 ```bash
 oc patch deployment/canevif --type=json -p '[{"op":"replace","path":"/spec/template/spec/initContainers/0/command",
   "value":["node","server/postgres/manage.mjs","migrate","--contract","application-administration"]}]'
 ```
+
+À plusieurs pods, cette étape est le Job `canevif-schema` : y changer `command` dans votre surcouche, puis suivre la [mise à jour](plusieurs-pods.md#mettre-à-jour).
 
 | `--contract` | Ce qu’il allume |
 |---|---|
@@ -289,6 +351,23 @@ Si quelque chose manque, garder la version en place, ou placer la base sur un au
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
 - **Image de PostgreSQL** : l’empreinte se change dans `kubernetes/base/`, `compose.yaml` et `scripts/passage-ancien-nom.sh` ; un essai vérifie qu’elles restent égales. La surveillance quotidienne signale une image plus récente. Avant de la livrer, jouer `scripts/agent/essais/changement-postgres.mjs`, qui compare chaque table et relit chaque index. Une version majeure demande une sauvegarde puis une restauration.
 - **Copie interne des images** : depuis la 16.16, le nom est `quay.io/sclorg/postgresql-16-c10s`. Une surcouche qui remplace `postgresql-16-c9s` sous `images` ne remplace plus rien : y changer le nom.
+
+## Refaire les mots de passe et le certificat
+
+Les trois volumes de clés vont **ensemble** : en retirer un seul empêche Canevif ou PostgreSQL de démarrer. Les données restent. Le certificat, lui, se refait seul s’il est expiré, ou s’il a été fabriqué un jour où l’horloge avançait.
+
+```bash
+docker compose down   # sans -v, avec les mêmes -f qu’au démarrage
+projet=canevif        # le nom du projet, d’après « docker compose ls »
+docker volume rm "${projet}_postgres-cles" "${projet}_schema-cles" "${projet}_canevif-cles"
+```
+
+Relancer ensuite Canevif comme d’habitude. Sous Windows, dans PowerShell, puis relancer `canevif.ps1` :
+
+```powershell
+docker compose --project-name canevif-app down
+docker volume rm canevif-app_postgres-cles canevif-app_schema-cles canevif-app_canevif-cles
+```
 
 ## Changer le schéma
 

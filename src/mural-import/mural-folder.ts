@@ -16,11 +16,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 const list = (value: unknown) => Array.isArray(value) ? value.filter(isRecord) : [];
 const label = (value: unknown, fallback: string) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 100).replace(/\p{Cs}/gu, '') : '') || fallback;
 
-async function readJson(file: File, limit: number, format: string) {
+async function readJson(file: File, limit: number, format: string, refusal = unreadable) {
   if (file.size > limit) throw new Error(t('Un fichier du dossier est trop volumineux pour être lu.'));
   let value: unknown;
   try { value = JSON.parse(await file.text()); } catch { value = null; }
-  if (!isRecord(value) || value.format !== format || value.version !== 1) throw new Error(unreadable);
+  if (!isRecord(value) || value.format !== format || value.version !== 1) throw new Error(refusal);
   return value;
 }
 
@@ -57,7 +57,8 @@ export async function readMuralFolder(files: Iterable<File>): Promise<MuralFolde
 }
 
 export async function readMural(folder: MuralFolder, entry: MuralEntry): Promise<MuralContent> {
-  const content = await readJson(folder.files.get(`murals/${entry.directory}/mural.json`)!, contentLimit, 'canevif-mural');
+  const content = await readJson(folder.files.get(`murals/${entry.directory}/mural.json`)!, contentLimit, 'canevif-mural',
+    t('Le fichier de ce tableau est abîmé ou incomplet. Relancez l’outil d’extraction pour le reprendre.'));
   if (!isRecord(content.mural) || content.mural.id !== entry.id) throw new Error(t('Le contenu du tableau ne correspond pas à la liste du dossier.'));
   return { ...content, images: isRecord(content.images) ? content.images : {}, widgets: Array.isArray(content.widgets) ? content.widgets : [] };
 }

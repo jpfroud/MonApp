@@ -87,7 +87,7 @@ test('a code block preserves literal source through keyboard edits, undo and por
     expect(svg).toContain('&lt;marqueur&gt;&amp;');
     const scene = await page.evaluate(markup => {
       const document = new DOMParser().parseFromString(markup, 'image/svg+xml');
-      const source = [...document.querySelectorAll('text')].find(node => node.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'space') === 'preserve');
+      const source = [...document.querySelectorAll('text')].find(node => node.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'space') === 'preserve' && node.textContent.includes('<marqueur>'));
       return {
         parsed: !document.querySelector('parsererror'),
         markup: document.querySelectorAll('marqueur, script, foreignObject').length,

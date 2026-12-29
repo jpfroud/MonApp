@@ -315,6 +315,8 @@ export type InboxNotification = {
   boardName: string;
   authorName: string;
   snippet: string;
+  /** Une étape masquée le cache : le serveur n’en donne pas le texte. */
+  concealed?: true;
   createdAt: string;
   read: boolean;
 } & (
@@ -688,6 +690,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
   | { type: 'voting-changed' }
+  | { type: 'activities-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
   | { type: 'account-renamed'; userId: string; name: string }
@@ -843,6 +846,8 @@ export type CanvasPlacementSurface = {
 };
 
 export interface CanvasProps {
+  /** Droit retiré ou contribution suspendue. Une coupure n’en est pas une : le tracé attend alors son retour. */
+  writingEnded?: boolean;
   /** Cellules ouvertes à la saisie dans un tableau. */
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
   /** Le serveur garde la cellule visée par une liaison. */
@@ -904,6 +909,8 @@ export interface CanvasProps {
   richTextEditRequest?: { id: string };
   connectionLabelEditRequest?: { object: BoardObject };
   layoutObjects?: readonly BoardObject[];
+  /** Nœuds repliés, hors de ceux que cache une étape du plan. */
+  foldedNodes?: ReadonlySet<string>;
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;
@@ -992,6 +999,8 @@ export interface CanvasProps {
   onLockedStayed?: (objectIds: string[]) => void;
   /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
   onLockedGesture?: (objectId: string) => void;
+  /** Ctrl+Maj+clic a choisi un objet verrouillé. */
+  onLockedPick?: (objectIds: string[]) => void;
   /** Quelqu’un écrit sur un post-it qui porte un croquis : rien n’est écrit, la page le dit. */
   onWriteOverSketch?: (objectId: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */

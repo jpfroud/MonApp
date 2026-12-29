@@ -4,7 +4,7 @@
  *   node server/postgres/first-keys.mjs cluster   pour le Job canevif-cles : des Secrets. Sur OpenShift, le certificat vient du cluster.
  * Aucune valeur ne va au journal ni en argument.
  */
-import { createPrivateKey, randomBytes, webcrypto } from 'node:crypto';
+import { createPrivateKey, randomBytes, webcrypto, X509Certificate } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { join } from 'node:path';
@@ -44,7 +44,7 @@ export const missingFromProcessor = cpuinfo => {
   return ['avx2', 'bmi1', 'bmi2', 'f16c', 'fma', 'abm', 'movbe'].filter(flag => !flags.has(flag));
 };
 
-export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 'utf8') } = {}) {
+export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 'utf8'), now = Date.now() } = {}) {
   // Avant que la nouvelle base ouvre les données. Compose a déjà arrêté l’ancienne version : la relancer suffit. Sur un cluster, ce pod peut être sur une autre machine : là, c’est PostgreSQL qui le dit.
   const missing = missingFromProcessor(cpuinfo);
   if (missing.length) throw new Error(`Le processeur, ou la machine virtuelle, ne convient pas à cette version de PostgreSQL : il manque ${missing.join(', ')}. Les données n’ont pas changé : reprendre la version précédente de Canevif.`);
@@ -53,13 +53,29 @@ export async function inVolumes(root, { cpuinfo = readFileSync('/proc/cpuinfo', 
   // Un retour à l’ancienne version, ou un passage interrompu, laisse ici des volumes à ne plus servir.
   if (['.retour', '.copie-en-cours'].some(mark => existsSync(at('service', mark)))) throw new Error('Ces volumes viennent d’un passage défait ou interrompu : les effacer soi-même, puis lancer scripts/passage-ancien-nom.sh docker passer.');
   const whole = path => existsSync(path) && statSync(path).size > 0;
-  if (whole(at('service', 'ca.crt'))) return;
-  // La base a déjà ses clés, pas Canevif : ses petits volumes portent encore l’ancien nom. En fabriquer d’autres le couperait de sa base.
-  if (existsSync(at('schema', 'ca.crt'))) throw new Error('Une installation à l’ancien nom est là : lancer scripts/passage-ancien-nom.sh docker passer.');
-  const [owner, service, { ca, cert, key }] = [password(), password(), await databaseCertificate('postgres')];
-  for (const name of ['tls', 'accounts']) { mkdirSync(at('base', name), { recursive: true }); chmodSync(at('base', name), 0o750); }
   // Une installation coupée au milieu a laissé des fichiers en lecture seule, et ce root n’a aucun privilège : remplacer, jamais rouvrir.
   const put = (path, content) => { const draft = `${path}.neuf`; rmSync(draft, { force: true }); writeFileSync(draft, content, { mode: 0o600 }); chmodSync(draft, 0o440); renameSync(draft, path); };
+  const together = 'Les trois volumes de clés vont ensemble : docs/operations/postgresql.md, « Refaire les mots de passe et le certificat ». Les données n’ont pas changé.';
+  if (whole(at('service', 'ca.crt'))) {
+    for (const [name, path] of [['postgres-cles', at('base', 'accounts', 'owner-password')], ['schema-cles', at('schema', 'owner-password')]]) {
+      if (!whole(path)) throw new Error(`Le volume ${name} est vide ou nouveau, alors que Canevif a encore ses clés. ${together}`);
+    }
+    // Fabriqué un jour où l’horloge avançait, ou il y a dix ans : personne n’accepterait ce certificat. Les mots de passe restent.
+    const kept = new X509Certificate(readFileSync(at('base', 'tls', 'tls.crt')));
+    const ends = [kept.validFromDate, kept.validToDate];
+    if (ends[0] <= now && now < ends[1]) return;
+    const { ca, cert, key } = await databaseCertificate('postgres', now);
+    put(at('base', 'tls', 'tls.key'), key);
+    put(at('schema', 'ca.crt'), ca);
+    put(at('service', 'ca.crt'), ca);
+    put(at('base', 'tls', 'tls.crt'), cert); // En dernier : coupé avant, l’ancien, toujours refusé, fait tout recommencer.
+    console.log(`Le certificat de la base valait du ${ends.map(end => end.toISOString().slice(0, 10)).join(' au ')} : il est refait. Si PostgreSQL tournait déjà, le redémarrer, puis Canevif.`); // hors traduction : journal, lu par l’exploitation
+    return;
+  }
+  // La base a déjà ses clés, pas Canevif : ses petits volumes portent encore l’ancien nom. En fabriquer d’autres le couperait de sa base.
+  if (existsSync(at('schema', 'ca.crt'))) throw new Error(`Une installation à l’ancien nom est là : lancer scripts/passage-ancien-nom.sh docker passer. Sinon, le volume canevif-cles a été effacé. ${together}`);
+  const [owner, service, { ca, cert, key }] = [password(), password(), await databaseCertificate('postgres', now)];
+  for (const name of ['tls', 'accounts']) { mkdirSync(at('base', name), { recursive: true }); chmodSync(at('base', name), 0o750); }
   put(at('base', 'tls', 'tls.key'), key);
   put(at('base', 'tls', 'tls.crt'), cert);
   put(at('base', 'accounts', 'owner-password'), owner);

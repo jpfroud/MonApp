@@ -13,8 +13,8 @@ export const returnDelay = 30_000;
 export const touchInterval = 60_000;
 export const forgotten = 5 * 60_000;
 
-/** Fermetures que la page n’a pas voulues : coupure, tableau qui change de pod, page trop en retard. Elle revient d’elle-même. */
-const unwanted = new Set([1006, 1012, 1013]);
+/** Fermetures que la page n’a pas voulues : coupure, tableau qui change de pod, page trop en retard, liaison qu’elle croit morte (src/live-drop.ts). Elle revient d’elle-même. */
+const unwanted = new Set([1006, 1012, 1013, 4006]);
 export const comesBack = code => unwanted.has(code);
 
 const tabPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;

@@ -1335,6 +1335,19 @@ test('relay settings require explicit valid URLs and a shared secret', () => {
   assert.deepEqual(credentials('account', 60_000, Infinity).parameters.urls, valid.CANEVIF_CALL_TURN_URLS.split(','));
 });
 
+test('a person keeps one relay name from one board to another, so that relay quotas follow them', () => {
+  const issue = callTurnCredentials({ CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp', CANEVIF_CALL_TURN_SECRET: 'synthetic-turn-shared-secret-for-this-test' });
+  // Deux appels distincts, sans rien de commun que la personne.
+  const nameOf = account => {
+    const f = fixture(issue);
+    const peer = f.client(f.room(), account, 'editor');
+    peer.session.expiresAt = 2_000_000;
+    return start(f, peer).turn.username;
+  };
+  assert.equal(nameOf('host'), nameOf('host'));
+  assert.notEqual(nameOf('host'), nameOf('other'));
+});
+
 test('call credentials are private to the admitted peer, expire with proof and refresh on call lease', () => {
   const secret = 'synthetic-turn-shared-secret-for-this-test';
   const issue = callTurnCredentials({ CANEVIF_CALL_TURN_URLS: 'turns:relay.example.test:5349?transport=tcp', CANEVIF_CALL_TURN_SECRET: secret });

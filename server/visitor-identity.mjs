@@ -18,8 +18,10 @@ export const visitorPlace = animal => places.indexOf(animal);
 export const visitorNameLimit = 60;
 
 /** Un nom tient sur une ligne, sans signe invisible qui en imiterait un autre ou retournerait le texte voisin, ni accents empilés. */
-export const cleanVisitorName = value => Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800]/gu, ' ')
-  .replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/\s+/gu, ' ').trim()).slice(0, visitorNameLimit).join('').trim();
+export const cleanVisitorName = value => Array.from(value.replace(/(?<=\p{Extended_Pictographic})\ufe0f/gu, '')
+  // Le liant d’un émoji composé (👩‍💻) reste, entre deux dessins seulement.
+  .replace(/(?!(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800]/gu, ' ')
+  .replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/\s+/gu, ' ').trim()).slice(0, visitorNameLimit).join('').replace(/\u200d$/u, '').trim();
 
 export const visitorName = ({ name, animal }, theme = 'animals') => name || `${visitorThemes[theme][visitorPlace(animal)]} de passage`;
 

@@ -36,9 +36,9 @@ export function WidthControl({ id = 'stroke-width', label, value, none = false, 
 }
 
 export function PatternControl<Choice extends DashChoice>({ id = 'line-pattern', label, value, choices, busy, disabled, change }: {
-  id?: string; label: string; value: Choice; choices?: readonly Choice[]; busy?: boolean; disabled?: boolean; change: (pattern: Choice) => void;
+  id?: string; label: string; value: Choice | null; choices?: readonly Choice[]; busy?: boolean; disabled?: boolean; change: (pattern: Choice) => void;
 }) {
-  return <BarMenu id={id} label={label} icon={<StrokeIcon pattern={value} width={2.4}/>} busy={busy} disabled={disabled}
+  return <BarMenu id={id} label={label} icon={<StrokeIcon pattern={value ?? 'solid'} width={2.4}/>} busy={busy} disabled={disabled}
     choices={(choices ?? plainDashes as readonly Choice[]).map(pattern => ({ label: dashLabels[pattern], checked: pattern === value, icon: <StrokeIcon pattern={pattern} size={64}/>,
       run: () => { if (pattern !== value) change(pattern); } }))}/>;
 }
@@ -52,8 +52,8 @@ const routes: Record<LineRoute, { label: string; path: string }> = {
 const RouteIcon = ({ route }: { route: LineRoute }) => <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor"
   strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={routes[route].path}/></svg>;
 
-export function RouteControl({ value, busy, disabled, change }: { value: LineRoute; busy?: boolean; disabled?: boolean; change: (route: LineRoute) => void }) {
-  return <BarMenu id="line-route" label={t('Trajet')} inline icon={<RouteIcon route={value}/>} busy={busy} disabled={disabled}
+export function RouteControl({ value, busy, disabled, change }: { value: LineRoute | null; busy?: boolean; disabled?: boolean; change: (route: LineRoute) => void }) {
+  return <BarMenu id="line-route" label={t('Trajet')} inline icon={<RouteIcon route={value ?? 'straight'}/>} busy={busy} disabled={disabled}
     choices={(['straight', 'elbow', 'curve'] as const).map(route => ({ label: routes[route].label, checked: route === value, icon: <RouteIcon route={route}/>,
       run: () => { if (route !== value) change(route); } }))}/>;
 }
@@ -86,9 +86,9 @@ function EndIcon({ end, choice }: { end: 'start' | 'finish'; choice: LineEndChoi
 }
 
 export function EndControl({ end, value, choices = plainEnds, busy, disabled, change }: {
-  end: 'start' | 'finish'; value: LineEndChoice; choices?: readonly LineEndChoice[]; busy?: boolean; disabled?: boolean; change: (choice: LineEndChoice) => void;
+  end: 'start' | 'finish'; value: LineEndChoice | null; choices?: readonly LineEndChoice[]; busy?: boolean; disabled?: boolean; change: (choice: LineEndChoice) => void;
 }) {
-  return <BarMenu id={`line-${end}`} label={end === 'start' ? t('Départ du trait') : t('Arrivée du trait')} inline={choices.length < 4} icon={<EndIcon end={end} choice={value}/>}
+  return <BarMenu id={`line-${end}`} label={end === 'start' ? t('Départ du trait') : t('Arrivée du trait')} inline={choices.length < 4} icon={<EndIcon end={end} choice={value ?? 'none'}/>}
     busy={busy} disabled={disabled} choices={choices.map(choice => ({ label: endLabels[choice], checked: choice === value, icon: <EndIcon end={end} choice={choice}/>,
       run: () => { if (choice !== value) change(choice); } }))}/>;
 }

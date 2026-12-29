@@ -1114,10 +1114,21 @@ test('publishing a catalog releases retired guest seats for another organization
   }
 
   const firstOrganizationIds = [];
+  const firstOrganizationCodes = [];
   for (let index = 0; index < 10; index++) {
-    firstOrganizationIds.push((await invitationFor(f.spaces[0], owner, index)).audience.id);
+    const { audience, code } = await invitationFor(f.spaces[0], owner, index);
+    firstOrganizationIds.push(audience.id);
+    firstOrganizationCodes.push(code);
   }
   const otherInvitation = await invitationFor(otherSpace, anotherOwner, 'indépendant');
+  // Deux salles pleines épuisent la part d’un propriétaire, pas celle des autres.
+  f.modifyFixture(db => db.prepare(`WITH RECURSIVE seats(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seats WHERE n < 2000)
+    INSERT INTO board_activity_audience_sessions (token_hash, audience_id, scope, participant_id)
+    SELECT lower(hex(randomblob(32))), value, lower(hex(randomblob(16))), lower(hex(randomblob(16)))
+    FROM json_each(?) CROSS JOIN seats`).run(JSON.stringify(firstOrganizationIds.slice(0, 2))));
+  await expectStatus(f.post(joinPath, { code: firstOrganizationCodes[2] }), 429, 'activity_audience_limit');
+  await f.join(otherInvitation.code);
+  f.modifyFixture(db => db.exec('DELETE FROM board_activity_audience_sessions'));
   f.modifyFixture(db => {
     // Populate exactly ten permitted audiences at 2,000 distinct seats each.
     const filled = db.prepare(`WITH RECURSIVE seats(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seats WHERE n < 2000)

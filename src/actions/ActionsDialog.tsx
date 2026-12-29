@@ -92,9 +92,9 @@ export function ActionsDialog({ close, items, accountId }: { close: () => void; 
     </div>
     {results.length ? <ul className="command-list">{shown.map(({ title, actions }) => actions.map((offered, position) => {
       const index = results.indexOf(offered);
-      const { item: { icon }, label, unavailable } = offered;
+      const { item: { icon, checked }, label, unavailable } = offered;
       const reason = `${list}-${index}`;
-      return <li key={label}>{!position && <h3>{shownName(title)}</h3>}<button type="button" id={`command-${index}`} className={index === active ? 'is-active' : ''} aria-label={label}
+      return <li key={label}>{!position && <h3>{shownName(title)}</h3>}<button type="button" id={`command-${index}`} className={index === active ? 'is-active' : ''} aria-label={label} aria-pressed={checked}
         aria-disabled={unavailable ? true : undefined} aria-describedby={unavailable ? reason : undefined} onClick={() => choose(offered)}>
         <Icon name={icon} size={16}/><span>{label}{unavailable && <small id={reason}>{unavailable}</small>}</span></button></li>;
     }))}</ul> : <p className="panel-empty" role="status">{t('Aucune action correspondante.')}</p>}

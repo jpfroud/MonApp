@@ -76,9 +76,9 @@ test('an optional public origin is a canonical HTTPS origin and trusted peers ar
     'http://boards.example.test', 'https://name@boards.example.test', 'https://boards.example.test/?',
     'https://boards.example.test/#', 'https://boards.example.test/room/..', 'https://boards.example.test:443',
     'https://boards.example.test,https://other.example.test', ` ${canonicalOrigin}`, ' ',
-  ]) assert.throws(() => createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: origin }), /canonical HTTPS origin/);
+  ]) assert.throws(() => createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: origin }), /CANEVIF_PUBLIC_ORIGIN doit être une adresse/u);
   for (const addresses of ['10.0.0.0/8', 'localhost', '127.0.0.1:443', '[::1]', 'fe80::1%eth0', '127.0.0.1,', ' ']) {
-    assert.throws(() => createPublicIngress({ CANEVIF_TRUSTED_PROXY_IPS: addresses }), /exact IP addresses/);
+    assert.throws(() => createPublicIngress({ CANEVIF_TRUSTED_PROXY_IPS: addresses }), /adresses IP exactes/u);
   }
   const ingress = createPublicIngress({ CANEVIF_PUBLIC_ORIGIN: `${canonicalOrigin}/` });
   assert.equal(ingress.allowsHost(nativeRequest('127.0.0.1', { host: [canonicalHost] })), true);

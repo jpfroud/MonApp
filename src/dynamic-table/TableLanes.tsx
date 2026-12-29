@@ -76,7 +76,7 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
     move(row, next.value, text);
   }
 
-  return <div className="table-lanes" ref={root} data-testid="table-lanes" data-dragging={held?.moved || undefined}
+  return <div className="table-lanes" data-yields-pinch="" ref={root} data-testid="table-lanes" data-dragging={held?.moved || undefined}
     onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onLostPointerCapture={drop}
     onWheel={event => { if (!event.ctrlKey && !event.metaKey && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) event.stopPropagation(); }}>
     {shown.map(({ value, label, cards }) => <section key={value} className="table-lanes__lane" data-lane={value} aria-label={label} data-over={held?.moved && held.over === value || undefined}>

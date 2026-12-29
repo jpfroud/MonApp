@@ -165,6 +165,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     if (search.text) replaceField.current?.focus();
   }
 
+  const picked = useRef(false);
   function stepWithArrows(event: KeyboardEvent) {
     const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : undefined;
     if (!direction || !step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -227,7 +228,12 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
         {replacement.readOnly > 0 && <p className="search-note">{plural(replacement.readOnly, '{count} résultat en lecture seule.', '{count} résultats en lecture seule.', { count: number(replacement.readOnly) })}</p>}
       </form>}
     </div>
-    <div className="search-panel__body">
+    <div className="search-panel__body" onPointerDownCapture={event => { picked.current = (event.target as Element).closest('.search-family button') !== null; }}
+      onKeyDownCapture={event => {
+        // Un filtre choisi au pointeur laisse les flèches aux résultats ; au clavier, elles parcourent les filtres.
+        if (picked.current && event.key.startsWith('Arrow') && !(event.target as Element).closest('input, .outline-list')) stepWithArrows(event);
+        else if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) picked.current = false;
+      }}>
       {kinds.length > 0 && <Family title={t('Type')} action={filtered && <button type="button" className="search-clear"
         onClick={() => clear(withoutFilters)}>{t('Effacer les filtres')}</button>}>
         <Choices layout="tiles" limit={6} choices={kinds} active={kind} toggle={({ key }) => change(withKind(search, key === kind ? undefined : key))}>

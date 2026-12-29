@@ -19,7 +19,7 @@
 .board-menu button:is(:hover, :focus-visible, [aria-expanded='true']):enabled { background: #edf3fb; }
 .board-menu button:focus-visible { outline-offset: -2px; }
 .board-menu button:disabled { opacity: .5; }
-.board-menu kbd { flex: none; padding: 0; border: 0; background: transparent; color: #617688; font-family: inherit; font-size: 12px; }
+.board-menu kbd { flex: none; padding: 0; border: 0; background: transparent; color: #556a7b; font-family: inherit; font-size: 12px; }
 .board-menu .board-menu__danger { color: #a2343c; }
 .board-menu .board-menu__danger > svg { color: inherit; }
 .board-menu__chevron { width: 7px; height: 7px; flex: none; margin-inline-end: 3px; border-block-start: 1.6px solid currentColor; border-inline-end: 1.6px solid currentColor; rotate: 45deg; opacity: .7; }

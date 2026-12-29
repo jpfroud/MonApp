@@ -55,7 +55,7 @@ test('SVG rotates only adopted shapes and expands their visual bounds', async ()
 test('the SVG paints the dashed outline and respects a hidden zone title', async () => {
   const styled = object('frame', 'zone', { text: 'Atelier', stroke: '#8459a2', strokeWidth: 4, linePattern: 'dashed', fill: '#00000000', fontSize: 22 });
   const svg = await renderBoardSvg([styled]).text();
-  assert.match(svg, /fill="#00000000" stroke="#8459a2" stroke-width="4" stroke-dasharray="12 8"/u);
+  assert.match(svg, /fill="#000000" fill-opacity="0" stroke="#8459a2" stroke-width="4" stroke-dasharray="12 8"/u);
   assert.match(svg, />Atelier<\/tspan>/u);
   assert.match(svg, /font-size="22"/u);
   assert.doesNotMatch(await renderBoardSvg([{ ...styled, frameTitleHidden: true }]).text(), /Atelier/u);
@@ -271,4 +271,30 @@ test('SVG draws a placed icon as a vector path and keeps any other image', async
     assert.ok(svg.includes(`<g transform="translate(10 20) scale(10)" role="img" aria-label="Un &quot;tracteur&quot;"><path d="${iconPaths.get('tractor')}" fill="none" stroke="#243e52" stroke-width="2"`));
     assert.equal((svg.match(/<image\b/gu) ?? []).length, 1);
   } finally { globalThis.fetch = fetch; }
+});
+
+test('SVG: a passage in a shape keeps its style, and every text keeps its spaces', async () => {
+  const format = { version: 1, label: { basis: 'Un mot gras puis', runs: [{ start: 7, end: 11, bold: true, color: '#ff0000' }] } };
+  const shape = object('rect', 'shape', { w: 300, text: format.label.basis });
+  const svg = await (await renderRichBoardSvg([shape], {}, new Map([[shape.id, format]]))).text();
+  assert.match(svg, /fill="#ff0000"[^>]*>gras</u);
+  const texts = svg.match(/<text [^>]*>/gu);
+  assert.ok(texts.length && texts.every(tag => tag.includes('xml:space="preserve"')));
+});
+
+test('SVG: a transparent color is written in two attributes, and a web address in a cell looks like a link', async () => {
+  const svg = await renderBoardSvg([object('frame', 'area', { text: 'Zone "fill="#11223344""' })]).text();
+  assert.doesNotMatch(svg, /(?:fill|stroke)="#[\da-f]{8}"/iu);
+  assert.match(svg, /fill="#ffffff" fill-opacity="0\.79"/u);
+  assert.match(svg, /#11223344/u, 'le texte de la zone n’est pas touché');
+  const grid = await renderBoardSvg([object('table', 'grid', { w: 500, text: 'canevif/table\n' + JSON.stringify([['Voir https://example.test/a ici']]) })]).text();
+  assert.match(grid, /text-decoration="underline">https:\/\/example\.test\/a<\/tspan>/u);
+});
+
+test('a transparent object leaves nothing to read in the SVG', async () => {
+  const svg = await renderBoardSvg([object('sticky', 'seen', { x: 0, y: 0, w: 100, h: 80, text: 'Visible' }),
+    object('sticky', 'unseen', { x: 0, y: 100, w: 100, h: 80, text: 'Invisible', opacity: 0 }),
+    object('table', 'grid', { x: 200, y: 0, w: 200, h: 100, text: 'Case\tcachée', opacity: 0 })]).text();
+  assert.match(svg, /Visible/u);
+  assert.doesNotMatch(svg, /Invisible|Case|cachée/u);
 });

@@ -1,8 +1,9 @@
+import { fittedTable } from './table-size.ts';
 import { isCalendarDate } from '../server/table-field-data.mjs';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject, Point } from './model';
-import { readOfficeArchive } from './office-package-xml';
+import { readOfficeArchive, sharedPartLimit } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
 import { numberDisplay, shownNumber, type NumberDisplay } from './excel-number-format.ts';
 import { t } from './i18n/text.ts';
@@ -64,9 +65,9 @@ function relationship(archive: Archive, source: string, kind: string) {
   return found[0]?.target;
 }
 
-function readPart(archive: Archive, path: string, type: string, rootName: string, namespace?: string) {
+function readPart(archive: Archive, path: string, type: string, rootName: string, namespace?: string, limit?: number) {
   if (archive.contentType(path) !== mimePrefix + type + '+xml') invalid(t('Un type de partie Excel est inattendu.'));
-  const root = archive.read(path);
+  const root = archive.read(path, limit);
   if (root.localName !== rootName || (namespace && root.namespaceURI !== namespace)) invalid();
   return root;
 }
@@ -325,7 +326,7 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
     if (!sharedStrings) {
       const path = relationship(archive, workbookPath, 'sharedStrings');
       if (!path) invalid(t('Les chaînes partagées du classeur Excel sont manquantes.'));
-      const root = readPart(archive, path, 'sharedStrings', 'sst', namespace!.xml);
+      const root = readPart(archive, path, 'sharedStrings', 'sst', namespace!.xml, sharedPartLimit);
       sharedStrings = children(root, 'si').map(richString);
     }
     if (index >= sharedStrings.length) invalid(t('Une chaîne partagée de la feuille Excel est introuvable.'));
@@ -351,5 +352,5 @@ export async function openExcelWorkbook(bytes: Uint8Array, signal: AbortSignal):
 export function excelWorksheetToTable(worksheet: ExcelWorksheet, center: Point): BoardObject {
   const w = Math.max(280, worksheet.rows[0].length * 112);
   const h = Math.max(185, worksheet.rows.length * 36);
-  return { id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text: worksheet.text };
+  return fittedTable({ id: crypto.randomUUID(), type: 'table', x: center.x - w / 2, y: center.y - h / 2, w, h, text: worksheet.text });
 }

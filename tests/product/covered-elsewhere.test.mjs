@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { account, request, startServer, temporaryDatabase } from './support.mjs';
+
+const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
+const kinds = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1', 'X-Canevif-Outline-Nesting': '1', 'X-Canevif-Outline-Objects': '1' };
+
+async function fixture(t, objects) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null });
+  t.after(async () => { try { await app.close(); } finally { await database.close(); } });
+  const [owner, editor] = await Promise.all(['Lou', 'Jo'].map(name => account(app.url, name)));
+  async function call(actor, path, { method = 'GET', body, headers, status = 200 } = {}) {
+    const response = await request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-Canevif-Account': actor.id, ...headers } });
+    assert.equal(response.status, status, `${method} ${path} ${response.data?.code ?? ''}`);
+    return response.data;
+  }
+  const { board: { id: source } } = await call(owner, '/api/boards/import', { method: 'POST', body: { name: 'Origine', objects }, status: 201 });
+  const path = `/api/boards/${source}`;
+  await call(owner, `${path}/share`, { method: 'POST', body: { email: editor.email, role: 'editor' } });
+  const outline = `${path}/presentation-outline`;
+  async function pin(step) {
+    const [plan, scene] = [await call(owner, outline, { headers: kinds }), await call(owner, path)];
+    await call(owner, outline, { method: 'PATCH', headers: kinds, body: { action: 'add', objectId: step.id, kind: step.type,
+      observedRevision: scene.revision, expectedVersion: plan.outline.version, draftScope: scene.draftScope } });
+  }
+  async function cover(action, step) {
+    const [plan, scene] = [await call(owner, outline, { headers: kinds }), await call(owner, path)];
+    const { generation } = plan.outline.steps.find(({ id }) => id === step.id);
+    await call(owner, `${outline}/covers`, { method: 'PATCH', body: { action, objectId: step.id, generation, draftScope: scene.draftScope } });
+  }
+  return { owner, editor, call, path, source, pin, cover };
+}
+
+test('a hidden step stays hidden in the linked copies of another board, and comes back when shown', async t => {
+  const step = object('sticky', 'Réponse attendue');
+  const table = object('table', 'A\tB', { x: 900 });
+  const area = object('frame', 'Zone', { x: 2000, w: 900, h: 700 });
+  const inside = object('sticky', 'Réponse rangée', { x: 2050, y: 100, frameParentId: area.id });
+  const beside = object('sticky', 'Énoncé', { x: 2400, y: 100, frameParentId: area.id });
+  const f = await fixture(t, [step, table, area, inside, beside]);
+  for (const item of [step, table, inside]) await f.pin(item);
+  const { board: target } = await f.call(f.owner, '/api/boards', { method: 'POST', body: { name: 'Copies' }, status: 201 });
+  const path = `/api/boards/${target.id}`;
+  await f.call(f.owner, `${path}/share`, { method: 'POST', body: { email: f.editor.email, role: 'editor' } });
+  const copies = {};
+  for (const [name, item] of Object.entries({ step, table, area })) {
+    const { draftScope } = await f.call(f.owner, path);
+    copies[name] = (await f.call(f.owner, `${path}/synced-copies`, { method: 'POST', status: 201,
+      body: { id: randomUUID(), sourceBoardId: f.source, sourceObjectId: item.id, draftScope, x: 0, y: 0 } })).copyId;
+  }
+  const read = (actor, headers = compact) => f.call(actor, `${path}/synced-copies`, { headers });
+  const compact = { 'X-Canevif-Projection': 'compact', 'X-Canevif-Frame-Projection': '11', 'X-Canevif-Synced-Text-Formats': '1' };
+  const grid = (actor, status) => f.call(actor, `${path}/synced-copies/${copies.table}?view=table`, { status });
+  const words = async (actor, headers) => JSON.stringify(await read(actor, headers));
+  for (const text of ['Réponse attendue', 'A\\tB', 'Réponse rangée', 'Énoncé']) assert.ok((await words(f.editor)).includes(text), text);
+  await grid(f.editor, 200);
+
+  for (const item of [step, table, inside]) await f.cover('hide', item);
+  for (const actor of [f.owner, f.editor]) for (const headers of [{}, compact]) {
+    const text = await words(actor, headers);
+    for (const hidden of ['Réponse attendue', 'A\\tB', 'Réponse rangée']) assert.ok(!text.includes(hidden), hidden);
+  }
+  assert.ok((await words(f.editor)).includes('Énoncé'));
+  await grid(f.editor, 404);
+  const elsewhere = status => f.call(f.editor, `${path}/synced-copies/${copies.step}`, { status });
+  await elsewhere(404);
+
+  await f.cover('reveal', step);
+  await f.cover('reveal', table);
+  assert.ok((await words(f.editor)).includes('Réponse attendue'));
+  await grid(f.editor, 200);
+  await elsewhere(200);
+});
+
+test('hidden matches do not crowd visible ones out of a search', async t => {
+  const area = object('frame', 'Zone', { x: 0, y: 0, w: 4000, h: 4000 });
+  const visible = object('sticky', 'Mot cherché ancien', { x: 9000 });
+  const f = await fixture(t, [visible, area, ...Array.from({ length: 40 }, (_, index) => object('sticky', `Mot cherché ${index}`, { x: 100, y: 60 * index, h: 50 }))]);
+  await f.pin(area);
+  const search = async () => (await f.call(f.editor, '/api/search', { method: 'POST', body: { query: 'cherché' } })).results.map(({ sourceId }) => sourceId);
+  assert.equal((await search()).length, 30);
+  await f.cover('hide', area);
+  assert.deepEqual(await search(), [visible.id]);
+});
+
+test('the inbox names a hidden step without its card or comment', async t => {
+  const card = object('card', 'Carte réponse');
+  const free = object('sticky', 'Hors étape', { x: 900 });
+  const f = await fixture(t, [card, free]);
+  await f.pin(card);
+  const comment = (place, body) => f.call(f.owner, `${f.path}/comments`, { method: 'POST', status: 201, body: { ...place, text: body, mentions: [f.editor.id] } });
+  await comment({ objectId: card.id }, 'Mot sur la carte');
+  await comment({ position: { x: 60, y: 60 } }, 'Mot sur la toile');
+  await comment({ objectId: free.id }, 'Mot ailleurs');
+  const inbox = async () => (await f.call(f.editor, '/api/notifications')).notifications.map(({ snippet, concealed }) => [snippet, concealed]).sort();
+  const open = [['Mot ailleurs', undefined], ['Mot sur la carte', undefined], ['Mot sur la toile', undefined]];
+  assert.deepEqual(await inbox(), open);
+  const search = async (actor, query) => (await f.call(actor, '/api/search', { method: 'POST', body: { query } })).results.length;
+  assert.equal(await search(f.editor, 'réponse'), 1);
+  assert.equal(await search(f.editor, 'Mot'), 3);
+  await f.cover('hide', card);
+  assert.equal(await search(f.editor, 'réponse'), 0);
+  assert.equal(await search(f.editor, 'Mot'), 1);
+  assert.equal(await search(f.owner, 'réponse'), 1);
+  assert.deepEqual(await inbox(), [['Contenu masqué', true], ['Contenu masqué', true], ['Mot ailleurs', undefined]]);
+  await f.cover('reveal', card);
+  assert.deepEqual(await inbox(), open);
+});

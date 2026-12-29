@@ -16,7 +16,7 @@ const hook = registerHooks({
 const { catalogueChoices, catalogueLimit, colorChoices, colorName, editorChoices, emptySearch, findObjects, hasFilter, isSearching, kindChoices, leadingChoices,
   nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, tagChoices, textQuery, withKind, withoutFilters } = await import('../../src/board-panels/search-filters.ts');
 const { canvasBoundsContainCenter } = await import('../../src/canvas-bounds.ts');
-const { replaceObjectText } = await import('../../src/board-find.ts');
+const { matchesObjectText, replaceObjectText, textSearchPattern } = await import('../../src/board-find.ts');
 hook.deregister();
 
 let created = 0;
@@ -177,7 +177,7 @@ test('text search ignores accents and reads names and tags, unless the exact tex
   };
   // Remplacer ne vise que le texte écrit, accents compris.
   assert.deepEqual([exact({ text: 'echeance' }, true), exact({ text: 'échéance' }, true)], [0, 3]);
-  assert.deepEqual([exact({ text: 'échéance', matchCase: true }), exact({ text: 'échéance', wholeWord: true })], [1, 2]);
+  assert.deepEqual([exact({ text: 'échéance', matchCase: true }), exact({ text: 'échéance', wholeWord: true })], [1, 3]);
   assert.equal(found(shown).length, 5);
 });
 
@@ -242,4 +242,18 @@ test('replacing goes from one rewritable result to the next and leaves protected
   assert.equal(replaceObjectText('Lot un, lot deux, pilote', pattern, '$& €'), '$& € un, $& € deux, pi$& €e');
   const { pattern: word } = textQuery({ ...emptySearch, text: 'lot', wholeWord: true, matchCase: true }, true);
   assert.equal(replaceObjectText('Lot un, lot deux, pilote', word, 'phase'), 'Lot un, phase deux, pilote');
+  // Une espace trouve l’insécable, mais deux lignes ne se réunissent pas.
+  const { pattern: spaced } = textQuery({ ...emptySearch, text: 'Paris Lyon' }, true);
+  assert.equal(replaceObjectText('Paris\nLyon, Paris\u00a0Lyon', spaced, 'Paris-Lyon'), 'Paris\nLyon, Paris-Lyon');
+});
+
+test('an exact search still reads both apostrophes and any space, and a case-sensitive one reads every field', () => {
+  assert.ok(textSearchPattern('l\'école est', true, false).test('à l’école\u00a0est'));
+  assert.ok(textSearchPattern('l\'école', false, false).test('l’école'.normalize('NFD')), 'un accent écrit à part');
+  assert.equal(textSearchPattern('l\'École', true, false).test('l’école'), false);
+  const card = { type: 'card', text: 'Titre', cardDescription: 'Voir Zébulon', tags: ['Urgent'], mindMapBranchLabel: { text: 'Mène à' } };
+  for (const text of ['Zébulon', 'Urgent', 'Mène']) {
+    assert.ok(matchesObjectText(card, textSearchPattern(text, true, false)));
+    assert.equal(matchesObjectText(card, textSearchPattern(text, true, false), true), false);
+  }
 });

@@ -1,4 +1,6 @@
 .dynamic-tables { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; z-index: 1; }
+/* Un menu ouvert passe devant les traits et les poignées, qui prendraient ses clics. */
+.dynamic-tables:has(.dynamic-table__menu, .dynamic-table__picker) { z-index: 3; }
 .dynamic-table { --px: calc(1px / var(--table-zoom, 1)); --flat: scale(calc(1 / var(--table-zoom, 1))); position: absolute; inset: 0 auto auto 0; pointer-events: none; transform-origin: 0 0; font-size: 14px; color: #242638; }
 .dynamic-table button, .dynamic-table input { font: inherit; color: inherit; pointer-events: auto; }
 .dynamic-table button { cursor: pointer; border: 0; background: none; }
@@ -18,6 +20,7 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table[data-small] > :not(.table-lanes) { display: none; }
 
 .dynamic-table__numbers span { position: absolute; right: calc(100% + 8px); display: grid; place-items: center end; font-size: 13px; color: #5d6075; font-variant-numeric: tabular-nums; }
+.canvas-area[data-dark='true'] .dynamic-table__numbers span { color: #dfe7ee; }
 .dynamic-table__numbers { position: absolute; inset: 0 auto 0 0; width: 0; }
 /* Alignées sur la première ligne du titre, qui commence en haut de la case. */
 .dynamic-table__head { position: absolute; display: flex; align-items: flex-start; padding-top: 6px; margin-left: -56px; width: 52px; }
@@ -25,9 +28,12 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table__head [data-sorted] { color: #1f4fc4; }
 .dynamic-table__menu, .dynamic-table__picker { position: absolute; z-index: 5; display: grid; min-width: 180px; padding: 4px; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; box-shadow: 0 6px 20px #24263826; transform: var(--flat); transform-origin: 0 0; pointer-events: auto; }
 .dynamic-table__menu { left: 0; top: calc(100% - 8px); }
+.dynamic-table .dynamic-table__picker[data-testid="table-column-menu"] { max-height: 340px; }
 .dynamic-table__picker { max-height: 260px; overflow: auto; margin-top: calc(4 * var(--px)); }
 :is(.dynamic-table__menu, .dynamic-table__picker) button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; text-align: start; border-radius: 6px; }
 :is(.dynamic-table__menu, .dynamic-table__picker) button:is(:hover, :focus-visible), .dynamic-table__picker [aria-pressed="true"] { background: #e9effd; }
+:is(.dynamic-table__menu, .dynamic-table__picker) button:is(:disabled, [aria-disabled]) { color: #7a7d90; background: none; cursor: default; }
+.dynamic-table__menu button small { display: block; font-size: 12px; }
 .dynamic-table__picker input { min-height: 34px; padding: 0 8px; border: 1px solid #c9ccd8; border-radius: 6px; }
 .dynamic-table__picker small { padding: 4px 10px; color: #5d6075; }
 
@@ -40,7 +46,7 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table__starts span { font-size: 13px; color: #5d6075; }
 .dynamic-table .dynamic-table__skip { min-height: 32px; padding: 0 12px; color: #1f4fc4; border-radius: 6px; }
 
-.table-lanes { position: absolute; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
+.table-lanes { position: absolute; touch-action: pan-x pan-y; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
 /* Une voix se pose sur le canevas : la vue la laisse passer. */
 .dynamic-tables[data-voting] .table-lanes { pointer-events: none; }
 .dynamic-table[data-receiving] .table-lanes { opacity: .55; }

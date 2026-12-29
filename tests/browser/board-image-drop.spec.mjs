@@ -111,6 +111,9 @@ async function drag(canvas, type, kind, fraction) {
     const event = new DragEvent(payload.type, { dataTransfer, bubbles: true, cancelable: true, clientX, clientY });
     const beforeDecode = window.__testDropDecodes;
     surface.dispatchEvent(event);
+    // Le fichier se lit avant de se décoder : une demi-seconde suffit aussi à voir un décodage de trop.
+    const until = performance.now() + 500;
+    while (payload.type === 'drop' && window.__testDropDecodes === beforeDecode && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 10));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return {
       handled: event.defaultPrevented, decodes: window.__testDropDecodes - beforeDecode, local: position,

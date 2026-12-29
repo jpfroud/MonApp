@@ -263,6 +263,11 @@ test('losing edit rights while the first save is held ends the note sequence', a
     await expect(field).toHaveCount(0);
     await expect(bar(editable)).toHaveCount(0);
     await expect(editable.locator('#connection-status')).toContainText('En direct');
+    // Le texte retenu revient à la personne, une fois ; rien d’autre ne s’ouvre ensuite.
+    const returned = editable.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Idée tenue avant le retrait du droit');
+    await returned.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await expect(returned).toHaveCount(0);
     await canvas.dblclick({ position });
     await expect(field).toHaveCount(0);
     expect(heldSaves).toBe(1);

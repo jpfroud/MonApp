@@ -267,3 +267,23 @@ test('le recadrage se règle sur l’image : proportions, clavier, abandon, clic
   await bar.getByRole('button', { name: 'Annuler' }).click();
   await expect(cropper).toHaveCount(0);
 });
+
+test('Suppr vaut aussitôt après un recadrage validé au clavier', async ({ page }) => {
+  await registerByApi(page, 'Sam Cadrage');
+  const url = await page.evaluate(() => Object.assign(document.createElement('canvas'), { width: 400, height: 200 }).toDataURL());
+  const image = { id: randomUUID(), type: 'image', url, x: -200, y: -100, w: 400, h: 200 };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Recadrer puis effacer', objects: [image] } })).json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const { canvas, point } = await openBoard(page, board.id);
+  const objects = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+  await canvas.click({ position: await point(image) });
+  await page.getByRole('button', { name: cropTitle, exact: true }).click();
+  await page.getByRole('button', { name: 'Bord gauche' }).focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('image-cropper')).toHaveCount(0);
+  await expect.poll(async () => (await objects())[0].w).toBe(390);
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await objects()).length).toBe(0);
+});

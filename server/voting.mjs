@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { openingHash, plainText, uuid } from './activities.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
-import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
+import { acceptsVote, cutText, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
 import { phrase } from './phrase.mjs';
 
 /**
@@ -14,10 +14,13 @@ import { phrase } from './phrase.mjs';
  * La clôture ne garde que des totaux, puis efface tous les bulletins. À un ou deux votants, ces totaux peuvent désigner
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
+/** Pour les membres, et autant pour les visiteurs : un lien qui circule ne ferme pas le vote aux membres. */
 const voterLimit = 2000;
 const resultEntryLimit = 100;
 const historyLimit = 50;
 const labelLimit = 500;
+/** Valeur enregistrée, traduite par la page. */
+const concealed = 'Contenu masqué';
 const conflict = (code, message) => new RequestError(409, code, message);
 const changedVote = () => conflict('voting_changed', 'Ce vote a changé. Vérifiez son état avant de réessayer.');
 const canModerate = role => role === 'owner' || role === 'editor';
@@ -77,7 +80,7 @@ function visitorVoter(id, sessionHash) {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, authorizeVisitorReader, curtain = () => null, privateRoundActive, recordDeletion = () => {} }) {
+export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, authorizeVisitorReader, curtain = () => null, covers = () => [], privateRoundActive, recordDeletion = () => {} }) {
   const columns = 'id, prompt, settings, opened_at, closed_at, results';
   const voting = "AND json_type(settings, '$.voting') = 'object'";
   const newest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
@@ -93,6 +96,9 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
   const rememberDiscarded = db.prepare('INSERT INTO discarded_board_activities (board_id, id, opening_hash) VALUES (?, ?, ?)');
   const open = db.prepare("INSERT INTO board_activities (board_id, id, kind, prompt, settings, opened_at) VALUES (?, ?, 'text', ?, ?, ?)");
   const close = db.prepare('UPDATE board_activities SET closed_at = ?, results = ? WHERE board_id = ? AND id = ? AND closed_at IS NULL');
+  const rewrite = db.prepare('UPDATE board_activities SET results = ? WHERE board_id = ? AND id = ? AND closed_at IS NOT NULL');
+  const everyClosed = db.prepare(`SELECT id, results ${closedSessions}`);
+  const closedNaming = db.prepare(`SELECT id, results ${closedSessions} AND instr(results, ?) > 0`);
   const remove = db.prepare('DELETE FROM board_activities WHERE board_id = ? AND id = ?');
   // Chaque relecture vérifie les objets d’un bulletin : le contenu d’une image n’a pas à être chargé pour cela.
   const objectById = db.prepare("SELECT id, json_extract(payload, '$.type') AS type FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0");
@@ -106,6 +112,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       all: db.prepare(`SELECT ordinal, value FROM ${table} WHERE board_id = ? AND activity_id = ?`),
       // Un bulletin vidé garde sa version, mais ne compte pas comme un votant.
       count: db.prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE value <> '""') AS voters FROM ${table} WHERE board_id = ? AND activity_id = ?`),
+      dropEmpty: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id = ? AND value = '""'`),
       drop: db.prepare(`DELETE FROM ${table} WHERE ordinal = ?`),
       // Une session close par l’image précédente garde ses bulletins : ils partent au premier geste d’animation.
       forget: db.prepare(`DELETE FROM ${table} WHERE board_id = ? AND activity_id IN (SELECT id ${closedSessions})`),
@@ -237,7 +244,10 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     const version = previous?.version ?? 0;
     if (previous?.value === value && (expectedVersion === version - 1 || expectedVersion === version)) return;
     if (expectedVersion !== version) throw conflict('voting_ballot_changed', 'Vos votes ont changé dans une autre fenêtre.');
-    if (!previous && members.count.get(boardId, id).total + visitors.count.get(boardId, id).total >= voterLimit) {
+    // Un bulletin vide n’est pas une voix : le premier ne s’écrit pas, et ceux des visiteurs s’effacent quand la place manque.
+    if (!previous && value === '""') return;
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) table.dropEmpty.run(boardId, id);
+    if (!previous && table.count.get(boardId, id).total >= voterLimit) {
       throw conflict('voting_voter_limit', 'Ce vote a atteint la limite de 2 000 votants.');
     }
     table.write.run(boardId, id, voter, version + 1, value);
@@ -268,9 +278,11 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
         for (const id of new Set(votes)) totals.get(id).voters++;
       }
     }
+    // Le texte gardé survit à l’objet : celui d’une étape masquée n’y entre pas, sinon sa suppression le montrerait.
+    const hides = curtain(boardId);
     const ranked = [...totals].map(([objectId, { count, voters }]) => {
       const object = JSON.parse(payloadById.get(boardId, objectId).payload);
-      return { label: voteText(object).slice(0, labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
+      return { label: hides?.(objectId) ? concealed : cutText(voteText(object), labelLimit).toWellFormed() || 'Objet sans texte', count, voters, objectId, kind: votableKind(object) };
       // L’égalité se départage par l’identifiant, jamais par l’ordre d’arrivée des bulletins.
     }).sort((left, right) => right.count - left.count || right.voters - left.voters || (left.objectId < right.objectId ? -1 : 1));
     const omitted = Math.max(0, ranked.length - resultEntryLimit);
@@ -307,7 +319,30 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     return read(boardId);
   }, 'DEFERRED');
 
+  /**
+   * Un objet caché va être supprimé. Son texte, gardé par les votes terminés, ne doit pas reparaître avec sa disparition : tout ce que les
+   * étapes masquées cachent encore le perd, car supprimer une étape découvrirait aussi ce qu’elle porte. Un objet qui reste garde son texte sur le tableau.
+   */
+  function concealBeforeRemoval(boardId, removedId) {
+    const hides = curtain(boardId);
+    if (!hides?.(removedId)) return;
+    // Seule une étape en découvre d’autres en partant ; sinon, les votes qui nomment cet objet suffisent.
+    const step = covers(boardId).some(({ id }) => id === removedId);
+    for (const row of step ? everyClosed.all(boardId) : closedNaming.all(boardId, JSON.stringify(removedId))) {
+      const results = readResults(row);
+      let changed = false;
+      for (const entry of results?.entries ?? []) {
+        // Déjà supprimé, un objet n’est plus derrière aucune étape : son texte était lisible à ce moment, ou il a déjà été retiré.
+        if (entry.label === concealed || !step && entry.objectId !== removedId || !objectById.get(boardId, entry.objectId) || !hides(entry.objectId)) continue;
+        entry.label = concealed;
+        changed = true;
+      }
+      if (changed) rewrite.run(JSON.stringify(results), boardId, row.id);
+    }
+  }
+
   return {
+    concealBeforeRemoval,
     requireVisitorTurn,
     isOpen: boardId => Boolean(active(boardId)),
     /** Ajoute à un état déjà autorisé le nombre de personnes présentes qui votent encore. */

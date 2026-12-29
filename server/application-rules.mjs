@@ -33,6 +33,7 @@ export function createApplicationRules(db, installed) {
     installed,
     settings,
     isAdministrator,
+    suspendedAccounts: () => new Set(installed() ? run('SELECT user_id FROM application_account_suspensions WHERE suspended_at IS NOT NULL').all().map(row => row.user_id) : []),
     suspendedAt: userId => (installed() && run('SELECT suspended_at AS at FROM application_account_suspensions WHERE user_id = ?').get(userId)?.at) || null,
     allowsVisitors(role) {
       const { visitorMode } = settings();

@@ -18,6 +18,9 @@ import { besideSelection } from './copy-place.ts';
 import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
+import { connectionGeometry } from './connection-line.ts';
+import { handRouteTurnLimit } from '../server/drawing-looks.mjs';
+import { routePlaces, routeTurns } from './hand-route.ts';
 import type { BoardObject, Point } from './model';
 import { t } from './i18n/text.ts';
 
@@ -56,8 +59,18 @@ function detachUncopiedTargets(object: BoardObject, selected: ReadonlyMap<string
   return { ...portable, ...(parentOutside && { frameParentId: null }), ...(targetOutside && { prototypeTargetId: null }) };
 }
 
-export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined) {
+/** Bouts et tracé d’une liaison tels qu’on les voit, pour une copie qui part sans les objets qu’elle relie. */
+function shownLink(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined, scene?: ReadonlyMap<string, BoardObject>) {
+  const { start, end, base } = connectionGeometry(object, scene ?? new Map([object, from, to].flatMap(item => item ? [[item.id, item]] : [])));
+  if (base.kind !== 'polyline' || base.points.length < 3 || base.points.length - 2 > handRouteTurnLimit) return { start, end };
+  const places = routePlaces(base.points);
+  return { start, end, route: places && { axis: places.axis, turns: routeTurns(places.axis, places.places, start, end) } };
+}
+
+/** `scene` : tout le tableau, pour garder aussi l’écart entre liaisons jumelles et le détour devant un obstacle. */
+export function detachExternalLinks(selection: BoardObject[], byId: (id: string) => BoardObject | undefined, scene?: () => readonly BoardObject[]) {
   const selected = new Map(selection.map(object => [object.id, object]));
+  let whole: Map<string, BoardObject> | undefined;
   return selection.map(original => {
     const object = detachUncopiedTargets(original, selected);
     if (isCardMirror(object) && !selected.has(object.cardMirrorOf)) {
@@ -71,13 +84,19 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
     const from = fromId && byId(fromId);
     const to = toId && byId(toId);
     const [first, second] = object.points ?? [];
-    const start = from ? objectCenter(from) : { x: object.x + (first?.x ?? 0), y: object.y + (first?.y ?? 0) };
-    const end = to ? objectCenter(to) : { x: object.x + (second?.x ?? object.w), y: object.y + (second?.y ?? object.h) };
+    const shown = (!fromId || from) && (!toId || to) ? shownLink(object, from || undefined, to || undefined,
+      scene && (whole ??= new Map(scene().map(item => [item.id, item])))) : undefined;
+    const start = shown?.start ?? (from ? objectCenter(from) : { x: object.x + (first?.x ?? 0), y: object.y + (first?.y ?? 0) });
+    const end = shown?.end ?? (to ? objectCenter(to) : { x: object.x + (second?.x ?? object.w), y: object.y + (second?.y ?? object.h) });
+    // Sans objet à contourner, un coude se recalculerait autrement ; une boucle n’aurait plus aucun détour.
+    const free = !(fromId && selected.has(fromId)) && !(toId && selected.has(toId));
+    const route = free && shown?.route && (object.lineRoute === 'elbow' || fromId === toId) ? { lineRoute: 'elbow' as const, handRoute: shown.route } : undefined;
     const x = Math.min(start.x, end.x);
     const y = Math.min(start.y, end.y);
     return {
       ...fields, x, y, w: Math.abs(start.x - end.x), h: Math.abs(start.y - end.y),
       points: [{ x: start.x - x, y: start.y - y }, { x: end.x - x, y: end.y - y }, ...(object.points?.slice(2) ?? [])],
+      ...route,
       ...(fromId && selected.has(fromId) ? { fromId } : {}),
       ...(toId && selected.has(toId) ? { toId } : {}),
       ...(cardDependency && from && to && isPlanningCard(from) && isPlanningCard(to) && selected.has(from.id) && selected.has(to.id) ? { cardDependency } : {}),
@@ -112,6 +131,15 @@ function writtenLines(object: BoardObject): string[] {
     return (document ? boardDocumentText(document) : chart ? boardChartText(chart) : '').split('\n').filter(line => line.trim());
   }
   return labelTypes.has(type) || text.trim() && !(type === 'image' && imageCaptionHidden(object)) ? [text] : [];
+}
+
+/** Objets du tableau collés dans un texte ouvert : leurs mots tels qu’ils sont écrits, sans la prudence due à un tableur. */
+export function clipboardWriting(data: DataTransfer): string | undefined {
+  let objects: readonly BoardObject[] | undefined;
+  try { objects = readClipboardScene(data, selectionOf(data) || data.getData('text/plain'), { shapeLabels: true })?.objects; } catch { return undefined; }
+  if (!objects?.length || objects.some(({ type }) => type === 'table')) return undefined;
+  const text = [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x).flatMap(writtenLines).join('\n');
+  return text.trim() ? text : undefined;
 }
 
 /** Texte de chaque objet, dans l’ordre de lecture : ses lignes, ou celles d’un tableau. Un objet sans texte possible est omis. */
@@ -178,6 +206,8 @@ function orderClipboardParents(objects: BoardObject[]): BoardObject[] {
     }
     ordered.push(object);
   }
+  // Les zones se peignent entre elles dans leur ordre : aucune ne passe devant parce que son contenu vient plus tôt.
+  for (const object of objects) if (object.type === 'frame') place(object);
   for (const object of objects) place(object);
   return ordered;
 }

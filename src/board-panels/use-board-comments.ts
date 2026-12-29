@@ -290,11 +290,12 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
     drafts.depart(name);
     try {
       // Le serveur reconnaît un envoi rejoué. L’identifiant part aussi pendant une coupure : c’est là qu’une réponse se perd.
-      const { comment } = await request<{ comment: Comment }>(`${boardPath}/comments`, 'POST', { text, ...target, requestId: attempt.id,
+      const { comment, withheld } = await request<{ comment: Comment; withheld?: string[] }>(`${boardPath}/comments`, 'POST', { text, ...target, requestId: attempt.id,
         ...(recipients.length && { mentions: recipients }),
         ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
       }, AbortSignal.timeout(sendTimeout));
       accept(comment);
+      if (withheld?.length) notify(t('Commentaire envoyé, sans nouvel avis pour une personne déjà mentionnée dix fois en dix minutes.'));
       drafts.settle(name);
       return comment;
     } catch (failure) {
@@ -342,6 +343,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
     const opening = cardId === root.id ? card?.opening : undefined;
     if (opening !== undefined && holdsRevision() || holdsRevision(`[data-thread-id="${CSS.escape(root.id)}"]`)) return false;
     if (!await revise(root, { resolved: !root.resolved })) return false;
+    if (!root.resolved) read({ root, replies: threads.find(thread => thread.root.id === root.id)?.replies ?? [] });
     if (!root.resolved && opening !== undefined && shownCard.current?.opening === opening) {
       if (drafts.get(root.id)) keepDraft();
       else notify(t('Fil résolu : il reste dans le volet Commentaires.'));

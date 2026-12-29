@@ -353,7 +353,7 @@ Une idée au centre, et des branches qui en partent.
 
 - Déplacez une idée où vous voulez : ses sous-idées la suivent. `Maj` + une flèche la déplace au clavier.
 - Sur l’idée centrale, « Disposition horizontale » et « Disposition verticale » rangent toute la carte.
-- Le « − » sous une idée replie sa branche, pour vous seul et jusqu’à votre prochaine visite. Cliquez le nombre pour la rouvrir.
+- Le « − » sous une idée replie sa branche, pour vous seul ; elle le reste à votre prochaine visite. Cliquez le nombre pour la rouvrir.
 - Supprimer une idée supprime aussi ses sous-idées. Une seule annulation les rend.
 
 Voir aussi : [Formes](#formes), [Flèches et liens](#flèches-et-liens).
@@ -773,7 +773,7 @@ Chacun pose post-it, textes, formes, traits, images et tableaux sans voir ceux d
 
 **Révéler**
 
-- Une personne qui anime clique « Tout révéler » : tous les objets apparaissent en même temps.
+- Une personne qui anime clique « Terminer », puis « Révéler » : tous les objets apparaissent en même temps.
 - « Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.
 
 *Qui peut le faire : Le mode privé se lance quand on anime. Pour y écrire, il faut pouvoir modifier le tableau.*

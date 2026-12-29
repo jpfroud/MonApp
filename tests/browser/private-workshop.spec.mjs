@@ -119,8 +119,8 @@ async function holdMessages(page) {
 }
 
 async function revealAll(page) {
-  await button(page, 'Tout révéler').click();
-  await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+  await button(page, 'Terminer').click();
+  await button(page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
 }
 
 async function withWorkshop(browser, size, run, extraObjects, readIntro) {
@@ -137,8 +137,8 @@ test('each person writes on the board while the others only receive an outline u
     await startRound(owner.page);
     for (const { page } of [member, reader, visitor]) await expect(bar(page)).toBeVisible();
     await expect(visitor.page.getByText('Votre contribution reprend à la fin')).toBeVisible();
-    await expect(button(reader.page, 'Tout révéler')).toHaveCount(0);
-    await expect(button(member.page, 'Tout révéler')).toHaveCount(0);
+    await expect(button(reader.page, 'Terminer')).toHaveCount(0);
+    await expect(button(member.page, 'Terminer')).toHaveCount(0);
     // Seuls restent proposés les objets qui naissent privés.
     for (const name of ['Texte (T)', 'Images', 'Tableaux et zones']) await expect(button(member.page, name)).toBeVisible();
     for (const name of ['Modèles', 'Carte mentale', 'Bibliothèque de contenu', 'Importer']) await expect(button(member.page, name)).toHaveCount(0);
@@ -201,9 +201,9 @@ test('each person writes on the board while the others only receive an outline u
     // Le navigateur de l’auteur n’en garde pas non plus de copie sur l’appareil.
     expect(await member.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('Réserver');
 
-    const reveal = button(owner.page, 'Tout révéler');
+    const reveal = button(owner.page, 'Terminer');
     await reveal.click();
-    const dialog = owner.page.getByRole('dialog', { name: 'Tout révéler ?' });
+    const dialog = owner.page.getByRole('dialog', { name: 'Terminer le mode privé ?' });
     await expect(button(dialog, 'Annuler')).toBeFocused();
     await owner.page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
@@ -279,8 +279,8 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
     await owner.page.keyboard.press('n');
     await owner.page.mouse.click(760, 600);
     await owner.page.keyboard.type('Dernière seconde');
-    await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+    await button(owner.page, 'Terminer').click();
+    await button(owner.page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
     await expect(bar(member.page)).toHaveCount(0);
     expect((await read(member)).objects.map(object => object.text).sort()).toEqual(['Dernière seconde', 'Déjà là', 'Idées', 'Une idée depuis le téléphone'].sort());
   });
@@ -298,8 +298,8 @@ test('a note still unsent when the round ends stays with its author instead of b
     await member.page.keyboard.type('Phrase bloquée');
     await member.page.keyboard.press('Escape');
     await expect(bar(member.page).getByText(/Connexion interrompue/)).toBeVisible();
-    await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+    await button(owner.page, 'Terminer').click();
+    await button(owner.page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
     await expect(ended).toBeVisible();
     // Le Chromium sans fenêtre de la CI refuse la copie par script sans cette autorisation, que les autres moteurs ne connaissent pas.
@@ -383,8 +383,8 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     // Annuler ne recrée pas en privé une note que tous ont déjà lue.
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
     await page.keyboard.press('Control+z');
-    await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
+    await button(owner.page, 'Terminer').click();
+    await button(owner.page.getByRole('dialog', { name: 'Terminer le mode privé ?' }), 'Révéler').click();
     await expect(bar(page)).toHaveCount(0);
     expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Bonjour monde\nentier', 'Collé en privé', 'Déjà là', 'Idées']);
   });
@@ -889,6 +889,8 @@ test('a late refusal never blocks the next round, and a removal that came too la
     // La fin répond avant l’envoi d’une note posée entre-temps : la page de l’animateur ignore encore la fin.
     const live = await holdMessages(owner.page);
     await startRound(owner.page);
+    // Sa fenêtre d’explication prendrait le clic qui pose la note.
+    await privateModeRead(owner.page);
     const late = {};
     const gate = name => new Promise(resolve => { late[name] = resolve; });
     const closing = gate('close');
@@ -921,6 +923,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await owner.page.unroute(url);
     await expect(bar(owner.page)).toHaveCount(0);
     await startRound(owner.page);
+    await privateModeRead(owner.page);
     await owner.page.keyboard.press('n');
     await owner.page.mouse.click(700, 560);
     await owner.page.keyboard.type('Manche suivante');
@@ -1131,8 +1134,8 @@ test('la manche se termine au milieu d’une phrase : toute la phrase revient à
     await member.page.keyboard.type('Je pense');
     const before = (await read(owner)).objects.length;
     const phrase = ' que notre titre reste trop long';
-    await button(owner.page, 'Tout révéler').click();
-    const dialog = owner.page.getByRole('dialog', { name: 'Tout révéler ?' });
+    await button(owner.page, 'Terminer').click();
+    const dialog = owner.page.getByRole('dialog', { name: 'Terminer le mode privé ?' });
     await expect(dialog).toBeVisible();
     await Promise.all([member.page.keyboard.type(phrase.repeat(3), { delay: 45 }), button(dialog, 'Révéler').click()]);
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
