@@ -141,6 +141,34 @@ test('un connecteur ne nomme pas un bout caché', async ({ page }) => {
   expect(texts.join()).not.toContain('Surprise');
 });
 
+test('sur Mac, Cmd+Option+F, Z ou D n’est ni la recherche, ni l’annulation, ni la copie', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+  const id = await board(page, [note('Un', -300)]);
+  await canvas(page).focus();
+  await page.keyboard.press('Alt+Home');
+  for (const [sign, code] of [['ƒ', 'KeyF'], ['Ω', 'KeyZ'], ['∂', 'KeyD']]) {
+    expect(await page.evaluate(([key, code]) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, code, metaKey: true, altKey: true, bubbles: true, cancelable: true })), [sign, code]), code).toBe(true);
+  }
+  await page.waitForTimeout(300);
+  expect(await count(page, id)).toBe(1);
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+});
+
+test('une carte synchronisée dit au visiteur le titre qu’elle montre', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const source = newId(), card = { type: 'card', y: -80, w: 240, h: 160 };
+  const shared = await visitorBoard(browser, { objects: [{ ...card, id: source, x: -300, text: 'Prévenir la salle' }, { ...card, id: newId(), x: 100, cardMirrorOf: source }] });
+  try {
+    const { address } = await shared.link();
+    const guest = await shared.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    await canvas(guest).focus();
+    await guest.keyboard.press('Alt+End');
+    await expect(spoken(guest)).toHaveText(/Prévenir la salle.*2 sur 2/u);
+  } finally { await shared.close(); }
+});
+
 test('un visiteur parcourt les objets au clavier et les entend (H46)', async ({ browser }) => {
   test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const shared = await visitorBoard(browser, { objects: [note('Premier', -300, { id: newId() }), note('Second', 100, { id: newId() })] });

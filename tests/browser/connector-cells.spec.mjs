@@ -58,13 +58,21 @@ test('une liaison part d’une cellule, et son bout se déplace vers une autre o
     await page.mouse.move(...await board.point(to), { steps: 6 });
     await page.mouse.up();
   };
-  // Le bout part du milieu du bord droit de la cellule C1.
+  // Le bout part du milieu du bord droit de la cellule C1. La main s’y pose avant d’appuyer : le trait du tableau ne la prend pas.
+  await page.mouse.move(...await board.point({ x: 60, y: -170 }));
+  await page.mouse.move(...await board.point({ x: 98, y: -189 }));
+  await page.waitForTimeout(500);
   await drag({ x: 100, y: -190 }, { x: -200, y: 50 });
   await expect.poll(() => cells(board)).toEqual(['B3', '']);
   await board.undo();
   await expect.poll(() => cells(board)).toEqual(['C1', '']);
   await drag({ x: 100, y: -190 }, { x: -200, y: 109 });
   await expect.poll(() => cells(board)).toBe(4);
+  expect((await board.archive()).objects.find(({ type }) => type === 'table')).toMatchObject({ x: -500, y: -250, w: 600, h: 360 });
+  // Un clic dans le tableau le choisit, et ses traits reviennent.
+  await page.keyboard.press('Escape');
+  await page.mouse.move(...await board.point({ x: -300, y: -60 }));
+  await expect(page.getByTestId('table-edge-column-end')).toBeAttached();
 });
 
 test('la ligne s’annule même si une autre personne a supprimé la liaison entre-temps, et deux insertions rapides passent', async ({ page, request, baseURL }) => {

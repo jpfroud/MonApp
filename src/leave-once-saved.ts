@@ -19,6 +19,7 @@ export function leaveOnceSaved({ saved, waits, failed, told, leave, refuse }: {
     window.clearInterval(timer);
     window.removeEventListener('pointerdown', gesture, true);
     window.removeEventListener('keydown', gesture, true);
+    window.removeEventListener('click', gesture, true);
   };
   const giveUp = () => { stop(); if (!saved() && !failed()) refuse(); };
   const gesture = (event: Event) => {
@@ -38,5 +39,7 @@ export function leaveOnceSaved({ saved, waits, failed, told, leave, refuse }: {
   }, 50);
   window.addEventListener('pointerdown', gesture, true);
   window.addEventListener('keydown', gesture, true);
+  // Une aide technique active parfois un bouton par un simple clic, sans appui.
+  window.addEventListener('click', gesture, true);
   return stop;
 }

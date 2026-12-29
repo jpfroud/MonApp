@@ -109,6 +109,15 @@ export function useAdminAddress<P extends Place>(accountId: string, place: P, go
       if (new URLSearchParams(window.location.search).has('board')) return;
       const target = pageFromUrl();
       const kept = keptPlace<P>(accountId);
+      const { href } = new URL(hash || window.location.pathname + window.location.search, window.location.href);
+      const shown = [...document.querySelectorAll('dialog:modal')].at(-1);
+      if (shown) {
+        // Une fenêtre est ouverte : « Précédent » s’adresse à elle, comme Échap. Elle se ferme, ou demande avant de perdre une saisie ; la page dessous reste.
+        if (window.location.href === href && samePlace(kept, place)) return;
+        keepPlace(accountId, place, href, false);
+        shown.dispatchEvent(new Event('cancel', { cancelable: true }));
+        return;
+      }
       if (target?.organizationId && target.organizationId === refused) forgetAdminAddress();
       else if (kept && pageHref(kept) === (target ? pageHref(target) : '')) {
         if (!samePlace(kept, place)) go(kept.view, kept, true);

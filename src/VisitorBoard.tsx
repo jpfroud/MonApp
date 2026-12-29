@@ -4,7 +4,7 @@ import { keepForReload, linkForgotten, withoutKept } from './i18n/reload-link.ts
 import type { BoardObject } from './model';
 import { withCommentDraft, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
-import { knownTheme, readVisitorIdentity, saveVisitorIdentity, VisitorThemeContext } from './visitor/identity';
+import { cleanVisitorName, knownTheme, readVisitorIdentity, saveVisitorIdentity, VisitorThemeContext } from './visitor/identity';
 import { memberAddress, useMemberEntry, visitedBoard } from './visitor/member-entry';
 import { fittedEdits } from './visitor/scene';
 import { useVisitorEdits } from './visitor/use-visitor-edits';
@@ -47,7 +47,8 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
 
   /** Changer de langue recharge la page, qui n’a plus le lien dans son adresse. */
   function keepLink(name: string) {
-    rename(name);
+    // Repris du compte et laissé tel quel, il se reproposera : rien à garder.
+    if (name !== cleanVisitorName(account?.name ?? '')) rename(name);
     if (visit.token) keepForReload({ visiteur: visit.token, ...(boardId && { tableau: boardId }) });
   }
 

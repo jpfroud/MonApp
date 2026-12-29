@@ -67,6 +67,18 @@ test('un double-clic près d’un trait ouvre la cellule voisine, et la frappe s
   await expect.poll(async () => (await table.rows())[2][2]).toBe('Vu');
 });
 
+test('deux clics rapides au bord, avant que la poignée du trait n’apparaisse, ouvrent aussi la cellule', async ({ page }) => {
+  const table = await start(page);
+  await page.addStyleTag({ content: '.table-tools__line { pointer-events: none !important; }' });
+  for (const [x, y, name] of [[0, 117, 'Cellule B3'], [60, -117, 'Cellule B1'], [-222, 30, 'Cellule A2'], [222, 30, 'Cellule C2']]) {
+    await page.mouse.dblclick(...await table.at(x, y));
+    await expect(editor(page)).toHaveAccessibleName(name);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+  }
+  expect(await table.rows()).toEqual(grid);
+});
+
 test('la barre laisse voir la poignée et les « + » d’un tableau haut', async ({ page }) => {
   const table = await start(page, { w: 900, h: 640 });
   await page.mouse.click(...await table.at(0, 0));

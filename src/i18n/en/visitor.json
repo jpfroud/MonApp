@@ -65,7 +65,7 @@
   "Commentaire non publié {number} sur {count}": "Unposted comment {number} of {count}",
   "Commenter le post-it": "Comment on the sticky note",
   "Connecté : {account}. <link>Entrer avec mon compte</link>. Votre nom sera visible des membres du tableau.": "Signed in as {account}. <link>Enter with my account</link>. Board members will see your name.",
-  "Connecté : {account}. Ce compte n’a pas accès au tableau : entrez en visiteur, ou <link>demandez un accès</link>.": "Signed in as {account}. This account has no access to the board: enter as a visitor, or <link>request access</link>.",
+  "Connecté : {account}. Ce compte n’a pas accès au tableau : entrez en visiteur, ou <link>demandez un accès</link>. Si le tableau s’est ouvert à vous entre-temps, vous y entrerez avec votre nom.": "Signed in as {account}. This account has no access to the board: enter as a visitor, or <link>request access</link>. If the board has been opened to you in the meantime, you will enter it under your name.",
   "Connexion interrompue. Votre dernière modification attend d’être enregistrée.": "Connection lost. Your last change is waiting to be saved.",
   "Contribution en pause": "Editing paused",
   "Copier, couper et coller": "Copy, cut and paste",

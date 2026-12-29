@@ -1,6 +1,7 @@
 import { useCallback, useState, type ComponentProps } from 'react';
 import type Canvas from '../Canvas';
 import { objectLabel, objectRowLabel } from '../board-panels/ObjectRow';
+import { resolveCardMirror } from '../card-mirrors';
 import { connectionLineBounds, isConnectionLine } from '../connection-line';
 import { t } from '../i18n/text.ts';
 import { describeObject, describeSelection, readWhole } from '../keyboard/describe-object.ts';
@@ -25,12 +26,15 @@ export function useVisitorReading({ objects, reach, say }: {
       if (!object) return false;
       return reach(id, isConnectionLine(object) ? connectionLineBounds(object, new Map(objects.map(item => [item.id, item]))) : object);
     },
-    onAnnounceObject: (object, spoken) => {
-      if (!object) { say(spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.')); return; }
+    onAnnounceObject: (chosen, spoken) => {
+      if (!chosen) { say(spoken?.selection ? describeSelection(spoken.selection) : t('Aucun objet accessible sélectionné.')); return; }
+      // Une carte synchronisée ne porte pas son texte : il vient de sa source, si le visiteur la voit.
+      const shownObjects = new Map(objects.map(item => [item.id, item]));
+      const object = resolveCardMirror(chosen, shownObjects);
       const type = objectLabel(object);
       const shown = objectRowLabel(object);
       const label = shown === type && object.text?.trim() !== type ? undefined : shown;
-      const end = (linked?: BoardObject | 'hidden') => linked === 'hidden' ? t('un objet non accessible') : linked && objectRowLabel(linked);
+      const end = (linked?: BoardObject | 'hidden') => linked === 'hidden' ? t('un objet non accessible') : linked && objectRowLabel(resolveCardMirror(linked, shownObjects));
       say(spoken?.whole ? readWhole(object, type, label)
         : describeObject(object, { ...spoken, type, label, ends: spoken?.ends && { from: end(spoken.ends.from), to: end(spoken.ends.to) } }));
     },

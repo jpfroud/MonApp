@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots réunis pour la 1.0.6, corriger, éprouver, puis geler avec la rigueur de la [1.0.5](132-version-1-0-5.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 133, 134, 135 et 136.
+**État.** En cours. Sur la branche : lots 122, 125, 127, 128, 130, 133, 134, 135, 136 et 137, grands gestes du 125 compris.
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.5, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
@@ -84,6 +84,34 @@ Un agent neuf. **Aucun bloquant**, trois importants et trois mineurs, tous véri
 | Onglet fermé pendant « Fermer la visite » : l’autre gardait ce départ sans limite de temps ; dix secondes maintenant | Sans essai |
 | Ajout au plan interrompu : le nombre annoncé pouvait être faux d’une étape. Le tableau demande de vérifier le plan | `workshop-ends` |
 
+### Septième passage : lot 130, et ses rencontres
+
+Un agent neuf. **Aucun bloquant, aucun important**, quatre mineurs, tous apportés par le lot.
+
+| Corrigé | Essai rouge sans le correctif |
+|---|---|
+| Un visiteur entendait « Sans texte » sur une carte synchronisée qui montre un titre | `spoken-board` |
+| Téléphone tourné en écrivant dans un post-it déjà là : la vue d’avant ne revenait pas | `turned-while-writing` |
+| Mac : Cmd+Option+F, Z, Y, D ou G lançait la commande sans Option | `spoken-board` |
+| Départ qui attend la fin de l’enregistrement : une aide technique qui clique ailleurs sans appui ne l’arrêtait pas | Sans essai |
+
+Non vérifié : vrais lecteurs d’écran, Mac, iPhone et claviers physiques.
+
+### Huitième passage : lot 137, code et sécurité
+
+Deux agents neufs. **Deux bloquants**, nouveaux ; aucun critique, élevé ni moyen côté sécurité ; sept mineurs, tous corrigés.
+
+| Corrigé | Essai rouge sans le correctif |
+|---|---|
+| Bloquant. « Précédent » changeait la page de l’accueil sous une fenêtre ouverte : l’emplacement d’un tableau en création suivait, sans le dire | `home-share-finish`, H97 |
+| Bloquant. Même geste : une fenêtre ouverte depuis une tuile se fermait sans question. « Précédent » vaut maintenant Échap pour la fenêtre, et la page dessous reste | `home-share-finish`, H97 |
+| Ouvrir un objet pour y écrire déplaçait la vue même quand il se voyait bien, et sur téléphone sans la rendre. Vu aussi par la CI. La vue ne bouge que si l’objet est surtout caché, jamais sur téléphone | `area-in-place`, `composed-typing`, `workshop-ends` |
+| Liens d’invitation préparés et pas encore copiés : fermer demande d’abord | `home-share-finish`, K51 |
+| Déconnexion refusée deux fois : « Réessayer » ne la refaisait plus | Sans essai |
+| Nouvelle recherche : l’espace choisi reste | Sans essai |
+| Lien gardé par une page 1.0.5 pendant la mise à jour : il sert encore une fois | Sans essai |
+| Traces d’un compte à la fin de sa session, nom de visiteur compris ; phrase de la demande d’accès | Sans essai |
+
 ### Trouvé par la CI, nouveau, corrigé
 
 - « Texte non ajouté » montrait du texte technique autour de la phrase à rendre (lot 133) : `board-facilitators`.
@@ -112,11 +140,16 @@ Un agent neuf. **Aucun bloquant**, trois importants et trois mineurs, tous véri
 | `table-copies:147` | Voulu, lot 136 : « Couper » écrit dans le presse-papiers au moment de la touche, avant de rien retirer. L’essai regardait l’ancien chemin |
 | `type-grid:118` | Voulu, lot 136 : l’objet qui reste s’annule, l’autre est laissé tel quel, et la page le dit |
 | `handles-and-fields:71` | L’essai allait plus vite que la page ; même rouge avec la vraie 1.0.5 quand les réponses tardent de 250 ms |
-| `table-everyday:56`, WebKit, une fois | Non reproduit : 20 verts sur 20 ici et autant avec la vraie 1.0.5, machine chargée comprise ; clics écartés de 0 à 250 ms, verts aussi. La trace de la CI montre un second clic pris par la poignée du trait du bas, qui n’a pas ouvert la cellule. Le code de cette poignée est celui de la 1.0.5 ; rien ne se perd, un autre double-clic ouvre la cellule. Déclencheur exact non établi |
+| `table-everyday:56`, WebKit, deux fois | Un défaut, déjà en 1.0.5, établi par la trace. À moins de 6 px du bord, un double-clic n’ouvre la cellule que par la poignée du trait. Deux clics en moins de 20 ms touchaient le tableau avant qu’elle existe : il se choisissait seulement. Le tableau ouvre maintenant la cellule lui-même. L’essai neuf retire la poignée : le même geste échouait à coup sûr dans les trois moteurs |
+| `connector-cells:51`, WebKit chargé, ici | Un défaut, déjà en 1.0.5 (3 rouges sur 24, ici comme là-bas). Le bout d’une liaison accrochée à une cellule se trouve sur un trait du tableau, dont la poignée le recouvrait au survol : tirer le bout changeait la taille du tableau. Tant que la liaison est choisie, les poignées de ce tableau s’effacent. L’essai pose maintenant la main avant d’appuyer : rouge sans le correctif dans les trois moteurs |
+| `hidden-writing:246`, WebKit chargé, ici : 7 sur 24 | L’essai. Sa coupure laissait parfois passer l’écriture : la note était enregistrée, rien ne se perdait. La coupure se fait maintenant dans la page : 40 sur 40 |
+| `leaving-while-saving:37`, WebKit, une fois | L’essai. Il changeait l’adresse avant que l’accueil l’écoute ; il attend maintenant l’accueil |
+| `workshop-interruptions:229`, WebKit, une fois | L’essai, trop court. La trace montre la page du membre figée environ trois secondes, puis « Temps écoulé » affiché, une demi-seconde avant la fin de l’attente. La cause de cet arrêt n’est pas établie ; 24 verts sur 24 ici. L’attente couvre maintenant les dix secondes d’affichage |
 | `focus-table:121`, vues « Colonnes » | Voulu, lot 134 : un menu remplace les boutons. L’essai y passe et vérifie toujours où va le clavier |
 | `private-workshop:592`, une fois | Le hasard. La place d’un texte repris sans auteurs se tire au sort sans regarder l’objet d’origine : elle tombe à moins de 60 de son bord 0,28 % du temps, mesuré sur 200 000 tirages. L’écarter trahirait l’auteur. Code inchangé depuis la 1.0.5 ; l’essai refuse maintenant la place exacte du bord |
 | `home:194`, Firefox, une fois | Un défaut, ancien : 7 fois sur 25 sous charge, 6 sur 25 avec la vraie 1.0.5. À la création du premier salon, le clavier allait par moments sur « Accès et réglages » et non sur le titre. L’accueil donnait le clavier au titre après l’affichage, parfois plus tard que `keep-focus` ; il le fait maintenant avec. 25 sur 25 ensuite |
 | `visitor-workshop:23`, WebKit, une fois au lot 130 et une ici | Un défaut. « Fermer la visite » pouvait afficher « Visite indisponible » : la liaison coupée relançait une lecture, refusée, qui remplaçait le départ. Un essai rejoue cette suite de réponses : rouge sans le correctif sous WebKit seul |
+| `library-import-menu:50`, WebKit, une fois | Un défaut. WebKit refuse parfois le clavier à l’instant où une fenêtre se ferme ; la seconde demande arrivait après que `keep-focus` eut choisi un voisin. Elle part maintenant aussitôt. Sous charge : 7 rouges sur 70 avant, 40 verts sur 40 après |
 | `private-workshop:1078`, WebKit chargé, une fois | L’essai. La fenêtre d’explication vient après 0,7 s de calme ; les clics envoyés de l’extérieur s’écartaient davantage sur une machine chargée. Ils partent maintenant de la page, à son heure. Rouge si les clics ne comptent plus comme activité |
 | `pod-trials`, suite entière chez le lot 134 | La charge. À charge égale, deux passages alternés avec la vraie 1.0.5 : tous verts, mêmes attentes ; la CI le passe |
 | `board-plain-text` | Voulu, lot 133 : 2 000 objets au lieu de 200 |

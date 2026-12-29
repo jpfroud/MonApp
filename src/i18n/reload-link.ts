@@ -17,6 +17,10 @@ export function withoutKept(): Record<string, unknown> {
   return state;
 }
 
+function closedOnce() {
+  try { return window.localStorage.getItem(closedAt) !== null; } catch { return true; }
+}
+
 /** Vrai si un lien montré depuis `since` ne doit plus servir au retour sur sa page. */
 export function linkForgotten(since: number) {
   let closed = 0;
@@ -30,7 +34,8 @@ export function takeKept() {
   const { canevifReload: kept, canevifReloadAt: at } = window.history.state ?? {};
   if (typeof kept !== 'string') return null;
   window.history.replaceState(withoutKept(), '');
-  return linkForgotten(at) ? '' : kept;
+  // Gardé sans date par une page d’une version d’avant, pendant la mise à jour : il sert une fois, sauf si une déconnexion est passée depuis.
+  return (typeof at === 'number' ? linkForgotten(at) : closedOnce()) ? '' : kept;
 }
 
 /** Une déconnexion rend inutilisables les liens gardés dans l’historique de chaque onglet. */
