@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 110 à 126, corriger, éprouver, puis geler la 1.0.5 avec la rigueur de la [1.0.4](123-version-1-0-4.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours : la chaîne des lots de la page pousse encore.
+**État.** Gelée sur `1fe58579`. Passe verte, image et essais réels réussis. Détail : [contrôles](../../../docs/operations/publication/controles.md).
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.4, ou une perte par un geste ordinaire. Un défaut déjà en 1.0.4, vu seulement par un banc avec pannes, va dans les limites connues.
 
@@ -161,6 +161,13 @@ La vraie 1.0.4 et la 1.0.5 ouvrent les mêmes tableaux :
 
 - **Trois modèles de Canevif** (« Processus par couloirs », « Cinq pourquoi », « Parcours usager »), quinze liaisons coudées et des courbes : aucun pixel ne change.
 - **Un schéma tout en coudes**, fait pour montrer les cas : les deux crochets entre objets presque alignés deviennent des traits droits, l’aller et le retour confondus se séparent et montrent chacun leur texte, un texte coupé s’affiche en entier. [Avant et après](132/liaisons.png).
+
+## Gel sur `1fe58579`
+
+- **Passe `52414734045`**, verte au premier essai. Image de la CI `sha256:8cbcea78…`. Essais réels : [contrôles](../../../docs/operations/publication/controles.md).
+- **Bancs rejoués** sur `1d30df93`, graines 15001 à 15043 : un écart, 15035, le même avec la vraie 1.0.4 : un texte importé avec une hauteur impossible. À reprendre en 1.0.6.
+- **Classement du quiz**, vu par la CI : ma correction du clavier le prenait trop tôt dans une section, et la page ne pouvait plus le donner au titre. Une section attend maintenant 0,6 seconde ; une fenêtre ou un volet le garde aussitôt.
+- **Kubernetes à un pod** : une demande partie pendant l’arrêt peut rester sans réponse 39 à 134 secondes, avec les vraies 1.0.0, 1.0.3 et 1.0.4 comme avec la 1.0.5. Cause non établie, confiée au lot 125.
 
 ## Décisions prises en autonomie
 

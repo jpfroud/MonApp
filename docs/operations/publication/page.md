@@ -55,6 +55,7 @@ Elle télécharge la dernière version, vérifie sa somme, puis reconnaît ce qu
 - **Texte mis en forme que quelqu’un d’autre vient de changer** : le vôtre reste affiché, avec un message. Le copier avant de fermer.
 - **Firefox, X tenu sur un objet choisi** : l’agrandissement peut disparaître aussitôt. Bouger un peu la souris sans lâcher X.
 - **Fond d’un texte** : absent des versions de tableau enregistrées avant la 1.0.5, et d’un texte supprimé puis rendu. Une version plus ancienne de Canevif refuse une archive JSON qui en contient.
+- **Kubernetes à un pod, au moment d’un arrêt ou d’une mise à jour** : une demande déjà partie peut rester sans réponse une à deux minutes. Pareil avec la 1.0.4. Recharger la page.
 - **Commentaires résolus** : un vieux fil jamais ouvert peut paraître « Non lu » une fois après la mise à jour.
 - **« Tout sélectionner » dans la recherche** laisse de côté les idées d’une branche repliée, que le nombre annoncé compte.
 - **Jamais essayé** : un vrai OpenShift, un cluster de plusieurs vraies machines, un vrai Safari, un vrai téléphone, un lecteur d’écran, un vrai fournisseur d’identité, un vrai modèle d’IA. Cette version n’a pas été essayée sur un vrai Docker Desktop.
