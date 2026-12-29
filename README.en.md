@@ -88,9 +88,9 @@ Found a vulnerability? Follow [SECURITY.md](SECURITY.md#english) and do not open
 
 **Checked automatically**: user journeys in Chromium, Firefox and WebKit; the server on a real PostgreSQL 16; the image and Docker setup on Linux; manifests accepted by a real Kubernetes API; the scripts on real Windows, with Docker and Kubernetes simulated.
 
-**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, 1.0.3, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.4 yet.
+**Checked by hand**: one and several pods on a throwaway Kubernetes, with 120 simulated people and induced failures; update and rollback from the previous version, 1.0.4, with Docker, one pod and several pods, on Linux. One person installed `17b1daa` on Docker Desktop’s Kubernetes, on Windows; nobody has done so with 1.0.5 yet.
 
-**Never tried**: a real OpenShift, a multi-node cluster, a real Safari or phone, a screen reader, a real identity provider, a real AI model.
+**Never tried**: a real OpenShift, a cluster of several real machines (three simulated nodes have been), a real Safari or phone, a screen reader, a real identity provider, a real AI model.
 
 **To do before real use**: a security review by a person, and acceptance of the [remaining risks](docs/security/threat-model.md) by whoever runs the service. Reviews so far were done by AI agents. No native English speaker has reviewed the English translation.
 

@@ -382,9 +382,12 @@ test('the people panel lists who is here, without an account or an address, and 
   });
 });
 
-test('on a phone, a tap follows and the menu lists everyone', async ({ browser }) => {
+test('on a phone, a tap offers to follow and the menu lists everyone', async ({ browser }) => {
   await together(browser, async ({ owner, guest }) => {
+    // Un toucher ne fait pas sauter la vue : il ouvre le menu, qui le propose.
     await face(guest, 'Lou Atelier').tap();
+    await expect(status(guest, 'Vous suivez')).toHaveCount(0);
+    await guest.getByRole('menuitem', { name: 'Suivre Lou Atelier', exact: true }).tap();
     await expect(status(guest, 'Vous suivez Lou Atelier')).toBeVisible();
     await expect(status(owner, `${ana} suit votre vue`)).toBeVisible();
     await button(guest, 'Arrêter de suivre Lou Atelier').tap();

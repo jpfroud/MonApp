@@ -1,3 +1,4 @@
+import { isReturnedTouch } from '../touch/pinch-handover';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CloudOff, Copy, Trash2 } from 'lucide-react';
 import type { BoardPaper } from '../board-background';
@@ -275,6 +276,8 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   useEffect(() => {
     if (!selectedId) return;
     const leave = (event: PointerEvent) => {
+      // Un pincement commencé sur la note n’est pas un toucher ailleurs.
+      if (isReturnedTouch(event)) return;
       if (event.target instanceof Element && !event.target.closest('.private-note, .private-note-bar')) select(undefined);
     };
     document.addEventListener('pointerdown', leave, true);

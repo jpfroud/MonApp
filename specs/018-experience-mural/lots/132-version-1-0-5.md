@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots 110 à 126, corriger, éprouver, puis geler la 1.0.5 avec la rigueur de la [1.0.4](123-version-1-0-4.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours : la chaîne des lots de la page pousse encore.
+**État.** Gelée sur `1fe58579`. Passe verte, image et essais réels réussis. Détail : [contrôles](../../../docs/operations/publication/controles.md).
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.4, ou une perte par un geste ordinaire. Un défaut déjà en 1.0.4, vu seulement par un banc avec pannes, va dans les limites connues.
 
@@ -65,6 +65,30 @@ Un agent neuf. **Aucun bloquant** : un important et trois mineurs, nouveaux depu
 
 Laissé : un texte privé tapé dans les cinq secondes qui précèdent une grosse révélation peut être annoncé « non confirmé » alors qu’il est sur le tableau. Rien ne se perd, et le message invite à regarder le tableau.
 
+### Cinquième passage : lot 117, et sa rencontre avec 114, 115, 116 et 121
+
+Un agent neuf. **Aucun bloquant** : quatre importants, nouveaux depuis la 1.0.4, reproduits puis corrigés. Deux autres sont venus ensuite.
+
+| Corrigé | Essai, rouge sans le correctif |
+|---|---|
+| Au clavier, un bouton qui s’éteint passait la main à son voisin : Entrée reprenait un vote, quittait le tableau ou, maintenue, retirait plusieurs étiquettes. Le clavier reste maintenant autour du bouton | `focus-kept` |
+| Objet choisi à la souris, puis un bandeau qui s’en va : `Suppr` effaçait l’objet sans l’attente annoncée | `focus-kept` |
+| Bouton cliqué à la souris puis éteint : le raccourci suivant (`N`) ne faisait rien. C’était le rouge de `private-workshop:882` | `focus-kept` |
+| Pincer sur une note privée pendant qu’on y écrit fermait son texte | `pinch-over-objects` |
+| Recadrage validé par Entrée : `Suppr` ne faisait plus rien avant une autre touche ou un clic. Signalé par le lot 136 | `canvas-image-crop` |
+| Firefox, fenêtre très basse : une couleur rejointe au clavier restait à moitié cachée | `visitor-tools:719` |
+
+### Sixième passage : lot 119, et une séance entière
+
+Deux agents neufs, l’un sur 117 et 119 avec le reste, l’autre de l’accueil à l’export. **Aucun bloquant, aucun important.** Lecture partielle : ni l’invitation nominative, ni les moteurs d’export n’y ont été relus.
+
+Corrigé, nouveau depuis la 1.0.4 : « Remplacer » pouvait réunir deux lignes, car une espace cherchée trouve maintenant un retour à la ligne. Pour remplacer, elle ne le trouve plus. Essai : `search-filters`.
+
+Laissés pour la 1.0.6, sans perte :
+
+- Un vieux fil résolu, jamais ouvert, peut paraître « Non lu » une fois après la mise à jour.
+- « Tout sélectionner » dans la recherche laisse de côté les idées d’une branche repliée, que le nombre annoncé compte.
+
 ## Rouges de CI, causes établies
 
 | Rouge | Cause |
@@ -88,6 +112,17 @@ Laissé : un texte privé tapé dans les cinq secondes qui précèdent une gross
 | `visio-image-budgets` | La correction JPEG lit le fichier avant de le décoder ; l’essai supposait un départ immédiat. Il l’attend, et rougit toujours si deux conversions partent ensemble |
 | `code-block:36` | Tous les textes d’un SVG gardent leurs espaces (lot 120) ; l’essai prenait le titre pour le code |
 | `visitor-outage:277`, WebKit, vu rouge deux fois | L’essai, et le même en 1.0.4. La page réessaie aussi seule : si elle le fait juste avant le clic, le bouton a disparu. Mécanisme rejoué en retardant ce clic. Sans lui, 23 verts sur 23 ici et autant avec la vraie 1.0.4, machine chargée comprise |
+| `private-workshop:882`, WebKit | Un vrai défaut du lot 117, corrigé (cinquième passage) : 5 rouges sur 8 avec lui, 0 sur 8 sans lui et avec la vraie 1.0.4. Reste une part de l’essai : la fenêtre d’explication, que l’animateur voit aussi depuis le lot 115, prenait son clic. 8 verts sur 8 |
+| `private-workshop:1124`, Chromium | Non reproduit : 12 verts sur 12, machine chargée. Le rouge venait d’une série interrompue, sur une lecture du serveur sans objets. Cause non établie |
+| `visitor-note-comments:211`, WebKit | Non reproduit : 10 verts sur 10, machine chargée. Cause non établie |
+| `people-follow:261`, WebKit | Non reproduit : 8 verts sur 8 sur la tête et autant avec la vraie 1.0.4, machine chargée. Cause non établie |
+| `pod-trials`, attente au-delà de 10 s | La charge de la machine. Trois passages côte à côte avec la vraie 1.0.4 : les deux versions passent deux fois et dépassent la troisième, 11,4 s ici et 11,0 s en 1.0.4. Rien de perdu ni de doublé |
+| `live-health`, compte en dette | L’essai : sur une machine lente, la retenue était presque finie avant d’être mesurée. Il envoie un tiers de plus, et la retenue dure 6,5 s pour 1,1 s exigée |
+| `facilitator-lock:567`, `sticky-quick-actions` | Message voulu du lot 115 : un membre lit que seules les personnes qui animent lèvent ce verrou |
+| `mind-map:10`, `start-view:5`, `visitor-presence:385` | Voulus, lot 119 : 100 % garde le centre de la vue, « Tout afficher » montre tout, un avatar touché ouvre son menu |
+| `board-facilitators:94` | Nom voulu : « Bibliothèque de contenu et modèles » |
+| `board-image-drop`, Firefox | Comme `visio-image-budgets` : le fichier se lit avant d’être décodé, l’essai comptait trop tôt |
+| WebKit, partie 1 sur 6, coupée à 60 minutes | La suite a grandi : 3 495 parcours. Huit parties de 36 minutes environ, au lieu de six ; tous les essais restent |
 | `postgres-schema`, `version-button`, `rights-tables` | Étape 0006 pas encore gelée ; réglé par le lot 125 |
 
 ## Bancs à graines neuves
@@ -101,6 +136,16 @@ Avant la fin de la chaîne ; tous seront rejoués, avec d’autres graines, sur 
 | Gestes au hasard, 0 et 30 objets | 13281 à 13286 | 13284, 30 objets : rouge une fois sur deux |
 
 **13284, corrigé par le [lot 126](126-annuler-fin.md)** : la hauteur d’un texte importé se corrigeait pendant son déplacement dans un groupe, et l’annulation, qui comparait l’ancienne, se faisait refuser avec toutes les étapes d’avant. Rejouée huit fois sur `18ba035e` : sans défaut.
+
+| Banc, treize lots réunis (`44531597`) | Graines | Résultat |
+|---|---|---|
+| Annuler sans cesse, avec pannes, deux pods | 14001 à 14006 | Sans défaut |
+| Gestes et pannes au hasard, deux pods | 14011 à 14014 | Sans défaut |
+| Croquis | 14021 à 14024 | Sans défaut |
+| Gestes au hasard, 0 et 30 objets | 14031 à 14036 | Sans défaut |
+| Deux pods de versions différentes, avec la vraie 1.0.4 | 14041 à 14043, puis 14051 à 14053 | Sans défaut |
+| Page d’une version, serveur de l’autre (`pages-croisees`) | | 5 parcours sur 5 |
+| 120 personnes qui écrivent, 5 000 objets, face à la vraie 1.0.4 | | Écriture confirmée en 139 ms pour 95 % (1.0.4 : 140), entrée en 1,4 s dans les deux |
 
 ## Page d’une version, serveur de l’autre
 
@@ -116,6 +161,13 @@ La vraie 1.0.4 et la 1.0.5 ouvrent les mêmes tableaux :
 
 - **Trois modèles de Canevif** (« Processus par couloirs », « Cinq pourquoi », « Parcours usager »), quinze liaisons coudées et des courbes : aucun pixel ne change.
 - **Un schéma tout en coudes**, fait pour montrer les cas : les deux crochets entre objets presque alignés deviennent des traits droits, l’aller et le retour confondus se séparent et montrent chacun leur texte, un texte coupé s’affiche en entier. [Avant et après](132/liaisons.png).
+
+## Gel sur `1fe58579`
+
+- **Passe `52414734045`**, verte au premier essai. Image de la CI `sha256:8cbcea78…`. Essais réels : [contrôles](../../../docs/operations/publication/controles.md).
+- **Bancs rejoués** sur `1d30df93`, graines 15001 à 15043 : un écart, 15035, le même avec la vraie 1.0.4 : un texte importé avec une hauteur impossible. À reprendre en 1.0.6.
+- **Classement du quiz**, vu par la CI : ma correction du clavier le prenait trop tôt dans une section, et la page ne pouvait plus le donner au titre. Une section attend maintenant 0,6 seconde ; une fenêtre ou un volet le garde aussitôt.
+- **Kubernetes à un pod** : une demande partie pendant l’arrêt peut rester sans réponse 39 à 134 secondes, avec les vraies 1.0.0, 1.0.3 et 1.0.4 comme avec la 1.0.5. Cause non établie, confiée au lot 125.
 
 ## Décisions prises en autonomie
 
