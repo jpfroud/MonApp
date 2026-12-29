@@ -250,6 +250,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T149 [Lot 126](lots/126-annuler-fin.md) : 1.0.5 : « Annuler » et « Rétablir », fin ; la suite est pour la 1.0.6
 - [x] T150 [Lot 122](lots/122-installation-fin.md) : 1.0.5 : installation, mise à jour et sauvegarde, fin ; la partie B est pour la 1.0.6
 - [ ] T151 [Lot 132](lots/132-version-1-0-5.md) : préparer la 1.0.5, relue, éprouvée, puis gelée
+- [ ] T161 [Lot 138](lots/138-version-1-0-6.md) : préparer la 1.0.6, relue, éprouvée, puis gelée
 
 ## Clôture
 

@@ -345,6 +345,26 @@ test('a favourite and a grid of notes wait for the board in their own turn, and 
   assert.deepEqual(await f.stalled('board_favorites', () => f.call(f.editor, `/api/boards/${id}/favorite`, 'PUT')), { favorite: true });
 });
 
+test('an export with nothing to record waits for nobody, and the first of the day is recorded once', { timeout: 60_000 }, async t => {
+  const f = await studio(t);
+  const { organization: { id: organizationId } } = await f.call(f.owner, '/api/organizations', 'POST', { name: 'Espace' });
+  const [shared, personal] = await Promise.all([{ organizationId }, {}].map(async place => (await f.call(f.owner, '/api/boards', 'POST', { name: 'À exporter', ...place })).board.id));
+  const archive = id => f.call(f.owner, `/api/boards/${id}/native-archive`);
+  const lines = async () => (await query(f.base, "SELECT count(*)::int AS n FROM organization_audit WHERE type = 'board.exported'"))[0].n;
+  await archive(shared);
+  assert.equal(await lines(), 1);
+  // Une autre écriture tient le verrou commun à tous les tableaux.
+  const client = new pg.Client({ host: folder, user: 'canevif', database: f.base });
+  await client.connect();
+  try {
+    await client.query('BEGIN; SELECT pg_advisory_xact_lock(1)');
+    const late = AbortSignal.timeout(4000);
+    await Promise.race([Promise.all([archive(personal), archive(shared)]), new Promise((_, reject) => { late.onabort = () => reject(new Error('l’export attend')); })]);
+    await client.query('COMMIT');
+  } finally { await client.end(); }
+  assert.equal(await lines(), 1);
+});
+
 test('contents placed and withdrawn on several boards at once keep their own texts and never block each other', { timeout: 60_000 }, async t => {
   const f = await studio(t);
   const boards = await Promise.all(Array.from({ length: 4 }, async (_, n) => {

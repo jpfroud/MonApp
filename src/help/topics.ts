@@ -276,6 +276,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.'),
           t('Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.'),
           t('Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.'),
+          t('Le volet « Propriétés », ouvert à la pose, règle aussi le titre, les noms et l’ordre des colonnes.'),
           t('Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.'),
         ] },
         { title: t('S’en servir'), lines: [

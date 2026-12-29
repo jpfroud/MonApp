@@ -42,12 +42,14 @@ test('un nœud écrit plus gros puis allongé reprend sa taille quand tout s’a
   const start = await node();
   await page.getByRole('button', { name: 'Augmenter la taille du texte', exact: true }).click();
   await expect.poll(async () => (await node()).fontSize).not.toBe(start.fontSize);
+  // Le nœud suit aussi la taille de ses lettres.
+  await expect.poll(async () => (await node()).h).toBeGreaterThan(start.h);
   const larger = await node();
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText(', et encore une suite pour l’agrandir de nouveau');
   await page.keyboard.press('Escape');
-  await expect.poll(async () => (await node()).h).toBeGreaterThan(start.h + 20);
+  await expect.poll(async () => (await node()).h).toBeGreaterThan(larger.h + 20);
   const longer = await node();
   await undoReady(page);
   await page.keyboard.press('Control+z');

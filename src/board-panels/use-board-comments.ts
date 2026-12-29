@@ -293,7 +293,7 @@ export function useBoardComments({ boardId, user, colorOf, comments, known, draf
       const { comment, withheld } = await request<{ comment: Comment; withheld?: string[] }>(`${boardPath}/comments`, 'POST', { text, ...target, requestId: attempt.id,
         ...(recipients.length && { mentions: recipients }),
         ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
-      }, AbortSignal.timeout(sendTimeout));
+      }, AbortSignal.timeout(sendTimeout), { 'X-Canevif-Account': user.id }); // Un envoi rejoué ne part pas sous un autre compte, connecté entre-temps.
       accept(comment);
       if (withheld?.length) notify(t('Commentaire envoyé, sans nouvel avis pour une personne déjà mentionnée dix fois en dix minutes.'));
       drafts.settle(name);

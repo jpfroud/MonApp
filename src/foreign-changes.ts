@@ -18,6 +18,12 @@ export class ForeignChanges {
     this.#known = this.#latest = revision;
   }
 
+  /** Après une coupure, l’instantané comparé à ce que la page montrait : seuls ces objets-là ont pu changer ailleurs. */
+  resume(revision: number, changed: Iterable<string>) {
+    for (const id of changed) this.#objects.set(id, revision);
+    this.#latest = revision;
+  }
+
   /** Une autre personne a-t-elle écrit quoi que ce soit depuis cette révision ? */
   any(revision: number) { return this.#latest > revision; }
 
