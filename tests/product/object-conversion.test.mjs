@@ -742,13 +742,13 @@ test('a connected object keeps its connector when it changes type', async t => {
   assert.deepEqual([line.fromId, line.toId], [note.id, other.id]);
 });
 
-test('a link added and removed since does not hold the inverse of a conversion', async t => {
+test('a link added and removed since, or a new rank, does not hold the inverse of a conversion', async t => {
   const f = await fixture(t);
   const owner = await f.open(f.owner);
   const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined });
   const done = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'text' }));
-  for (const linkUrl of ['https://exemple.test/', null]) {
-    assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { linkUrl } })).type, 'op');
+  for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) {
+    assert.equal((await f.send(owner, { id: randomUUID(), kind: 'update', objectId: note.id, patch })).type, 'op');
   }
   const scene = await f.scene();
   await appliedConversion(f, f.owner, intent(scene, scene.objects[0], null, { target: 'sticky', previousId: done.requestId }));
@@ -789,8 +789,8 @@ test('several objects change type together, once, or not at all', async t => {
   const after = await f.scene();
   const back = scene => scene.objects.map((object, index) => intent(scene, object, null, {
     target: before.objects[index].type, look: null, previousId: items[index].requestId }));
-  // Un objet changé depuis, ne serait-ce que de rang : rien ne s’écrit, et la réponse le nomme pour que la page demande les autres.
-  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'update', objectId: text.id, patch: { layer: 9 } })).type, 'op');
+  // Un objet changé depuis, ne serait-ce que de place : rien ne s’écrit, et la réponse le nomme pour que la page demande les autres.
+  assert.equal((await f.send(editor, { id: randomUUID(), kind: 'update', objectId: text.id, patch: { x: 900 } })).type, 'op');
   const changed = await f.scene();
   const partly = await send(f.owner, back(changed));
   assert.deepEqual([partly.status, partly.data.code, partly.data.objectIds], [409, 'object_conversion_changed', [text.id]]);

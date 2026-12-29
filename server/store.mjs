@@ -5,7 +5,7 @@ import { announcedTo, openDatabase, openScratchDatabase, runTransaction, transac
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
-import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, objectSignature, withoutEmptyFields, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
+import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, objectSignature, recordedStates, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { withoutRestingFields } from './table-rest.mjs';
@@ -4563,7 +4563,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Supprimé puis remis par la même personne, l’objet a une nouvelle création : son contenu, comparé juste après, dit s’il est resté le même.
       const same = row.created_revision === proof?.generation || statement.operationAtRevision.get(boardId, row.created_revision)?.user_id === userId;
       if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || !same
-        || preceding.patch.type !== original.type || ![original, withoutEmptyFields(original)].some(object => (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) === stateDigest(object))
+        || preceding.patch.type !== original.type || !recordedStates(original).some(object => (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) === stateDigest(object))
         || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
         || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
       style = proof.inverseStyle;
@@ -6204,8 +6204,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function gridCopyObjectDigest(object, format) {
     return createHash('sha256').update(signature([object, format ?? null])).digest('hex');
   }
-  /** L’empreinte enregistrée reste celle de la 1.0.5, champs vidés compris ; c’est la lecture qui les accepte ou non. */
-  const provesGridCopy = (digest, format, ...states) => states.some(object => [object, withoutEmptyFields(object)].some(state => digest === gridCopyObjectDigest(state, format)));
+  /** L’empreinte enregistrée reste celle de la 1.0.5, rang et champs vidés compris ; c’est la lecture qui n’en tient pas compte. */
+  const provesGridCopy = (digest, format, ...states) => states.some(object => recordedStates(object).some(state => digest === gridCopyObjectDigest(state, format)));
 
   function requireIndependentCopyGroups(boardId, objects, incomplete = richCopyReferenced) {
     const groups = new Set(objects.flatMap(({ groupId }) => groupId == null ? [] : [groupId]));

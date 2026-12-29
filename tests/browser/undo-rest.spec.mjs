@@ -282,3 +282,27 @@ for (const mark of ['Surligner en bleu', 'Gras']) test(`un post-it mis en forme 
   await f.redo();
   await expect.poll(async () => (await texts()).sort()).toEqual(['', 'Une idée']);
 });
+
+test('une copie mise en forme s’annule encore quand le retour d’un autre post-it a renuméroté les rangs', async ({ page }) => {
+  const f = await alone(page, [item('sticky', 60, 60, 160, 160, { text: 'Au fond' }), item('sticky', 20, 20, 160, 160, { text: 'Dessous' }), item('sticky', -250, -80, 160, 160, { text: 'Une idée' })]);
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await page.mouse.click(...f.at(-170, 0));
+  await button(bar, 'Format du texte').click();
+  await button(page, 'Surligner en bleu').click();
+  await page.keyboard.press('Escape');
+  await undoReady(page);
+  await page.keyboard.press('Control+d');
+  await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
+  await undoReady(page);
+  await page.mouse.click(...f.at(40, 160));
+  await page.keyboard.press('Delete');
+  await expect.poll(f.texts).toEqual(['Au fond', 'Une idée', 'Une idée']);
+  await f.undo();
+  await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
+  // Remis entre deux post-it qui le chevauchent, il décale le rang de la copie.
+  expect((await f.read()).filter(({ text, layer }) => text === 'Une idée' && layer !== undefined)).toHaveLength(1);
+  await f.undo();
+  await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée']);
+  await f.redo();
+  await expect.poll(f.texts).toEqual(['Au fond', 'Dessous', 'Une idée', 'Une idée']);
+});

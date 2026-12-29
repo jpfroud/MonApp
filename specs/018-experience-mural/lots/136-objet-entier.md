@@ -137,12 +137,12 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 - Deux relectures neuves : aucun bloquant, cinq importants, tous corrigés. Les toutes dernières corrections (champ ouvert par Tab ou par un menu, bouton de mise en forme) n’ont pas été relues.
 - **Limites** : au clavier d’écran, en dictée ou avec un accent composé, la suite tapée après la fermeture peut encore manquer. Page fermée dans la seconde et demie : cette suite n’est pas gardée. Pas essayé sur un vrai téléphone.
 
-**Annulation refusée après un geste défait (graine 13303), antérieure au lot, corrigée à la demande du pilotage.** Un post-it surligné est dupliqué, vidé, puis le vidage annulé : annuler la duplication était refusé, « Le texte ou sa mise en forme a changé ». Le geste défait laissait des champs vides (`tags: []`, `linkUrl: null`), et la comparaison à la lettre y voyait un changement. `objectSignature` (`server/validation.mjs`) les tient pour absents, sauf `mindMapParentId`, où `null` désigne une racine.
+**Annulation refusée après un geste défait (graine 13303), antérieure au lot, corrigée à la demande du pilotage.** Un post-it surligné est dupliqué, vidé, puis le vidage annulé : annuler la duplication était refusé, « Le texte ou sa mise en forme a changé ». Le geste défait laissait des champs vides (`tags: []`, `linkUrl: null`), et la comparaison à la lettre y voyait un changement. `objectSignature` (`server/validation.mjs`) les tient pour absents, sauf `mindMapParentId`, où `null` désigne une racine. Seconde cause, même refus : un post-it supprimé puis remis renumérote le rang (`layer`) de ceux qui le chevauchent ; le rang ne compte donc plus.
 
 - Vaut aussi pour : changer de type, copie et coupe d’une grille, post-it ajouté dans une grille, création d’un invité.
 - Les empreintes enregistrées gardent le format de la 1.0.5 : un reçu d’avant la mise à jour, ou d’un pod en 1.0.5, reste valable.
 - Essais rouges avant : `undo-rest`, `object-conversion.test`, `grid-area-runtime.test`, `grid-area-clipboard-runtime.test`. La création d’un invité n’a **pas d’essai**.
-- Relecture neuve : aucun bloquant, deux importants (empreintes de grille, post-it ajouté dans une grille), corrigés. Ces deux corrections n’ont pas été relues à leur tour.
+- Relecture neuve : aucun bloquant, deux importants (empreintes de grille, post-it ajouté dans une grille), corrigés. Ces deux corrections et celle du rang n’ont pas été relues à leur tour.
 
 **Effet du lot 117, vu ici** : `Suppr` ne faisait rien après un recadrage validé au clavier. Corrigé par le lot 132.
 

@@ -463,9 +463,9 @@ test('a grid copy whose note got then lost a link is undone, redone, cut and bro
   const scope = snapshot.draftScope;
   const scene = { objects, gridAreas, textFormats: [] };
   const relink = async () => {
-    for (const linkUrl of ['https://exemple.test/', null]) {
+    for (const patch of [{ linkUrl: 'https://exemple.test/' }, { linkUrl: null }, { layer: 0.5 }]) {
       const id = randomUUID();
-      author.send({ type: 'op', draftScope: scope, op: { id, kind: 'update', objectId: second.id, patch: { linkUrl } } });
+      author.send({ type: 'op', draftScope: scope, op: { id, kind: 'update', objectId: second.id, patch } });
       await author.next(message => message.op?.id === id);
     }
   };
@@ -477,7 +477,7 @@ test('a grid copy whose note got then lost a link is undone, redone, cut and bro
   await relink();
   // La page qui coupe voit encore le champ vidé : son reçu le garde, et le retour se compare à lui.
   const { revision } = await f.archive();
-  const emptied = { ...scene, objects: objects.map(object => object.id === second.id ? { ...object, linkUrl: null } : object) };
+  const emptied = { ...scene, objects: objects.map(object => object.id === second.id ? { ...object, linkUrl: null, layer: 0.5 } : object) };
   const removed = await publish(author, cut(scope, revision, emptied));
   await publish(author, create(scope, emptied, deletionReceipts(removed)));
   assert.deepEqual((await f.archive()).objects.map(({ id }) => id).toSorted(), objects.map(({ id }) => id).toSorted());
