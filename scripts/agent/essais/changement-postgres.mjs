@@ -34,15 +34,16 @@ async function fill(count) {
     people.push({ ...credentials, id: data.user.id, cookie });
     const objects = notes(people.length);
     const { data: { board } } = await ask('/api/boards/import', { cookie, method: 'POST', body: { name: `${words[people.length % words.length]} ${people.length}`, objects } }, 201);
-    boards.push({ id: board.id, cookie, texts: objects.map(({ text }) => text).sort() });
+    boards.push({ id: board.id, owner: people.at(-1), texts: objects.map(({ text }) => text).sort() });
   }
 }
 
 /** Ce que Canevif dit : connexion, tableaux entiers, recherche. */
 async function readable() {
-  for (const { email, password } of people) await ask('/api/auth/login', { method: 'POST', body: { email, password } });
-  for (const { id, cookie, texts } of boards) assert.deepEqual((await ask(`/api/boards/${id}`, { cookie })).data.objects.map(({ text }) => text).sort(), texts);
-  for (const { cookie } of boards.slice(0, 3)) for (const query of [marker, 'zèbre', '東京', 'Straße']) {
+  // Le témoin de session a changé de nom en 1.0.4 : chacun se reconnecte, comme une personne le ferait depuis une version plus ancienne.
+  for (const person of people) person.cookie = (await ask('/api/auth/login', { method: 'POST', body: { email: person.email, password: person.password } })).cookie;
+  for (const { id, owner: { cookie }, texts } of boards) assert.deepEqual((await ask(`/api/boards/${id}`, { cookie })).data.objects.map(({ text }) => text).sort(), texts);
+  for (const { owner: { cookie } } of boards.slice(0, 3)) for (const query of [marker, 'zèbre', '東京', 'Straße']) {
     assert.ok((await ask('/api/search', { cookie, method: 'POST', body: { query } })).data.results.length > 0, query);
   }
   return `${people.length} connexions, ${boards.length} tableaux de 200 notes relus, recherche juste`;
@@ -93,14 +94,17 @@ const current = await state('Après');
 assert.equal(sql(`SELECT count(*) FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid)`), '0');
 await fill(3);
 /** Un réglage que l’ancienne version ne connaît pas : il se retrouve tel quel après le retour et la remontée. */
-const [{ cookie: keeper, id: keeperId }] = people;
-const { data: { organization } } = await ask('/api/organizations', { cookie: keeper, method: 'POST', body: { name: 'Règles' } }, 201);
+const [keeperPerson] = people, { id: keeperId } = keeperPerson;
+const { data: { organization } } = await ask('/api/organizations', { cookie: keeperPerson.cookie, method: 'POST', body: { name: 'Règles' } }, 201);
 const rules = `/api/organizations/${organization.id}/member-rules`;
-const readRules = () => ask(rules, { cookie: keeper, account: keeperId }).then(({ data }) => data);
+const readRules = () => ask(rules, { cookie: keeperPerson.cookie, account: keeperId }).then(({ data }) => data);
 const chosen = { editorsInvite: false, membersCreateRooms: false };
-// À plusieurs pods, l’ancienne version s’éteint après l’arrivée de la nouvelle : elle répond 404 jusque-là.
-for (let turn = 0; turn < 60 && (await request(site, rules, { cookie: keeper, headers: { Origin: site, 'X-Canevif-Account': keeperId } }).catch(() => ({}))).status !== 200; turn++) await pause(1000);
-await ask(rules, { cookie: keeper, account: keeperId, method: 'PUT', body: { ...chosen, expectedRevision: 0 } });
+/** À plusieurs pods, l’ancienne version s’éteint après l’arrivée de la nouvelle : elle répond 404 jusque-là. */
+async function rulesServed() {
+  for (let turn = 0; turn < 60 && (await request(site, rules, { cookie: keeperPerson.cookie, headers: { Origin: site, 'X-Canevif-Account': keeperId } }).catch(() => ({}))).status !== 200; turn++) await pause(1000);
+}
+await rulesServed();
+await ask(rules, { cookie: keeperPerson.cookie, account: keeperId, method: 'PUT', body: { ...chosen, expectedRevision: 0 } });
 await state('Écrit par la nouvelle');
 await change('Retour', back);
 assert.equal(await state('Revenu'), former);
@@ -108,5 +112,6 @@ await fill(1);
 await state('Écrit après le retour');
 await change('Nouvelle mise à jour', forward);
 assert.equal(await state('Remonté'), current);
+await rulesServed();
 assert.partialDeepStrictEqual(JSON.parse(JSON.stringify(await readRules())), { rules: chosen });
 say('Le réglage fait avant le retour est toujours là.');
