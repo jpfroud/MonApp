@@ -2,7 +2,7 @@
 
 **But.** Relire ensemble les lots réunis pour la 1.0.6, corriger, éprouver, puis geler avec la rigueur de la [1.0.5](132-version-1-0-5.md). La fusion et le bouton restent au pilotage et au propriétaire.
 
-**État.** En cours. Sur la branche : lots 122, 125, 133, 134, 135 et 136.
+**État.** En cours. Sur la branche : lots 122, 125, 127, 133, 134, 135 et 136.
 
 **Règle d’arrêt.** Bloque un défaut nouveau par rapport à la 1.0.5, ou une perte par un geste ordinaire. Le reste va dans les limites connues.
 
@@ -76,6 +76,7 @@ Laissé : un très grand tableau aux réglages presque pleins peut dépasser 8 1
 | `type-grid:118` | Voulu, lot 136 : l’objet qui reste s’annule, l’autre est laissé tel quel, et la page le dit |
 | `handles-and-fields:71` | L’essai allait plus vite que la page ; même rouge avec la vraie 1.0.5 quand les réponses tardent de 250 ms |
 | `table-everyday:56`, WebKit, une fois | Non reproduit : 20 verts sur 20 ici et autant avec la vraie 1.0.5, machine chargée comprise ; clics écartés de 0 à 250 ms, verts aussi. La trace de la CI montre un second clic pris par la poignée du trait du bas, qui n’a pas ouvert la cellule. Le code de cette poignée est celui de la 1.0.5 ; rien ne se perd, un autre double-clic ouvre la cellule. Déclencheur exact non établi |
+| `focus-table:121`, vues « Colonnes » | Voulu, lot 134 : un menu remplace les boutons. L’essai y passe et vérifie toujours où va le clavier |
 | `pod-trials`, suite entière chez le lot 134 | La charge. À charge égale, deux passages alternés avec la vraie 1.0.5 : tous verts, mêmes attentes ; la CI le passe |
 | `board-plain-text` | Voulu, lot 133 : 2 000 objets au lieu de 200 |
 | `live-health`, compte en dette, 370 ms | L’essai : sur une machine lente, il mesurait avant que la retenue commence. Il attend maintenant qu’elle ait commencé |

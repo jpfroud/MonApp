@@ -1049,7 +1049,6 @@
   "{done} sur {objects} verrouillés : relancez la commande pour le reste.": "{done} of {objects} locked: repeat the action for the rest.",
   "{filesAtOnce} fichiers au plus à la fois : {left} n’ont pas été ajoutés.": "Up to {filesAtOnce} files at a time. Not added: {left}.",
   "{message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.": "{message} Correct the text, or press Esc to discard it.",
-  "{message} Texte non enregistré : « {text} »": "{message} Text not saved: “{text}”",
   "{name} (copie)": "{name} (copy)",
   "{name} peut maintenant choisir de suivre votre vue.": "{name} can now choose to follow your view.",
   "{objects} déverrouillé. | {objects} déverrouillés.": {
