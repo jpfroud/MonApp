@@ -904,21 +904,23 @@ test('retirer une grande copie laisse ce que quelqu’un a changé, commenté ou
 test('trop de fils retiennent toute une grande copie ; un groupe reste entier', async t => {
   const f = await launch(t);
   const { live, snapshot: { draftScope } } = await f.open(f.board);
-  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`, index < 3 ? { groupId: 'trio' } : {}));
+  const notes = Array.from({ length: 240 }, (_, index) => note(`n${index}`, index < 3 ? { groupId: 'trio' } : index > 237 ? { groupId: 'duo' } : {}));
   const place = randomUUID();
   assert.equal((await placing(f, f.board, { action: 'place', id: place, draftScope, scene: { objects: notes } })).status, 201);
   const op = { id: randomUUID(), kind: 'update', objectId: notes[0].id, patch: { text: 'Repris' }, expectedText: 'n0' };
   live.send({ type: 'op', draftScope, op });
   await live.next(message => message.op?.id === op.id);
+  const joining = note('Ajouté', { groupId: 'duo' });
+  assert.equal((await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects: [joining, note('Autre', { groupId: 'duo' })] } })).status, 201);
   const comment = index => f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À revoir', objectId: notes[index * 10].id });
   const made = [];
   for (let index = 1; index <= 21; index++) made.push((await comment(index)).data.comment);
   const undo = () => placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId: place, keepChanged: true });
   denied(await undo(), 409, 'scene_placement_referenced');
-  assert.equal((await f.archive(f.board)).objects.length, notes.length);
+  assert.equal((await f.archive(f.board)).objects.length, notes.length + 2);
   for (const { id } of made.slice(2)) assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments/${id}?expectedVersion=0`, 'DELETE')).status, 200);
-  assert.equal((await undo()).data.receipt.kept, 5);
-  assert.deepEqual((await f.archive(f.board)).objects.map(({ id }) => id).toSorted(), [0, 1, 2, 10, 20].map(index => notes[index].id).toSorted());
+  assert.equal((await undo()).data.receipt.kept, 7);
+  assert.deepEqual((await f.archive(f.board)).objects.filter(({ id }) => notes.some(one => one.id === id)).map(({ id }) => id).toSorted(), [0, 1, 2, 10, 20, 238, 239].map(index => notes[index].id).toSorted());
 });
 
 test('une zone garnie qui en rejoint une autre compte avec tout son contenu', () => {

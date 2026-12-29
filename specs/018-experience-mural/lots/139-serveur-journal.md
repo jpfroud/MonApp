@@ -58,6 +58,10 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 | Très grand tableau refusé à la copie | Fermé sans code : le plus chargé qu’une page puisse écrire compte environ 6 000 points, pour une limite de 8 192. Calculé, non joué | — |
 | Script Windows tué pendant la copie de la clé | Le conteneur resté là part au lancement suivant | `tests/windows/canevif.mjs`, sous PowerShell 7 |
 
+## De la 1.0.5 à la 1.0.6, un pod, k3s à trois nœuds
+
+Vrais ZIP publiés, installés par `canevif-kubernetes.ps1` sous PowerShell 7, données inventées. Mise à jour, retour, nouvelle mise à jour : 229 tables identiques à chaque passage, la table neuve arrive vide, et le réglage des membres se retrouve après le retour. Coupures : 10,8 s, 9,7 s et 6,8 s. Aucune demande n’est restée muette plus de 11,4 s. Non joué : la Route d’OpenShift.
+
 ## Décisions prises en autonomie
 
 - **Après une annulation partielle, « Rétablir » n’est pas proposé** pour une copie enrichie de plus de 200 objets : reposer le tout doublerait ce qui est resté.
@@ -75,9 +79,10 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 - Suite produit entière : 4 508 essais, 4 445 réussis, 58 ignorés, cinq écarts attendus du pont. Les corrections de la seconde relecture sont venues pendant et après : 21 fichiers touchés et voisins rejoués ensuite, sans échec.
 - Dix-neuf parcours voisins sous Chromium, 210 réussis ; cinq sous Firefox et WebKit.
 - Quatre relectures par des agents neufs, deux de code et deux de sécurité : aucun bloquant, aucun critique ; tous les points importants et moyens corrigés. Ces dernières corrections n’ont pas été relues à leur tour. Une relecture humaine de la sécurité reste à faire.
-- `canevif.mjs` sous PowerShell 7, Linux : deux essais. Windows PowerShell 5.1 : laissé à la CI.
+- `canevif.mjs` sous PowerShell 7, Linux : 28 essais réussis. Windows PowerShell 5.1 : laissé à la CI.
 
 ## Reste
 
+- **Catalogue où l’ordre des niveaux ne suit pas leurs restrictions** : un niveau plus haut mais plus permissif sur un point demande l’accord du propriétaire du tableau, et une analyse peut garder le niveau en place. À voir avec le catalogue du propriétaire.
 - Un atelier qui retire l’outil « Bibliothèque » refuse aussi une copie enrichie de plus de 200 objets, avec un message.
 - Une grande copie ne reprend pas les fichiers du tableau.

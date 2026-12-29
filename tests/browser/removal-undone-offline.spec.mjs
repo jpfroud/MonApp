@@ -46,9 +46,9 @@ for (const [name, count] of [['un post-it', 1], ['deux post-it ensemble', 2]]) f
       await page.keyboard.press('Control+Shift+z');
       if (answered) await expect.poll(shown).toEqual([]);
       else {
-        // Rétablir la suppression effacerait maintenant ce que Bruno a écrit.
-        await expect(page.getByText('Une autre personne a changé cet objet depuis', { exact: false })).toBeVisible();
-        expect(await shown()).toEqual(expected);
+        // Rétablir la suppression effacerait maintenant ce que Bruno a écrit : ce post-it reste, et l’autre, que personne n’a touché, part.
+        await expect(page.getByText(count > 1 ? /Un objet changé ou supprimé depuis par une autre personne reste tel quel/u : /Une autre personne a changé cet objet depuis/u)).toBeVisible();
+        await expect.poll(shown).toEqual(expected.slice(0, 1));
       }
     } finally { await other.close(); }
   });

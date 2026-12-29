@@ -168,14 +168,19 @@ test('le propriétaire coupe l’IA de son espace, entièrement ou pour une clas
     const { state: draft } = await f.ok(f.owner, policy, 'PUT', { expectedVersion: state.version, catalog });
     await f.ok(f.owner, `${policy}/publish`, 'POST', { expectedVersion: draft.version });
   };
-  const setLabel = async labelId => {
-    const { classification } = await f.ok(f.owner, `${f.at}/classification`);
-    await f.ok(f.owner, `${f.at}/classification`, 'PUT', { expectedVersion: classification.version, catalogVersion: classification.catalogVersion, labelId, reason: 'Essai', draftScope: (await f.ok(f.owner, f.at)).draftScope });
+  const setLabel = async (labelId, person = f.owner, ask = f.ok) => {
+    const { classification } = await f.ok(person, `${f.at}/classification`);
+    return ask(person, `${f.at}/classification`, 'PUT', { expectedVersion: classification.version, catalogVersion: classification.catalogVersion, labelId, reason: 'Essai', draftScope: (await f.ok(person, f.at)).draftScope });
   };
   await publish({ labels, defaultId: null });
   await setLabel('secret');
   await f.ok(f.owner, setting, 'PUT', { enabled: true, blockedLabels: ['secret'], expectedRevision: 1 });
   assert.equal(code(await f.ask(f.owner, 'summary', ['a'])), '403 ai_unavailable_here');
+  // Un éditeur durcit ; seul le propriétaire du tableau rouvre.
+  assert.equal(code(await setLabel('public', f.editor, f.call)), '403 classification_rules_protected');
+  assert.equal(code(await setLabel(null, f.editor, f.call)), '403 classification_rules_protected');
+  await setLabel('public');
+  await setLabel('secret', f.editor);
   await setLabel('public');
   assert.equal((await f.ask(f.editor, 'summary', ['a'])).status, 200);
   // Un niveau qui réserve la copie au propriétaire lui réserve aussi l’envoi.
