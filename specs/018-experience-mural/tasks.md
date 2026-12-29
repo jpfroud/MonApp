@@ -251,6 +251,15 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T150 [Lot 122](lots/122-installation-fin.md) : 1.0.5 : installation, mise à jour et sauvegarde, fin ; la partie B est pour la 1.0.6
 - [ ] T151 [Lot 132](lots/132-version-1-0-5.md) : préparer la 1.0.5, relue, éprouvée, puis gelée
 - [x] T156 [Lot 127](lots/127-textes-fin.md) : fin du chantier des textes, arabe et hébreu
+- [x] T147 [Lot 125](lots/125-fin-serveur.md) : 1.0.6 : un gros geste ne fait plus attendre les autres
+- [x] T148 [Lot 131](lots/131-choix-proprietaire.md) : 1.0.6 : les quinze choix du propriétaire
+- [x] T152 [Lot 133](lots/133-cartes-zones.md) : 1.0.6 : cartes mentales et zones
+- [x] T153 [Lot 134](lots/134-tableau-dynamique.md) : 1.0.6 : tableau dynamique au niveau de Mural
+- [x] T154 [Lot 135](lots/135-derniers-points.md) : 1.0.6 : derniers points
+- [x] T155 [Lot 136](lots/136-objet-entier.md) : 1.0.6 : après « Annuler », un objet revient entier
+- [x] T157 [Lot 128](lots/128-ateliers-fin.md) : 1.0.6 : fin du chantier des ateliers
+- [x] T159 [Lot 130](lots/130-acces-fin.md) : 1.0.6 : fin du téléphone, du clavier et du lecteur d’écran
+- [x] T160 [Lot 137](lots/137-accueil-fin.md) : 1.0.6 : fin de l’accueil, du partage et des commentaires
 - [ ] T161 [Lot 138](lots/138-version-1-0-6.md) : préparer la 1.0.6, relue, éprouvée, puis gelée
 
 ## Clôture

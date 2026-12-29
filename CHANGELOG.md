@@ -2,18 +2,18 @@
 
 Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [numérotation sémantique](https://semver.org/lang/fr/).
 
-## 1.0.6 · en préparation
+## 1.0.6 · 29 décembre 2026
 
 **En bref**
 
 - **Un gros geste ne fait plus attendre les autres** : grande copie, tableau archivé rouvert, contenu posé, commentaire suivi par toute une salle.
 - **Beaucoup de visiteurs à la fois** : leurs gestes s’enregistrent bien plus vite.
 - **Kubernetes à un seul pod** : une demande partie pendant un redémarrage ne reste plus sans réponse jusqu’à deux minutes.
-- **Chacun invite et crée ses salons** : un éditeur invite sur son tableau, tout membre crée un salon. L’espace peut réserver l’un et l’autre.
+- **Chacun invite et crée ses salons** : un éditeur invite sur son tableau, tout membre crée un salon, **dès la mise à jour**. Pour réserver ces droits à l’administration : « Administration de l’espace », « Partage et visiteurs », « Ce que les membres peuvent faire ».
 - **Changer un tableau d’espace** : un aperçu dit d’abord qui gagne et qui perd l’accès.
 - **Textes** : l’arabe et l’hébreu se lisent et s’écrivent dans le bon sens, et un texte commencé se perd moins facilement.
 
-**À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête. Les éditeurs peuvent inviter et les membres créer des salons dès la mise à jour : pour le réserver, « Administration de l’espace », « Ce que les membres peuvent faire ». Le retour à la 1.0.5 ne demande aucune commande.
+**À savoir avant de mettre à jour** : sur Kubernetes à un seul pod, chaque redémarrage coupe environ trois secondes de plus. La première mise à jour depuis la 1.0.5 peut encore laisser une demande sans réponse : c’est l’ancienne version qui s’arrête. Une étape s’ajoute à la base pendant le service ; le retour à la 1.0.5 reste possible, et les réglages neufs se retrouvent à la mise à jour suivante.
 
 **À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
 
@@ -78,7 +78,6 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Windows, Kubernetes** : une mise à jour efface l’image de la version qui ne sert plus au retour, et elle seule.
 - **Documents joints au ZIP** : plus de lien cassé.
 - **Guide à plusieurs pods** : quoi faire quand le nœud de PostgreSQL est perdu.
-
 - **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
 - **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
 - **Grouper et dissocier** : jusqu’à 600 objets d’un seul geste, au lieu de 200. Un groupe fait au même moment par une autre personne n’est plus remplacé : Canevif vous le dit.
@@ -88,6 +87,10 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Recherche** : « Tout sélectionner » ouvre les branches repliées, « suivant » continue après une suppression, et un tableau montre la cellule trouvée.
 - **Pendant une saisie** : le bouton du milieu déplace la vue sans fermer le texte, et la barre ne couvre plus le champ.
 - **Annuler sur un texte importé** : il retrouve sa hauteur.
+- **Bout d’une flèche accrochée à un tableau** : le tirer déplace la flèche, et ne change plus la taille du tableau.
+- **Double-clic rapide au bord d’un tableau** : la cellule s’ouvre.
+- **« Fermer la visite »** vaut pour tous les onglets du lien, et s’affiche toujours comme un départ.
+- **Texte commencé quand la session finit** : il attend votre retour dans l’onglet.
 - **« Précédent » à l’accueil** revient à la page d’avant au lieu de quitter Canevif, et la liste reprend sa hauteur au retour d’un tableau.
 - **« Réessayer » après une étoile refusée** refait le geste.
 - **Lien visiteur ouvert avec un compte sans accès** : votre nom est déjà rempli, et la page ne vous envoie plus vers « Tableau introuvable ». « Précédent » n’annonce plus un lien expiré.
