@@ -23,6 +23,8 @@ for (const [language, text, added] of [['hébreu', 'שלום עולם', ' טוב
       await page.keyboard.type(added);
       await expect(field(page)).toHaveValue(text + added);
       await expect.poll(async () => await caret(page) < end - 25).toBe(true);
+      // La valeur du champ devance la peinture : le curseur est lu une fois posé.
+      await expect.poll(async () => { const before = await caret(page); await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); return Math.abs(await caret(page) - before); }).toBeLessThan(0.5);
       const after = await caret(page);
       expect(after).toBeGreaterThan(left);
       // Au-delà du dernier mot, à gauche : la fin du texte. Au bord droit : son début.

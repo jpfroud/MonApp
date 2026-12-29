@@ -95,8 +95,10 @@ Les essais du droit retiré, de la page fermée, de la suppression refusée, de 
 
 ## Contrôles
 
-- Chromium, 226 fichiers de parcours, avant les corrections de relecture : 1 377 verts. Rouges expliqués : essais nouveaux joués sur l’ancien code, un essai adapté (`board-rich-text-confirmation` : l’envoi repart maintenant seul), et deux fichiers de la branche.
-- Trois moteurs, 22 fichiers, après la première relecture : verts, sauf `sticky-quick-actions`.
-- `sticky-quick-actions` : trois rouges qui viennent de la branche. Il attend « Le verrou d’animation se gère dans les propriétés. » alors que `workshop-details` exige l’inverse. `facilitator-lock:602` attend le même ancien texte.
-- Suite produit : 4 194 verts, 58 ignorés, 6 rouges : les 5 écarts attendus, et `visio-image-budgets`, vert trois fois sur trois rejoué seul.
-- Sur le code final : huit fichiers sous les trois moteurs, 74 verts chacun ; cinq fichiers produit, verts. Les suites larges n’ont pas été rejouées depuis les dernières corrections ni depuis la fusion du lot 117.
+- Chromium, tous les fichiers de parcours, avant la fusion de la 1.0.5 : 3 528 verts, 9 rouges, 3 ignorés. Les 9 rouges tenaient à des essais que la branche a corrigés depuis : leurs sept fichiers sont verts après la fusion.
+- Firefox et WebKit, 23 fichiers touchés, avant la fusion : 212 verts sous Firefox ; 210 verts et 2 rouges sous WebKit.
+  - `right-to-left` : l’essai lisait le curseur sans attendre qu’il soit posé. Il attend maintenant ; huit passages verts.
+  - `private-workshop:1010` (« Tab chains private notes ») : une note mesurée hors de l’écran, une seule fois. Huit passages verts ensuite, cause non établie.
+- Après la fusion, dix fichiers de saisie sous Chromium et Firefox : 104 verts chacun. Sous WebKit, huit fichiers et `private-workshop:1010`, verts.
+- Suite produit après la fusion, jouée seule : 4 205 verts, 58 ignorés, et les 5 écarts attendus.
+- Non rejoué depuis la fusion : la suite Chromium entière. Les toutes dernières corrections de la troisième relecture n’ont pas été relues.
