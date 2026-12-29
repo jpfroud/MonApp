@@ -37,3 +37,9 @@ Relevé par le lot 133 en lisant le code, non rejoué : au-delà de 200 objets, 
 ## Ordre et coût
 
 Aucun changement de schéma ne paraît nécessaire ; à confirmer au premier essai. Commencer par « Grouper », qui ne dépend de rien d’autre, puis la pose par ensembles, puis la borne des copies. Relecture de sécurité pour chacun : verrous, étapes masquées, copies liées.
+
+## État au 29 décembre 2026
+
+- **Grouper et dissocier : fait**, de 201 à 2 000 objets (`op-batch-group`, `server/group-batch.mjs`), sans changement de schéma.
+- **Vitesse : but non atteint à 2 000.** Mesuré : 201 objets en 70 ms, 600 en 200 ms, 1 000 en 360 ms, 2 000 en 740 à 800 ms, dans un poste ; le fil principal s’arrête 12 ms au plus. Le reste tient surtout aux déclencheurs et aux index, joués ligne par ligne : descendre plus bas demanderait de toucher au schéma.
+- **Pose par ensembles et copie enrichie au-delà de 200 : non commencées.**

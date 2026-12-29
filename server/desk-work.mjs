@@ -11,7 +11,7 @@ import { invalid, requireRecord, RequestError } from './validation.mjs';
 
 /** Écritures d’un seul tableau qu’un poste accepte par leur nom. Chacune relit la session et les droits dans sa transaction, et ne demande rien à une salle. */
 const commands = new Set(['applyMemberOperation', 'applyOperation', 'applyDiagramMove', 'applyDocumentMerge', 'applyRichText', 'applyRichCell', 'applyTextBackground',
-  'applyColorBatch', 'applyRichCopyBatch', 'applyFrameDropBatch', 'applyAreaBatch', 'applyPasteChange', 'applyStrokeCut', 'applyHeldEdit', 'applyStickyClearBatch',
+  'applyColorBatch', 'applyRichCopyBatch', 'applyFrameDropBatch', 'applyAreaBatch', 'applyGroupBatch', 'applyPasteChange', 'applyStrokeCut', 'applyHeldEdit', 'applyStickyClearBatch',
   'applyMindMapRichFontBatch', 'applyStickyRichFontBatch', 'applyObjectRichFontBatch', 'applyStickyStyleBatch', 'applyLayerStepBatch', 'applyImageSizeBatch',
   'applyStickyFormattingBatch', 'applyMindMapStyleBatch', 'applyConnectionStyleBatch', 'applyConnectedShapeBatch', 'applyOperationBatch',
   'changeIndependentTableCopy', 'changeIndependentTableCopyGroup']);

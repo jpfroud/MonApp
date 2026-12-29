@@ -22,9 +22,9 @@ function chain(ids) {
  * `{ writes: [[opération, révision vue, opérations précédentes de la même file sur cet objet ?], …], own? }`. `own` : la file vient d’une autre page du même
  * compte, dont les propres écritures comptent alors comme celles d’une autre personne.
  */
-export function seenWritesInput(value) {
+export function seenWritesInput(value, most = perMessage) {
   const { writes, own, ...others } = requireRecord(value);
-  if (Object.keys(others).length || own !== undefined && own !== true || !Array.isArray(writes) || !writes.length || writes.length > perMessage) throw invalid('Révision vue invalide.');
+  if (Object.keys(others).length || own !== undefined && own !== true || !Array.isArray(writes) || !writes.length || writes.length > most) throw invalid('Révision vue invalide.');
   return { own: own === true, writes: new Map(writes.map(write => {
     if (!Array.isArray(write) || write.length < 2 || write.length > 3 || !Number.isSafeInteger(write[1]) || write[1] < 0) throw invalid('Révision vue invalide.');
     return [identifier(write[0]), { revision: write[1], ...(write[2] !== undefined && { after: chain(write[2]) }) }];

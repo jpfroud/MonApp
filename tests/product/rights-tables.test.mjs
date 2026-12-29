@@ -96,6 +96,10 @@ test('poser, retirer et ranger plusieurs objets reste dans son tableau, sans pre
     ['library-search', 'DELETE /* board ?0 */ FROM library_search_documents', board => [board, '[]'], true],
     ['board-rich-text-store', 'DELETE /* board ?0 */ FROM board_rich_text', board => [board, '[]'], true],
     ['scene-placement', 'SELECT /* board ?0 */ revision, payload, user_id FROM board_operations', board => [board, 1, 2], false],
+    ['group-batch', 'SELECT /* board ?0 */ operation_id', board => [board, 'personne', '[]'], false],
+    ['group-batch', 'SELECT /* board ?0 */ 1 AS one FROM board_facilitator_locks', board => [board, '[]'], false],
+    ['group-batch', 'UPDATE /* board ?2 */ board_objects', board => ['[]', '[]', board], true],
+    ['group-batch', 'INSERT /* board ?0 */ INTO board_operations', board => [board, 'personne', 'heure', '[]', '[]', '[]'], true],
   ]) {
     const sql = from(file, start);
     assert.equal(footprints.within(sql, args('ici'), 'ici', writes), true, sql);

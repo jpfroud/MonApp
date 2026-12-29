@@ -154,6 +154,7 @@ import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { relinksOf, tableWriteOf } from './area-batch.mjs';
+import { createGroupBatch } from './group-batch.mjs';
 import { followsTable, relinksTo } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
@@ -248,6 +249,7 @@ terminalOperationErrors.add('grid_area_full');
 terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
 terminalOperationErrors.add('stroke_cut_changed');
+terminalOperationErrors.add('group_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet vient de changer. Relisez-le avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -5761,6 +5763,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
     return lost && JSON.parse(lost.payload);
   };
+  const writeGroupBatch = createGroupBatch(db, {
+    requireSeen, linkedCopies: boardSyncedCopies.links, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
+    coverGuard: presentationOutline.coverGuard, curtain: presentationOutline.curtain, revisionTime, updateRevision: statement.updateRevision,
+    writeOperation, settlePlanners, watchPlanner: (...change) => plannerWrites.watch(...change), displaceThreads: (...change) => objectThreads.displace(...change),
+    threads: { mark: () => objectThreads.mark(), rewind: mark => objectThreads.rewind(mark) }, isTerminalFailure, previousRejection,
+    objectNotFound: missingObject, linkedCopy: syncedCopyReadOnly, gridManaged: gridAreaManaged,
+  });
   const visitorEdits = createVisitorEdits({
     db, objectById: statement.objectById, updateRevision: statement.updateRevision, writeSceneOperation, revisionTime, boardRichText,
     deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
@@ -9285,6 +9294,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         return writeOperationBatch(board, userId, operations, id, scope, { areaBatch: true });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyGroupBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeGroupBatch(board, userId, operations, id, scope, seenWrites);
       });
       if (result.rejection) throw result.rejection;
       return result;

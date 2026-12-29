@@ -712,3 +712,22 @@ test('a malformed, unpinned or outdated hide command is refused without touching
   await f.write(owner, { kind: 'delete', objectId: note.id });
   assert.deepEqual(await f.covered(), []);
 });
+
+test('un grand groupe refuse un objet sous une étape masquée, sauf à qui peut la révéler', async t => {
+  const [step, under, apart] = [object('frame', 'Étape', { w: 400, h: 400 }), object('sticky', 'Dessous', { x: 60, y: 60 }), object('sticky', 'À côté', { x: 2_000 })];
+  const f = await fixture(t, [step, under, apart]);
+  await f.pin(step);
+  await status(f.cover(f.owner, 'hide', step), 200);
+  const [owner, editor] = [await f.open(f.owner), await f.open(f.editor)];
+  const send = async ({ socket, snapshot }, groupId, expectedGroupId, objects) => {
+    const id = randomUUID();
+    const operations = objects.map(({ id: objectId }) => ({ id: randomUUID(), kind: 'update', objectId, patch: { groupId }, expectedGroupId }));
+    return socket.answer({ type: 'op-batch-group', id, draftScope: snapshot.draftScope, operations }, message => message.id === id || message.op?.id === operations.at(-1).id);
+  };
+  const refused = await send(editor, 'ensemble', null, [apart, under]);
+  assert.equal(refused.code, 'presentation_outline_step_hidden');
+  const scene = async () => (await status(f.call(f.owner, f.path), 200)).objects.map(({ groupId }) => groupId ?? null);
+  assert.deepEqual(await scene(), [null, null, null]);
+  assert.equal((await send(owner, 'ensemble', null, [apart, under])).type, 'op');
+  assert.equal((await scene()).filter(Boolean).length, 2);
+});

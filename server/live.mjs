@@ -46,6 +46,7 @@ import { createSharedPresentations, presentsRootFrame, sharedPresentationTypes }
 import { stickyReactionCountsInput, stickyReactionCountsLimit, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
+import { groupBatchLimit, groupBatchOperations, groupBatchType } from './group-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
 import { seenWritesInput } from './seen-writes.mjs';
 import { heldEditBatchType, heldEditInput } from './held-edit.mjs';
@@ -93,6 +94,8 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const areaOperationLimit = 2 * areaBatchLimit;
+/** Un seul grand groupe par seconde et par connexion. */
+const groupOperationLimit = groupBatchLimit;
 /** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
 const accountConnectionLimit = 40;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
@@ -132,6 +135,10 @@ export function publicOperation(operation) {
     operation = applied;
   }
   operation = withoutBoardTags(operation);
+  if (operation.expectedGroupId !== undefined || operation.groupBatchHash !== undefined) {
+    const { expectedGroupId, groupBatchHash, ...applied } = operation;
+    return applied;
+  }
   if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
     const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
     operation = applied;
@@ -271,7 +278,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, groupBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -1785,6 +1792,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
+    const grouping = input.type === groupBatchType;
     const pasteChange = input.type === pasteChangeBatchType;
     const strokeCut = input.type === strokeCutBatchType;
     const heldEdit = input.type === heldEditBatchType;
@@ -1797,7 +1805,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
     const colors = input.type === colorBatchType;
-    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
+    const explicitScope = lifecycleKind || frameDrop || area || grouping || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
       || connectionStyleCommand || stickyStyle || colors;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
@@ -1806,7 +1814,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
     const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
-    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+    const byteLimit = lifecycleKind || frameDrop || area || grouping || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
       || stickyStyle && client.stickyStyleBatches || colors && client.colorBatches
@@ -1862,6 +1870,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       { shapeLabels: client.richTextFeatures.shapeLabels, localRemoval: sketchCut || richRemovalBatchKinds.has(input.type),
         sketchCut, dragNotes: input.type === noteDragBatchType, includeSimpleDragObjects: client.objectDragCopies });
     if (area && Object.keys(input).length !== 4) throw invalid('Action de zone invalide.');
+    if (grouping && Object.keys(input).length !== 4) throw invalid('Action de groupe invalide.');
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
     const strokeCutBatch = strokeCut ? strokeCutInput(input) : undefined;
@@ -1876,6 +1885,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const operations = colorBatch?.operations ?? richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
+      ?? (grouping ? groupBatchOperations(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map(operation => knownView(client, operation)));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
@@ -1928,6 +1938,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     else if (colorBatch) [method, content] = ['applyColorBatch', colorBatch];
     else if (frameDropBatch) [method, content] = ['applyFrameDropBatch', frameDropBatch];
     else if (area) method = 'applyAreaBatch';
+    else if (grouping) method = 'applyGroupBatch';
     else if (pasteChangeBatch) [method, content] = ['applyPasteChange', pasteChangeBatch];
     else if (strokeCutBatch) [method, content] = ['applyStrokeCut', strokeCutBatch];
     else if (heldEdit) method = 'applyHeldEdit';
@@ -1952,7 +1963,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     writeApart(client, method, () => {
       // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
       renewCredit(client, Date.now());
-      if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
+      if (client.atomicOperations + operations.length > (grouping ? groupOperationLimit : area ? areaOperationLimit : atomicOperationLimit)) {
         throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessayez dans un instant.');
       }
       client.atomicOperations += operations.length;
@@ -2458,14 +2469,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (typeof input.op?.id === 'string' && input.op.id.length <= 128) opId = input.op.id;
         else if (typeof input.id === 'string') batchId = identifier(input.id);
         bytes -= Buffer.byteLength(JSON.stringify(input.seen)) + 8; // Les limites portent sur l’écriture, pas sur ce que voyait son auteur.
-        client.seenWrites = seenWritesInput(input.seen);
+        client.seenWrites = seenWritesInput(input.seen, input.type === groupBatchType ? groupBatchLimit : undefined);
         delete input.seen;
       }
       if (input.type === 'op-list') return receiveOperationList(client, input, bytes, raw);
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === groupBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
         || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style'
         || input.type === colorBatchType) {

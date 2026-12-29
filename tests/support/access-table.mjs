@@ -581,7 +581,7 @@ export const liveMessages = {
   ...Object.fromEntries(['op', 'op-list', 'op-batch', 'op-diagram-move', 'op-document-merge', 'op-rich-text', 'op-rich-cell', 'op-text-background', 'op-batch-create', 'op-batch-delete',
     'op-batch-create-rich-text', 'op-batch-delete-rich-text', 'op-batch-remove-with-text-formats', 'op-batch-restore-removed-with-text-formats', 'op-batch-cut-with-sketches',
     'op-batch-restore-cut-with-sketches', 'op-batch-cut-grid-areas', 'op-batch-create-grid-areas', 'op-batch-delete-grid-areas', 'op-batch-sticky-style', 'op-batch-connection-style',
-    'op-batch-area', 'op-batch-connected-shape', 'op-batch-image-size', 'op-batch-layer-step', 'op-batch-mind-map-rich-font', 'op-batch-sticky-rich-font',
+    'op-batch-area', 'op-batch-group', 'op-batch-connected-shape', 'op-batch-image-size', 'op-batch-layer-step', 'op-batch-mind-map-rich-font', 'op-batch-sticky-rich-font',
     'op-batch-object-rich-font', 'op-batch-duplicate-notes', 'op-batch-paste-change', 'op-batch-sticky-clear', 'op-batch-stroke-cut', 'op-batch-colors', 'op-batch-frame-drop']
     .map(type => [type, { least: 'editor', body: ({ scope, text }) => {
       const operation = { id: fresh(), kind: 'create', object: { id: fresh(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text } };

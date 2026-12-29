@@ -2715,6 +2715,8 @@ interface HistoryEntry {
   undo: OperationBody[];
   atomic: boolean;
   area?: true;
+  /** Un groupe de plus de 200 objets : l’annulation attend le groupe posé et rend à chacun le sien. */
+  grouping?: true;
   /** Suite automatique du geste de ce numéro : rangée juste après lui, annulée et rétablie avec lui. */
   follows?: number;
   /** Suite automatique gardée à sa date : un geste suivant l’avait recouverte. */
@@ -2965,6 +2967,7 @@ interface PendingBatch extends PendingCompletion {
   richSelection?: RichSelectionBatch;
   gridCopySent?: true;
   area?: true;
+  grouping?: true;
   pasteChange?: { observedRevision: number };
   strokeCut?: { observedRevision: number };
   held?: true;
@@ -2974,7 +2977,8 @@ interface PendingBatch extends PendingCompletion {
 
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
   richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand, stickyClear?: StickyClear, selectionRichFont?: SelectionRichFont, area?: true, pasteChange?: { observedRevision: number },
-  strokeCut?: { observedRevision: number }, held?: true) {
+  strokeCut?: { observedRevision: number }, held?: true, grouping?: true) {
+  if (grouping) return JSON.stringify({ type: 'op-batch-group', id, draftScope, operations });
   if (held) return JSON.stringify({ type: 'op-batch-held-edit', id, draftScope, operations });
   if (area) return JSON.stringify({ type: 'op-batch-area', id, draftScope, operations: operations.map(gridOrderMessage) });
   if (pasteChange) return JSON.stringify({ type: 'op-batch-paste-change', id, draftScope, operations, ...pasteChange });
@@ -3035,6 +3039,7 @@ interface SyncState {
   connectorDropLines: boolean;
   lineEndRelease: boolean;
   areaBatches: boolean;
+  groupBatches: boolean;
   areaRemovals: boolean;
   areaGrids: boolean;
   areaLayouts: boolean;
@@ -3653,6 +3658,8 @@ function publishProjection(state: SyncState): BoardScene {
   return { objects };
 }
 
+/** Un seul geste groupe ou dissocie jusqu’à ce nombre d’objets, quand le serveur annonce `groupBatches`. */
+const groupMemberLimit = 2000;
 const areaFullNotice = t('Une zone et son contenu réunissent jusqu’à {areaMemberLimit} objets. Les autres restent sur le tableau.', { areaMemberLimit });
 const areaPartedNotice = t('Ces objets ont quitté leur ancienne zone : la nouvelle ne pouvait pas y entrer.');
 
@@ -4262,6 +4269,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
   switch (operation.kind) {
     case 'create': return { kind: operation.kind, object: operation.object, ...(operation.gridPlace && { gridPlace: operation.gridPlace }) };
     case 'update': return { kind: operation.kind, objectId: operation.objectId, patch: operation.patch,
+      ...(operation.expectedGroupId !== undefined ? { expectedGroupId: operation.expectedGroupId } : {}),
       ...(operation.expectedText !== undefined ? { expectedText: operation.expectedText } : {}),
       ...(operation.expectedStickyStyle !== undefined ? { expectedStickyStyle: operation.expectedStickyStyle } : {}),
       ...(operation.expectedTextBackground !== undefined ? { expectedTextBackground: operation.expectedTextBackground } : {}),
@@ -4303,7 +4311,7 @@ const lotOnly = ['stickyFill', 'stickyTextSize', 'stickyTypography', 'stickyTags
  */
 function loneStep(entry: HistoryEntry, read: (id: string) => BoardObject | undefined, background: BoardBackground): HistoryEntry {
   // Sous un verrou d’animation, le serveur accepte un lot d’un seul objet, et lui seul.
-  if (entry.held || !entry.atomic && !entry.area || entry.undo.length !== 1 || entry.redo.length !== 1) return entry;
+  if (entry.held || entry.grouping || !entry.atomic && !entry.area || entry.undo.length !== 1 || entry.redo.length !== 1) return entry;
   const alone = (body: OperationBody): OperationBody => {
     if (body.kind !== 'update') return body;
     const { expectedFrameLayout: guard, expectedStickyStyle, expectedConnectionStyle, expectedImageSizing, ...plain } = body;
@@ -5689,7 +5697,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, groupBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
@@ -6515,6 +6523,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         continue;
       }
+      if (batchId && atomic?.grouping && !state.groupBatches) {
+        const message = t('Ce serveur ne peut pas grouper plus de 200 objets d’un seul geste.');
+        rejectBatch(state, batchId, message, 'group_batch_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && atomic?.held && !state.objectHolds) {
         const message = t('Cette version du serveur ne change pas un objet verrouillé. Déverrouillez-le d’abord.');
         rejectBatch(state, batchId, message, 'held_edit_unavailable');
@@ -6772,7 +6787,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         break;
       }
       if (batchId && atomic) {
-        const message = atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection, atomic.layerStep, atomic.stickyClear, atomic.selectionRichFont, atomic.area, atomic.pasteChange, atomic.strokeCut, atomic.held);
+        const message = atomicBatchMessage(batchId, atomic.operations, state.draftScope, atomic.connectedShape, atomic.richSelection, atomic.layerStep, atomic.stickyClear, atomic.selectionRichFont, atomic.area, atomic.pasteChange, atomic.strokeCut, atomic.held, atomic.grouping);
         connection.send(withSeen(state.privateWritesKnown && atomic.operations.some(({ id }) => state.privateWrites.has(id)) ? `{"privateRound":true,${message.slice(1)}` : message,
           state.seenWrites ? seenMessage(atomic.operations, state.held, state.connectedAt, now) : undefined));
         if (gridSelection) atomic.gridCopySent = true;
@@ -7534,6 +7549,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
+        state.groupBatches = false;
         state.areaRemovals = false;
         state.areaGrids = false;
         state.areaLayouts = false;
@@ -8058,6 +8074,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.connectorDropLines = state.connectorDropActions && data.connectorDropLines === true;
             state.lineEndRelease = data.lineEndRelease === true;
             state.areaBatches = data.areaBatches === true;
+            state.groupBatches = data.groupBatches === true;
             state.areaRemovals = data.areaRemovals === true;
             state.areaGrids = data.areaGrids === true;
             state.areaLayouts = data.areaLayouts === true;
@@ -9229,7 +9246,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const nudgePress = useRef<number>(undefined);
   const cellArrivals = useRef<(operations: readonly BoardOperation[]) => (() => void) | undefined>(() => undefined);
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
-    stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; area?: true; pasteChange?: PasteChangeStep; strokeCut?: true; held?: true; waitForCommit?: boolean;
+    stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; area?: true; pasteChange?: PasteChangeStep; strokeCut?: true; held?: true; grouping?: true; waitForCommit?: boolean;
   }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
@@ -9481,6 +9498,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('Revenez à l’édition du tableau connecté pour reprendre ce passage de gomme.'));
       return false;
     }
+    const grouping = atomic?.grouping;
     const held = atomic?.held;
     if (held && (!sync.objectHolds || !sync.ready || !sync.draftScope || !facilitates() || socket.current?.readyState !== WebSocket.OPEN)) {
       setNotice(t('Seules les personnes qui animent le tableau, connectées, changent un objet sans lever son verrou.'));
@@ -9536,16 +9554,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const kind = operations[0].kind;
     const batchId = atomic ? (richSelection || frameDrop ? operations[0].id : crypto.randomUUID()) : null;
     if (batchId) {
-      if (area ? operations.length > areaMemberLimit : operations.length > 200 || !pasteChange && !strokeCut && !held && operations.some(operation => operation.kind !== kind
+      if (grouping ? operations.length > groupMemberLimit : area ? operations.length > areaMemberLimit : operations.length > 200 || !pasteChange && !strokeCut && !held && operations.some(operation => operation.kind !== kind
         || operation.kind === 'delete' && operation.expectedCreatedRevision === undefined
           && (gridSelection && !cutGrid || richSelection?.kind !== 'delete'))) {
         setNotice(area ? t('Une zone et son contenu réunissent jusqu’à {areaMemberLimit} objets.', { areaMemberLimit }) : t('Une action groupée accepte jusqu’à 200 opérations compatibles.'));
         return false;
       }
-      const limit = kind === 'update' && !strokeCut && !held && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy && !textBackgroundEdit ? updateBatchLimit(operations, sync.turnBatches) : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !strokeCut && !held && !grouping && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy && !textBackgroundEdit ? updateBatchLimit(operations, sync.turnBatches) : atomicLifecycleMessageLimit;
       if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
         : selectionRichFont ? !selectionRichFontFits(batchId, operations, selectionRichFont, limit)
-        : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep, undefined, undefined, atomic?.area, pasteChange, strokeCut, held)).byteLength > limit) {
+        : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep, undefined, undefined, atomic?.area, pasteChange, strokeCut, held, grouping)).byteLength > limit) {
         setNotice(t('Le lot dépasse la taille autorisée. Réduisez le nombre d’objets.'));
         return false;
       }
@@ -9568,7 +9586,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ? gridPlaces(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []), readProjected) : undefined;
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = operations.some(operation => operation.kind === 'create' && (operation.gridPlace || operation.object.gridArea)) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || pasteChange || strokeCut || held || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
+      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || grouping || pasteChange || strokeCut || held || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       || operations.some(crowdsNote) || operations.some(isMindMapLink) ? null : sync.outbox;
     let confirmed = Boolean(single);
     const reattached = operations.length > 1 ? operations.find(operation => isMindMapLink(operation) && operation.patch.mindMapParentId !== undefined) : undefined;
@@ -9605,6 +9623,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const gridPlace = removesObjects && inverse.kind === 'create' ? (batchPlaces ?? gridPlaces([id], readProjected)).get(id) : undefined;
           const body = gridPlace ? { ...inverse, gridPlace } as OperationBody : inverse;
           undo.push(body);
+          if (grouping && body.kind === 'update' && operation.kind === 'update') body.expectedGroupId = operation.patch.groupId ?? null;
           if (operation.kind === 'delete' && body.kind === 'create' && !richSelection) sync.removals.set(operation.id, { body, fields: new Set() });
           const forward = bodyOf(operation);
           if (forward.kind === 'update' && forward.expectedText === null && inverse.kind === 'update' && inverse.patch.text === '') {
@@ -9618,7 +9637,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || richSelection || pasteChange || strokeCut || held || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
-    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : returningInOrder(undo.reverse(), ranks?.order ?? []), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(nudgePress.current !== undefined && { press: nudgePress.current }), ...(gridLines && { gridLines }), ...(area && { area }), ...((atomic?.follows || single?.follows) && { follows: atomic?.follows ?? single?.follows }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(ranks?.raised.size && { lifted: [...ranks.raised] }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
+    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : returningInOrder(undo.reverse(), ranks?.order ?? []), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(nudgePress.current !== undefined && { press: nudgePress.current }), ...(gridLines && { gridLines }), ...(area && { area }), ...(grouping && { grouping }), ...((atomic?.follows || single?.follows) && { follows: atomic?.follows ?? single?.follows }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(ranks?.raised.size && { lifted: [...ranks.raised] }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
       ...(atomic?.styleBackground !== undefined && { copiedStyle: true }), ...(connectedShape && { connectedShape }),
       ...(layerStep && { layerStep }), ...(strokeCut && { strokeCut: true as const }), ...(held && { held }), ...(pictogramSeries && { pictogramSeries }),
       ...(richSelection && sync.draftScope && { richSelection: {
@@ -9637,7 +9656,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
     if (batchId && atomic) {
       sync.pendingBatches.set(batchId, {
-        operations, remaining: operations.length, selects: atomic.selects, connectedShape, richSelection, layerStep, stickyClear, selectionRichFont, area, pasteChange, strokeCut, held,
+        operations, remaining: operations.length, selects: atomic.selects, connectedShape, richSelection, layerStep, stickyClear, selectionRichFont, area, grouping, pasteChange, strokeCut, held,
         accept: revision => { record(revision); atomic.accept?.(revision); },
         reject: (message, code, kept) => { if (entry) commands.refuse(entry.order); return atomic.reject?.(message, code, kept); },
       });
@@ -13650,7 +13669,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
     const stickyResize = operations.some(isStickyResize);
-    const guardedLayout = stickyResize || Boolean(area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
+    const guardedLayout = stickyResize || Boolean(area) || Boolean(entry.grouping) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
@@ -13671,7 +13690,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setUndoHistory(history => history.filter(candidate => candidate !== present));
       }
     };
-    const completion = { accept, reject: reject as PendingCompletion['reject'], area, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, waitForCommit: Boolean(entry.connectedShape) };
+    const completion = { accept, reject: reject as PendingCompletion['reject'], area, grouping: entry.grouping, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, waitForCommit: Boolean(entry.connectedShape) };
     const [undo] = operations;
     if (entry.workshopShapeCopy && undo.kind === 'delete' && (entry.atomic || sync.richTextFormats.has(undo.objectId))) {
       const confirmed = operations.flatMap(operation => {
@@ -13873,7 +13892,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setUndoHistory(history => [...history, redone].sort(historyRank).slice(-50));
     };
     const stickyResize = operations.some(isStickyResize);
-    const guardedLayout = stickyResize || Boolean(area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
+    const guardedLayout = stickyResize || Boolean(area) || Boolean(entry.grouping) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize) || operations.length > 1 && operations.some(isTextBackgroundEdit);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
@@ -13893,7 +13912,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (guardedLayout && !stepLost(code)) return;
       setRedoHistory(history => history.filter(candidate => candidate !== present));
     };
-    const completion = { accept, reject: reject as PendingCompletion['reject'], area, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, connectedShape };
+    const completion = { accept, reject: reject as PendingCompletion['reject'], area, grouping: entry.grouping, strokeCut: entry.strokeCut, held: entry.held, pictogramSeries: entry.pictogramSeries, connectedShape };
     if (entry.area && operations.every(({ kind }) => kind === 'delete') && removesLooseObjects(entry.undo)) completion.reject = (message, code, kept) => {
       // Sorti de sa grille ou déjà retiré par quelqu’un, un objet ne retient pas les autres.
       const remaining = remainingDeletions(entry.redo, sync, kept);
@@ -14255,7 +14274,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const selection = action === 'front' || action === 'back' ? withTables(chosen).filter(object => picked.has(object.id) || !object.locked) : chosen;
     const places = action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back';
     const branches = places ? withMindMapBranches(selection) : selection;
-    if (branches.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
+    // Au-delà de 200 objets, un groupe part par sa propre commande, tout ou rien ; un serveur qui l’ignore garde la limite.
+    const grouping = (action === 'group' || action === 'ungroup') && branches.length > 200 && sync.groupBatches || undefined;
+    if (grouping && branches.length > groupMemberLimit) { setNotice(t('Sélectionnez au maximum {max} objets pour les grouper.', { max: groupMemberLimit })); return; }
+    if (!grouping && branches.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
     if (branches.some(object => object.locked)) { setNotice(t('Déverrouillez tous les objets de la sélection pour les organiser.')); return; }
     if (action === 'group' && !sync.drawingChoices && selection.some(object => object.rotationActive === true)) {
       setNotice(t('Remettez les formes à zéro degré avant de les grouper.'));
@@ -14292,6 +14314,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           else enqueueOperations(updates.operations.map(newOperation), true, undefined, completion);
           return;
         }
+      }
+      if (grouping) {
+        if (operations.length) enqueueOperations(operations.map(operation => operation.kind === 'update'
+          ? { ...operation, expectedGroupId: getProjectedObject(sync, operation.objectId)?.groupId ?? null } : operation), true, { grouping });
+        return;
       }
       if (!isPackingArrangement(action)) {
         const sent = enqueueAtomic(operations);

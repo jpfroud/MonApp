@@ -1,7 +1,7 @@
 // Plus de 200 objets choisis : copier, coller, doubler et couper, chacun en une seule annulation.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.use({ viewport: { width: 1300, height: 840 }, reducedMotion: 'reduce' });
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -63,4 +63,52 @@ test('au-delà de 200 objets, un texte sur fond coloré arrête la copie au lieu
   await page.keyboard.press('Control+d');
   await expect(page.getByText(/une sélection se copie sans zone en grille/u)).toBeVisible();
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects).toHaveLength(201);
+});
+
+test('260 objets se groupent, s’annulent et se rétablissent d’un seul geste, sans prendre un groupe fait entre-temps', async ({ page }) => {
+  test.setTimeout(120_000);
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string') return;
+    const message = JSON.parse(payload);
+    if (/^op/u.test(message.type)) sent.push([message.type, message.operations?.length]);
+  }));
+  await registerByApi(page, 'Alix Groupes');
+  const notes = Array.from({ length: count }, (_, at) => ({ id: randomUUID(), type: 'sticky', text: `n${at}`, x: (at % 26) * 60 - 780, y: Math.floor(at / 26) * 60 - 300, w: 50, h: 50 }));
+  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Groupes', objects: notes } })).json();
+  await openAtStartView(page, id, { x: 0, y: 0, zoom: 0.5 });
+  const groups = async () => [...new Set((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ groupId }) => groupId ?? null))];
+  const alone = () => expect.poll(groups, { timeout: 20_000 }).toEqual([null]);
+  const together = () => expect.poll(async () => { const found = await groups(); return found.length === 1 && found[0] !== null; }, { timeout: 20_000 }).toBe(true);
+  await page.getByTestId('board-canvas').press('Control+a');
+  await page.keyboard.press('Control+g');
+  await together();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await alone();
+  await redoReady(page);
+  await page.keyboard.press('Control+Shift+z');
+  await together();
+  expect(sent).toEqual(Array.from({ length: 3 }, () => ['op-batch-group', count]));
+
+  // Une autre page du compte défait cinq de ces objets : l’annulation ne les reprend pas.
+  await undoReady(page);
+  const [whole] = await groups();
+  const changed = await page.evaluate(async ({ board, ids }) => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${board}/live`);
+    return new Promise((resolve, reject) => {
+      socket.onerror = () => reject(new Error('liaison refusée'));
+      socket.onmessage = ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') {
+          const operations = ids.map(objectId => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { groupId: 'autre' } }));
+          socket.send(JSON.stringify({ type: 'op-batch', id: crypto.randomUUID(), draftScope: message.draftScope, operations }));
+        } else if (message.type === 'ops') { socket.close(); resolve(message.operations.length); }
+      };
+    });
+  }, { board: id, ids: notes.slice(0, 5).map(note => note.id) });
+  expect(changed).toBe(5);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText(/a changé (cet objet|le groupe)/u).first()).toBeVisible();
+  expect((await groups()).toSorted()).toEqual(['autre', whole].toSorted());
 });
