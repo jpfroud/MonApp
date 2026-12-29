@@ -1112,15 +1112,13 @@ export function createCanevifServer({
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
           if (passphrase === null) throw visitorPassphraseRequired();
-          let trial;
-          try {
-            if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, async before() {
-              trial = await passphraseTries.admit(address, challenge.linkId);
-            } })) {
-              trial?.wrong();
-              throw visitorPassphraseRequired();
-            }
-          } finally { trial?.done(); }
+          let wrong;
+          // Avant d’attendre son tour, puis juste avant le calcul : des essais envoyés ensemble ne passent pas devant le compte des premiers.
+          const admit = async () => { wrong = await passphraseTries.admit(address, challenge.linkId); };
+          if (!await visitorVerifier.verify(passphrase, challenge, { address, gone: () => response.destroyed, before: admit, due: admit })) {
+            wrong?.();
+            throw visitorPassphraseRequired();
+          }
           if (response.destroyed) return;
         }
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
