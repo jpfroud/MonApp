@@ -69,3 +69,12 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 - **Suite produit entière**, après la fusion : 4 258 essais, 4 194 passés, 58 sautés, 6 échecs. Cinq sont les écarts attendus du pont. Le sixième, `tests/postgres/service/pods.test.mjs` (vingt pods), mesure une cadence du serveur, que le lot ne touche pas ; le fichier passe trois fois sur trois ensuite, cause non établie.
 - `former-name` avait échoué deux fois avant la fusion, puis passé ; il passe dans cette dernière suite.
 - `pnpm check`, `pnpm build` et `texts.mjs check` : bons.
+
+## Ajout : le clavier rendu une fois le panneau redessiné
+
+- **Cause** : après une réponse du serveur, le clavier était rendu à l’image suivante, une seule fois. Sur une machine chargée, cette image passe avant que le panneau soit redessiné : le bouton n’existe pas encore.
+- **Correction** : `src/keyboard/use-focus-once-drawn.ts` rend le clavier avec le nouvel affichage lui-même, et attend un bouton absent ou éteint.
+- **Où** : enregistrer ou retirer une couleur personnelle (`ColorPanel.tsx`). Même motif trouvé et corrigé : lien de relecture créé, puis retiré ; participation sans compte quittée ; protection levée dans « Déverrouiller des objets » ; lien d’un texte refusé. Ces deux derniers n’ont pas d’essai propre.
+- **Laissé** : les autres retours « à l’image suivante » partent d’un clic ou d’une touche, que React affiche aussitôt, ou visent un élément déjà là.
+- **Essai** : `focus-once-drawn` retarde l’affichage de 150 ms. Sans la correction, ses trois essais échouent sous Chromium et Firefox, et deux sous WebKit, où celui du lien de relecture passe déjà. Avec elle, ils passent sous les trois moteurs, comme six fichiers voisins.
+- Cet ajout n’a pas été relu par `enterprise-reviewer`.

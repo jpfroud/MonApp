@@ -6,6 +6,7 @@ import { useSpaceColors } from '../SpaceColors';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import { colorContrast, plainAreaFill } from '../canvas-object-style';
 import { colorGrid } from '../color-grid';
+import { useFocusOnceDrawn } from '../keyboard/use-focus-once-drawn';
 import { usePressAction } from '../use-press-action';
 import ColorEditor from './ColorEditor';
 import './color-panel.css';
@@ -103,6 +104,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
   const [editing, setEditing] = useState<{ color?: string }>();
   const add = useRef<HTMLButtonElement>(null);
   const modify = useRef<HTMLButtonElement>(null);
+  const focusOnceDrawn = useFocusOnceDrawn();
   const kept = managed && colors.includes(managed) ? managed : undefined;
   const full = colors.length >= personalColorLimit;
 
@@ -110,7 +112,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
     // Le focus revient à la commande qui a ouvert la saisie.
     const origin = editing?.color ? modify : add;
     setEditing(undefined);
-    requestAnimationFrame(() => (origin.current ?? add.current)?.focus({ preventScroll: true }));
+    focusOnceDrawn(() => origin.current ?? add.current);
   }
 
   if (editing) {
@@ -180,7 +182,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
             if (!saved) return;
             setManaged(undefined);
             if (colors.length === 1) setManaging(false);
-            if (document.activeElement === document.body) add.current?.focus({ preventScroll: true });
+            focusOnceDrawn(() => add.current, true);
           });
         }}><Trash2 size={14} aria-hidden="true"/>{t('Retirer')}</button>
       </div>}
