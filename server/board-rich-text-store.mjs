@@ -92,7 +92,7 @@ export function createBoardRichTextStore(db) {
     WHERE r.board_id = ? AND r.object_id IN (SELECT value FROM json_each(?)) AND o.deleted = 0 AND r.format IS NOT NULL`);
   const removeObsolete = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision != ?');
   const remove = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision = ?');
-  const removeSeveral = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
+  const removeSeveral = db.prepare('DELETE /* board ?0 */ FROM board_rich_text WHERE board_id = ? AND object_id IN (SELECT value FROM json_each(?))');
   const write = db.prepare(`INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
     ON CONFLICT (board_id, object_id, created_revision) DO UPDATE SET format = excluded.format`);
   // Même condition que la protection en base, qui refuse sinon toute création à la place d’un texte mis en forme retiré.

@@ -16,6 +16,16 @@ export function listeningPort(value) {
   return port;
 }
 
+/**
+ * Combien de temps le programme reste en vie après la demande d’arrêt, sans plus écouter : une liaison neuve est alors refusée aussitôt. Parti trop tôt,
+ * un pod reçoit encore des demandes que plus rien ne refuse, et leur auteur attend jusqu’à deux minutes (kubernetes/base/canevif.yaml).
+ */
+export function departureDelay(value) {
+  const delay = Number(value?.trim() || '0');
+  if (!Number.isInteger(delay) || delay < 0 || delay > 20_000) throw new Error('CANEVIF_DEPARTURE_MS doit être un nombre de millisecondes entre 0 et 20000.');
+  return delay;
+}
+
 const listening = {
   EADDRINUSE: 'un autre programme utilise déjà ce port. L’arrêter, ou en choisir un autre avec PORT.',
   EACCES: 'ce port est réservé au système. En choisir un autre avec PORT, au-dessus de 1024.',

@@ -74,6 +74,8 @@ spec:
             - { name: NODE_ENV, value: production }
             - { name: HOST, value: 0.0.0.0 }
             - { name: PORT, value: '4173' }
+            # Éteint, le pod refuse encore les demandes le temps que le Service l’oublie. Parti plus tôt, il en laisserait sans réponse jusqu’à deux minutes.
+            - { name: CANEVIF_DEPARTURE_MS, value: '3000' }
             - { name: CANEVIF_PROJET, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
             - name: CANEVIF_DB
               value: postgres://canevif@canevif-postgres.$(CANEVIF_PROJET).svc:5432/canevif?passwordFile=/run/secrets/canevif-postgres/service-password&ca=/run/config/canevif-postgres/ca.crt&files=/var/lib/canevif
@@ -86,12 +88,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 24
-          # 503 dès que la base ne répond plus, ou que l’arrêt commence.
+          # 503 dès que la base ne répond plus, ou que l’arrêt commence. Deux échecs suffisent à ne plus rien envoyer ici : voir CANEVIF_DEPARTURE_MS.
           readinessProbe:
             httpGet: { path: /api/ready, port: http, scheme: HTTP }
-            periodSeconds: 5
+            periodSeconds: 1
             timeoutSeconds: 2
-            failureThreshold: 3
+            failureThreshold: 2
           # Une base muette arrête le service 90 s au plus : le tuer avant n’arrangerait rien et retarderait la reprise.
           livenessProbe:
             httpGet: { path: /api/health, port: http, scheme: HTTP }
