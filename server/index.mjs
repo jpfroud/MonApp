@@ -851,7 +851,7 @@ export function createCanevifServer({
     try {
       const capture = await versionCapture.capture(boardId, anchor, { byteBudget, signal: lifetime.signal });
       lifetime.signal.throwIfAborted();
-      return store.versions.saveNamedCapture(boardId, userId, sessionHash, name, anchor, capture, principal, requestId);
+      return await boardRequests.write(boardId, 'saveVersion', { userId, sessionHash }, [sessionHash, name, anchor, capture, principal, requestId]);
     } finally {
       response.off('close', disconnected);
     }
@@ -3364,10 +3364,10 @@ export function createCanevifServer({
             throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          const editable = store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
-            includeHighlights: readsHighlights(request) });
-          store.recordExport([boardId], user.id);
-          return json(response, 200, editable);
+          const editable = await readBoard('editable', reader, { boardId, principal, options: { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
+            includeHighlights: readsHighlights(request) } });
+          if (editable) store.recordExport([boardId], user.id);
+          return sendWritten(response, editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {

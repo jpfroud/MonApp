@@ -183,9 +183,10 @@ export async function migrate(location, { contracts = [], account }) {
     } else installed = await addBeside(client, async () => { for (const name of added) await installStep(client, name); return finish(); });
     await complete(client, installed);
     await whole();
-    // Une base neuve ou restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
+    // Une base restaurée n’a pas de statistiques : sans elles, PostgreSQL parcourt des tableaux entiers au lieu de suivre leurs clés.
+    // Une table vide, elle, ne s’analyse pas : « aucune ligne » lui ferait parcourir toute la table à chaque objet du premier gros import.
     const { rows: [{ unknown }] } = await client.query(`SELECT string_agg(format('public.%I', relname), ', ') AS unknown FROM pg_class
-      WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0`);
+      WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples < 0 AND pg_relation_size(oid) > 0`);
     if (unknown) await client.query(`ANALYZE ${unknown}`);
     return { added, installed };
   }, { stopped: false });

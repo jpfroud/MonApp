@@ -50,11 +50,11 @@ async function library(t) {
         assert.equal(answer.type, 'op', answer.code);
       } };
     },
-    /** Rend cette table illisible jusqu’à l’appel de la fonction rendue. */
-    async freeze(table) {
+    /** Rend cette table illisible jusqu’à l’appel de la fonction rendue ; en mode SHARE, elle se lit encore mais ne s’écrit plus. */
+    async freeze(table, mode = 'ACCESS EXCLUSIVE') {
       const client = new pg.Client({ host: folder, user: 'canevif', database: base });
       await client.connect();
-      await client.query(`BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+      await client.query(`BEGIN; LOCK TABLE ${table} IN ${mode} MODE`);
       let open = true;
       const thaw = async () => { if (!open) return; open = false; await client.query('ROLLBACK'); await client.end(); };
       t.after(thaw);
@@ -148,4 +148,52 @@ test('une page partie ne fait pas lire, et un compte qui insiste est arrêté', 
   assert.equal((await first).status, 200);
   const statuses = (await Promise.all(more)).map(({ status }) => status);
   assert.deepEqual(new Set(statuses), new Set([200, 429]));
+});
+
+test('un PowerPoint modifiable et une version se préparent à part ; une étape masquée entre-temps retient le fichier', { timeout: 60_000 }, async t => {
+  const f = await library(t);
+  const id = await f.board('Présentation'), beside = await f.board('Voisin');
+  const live = await f.join(f.owner, id), other = await f.join(f.reader, beside);
+  const zone = { id: randomUUID(), type: 'frame', text: 'Réponse gardée', x: 0, y: 0, w: 400, h: 300 };
+  await live.write(zone);
+  await live.write({ ...note('gardée aussi'), type: 'text', x: 20, y: 20, frameParentId: zone.id });
+  const outlined = { 'X-Canevif-Outline-Paragraphs': '1', 'X-Canevif-Outline-Frames': '1' }, path = `/api/boards/${id}`;
+  const { draftScope, revision } = await f.call(f.owner, path);
+  const { outline } = await f.call(f.owner, `${path}/presentation-outline`, 'GET', undefined, outlined);
+  const added = await f.call(f.owner, `${path}/presentation-outline`, 'PATCH', { action: 'add', kind: 'frame', objectId: zone.id, observedRevision: revision, expectedVersion: outline.version, draftScope }, outlined);
+  assert.equal(added.outline.steps.length, 1);
+  const slides = () => f.ask(f.editor, `${path}/presentation-sequence/editable-export`, 'GET', undefined, { 'X-Canevif-Pptx-Text-Formats': '1' });
+  const serves = async () => {
+    for (let turn = 0; turn < 3; turn++) await other.write(note(`pendant ${turn}`));
+    assert.equal((await fetch(`${f.app.url}/api/health`, { signal: AbortSignal.timeout(3000) })).status, 200);
+  };
+  assert.equal((await slides()).data.objects.length, 2);
+
+  let thaw = await f.freeze('board_presentation_sequences');
+  const file = slides();
+  await f.held(1);
+  await serves();
+  // Comme un autre pod qui masque l’étape : hors du service, donc sans son garde d’écriture.
+  await query(f.base, `SET session_replication_role = replica; UPDATE board_presentation_outlines SET steps = replace(jsonb_set(steps::jsonb, '{0,hidden}', 'true')::text, '": ', '":') WHERE board_id = '${id}'; SET session_replication_role = origin`);
+  await thaw();
+  const refused = await file;
+  assert.deepEqual([refused.status, refused.data.code], [503, 'read_interrupted']);
+  assert.ok(!JSON.stringify((await slides()).data).includes('gardée'));
+
+  // Une version touche des tables communes : les autres écritures attendent encore, mais le service répond et se lit.
+  thaw = await f.freeze('board_versions', 'SHARE');
+  const saved = f.ask(f.owner, `${path}/versions`, 'POST', { name: 'Avant' });
+  await f.held(1);
+  for (let turn = 0; turn < 3; turn++) assert.equal((await fetch(`${f.app.url}/api/health`, { signal: AbortSignal.timeout(3000) })).status, 200);
+  assert.equal((await f.call(f.reader, `/api/boards/${beside}`)).objects.length, 3);
+  await thaw();
+  assert.equal((await saved).status, 201);
+  assert.equal((await f.call(f.owner, `${path}/versions`)).versions.length, 1);
+});
+
+test('une base neuve n’apprend pas qu’une table vide n’aura jamais de lignes', async t => {
+  const f = await library(t);
+  // Zéro ligne mesuré : PostgreSQL parcourrait toute la table à chaque objet du premier gros import.
+  const empty = await query(f.base, "SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND reltuples = 0 AND pg_relation_size(oid) = 0");
+  assert.deepEqual(empty, []);
 });

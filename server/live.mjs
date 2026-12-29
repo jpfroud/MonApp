@@ -21,7 +21,7 @@ import { createByteBudget, heavyMessage, liveBytes, watchPresence } from './live
 import { createStandstill } from './standstill.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView, viewTimes } from './followed-view.mjs';
-import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { createLiveSnapshotEncoder, snapshotParts } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
 import { copiesTables, createOpenings, createSessionReads, openingExtras, openingRequest } from './live-opening.mjs';
@@ -265,7 +265,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return disconnect(client, 'Board access ended');
     }
     const extras = opening?.extras ?? openingExtras(store, client.boardId, client, snapshot);
-    const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
+    const content = { type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: extras.canvasBounds }),
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
@@ -360,8 +360,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(copiesTables(client) && { tableLayouts: extras.tableLayouts }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       ...(client.tab && { breakoutIdle: !client.room.breakoutSession }),
-      organizationProofRemainingMs: remaining }, opening?.scene);
-    sendWhole(client, content);
+      organizationProofRemainingMs: remaining };
+    sendWhole(client, opening?.scene ? snapshotParts(content, opening.scene) : encodeSnapshot(content));
   }
 
   /** Un contenu lourd mais unique, que le serveur vient de remettre : il n’est pas un retard de ce client. */
@@ -765,6 +765,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return;
     }
     const queued = client.socket.bufferedAmount;
+    // Une page d’avant les styles de branche reçoit une projection : elle demande le texte entier.
+    if (Array.isArray(message) && !client.mindMapBranchStyles && carriesBranchStyle(message[1])) message = message.map(String).join('');
     if (lagging(client)) {
       disconnect(client, 'Reconnect to resync', 1013);
       return;
@@ -778,6 +780,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         lastLegacyBranchPayload = { source: message, payload: JSON.stringify(legacyMindMapBranchProjection(JSON.parse(message.toString()))) };
       }
       message = lastLegacyBranchPayload.payload;
+    }
+    if (Array.isArray(message)) {
+      // Un seul message pour la page : rien d’autre ne peut s’écrire entre ses morceaux.
+      const [envelope, scene, end] = message;
+      client.socket.send(envelope, { binary: false, fin: false });
+      client.socket.send(scene, { binary: false, fin: false });
+      client.socket.send(end, { binary: false }, sent);
+      return true;
     }
     client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : {}, sent);
     return true;

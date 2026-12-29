@@ -2,7 +2,7 @@
 
 **But.** Version 1.0.6. Aucun changement de schéma, aucune option allumée.
 
-**État.** Points 1 à 9 faits. Point 10 pas commencé : voir « Reprise ».
+**État.** Points 1 à 10 faits. Reste à accorder avec le lot 131.
 
 ## Fait
 
@@ -22,6 +22,22 @@
 **Aucun droit faux** trouvé par la table complétée. `PATCH …/versions/{id}` y figurait déjà ; il y manquait le rétablissement d’un texte.
 
 **Déjà réglé avant ce lot** : le lien visiteur comptait par réseau (lot 109), mais comptait aussi les phrases justes.
+
+## Charge (point 10)
+
+Même machine, quatre cœurs, PostgreSQL local, données inventées, une ou deux passes : retenir les ordres de grandeur. Plus long arrêt du fil principal, clients dans un autre processus.
+
+| Mesure | Avant | Après | Changement |
+|---|---|---|---|
+| F29 · 20 pages qui ouvrent en boucle 5 000 objets, 5 Mo | 188 à 197 ms | 19 à 23 ms | Le tableau s’encode une fois, dans un poste ; toutes les pages reçoivent les mêmes octets |
+| F29 · 10 000 objets, 13 Mo | 368 à 485 ms | 122 à 195 ms | De même |
+| I27 · version nommée de 14 Mo | 124 à 127 ms | 18 ms | Écrite dans un poste |
+| F50 · PowerPoint modifiable, 500 objets, 5 à la fois | 493 ms | 12 ms | Lu dans un poste ; une étape masquée entre-temps retient le fichier |
+| I30 · dupliquer 5 000 objets dans une base neuve | 19 à 22 s | 1,1 s | Une table vide ne s’analyse plus à l’installation |
+
+**I30, cause.** L’installation lançait `ANALYZE` sur des tables vides. PostgreSQL retenait « zéro ligne » et parcourait toute la table à chaque objet ajouté, jusqu’à la première analyse automatique, une minute environ. Sans mesure du tout, il suit la clé.
+
+**Restent** : une version automatique s’écrit encore depuis le fil principal, car elle peut en retirer d’autres tableaux ; pendant qu’une version s’écrit, les autres tableaux attendent leur tour d’écriture, comme avant.
 
 ## Décisions prises en autonomie
 
@@ -51,7 +67,6 @@ Cinq relectures indépendantes, en lecture seule, dont deux par un agent neuf. T
 ## Reprise
 
 - À accorder avec le lot 131, une fois celui-ci fusionné.
-- **F29, I27, I30, export modifiable (F50)** : ni reproduits ni mesurés.
 
 ## Contrôles, 28 décembre 2026
 

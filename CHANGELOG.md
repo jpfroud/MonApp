@@ -29,6 +29,8 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Exports par zone et d’une partie choisie** : ils s’arrêtent aux limites du canevas.
 - **Étapes masquées** : un export en image, PDF, PowerPoint ou CSV ne contient leur contenu que pour qui peut les révéler. Les autres obtiennent un cadre « Étape masquée ». La fenêtre d’export le dit avant.
 - **Tableaux intégrés à un site** : beaucoup de lecteurs à la fois ne ralentissent plus Canevif.
+- **Gros tableaux** : les ouvrir à plusieurs, en enregistrer une version ou les exporter en PowerPoint modifiable ne fait plus attendre les autres.
+- **Première installation** : importer ou dupliquer un gros tableau prend quelques secondes, au lieu de vingt et plus.
 - **Invitations** : règles des liens d’invitation resserrées. Après une connexion d’entreprise manuelle, vous revenez à votre invitation. Un message vous dit que votre propre lien, essayé, reste valable.
 - **Jetons de lecture sans HTTPS** : la fenêtre dit ce qui manque et avec quels réglages.
 - **Serveur sans place** : la page le dit, au lieu d’une erreur sans cause.
