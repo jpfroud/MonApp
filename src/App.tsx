@@ -10175,8 +10175,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const mergeable = code === 'text_changed' && wrote && base !== undefined && !sync.richTextFormats.has(objectId)
       && confirmed !== undefined && holdsPlainText(confirmed);
     // L’autre personne a aussi mis ce texte en forme : la réunion passe par la voie des textes mis en forme, qui rend le mien si elle échoue.
-    if (code === 'text_changed' && wrote && base !== undefined && confirmed && richTextLabel(confirmed) && sync.richTextFormats.has(objectId)
-      && text.trim() && sync.richTextTypes.includes(confirmed.type) && !confirmed.locked && !sync.heldTexts.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current) {
+    if (code === 'text_changed' && wrote && base !== undefined && joinsRichText(objectId, text)) {
       for (const order of steps) commands.refuse(order);
       setHeldText(objectId, { before: { text: base ?? null, format: null }, after: { text, format: null } });
       void sendHeldTexts();
@@ -12384,6 +12383,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNoteClusterConflict(undefined);
   }
 
+  /** Ce texte simple peut rejoindre celui que quelqu’un a mis en forme entre-temps. */
+  const joinsRichText = (objectId: string, text: string) => {
+    const confirmed = sync.objects.get(objectId);
+    return Boolean(confirmed && richTextLabel(confirmed) && sync.richTextFormats.has(objectId) && text.trim() && sync.richTextTypes.includes(confirmed.type) && !confirmed.locked
+      && !sync.heldTexts.has(objectId) && !sync.pendingByObject.has(objectId) && !richTextLinkedCopies.current.has(objectId) && richTextScopeKey(sync) && !cursorChatPrivate.current);
+  };
   const richTextScope = !accessLost && !loggingOut && !replication.current.revoked && editorRole && !presenting && !sharedCanvas
     && !privateRoundActive && !navigationFrame ? richTextScopeKey(sync) : undefined;
   const richTextLinkedCopies = useRef(linkedCopyIds);
@@ -15341,6 +15346,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (drawn.length && tool === 'select' && !selectedIds.length) replaceSelection(selectionWithGroups(projectObjects(sync), drawn).map(({ id }) => id));
   });
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
+    // Quelqu’un vient de mettre ce texte en forme, et le champ se ferme avant de l’avoir su : la file commune le refuserait.
+    if (operation.kind === 'update' && operation.expectedText !== undefined && Object.keys(operation.patch).join() === 'text' && joinsRichText(operation.objectId, operation.patch.text ?? '')) {
+      setHeldText(operation.objectId, { before: { text: operation.expectedText, format: null }, after: { text: operation.patch.text ?? '', format: null } });
+      void sendHeldTexts();
+      return true;
+    }
     if (operation.kind === 'update' && (operation.patch.w !== undefined || operation.patch.h !== undefined)) {
       const node = getProjectedObject(sync, operation.objectId);
       const box = node && { ...node, ...operation.patch } as BoardObject;

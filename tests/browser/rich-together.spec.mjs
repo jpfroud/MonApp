@@ -78,6 +78,36 @@ test('un texte simple ouvert, que l’autre récrit et met en gras, se réunit a
   } finally { await f.context.close(); }
 });
 
+test('un texte simple fini à l’instant où arrive le gras de l’autre se réunit, sans revenir en fenêtre', async ({ page, browser, baseURL }) => {
+  let waiting, forward;
+  const f = await together({ page, browser, baseURL, prepare: view => view.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => server.send(message));
+    forward = message => socket.send(message);
+    server.onMessage(message => { if (waiting) waiting.push(message); else socket.send(message); });
+  }) }, { format: null });
+  try {
+    await f.open(page, 'ControlOrMeta+End');
+    await page.keyboard.type(' de juin');
+    waiting = [];
+    await f.open(f.bruno, 'ControlOrMeta+Home');
+    await f.bruno.keyboard.press('ControlOrMeta+b');
+    await f.bruno.keyboard.type('Nos ');
+    await f.finish(f.bruno);
+    await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour');
+    // Les messages et le clic arrivent pendant que la page est occupée : elle lit les uns, puis l’autre, avant de redessiner.
+    const busy = page.evaluate(() => { const end = performance.now() + 500; while (performance.now() < end); });
+    await new Promise(resolve => { setTimeout(resolve, 100); });
+    for (const message of waiting) forward(message);
+    waiting = undefined;
+    await new Promise(resolve => { setTimeout(resolve, 100); });
+    await Promise.all([busy, page.mouse.click(120, 420)]);
+    await expect.poll(async () => (await f.saved()).text).toBe('Nos Idées du jour de juin');
+    expect((await f.saved()).runs[0]).toMatchObject({ start: 0, bold: true });
+    await expect(returned(page)).toHaveCount(0);
+  } finally { await f.context.close(); }
+});
+
 test('le même mot récrit par les deux : le brouillon reste, rien n’est écrasé', async ({ page, browser, baseURL }) => {
   const f = await together({ page, browser, baseURL });
   try {
