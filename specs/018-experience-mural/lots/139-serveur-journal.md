@@ -70,6 +70,13 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 - **Grande copie posée sur une zone déjà là** : au-delà de 60 objets, elle reste dessus sans y entrer.
 - **Couper** garde ses limites : retirer et reposer sont deux gestes.
 
+## Contrôles, 29 décembre 2026
+
+- Suite produit entière : 4 508 essais, 4 445 réussis, 58 ignorés, cinq écarts attendus du pont. Les corrections de la seconde relecture sont venues pendant et après : 21 fichiers touchés et voisins rejoués ensuite, sans échec.
+- Dix-neuf parcours voisins sous Chromium, 210 réussis ; cinq sous Firefox et WebKit.
+- Quatre relectures par des agents neufs, deux de code et deux de sécurité : aucun bloquant, aucun critique ; tous les points importants et moyens corrigés. Ces dernières corrections n’ont pas été relues à leur tour. Une relecture humaine de la sécurité reste à faire.
+- `canevif.mjs` sous PowerShell 7, Linux : deux essais. Windows PowerShell 5.1 : laissé à la CI.
+
 ## Reste
 
 - Un atelier qui retire l’outil « Bibliothèque » refuse aussi une copie enrichie de plus de 200 objets, avec un message.
