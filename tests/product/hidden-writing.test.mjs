@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { lostWriting, receiveWriting } from '../../src/unsaved-writing.ts';
+import { giveWriting, lostWriting, receiveWriting } from '../../src/unsaved-writing.ts';
 
 const place = { accountId: 'anne', boardId: 'protege' };
 const other = { accountId: 'anne', boardId: 'autre' };
@@ -74,4 +74,24 @@ test('déconnexion voulue, autre compte et abandon effacent', () => {
   lostWriting.drop(other);
   lostWriting.keepOnly('anne');
   assert.deepEqual(opened(place).texts, ['secret']);
+});
+
+test('protection levée entre deux comptes : la saisie du second ne se range pas chez le premier', () => {
+  lostWriting.guard(place);
+  assert.equal(lostWriting.guarded(), place);
+  lostWriting.open('bruno');
+  assert.equal(lostWriting.guarded(), undefined);
+});
+
+test('texte refusé après la fermeture de son champ : il garde le tableau protégé où il est né', () => {
+  opened(undefined).close();
+  giveWriting('étiquette', place);
+  assert.deepEqual(lostWriting.read(), []);
+  const elsewhere = opened(other);
+  giveWriting('suivante', place);
+  assert.deepEqual(elsewhere.texts, []);
+  elsewhere.close();
+  const back = opened({ ...place });
+  giveWriting('dernière', place);
+  assert.deepEqual(back.texts, ['étiquette', 'suivante', 'dernière']);
 });

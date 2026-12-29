@@ -1,4 +1,5 @@
 import { catchTypedTail } from '../typing/unasked-close.ts';
+import { organizationProofMissing } from '../identity-verification-intent';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { refusedWriting } from './carried-text';
 import { cutFromPaste, cutPasteNotice } from '../pasted-length';
@@ -348,6 +349,12 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
       if (!(failure instanceof PrivateRequestError) || failure.status >= 500 || [401, 408, 429].includes(failure.status)) {
         failures += 1;
         setOffline(true);
+        return;
+      }
+      if (failure.code === 'organization_sso_required') {
+        // Preuve expirée : le tableau se cache avec ses textes, au lieu de les rendre ici.
+        failures += 1;
+        window.dispatchEvent(new CustomEvent(organizationProofMissing, { detail: boardId }));
         return;
       }
       if ([403, 404].includes(failure.status) && failure.code !== 'private_note_not_found' && failure.code !== 'workshop_tool_restricted') {

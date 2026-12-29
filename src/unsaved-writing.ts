@@ -76,6 +76,8 @@ export const lostWriting = {
   hide: (place: ProtectedPlace) => { hiding = place; erased = undefined; receive = undefined; },
   /** Le tableau ouvert se dit protégé. */
   guard: (place: ProtectedPlace) => { guarding = place; for (const entry of open) entry.place = place; },
+  /** Le tableau protégé ouvert, à garder avec un texte qui peut survivre à son champ. */
+  guarded: () => guarding,
   /** Le tableau du premier texte qui attend sans se montrer. */
   hidden: () => kept.find(item => item.place)?.place,
   /** Ce tableau s’est caché dans cette page, et elle lui a rendu ses textes : il est protégé, même avant de le redire. */
@@ -95,6 +97,8 @@ export const lostWriting = {
     closed = false;
     erased = undefined;
     if (hiding?.accountId !== accountId) hiding = undefined;
+    // Même page, même tableau, autre personne : ses saisies ne sont pas celles du compte d’avant.
+    if (guarding?.accountId !== accountId) guarding = undefined;
     keep(kept.filter(item => item.place?.accountId === accountId));
   },
   /** Le tableau protégé est quitté : ce qui se ferme ensuite ne vient plus de lui. */
@@ -114,13 +118,12 @@ export function receiveWriting(next: (text: string) => void, place?: ProtectedPl
 }
 function give(entry: Entry) {
   entry.taken = true;
-  if (entry.place && !(receive && samePlace(receiving, entry.place))) lostWriting.add([entry.text], entry.place);
-  else giveWriting(entry.text);
+  giveWriting(entry.text, entry.place);
 }
-/** Un texte envoyé par un champ déjà fermé, puis refusé : son auteur le retrouve. */
-export function giveWriting(text: string) {
-  if (receive) receive(text);
-  else lostWriting.add([text]);
+/** Un texte envoyé par un champ déjà fermé, puis refusé : son auteur le retrouve. `place` : le tableau protégé où il l’a écrit. */
+export function giveWriting(text: string, place?: ProtectedPlace) {
+  if (receive && (!place || samePlace(receiving, place))) receive(text);
+  else lostWriting.add([text], place);
 }
 
 /** Les saisies d’une fenêtre : elle les consulte avant de se fermer. */

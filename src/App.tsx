@@ -526,7 +526,9 @@ function isPlacementControl(target: EventTarget | null) {
 const canvasPlacementShortcuts = new Map<string, CanvasPlacementKind>([
   ['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse'],
 ]);
-type BoardOpening = Omit<Snapshot, 'members'> & { members?: Member[] };
+type BoardOpening = Omit<Snapshot, 'members'> & { members?: Member[]; /** Tableau protégé : ce qu’il restait de preuve d’identité à cette lecture. */ organizationProofRemainingMs?: number; proof?: ProofDeadline };
+/** Fin de la preuve, sur les deux horloges : l’une compte le sommeil de l’appareil, l’autre ignore un réglage de l’heure. */
+type ProofDeadline = { monotonic: number; wall: number };
 const boardOpeningQuery = '?metadata=1&members=0';
 const emptyMembers: Member[] = [];
 type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
@@ -927,20 +929,24 @@ export default function App() {
   }, [enter]);
   const blocked = useRef(verificationBlocked);
   blocked.current = verificationBlocked;
+  /** Un autre compte est peut-être entré : le serveur le dit, et ce qui attendait pour un autre s’efface. */
+  const confirmHidden = useCallback((erases: boolean) => {
+    if (lostWriting.hidden()) void request<{ user: User | null }>('/auth/me').then(({ user: present }) => { if (present || erases) lostWriting.keepOnly(present?.id); }).catch(() => {});
+  }, []);
   useEffect(() => watchIdentity((account, proven) => {
-    lostWriting.keepOnly(account);
+    if (lostWriting.hidden() && lostWriting.hidden()?.accountId !== account) confirmHidden(false);
     const here = currentBoardIdentity.current.accountId;
     if (proven && blocked.current && account === here) verifyBoardAgain();
     if (!here && lostWriting.hidden()) readSessionAgain();
-  }), [readSessionAgain, verifyBoardAgain]);
+  }), [confirmHidden, readSessionAgain, verifyBoardAgain]);
   // Une page figée par le navigateur n’a pas entendu une déconnexion ni un autre compte.
   useEffect(() => {
     const thaw = (event: PageTransitionEvent) => {
-      if (event.persisted && lostWriting.hidden()) void request<{ user: User | null }>('/auth/me').then(({ user: present }) => lostWriting.keepOnly(present?.id)).catch(() => {});
+      if (event.persisted) confirmHidden(true);
     };
     window.addEventListener('pageshow', thaw);
     return () => window.removeEventListener('pageshow', thaw);
-  }, []);
+  }, [confirmHidden]);
   // Le tableau quitté, par l’adresse ou par une commande : ce qui se ferme ensuite ne vient plus de lui.
   useLayoutEffect(() => () => lostWriting.leave(), [boardId, participation]);
 
@@ -1293,6 +1299,8 @@ export default function App() {
     setArchivedScene(null);
     const path = `/boards/${encodeURIComponent(boardId)}`;
     const headers = { 'X-Canevif-Account': accountId };
+    // Le temps du réseau compte dans la preuve : elle ne finit jamais plus tard ici qu’au serveur.
+    const asked: ProofDeadline = { monotonic: performance.now(), wall: Date.now() };
     const metadata = enterBoard(() => request<BoardOpening>(`${path}${boardOpeningQuery}`, 'GET', undefined, controller.signal, headers),
       () => request<{ arrived: boolean }>(`${path}/general-access`, 'POST', {}, controller.signal, headers), `${accountId}:${boardId}`).catch(error => {
       if (!controller.signal.aborted && error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
@@ -1305,7 +1313,8 @@ export default function App() {
       if (controller.signal.aborted) return;
       setArrived(arrived);
       setRevisited(data.board.id in readOpenings(accountId));
-      setSnapshot(data);
+      const { organizationProofRemainingMs: budget } = data;
+      setSnapshot(budget === undefined ? data : { ...data, proof: { monotonic: asked.monotonic + budget, wall: asked.wall + budget } });
       rememberOpening(accountId, data.board.id);
       setCanvasModule(module);
     }).catch(async error => {
@@ -1425,7 +1434,12 @@ export default function App() {
 
   endDeparted.current = endCurrentSession;
 
-  const loseSession = useCallback(() => { if (!signedOut.current) setSessionLost(true); endCurrentSession(); }, [endCurrentSession]);
+  const loseSession = useCallback(() => {
+    if (!signedOut.current) setSessionLost(true);
+    endCurrentSession();
+    // L’annonce d’un autre compte a pu passer avant que ce tableau se ferme.
+    confirmHidden(false);
+  }, [confirmHidden, endCurrentSession]);
 
   async function logout(onStarted?: () => void) {
     if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
@@ -5003,7 +5017,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [accessLost, setAccessLost] = useState(false);
   /** Modifications perdues sans texte à rendre : l’écran d’accès perdu le dit aussi. */
   const [lostChanges, setLostChanges] = useState('');
-  const organizationProofDeadline = useRef<{ monotonic: number; wall: number } | undefined>(undefined);
+  const organizationProofDeadline = useRef(initialSnapshot.proof);
   const checkOrganizationProof = useRef<() => boolean>(() => true);
   const [chosenTool, setTool] = useState<Tool>('select');
   const [temporaryConnector, setTemporaryConnector] = useState(false);
@@ -6285,7 +6299,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const cellsToWrite = useRef<(() => void)[]>([]);
   const hasRichTextWork = useCallback(() => cellsToWrite.current.length > 0 || sync.heldTexts.size > 0 || cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
-  const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || writingOpen() || fileJobs.current > 0 || filesOnTheirWay.current || waitingImages.current > 0 ||
+  const hasLocalWork = useCallback(() => returnedTexts.current.length > 0 || !sync.terminal && (sync.pending.size > 0 || writingOpen() || fileJobs.current > 0 || filesOnTheirWay.current || waitingImages.current > 0 ||
     noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || Boolean(heldImagesRef.current) || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   /** Croquis refermés par leur auteur, enregistrés ou déjà repris : leurs traits n’ont plus à être gardés. */
@@ -6300,6 +6314,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const leaveObstacle = useCallback(() => {
     if (!sync.terminal && hasSketch()) return t('Terminez ou annulez votre croquis avant de quitter le tableau.');
     if (!hasLocalWork() && !commandQueue.current?.size) return undefined;
+    if (returnedTexts.current.length) return t('Un texte non ajouté reste à copier. Copiez-le ou fermez sa fenêtre avant de quitter le tableau.');
     if (hasConnectorStepWork()) return t('Confirmez la commande de connecteur avant de quitter le tableau.');
     if (hasRichTextWork()) return cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current ? t('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.')
       : t('Attendez la confirmation du texte avant de quitter le tableau.');
@@ -6327,7 +6342,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function beforeUnload(event: BeforeUnloadEvent) {
       // « Recharger » pose la même question avant de décider : la page ne part pas encore.
       if (event.isTrusted) departure.leaves();
-      if (sync.terminal || (!heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
+      if (!returnedTexts.current.length && (sync.terminal || !heldImagesRef.current && !hasSketch() && !hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !filesOnTheirWay.current && !waitingImages.current
         && !gridAreaWriting.current && !scenePlacementWriting.current && !commandQueue.current?.size && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -7129,6 +7144,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     const place = { accountId: user.id, boardId: initialBoard.id };
+    // Protégé dès la lecture du tableau : une session finie avant la première réponse du direct ne montre rien.
+    if (organizationProofDeadline.current) lostWriting.guard(place);
     /** Les textes rendus d’un tableau protégé ne restent pas à l’écran au-delà de la preuve, même l’accès déjà perdu. */
     function hideReturnedTexts(last = false) {
       window.clearTimeout(organizationProofTimer);
@@ -7195,6 +7212,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     function scheduleProofCheck() {
+      // Accès déjà perdu : les textes rendus gardent leur échéance, même quand la fenêtre reprend la main.
+      if (state.terminal) { hideReturnedTexts(); return; }
       window.clearTimeout(organizationProofTimer);
       if (proofCurrent() && organizationProofDeadline.current) {
         // Poll the wall clock while protected so a clock jump is caught even without a socket event.
@@ -7624,10 +7643,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (!alive || socket.current !== connection) return;
           refused = Boolean(response && [401, 403, 404].includes(response.status));
           if (response?.status === 403) {
-            if (!renewingBeforeSnapshot) setAccessLost(true);
+            // Tableau protégé : les textes ne se rendent qu’une fois le motif connu.
+            if (!renewingBeforeSnapshot && !organizationProofDeadline.current) setAccessLost(true);
             const details: unknown = await response.json().catch(() => undefined);
             if (!alive || socket.current !== connection) return;
-            if (isOrganizationSsoDenial(response.status, details)) {
+            if (isOrganizationSsoDenial(response.status, details) || details === undefined && organizationProofDeadline.current && !renewingBeforeSnapshot) {
               requireOrganizationVerification();
               return;
             }
@@ -8561,6 +8581,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setMilestoneRevision(value => value + 1);
             return;
           case 'board-space-changed':
+            // Une autre organisation peut exiger une preuve : la reprise du direct dit si le tableau est protégé, et jusqu’à quand.
+            if (data.organizationId && data.organizationId !== liveOrganizationId) dropLive(connection);
             setBoard(current => ({ ...current, spaceId: data.spaceId, organizationId: data.organizationId ?? current.organizationId }));
             setVisitorAccessRevision(value => value + 1);
             return;
@@ -16292,6 +16314,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (embedded.linked) { setNotice(t('Cette image n’est qu’un lien vers un autre site. Enregistrez-la sur votre appareil, puis ajoutez le fichier.')); return true; }
     }
     const reportMasked = () => { if (safeText !== text) setNotice(maskedInvitationNotice); };
+    /** Collage du mode privé. Une commande peut le retenir : si la manche finit avant son tour, son texte revient à son auteur. */
+    const placePrivately = (objects: BoardObject[], show: () => void) => {
+      if (afterHeld(() => createObjectsNow(objects), reason => returnTypedText(safeText, unsavedTextNotice(reason)))) { reportMasked(); show(); }
+    };
     setExternalPaste(undefined);
     if (asImage) {
       const images = clipboardImages(data);
@@ -16365,14 +16391,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             : t('Sans liaison, ce contenu ne peut pas se coller. Collez-le de nouveau au retour de la liaison.'));
         }
         if (cursorChatPrivate.current) {
-          // La manche peut finir pendant qu’une commande retient ce collage : son contenu reste alors à son auteur.
-          const placePrivately = (objects: BoardObject[], show: () => void) => {
-            if (afterHeld(() => {
-              if (cursorChatPrivate.current) return createObjectsNow(objects);
-              keepLanded(objects, point);
-              return true;
-            }, reason => setNotice(dropNotices[reason]))) { reportMasked(); show(); }
-          };
           // Des lignes : un post-it privé chacune, sans choix de forme.
           const kind = 'modes' in plan && !spreadsheet ? 'row-notes' : undefined;
           const lines = kind && 'modes' in plan ? plan.modes.find(mode => mode.kind === kind) : undefined;
@@ -16414,8 +16432,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // Un bloc de texte serait visible de tous : le texte collé devient un post-it privé.
         const { w, h } = defaultStickyDimensions;
         const { made: at, show } = landing.room(point, w, h);
-        if (createObjects([{ id: crypto.randomUUID(), type: 'sticky', text: safeText, x: at.x - w / 2, y: at.y - h / 2, w, h, color: defaultStickyColor }])) show();
-        reportMasked();
+        placePrivately([{ id: crypto.randomUUID(), type: 'sticky', text: safeText, x: at.x - w / 2, y: at.y - h / 2, w, h, color: defaultStickyColor }], show);
         return true;
       }
       if (styled && support) {
@@ -16441,7 +16458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(errorText(error));
     }
     return true;
-  }, [afterHeld, canInsertSyncedCopy, canvasModule, createObjects, getSelection, landing, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
+  }, [afterHeld, canInsertSyncedCopy, canvasModule, createObjects, createObjectsNow, getSelection, landing, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, returnTypedText, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
 
   const dropAddress = useCallback((address: string, point: Point) => {
     const data = new DataTransfer();

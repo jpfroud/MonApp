@@ -425,3 +425,25 @@ test('post-it créé et mis en gras sans liaison, page rouverte : il arrive en g
     await expect(returned(page)).toHaveCount(0);
   } finally { await board.close(); }
 });
+
+for (const ends of [false, true]) test(`appareil sans stockage, texte en gras sans liaison : ${ends ? 'session finie, il revient à la connexion' : 'il se dit gardé par la page, puis part au retour'}`, async ({ page, browser, baseURL }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }); });
+  const board = await shared(page, browser, baseURL, [{ text: 'Idées' }]);
+  try {
+    await offline(board, page);
+    await board.open();
+    await boldThenType(page, ' un');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    let asked = false;
+    page.on('dialog', dialog => { asked = true; void dialog.dismiss(); });
+    await page.reload({ timeout: 1500 }).catch(() => {});
+    expect(asked).toBe(true);
+    if (ends) await page.request.post('/api/auth/logout');
+    board.network.up();
+    if (ends) {
+      await expect(page.getByRole('heading', { name: 'Ouvrez votre espace' })).toBeVisible({ timeout: 20_000 });
+      await expect(given(page)).toHaveValue('Idées un');
+    } else await expect.poll(() => board.text(), { timeout: 20_000 }).toBe('Idées un');
+  } finally { await board.close(); }
+});

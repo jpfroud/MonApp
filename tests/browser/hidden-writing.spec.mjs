@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, openAtStartView, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, openAtStartView, openFacilitation, showObjectProperties } from './support.mjs';
 import { boardActions, bubble, field as commentField } from './comment-support.mjs';
 import { field, given, returned } from './writing-support.mjs';
 
@@ -10,7 +10,7 @@ const waiting = page => page.getByText('Il attend dans cet onglet, sans s’affi
 const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
 
 /** Un tableau que le direct dit protégé. Le parcours réel, serveur et fournisseur compris, est dans `organization-sso-runtime`. */
-async function guarded(page) {
+async function guarded(page, { later = false } = {}) {
   const credentials = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
   expect((await page.request.post('/api/auth/register', { data: { name: 'Anne Protégée', ...credentials } })).status()).toBe(201);
   const { user } = await (await page.request.get('/api/auth/me')).json();
@@ -32,18 +32,23 @@ async function guarded(page) {
         const [status, code] = window.denied === true ? [403, 'organization_sso_required'] : window.denied;
         return Promise.resolve(Response.json({ code, error: 'Refus de recette' }, { status }));
       }
-      return network(input, init);
+      const answer = network(input, init);
+      // Le serveur dit dès cette lecture ce qu’il reste de preuve.
+      return sessionStorage.libre || !/^\/api\/boards\/[^/]+$/u.test(pathname) || (init?.method ?? 'GET') !== 'GET' ? answer
+        : answer.then(async response => response.ok ? Response.json({ ...await response.json(), organizationProofRemainingMs: 600_000 }) : response);
     };
   }, { userId: user.id, organizationId: randomUUID(), key: Buffer.alloc(32, 13).toString('base64url') });
-  const network = { down: false, ends: undefined, socket: undefined };
+  const network = { down: false, ends: undefined, socket: undefined, opened: 0, free: later };
+  if (later) await page.addInitScript(() => { sessionStorage.libre = 'oui'; });
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     if (network.down) return void socket.close();
     network.socket = socket;
+    network.opened++;
     if (network.ends) return void socket.close({ code: 1008, reason: network.ends });
     const server = socket.connectToServer();
     server.onMessage(wire => {
       const message = JSON.parse(String(wire));
-      socket.send(message.type === 'snapshot' ? JSON.stringify({ ...message, organizationProofRemainingMs: 600_000 }) : wire);
+      socket.send(message.type === 'snapshot' && !network.free ? JSON.stringify({ ...message, organizationProofRemainingMs: 600_000 }) : wire);
     });
   });
   await openAtStartView(page, id);
@@ -70,6 +75,11 @@ async function guarded(page) {
       await page.locator('form').getByRole('button', { name: 'Se connecter', exact: true }).click();
     } };
 }
+
+/** Dans un autre onglet du même navigateur, un autre compte entre, ou le premier revient. */
+const enterBruno = async page => expect((await page.request.post('/api/auth/register', { data: { name: 'Bruno Suivant', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } })).status()).toBe(201);
+const enterAgain = async (page, { credentials }) => expect((await page.request.post('/api/auth/login', { data: credentials })).ok()).toBe(true);
+const login = page => page.getByRole('heading', { name: 'Ouvrez votre espace' });
 
 /** Lignes chiffrées que l’appareil garde de la frappe. */
 const stored = page => page.evaluate(async () => {
@@ -136,8 +146,17 @@ test('un autre compte entré ailleurs : le texte protégé s’efface', async ({
   await page.keyboard.type(' secrètes');
   await board.expire();
   await expect(waiting(page)).toBeVisible();
-  await page.evaluate(() => (window.annonce ??= new BroadcastChannel('canevif-identity')).postMessage({ accountId: 'bruno', proven: true }));
+  const announce = accountId => page.evaluate(id => (window.annonce ??= new BroadcastChannel('canevif-identity')).postMessage({ accountId: id, proven: true }), accountId);
+  // Une annonce seule ne prouve rien : le serveur dit que la même personne est toujours là.
+  const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/me');
+  await announce('bruno');
+  await read;
+  await page.waitForTimeout(200);
+  await expect(waiting(page)).toBeVisible();
+  await enterBruno(page);
+  await announce('bruno');
   await expect(waiting(page)).toHaveCount(0);
+  await enterAgain(page, board);
   await board.prove();
   await expect(live(page)).toBeAttached();
   await expect(returned(page)).toHaveCount(0);
@@ -222,4 +241,156 @@ for (const [name, denied, comesBack] of [['preuve expirée', true, true], ['sess
   await expect(page.getByText('Que garder ?')).toBeVisible({ timeout: 20_000 });
   if (comesBack) await expect(given(page)).toHaveValue('Réponse confidentielle');
   else await expect(returned(page)).toHaveCount(0);
+});
+
+test('note privée pas encore reçue par le serveur, preuve expirée : elle attend sans se montrer, puis revient', async ({ page }) => {
+  const board = await guarded(page);
+  await openFacilitation(page, 'Mode privé');
+  await exactly(page, 'Lancer le mode privé').click();
+  await expect(exactly(page, 'Terminer')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Le serveur répond aux lectures, plus aux écritures.
+  await page.route('**/private-workshop', route => route.request().method() === 'POST' ? route.abort() : route.continue());
+  await page.keyboard.press('n');
+  await page.mouse.click(...board.at(300, 150));
+  await expect(page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true })).toBeFocused();
+  await page.keyboard.type('Avis réservé');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.private-note')).toHaveCount(1);
+  await board.expire();
+  await expect(waiting(page)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Avis réservé');
+  await expect(returned(page)).toHaveCount(0);
+  await board.prove();
+  await expect(given(page)).toHaveValue('Avis réservé');
+});
+
+for (const [name, change, stays] of [['la même personne', undefined, 1],
+  ['déconnexion faite ailleurs', async page => { expect((await page.request.post('/api/auth/logout')).ok()).toBe(true); }, 0],
+  ['autre compte entré ailleurs', page => enterBruno(page), 0]]) test(`page figée puis rendue, ${name} : le texte caché ${stays ? 'attend encore' : 's’efface'}`, async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' figées');
+  await board.expire();
+  await expect(waiting(page)).toBeVisible();
+  await change?.(page);
+  // Figée, la page n’a rien entendu : seul son retour l’instruit.
+  const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await read;
+  await expect(waiting(page)).toHaveCount(stays);
+  await expect(page.locator('body')).not.toContainText('figées');
+});
+
+test('accès retiré, puis preuve expirée : le texte rendu ne reste pas à l’écran, même si la fenêtre a repris la main', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' retirées');
+  await board.network.socket.close({ code: 1008, reason: 'Access revoked' });
+  await expect(given(page)).toHaveValue('Idées retirées');
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    window.denied = true;
+    const now = Date.now;
+    Date.now = () => now() + 86_400_000;
+  });
+  await expect(page.locator('body')).not.toContainText('retirées');
+  await expect(returned(page)).toHaveCount(0);
+});
+
+test('texte rendu, pas encore copié : la page ne se quitte pas sans prévenir', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' à copier');
+  await board.expire();
+  await board.prove();
+  await expect(given(page)).toHaveValue('Idées à copier');
+  // Le retour à l’accueil par l’adresse est refusé tant que le texte est là.
+  await page.evaluate(() => { history.pushState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByText('Un texte non ajouté reste à copier.', { exact: false })).toBeAttached();
+  await expect(given(page)).toHaveValue('Idées à copier');
+  let asked = 0;
+  page.on('dialog', dialog => { asked++; void dialog.accept(); });
+  await returned(page).getByRole('button', { name: 'Fermer', exact: true }).last().focus();
+  await page.reload();
+  expect(asked).toBe(1);
+});
+
+test('commentaire commencé, session finie avant que le direct réponde : rien ne se montre à la connexion', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.click(...board.at(300, 200), { button: 'right' });
+  await chooseContextCommand(boardActions(page), 'Ajouter un commentaire');
+  await commentField(bubble(page)).fill('Remarque confidentielle');
+  const go = address => page.evaluate(to => { history.pushState(null, '', to); window.dispatchEvent(new PopStateEvent('popstate')); }, address);
+  await go('/');
+  await expect(page.getByTestId('board-canvas')).toHaveCount(0);
+  board.network.ends = 'Session ended';
+  await go(`/?board=${board.id}`);
+  await expect(login(page)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Remarque confidentielle');
+  await expect(returned(page)).toHaveCount(0);
+});
+
+test('tableau déplacé dans une organisation protégée pendant la frappe : rien n’en reste sur l’appareil ni à la connexion', async ({ page }) => {
+  const board = await guarded(page, { later: true });
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' déplacées');
+  await expect.poll(() => stored(page)).toBe(1);
+  board.network.free = false;
+  await board.network.socket.send(JSON.stringify({ type: 'board-space-changed', spaceId: null, organizationId: randomUUID() }));
+  await expect.poll(() => board.network.opened).toBe(2);
+  await expect(live(page)).toBeAttached();
+  await expect.poll(() => stored(page)).toBe(0);
+  board.network.ends = 'Session ended';
+  await board.network.socket.close({ code: 1008, reason: 'Session ended' });
+  await expect(login(page)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('déplacées');
+});
+
+test('note privée refusée faute de preuve : elle se cache avec le tableau, au lieu de se rendre', async ({ page }) => {
+  const board = await guarded(page);
+  await openFacilitation(page, 'Mode privé');
+  await exactly(page, 'Lancer le mode privé').click();
+  await expect(exactly(page, 'Terminer')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Refus simulé dans la page ; il attend la fin de la phrase, écrite plus ou moins vite selon le moteur.
+  await page.evaluate(() => {
+    const network = window.fetch;
+    window.fetch = async (input, init) => {
+      if (!String(input).endsWith('/private-workshop') || init?.method !== 'POST') return network(input, init);
+      while (!window.denied) await new Promise(done => { setTimeout(done, 20); });
+      return Response.json({ code: 'organization_sso_required', error: 'Preuve requise' }, { status: 403 });
+    };
+  });
+  await page.keyboard.press('n');
+  await page.mouse.click(...board.at(300, 150));
+  await expect(page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true })).toBeFocused();
+  await page.keyboard.type('Avis réservé');
+  await expect(page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true })).toHaveValue('Avis réservé');
+  await page.evaluate(() => { window.denied = true; });
+  await expect(heading(page)).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Avis réservé');
+  await board.prove();
+  await expect(given(page)).toHaveValue('Avis réservé');
+});
+
+test('autre compte entré ailleurs avant que cette session finisse : le texte s’efface, puis ne revient à personne', async ({ page }) => {
+  const board = await guarded(page);
+  await page.mouse.dblclick(...board.at());
+  await field(page).press('ControlOrMeta+End');
+  await page.keyboard.type(' précédentes');
+  await enterBruno(page);
+  const read = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/me');
+  board.network.ends = 'Session ended';
+  await board.network.socket.close({ code: 1008, reason: 'Session ended' });
+  await read;
+  await expect(login(page)).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('précédentes');
 });

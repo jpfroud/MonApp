@@ -8021,8 +8021,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);
-        requireOrganizationSso(board.organization_id, userId, principal);
-        return readSnapshot(boardId, userId, board, options);
+        const lease = requireOrganizationSso(board.organization_id, userId, principal);
+        const snapshot = readSnapshot(boardId, userId, board, options);
+        // `proof` : la page qui ouvre un tableau protégé doit savoir jusqu’à quand elle peut le montrer.
+        return options?.proof && lease ? { ...snapshot, organizationProofRemainingMs: Math.max(1, Math.floor(lease.validUntil - (organizationSsoNow ?? Date.now)())) } : snapshot;
       }, 'DEFERRED');
     },
     liveAdmission(boardId, principal) {

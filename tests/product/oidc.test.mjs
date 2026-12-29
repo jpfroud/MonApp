@@ -1233,6 +1233,12 @@ test('SSO live lease fences upgrades, input, output and notification hints acros
   assert.equal(coworker.snapshot.organizationProofRemainingMs, (writerAuthTime + 120) * 1000 - f.now());
   assert.ok(!Object.hasOwn(personalTrusted.snapshot, 'organizationProofRemainingMs'));
   assert.ok(!Object.hasOwn(personalPassword.snapshot, 'organizationProofRemainingMs'));
+  // La lecture d’ouverture le dit aussi : la page protège ses textes avant la première réponse du direct.
+  for (const query of ['', '?metadata=1&members=0']) {
+    const read = async id => (await f.call(`/api/boards/${id}${query}`, { cookie: ownerVerified.cookie, accountId: owner.id })).data;
+    assert.equal((await read(boardId)).organizationProofRemainingMs, (ownerAuthTime + 120) * 1000 - f.now());
+    assert.ok(!Object.hasOwn(await read(personalId), 'organizationProofRemainingMs'));
+  }
 
   async function mention(text) {
     const result = await f.callPost(`${boardApi}/comments`, { text, mentions: [owner.id] }, writerVerified.cookie);
