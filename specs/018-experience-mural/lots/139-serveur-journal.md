@@ -47,7 +47,22 @@ Attente d’un autre compte, en millisecondes, même machine, une à deux passes
 - **Copier plus de 200 objets enrichis** : la page passe par la pose de contenu, si le serveur l’annonce (`largeScenes`). 600 objets au plus, dont 60 écrits un par un.
 - Essais : `long-gestures` (nombre d’écritures d’un retour), `scene-placement` (même état que l’écriture objet par objet), parcours `large-selection`.
 
+## Restes de la 1.0.6
+
+| Point | Suite | Essai |
+|---|---|---|
+| Un seul objet changé faisait perdre l’annulation d’une grande copie | Il reste, avec ce qui le porte, son groupe ou ce qu’il relie ; les autres partent. Vaut aussi au-dessous de 200 objets simples | `large-selection`, `scene-placement`, `overtaken-step` |
+| « Grouper » manquait au clic droit entre 201 et 600 objets | Proposé | `large-selection` |
+| Règle des membres changée, sans dire laquelle | Une ligne par règle et par sens | `editor-invitations` |
+| L’aperçu d’un déplacement taisait que l’espace conserve le tableau | Dit dès l’ouverture ; aucun autre espace n’est proposé | `board-between-spaces` |
+| Très grand tableau refusé à la copie | Fermé sans code : le plus chargé qu’une page puisse écrire compte environ 6 000 points, pour une limite de 8 192. Calculé, non joué | — |
+| Script Windows tué pendant la copie de la clé | Le conteneur resté là part au lancement suivant | `tests/windows/canevif.mjs`, sous PowerShell 7 |
+
 ## Décisions prises en autonomie
+
+- **Après une annulation partielle, « Rétablir » n’est pas proposé** pour une copie enrichie de plus de 200 objets : reposer le tout doublerait ce qui est resté.
+- **Tableau à étape masquée ou à outils réservés** : une copie enrichie y reste limitée à 200 objets, car tout s’y vérifie un par un.
+- **Une analyse n’abaisse plus un niveau qui ferme l’IA ou refuse les visiteurs**, comme pour la copie réservée. Retour : `applyAutomatic`, `server/board-classification.mjs`.
 
 - **Niveau d’avant sur un tableau que l’administration n’ouvre pas** : nommé s’il venait d’une personne, tu s’il venait de l’analyse, dont il révélerait le résultat. Autre choix : tout nommer, ou tout taire. Retour : `foreignLift`, `server/organization-audit.mjs`.
 - **Cent restrictions levées par personne et par jour** dans un espace ; au-delà, le tableau reste protégé.

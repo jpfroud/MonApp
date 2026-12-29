@@ -9,14 +9,22 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 - **Copier jusqu’à 600 objets avec une grille, un tableau ou une mise en forme** : doubler ou coller, en une seule annulation. Au-delà de 200 objets, la copie réunit jusqu’à 60 zones, tableaux, cartes, images et autres objets particuliers. Couper garde ses limites.
 - **Journal d’un espace : « Restriction levée sur un tableau »**, avec le niveau d’avant et celui d’après. Si le tableau part ensuite de l’espace, la ligne de son départ le rappelle, avec la date et la personne. Sur un tableau que vous n’ouvrez pas, un niveau posé par l’analyse automatique n’est pas nommé.
 
+- **« Grouper » au clic droit** : proposé jusqu’à 600 objets, comme le raccourci.
+- **Déplacer un tableau vers un autre espace** : si votre espace le conserve, la fenêtre le dit d’emblée, sans attendre la confirmation.
+- **Journal d’un espace, règles des membres** : chaque règle changée a sa ligne, avec son sens : invitations par les éditeurs, création de salons.
+
 ### Changé
 
+- **Annuler une copie de plusieurs objets** : si quelqu’un en a changé un depuis, il reste avec ce qui en dépend, et les autres partent. Avant, toute l’étape se perdait.
+- **Classification automatique** : une nouvelle analyse n’abaisse plus d’elle-même un niveau qui ferme l’IA ou refuse les visiteurs. Une personne le change.
 - **Fichier CSV du journal** : une dernière colonne, `board_withheld`, marque les lignes dont le tableau vous est tu, comme à l’écran. Avec le détail des classifications, trois colonnes disent ce qui a été levé, quand et par qui.
 
 ### Corrigé
 
 - **Rétablir un contenu retiré** : 180 objets reviennent trois fois plus vite, et les autres attendent moins.
 - **Grands gestes et regroupements de post-it** : le service répond mieux quand plusieurs personnes en font en même temps.
+- **Étapes masquées, tableaux partagés** : plusieurs contrôles renforcés.
+- **Windows** : fenêtre fermée pendant une copie, le lancement suivant range le conteneur resté là.
 
 ## 1.0.6 · 29 décembre 2026
 
