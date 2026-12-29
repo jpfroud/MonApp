@@ -115,6 +115,7 @@ import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
 import { joinChains, textChain, textChains } from './typing/text-chain';
 import { withoutZoneContents, withZoneContents } from './zone-carry';
+import { withEverydayWords } from './actions/everyday-words';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -20966,6 +20967,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
   }
 
+  const poseFromActions = useRef<PlaceChoice<TablesPanelChoice>>(() => undefined);
   // Pendant le mode privé, une zone ou un tableau dynamique rassemblerait des objets communs : seul le tableau simple y naît.
   const tableChoiceAvailable = (kind: TablesPanelChoice) => privateRoundActive ? kind === 'table' && canEdit : canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable) && (kind !== 'dynamic' || sync.dynamicTables)
     && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
@@ -21012,6 +21014,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return created;
       } }, position, commit);
   };
+  /** La fenêtre fermée, la page a changé : la pose se demande à son dernier état, pas à celui qui l’avait ouverte. */
+  poseFromActions.current = poseTable;
 
   /** Contenu de la bibliothèque visant un tableau dynamique : des post-it simples y laissent une ligne chacun, d’un seul envoi ; tout autre contenu se pose. */
   async function takeLibraryNotes(id: string, choice: LibraryItem, pose: () => void) {
@@ -25447,7 +25451,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           : <p role="status">{t('Chargement de la préparation…')}</p>}
     </Dialog>}
     {dialog === 'export' && !loggingOut && !accessLost && renderExport()}
-    {dialog === 'commands' && <ActionsDialog close={() => setDialog(null)} accountId={user.id} items={withBoardCommands([
+    {dialog === 'commands' && <ActionsDialog close={() => setDialog(null)} accountId={user.id} items={withEverydayWords(withBoardCommands([
       ...(canEdit && !presenting ? createManyActions([...(offered('sticky') ? ['sticky' as const] : []), ...(privateRoundActive && !privateKeepsObjects ? [] : [
         ...(offered('text') ? ['heading' as const, 'text' as const] : []), ...(offered('tables') && !privateRoundActive ? ['frame' as const] : []),
         ...(workshopShapesAllowed ? ['shape' as const, 'connector' as const] : []),
@@ -25497,6 +25501,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ...lockActions({ selection: lockCounts('selection'), board: { all: lockCounts('all'), sticky: lockCounts('sticky') }, member: !facilitating,
           unavailable: locksAvailable ? undefined : t('Revenez au tableau en direct, hors présentation, groupes et mode privé.'), settling: locksSettling(), run: lockScope }),
       ] : []),
+      ...actionGroup('Créer', ([['dynamic', t('Tableau dynamique'), 'colonnes base donnees suivi taches database'], ['planner', t('Planificateur'), 'planning kanban colonnes taches priorites planner']] as const) // hors traduction : mots cherchés.
+        .filter(([kind]) => canEdit && !presenting && !privateRoundActive && offered('tables') && (kind === 'dynamic' ? sync.dynamicTables : gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library')))
+        .map(([kind, label, words]) => ({ icon: 'boards' as const, label, words, action: () => { closeToBoard(() => setDialog(null)); poseFromActions.current(kind, undefined, true); } }))),
+      ...actionGroup('Créer', canEdit && toolPanelsOffered && workshopImagesAllowed ? [{ icon: 'spark' as const, label: t('Émojis'), words: 'emoji smiley emoticone autocollant sticker', action: () => openPanelFromActions('images') }] : []), // hors traduction : mots cherchés.
       ...actionGroup('Ranger', [
       ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: t('Zone en grille'), action: () => { closeToBoard(() => setDialog(null)); poseTable('grid', undefined, true); } }] : []),
       ...(canClusterNotes ? [{ icon: 'frame' as const, label: t('Regrouper dans une zone'), action: () => openSettledCluster('notes') }] : []),
@@ -25591,7 +25599,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(!presenting ? [{ icon: 'keyboard' as const, label: t('Raccourcis clavier'), action: openShortcuts }] : []),
       { icon: 'document' as const, label: t('Documentation (nouvel onglet)'), words: t('aide mode emploi'), action: () => openHelp() },
       ]),
-    ])}/>}
+    ]))}/>}
   </div></PressWitnessContext></OpenLinkContext></VisitorThemeContext>;
 }
 
