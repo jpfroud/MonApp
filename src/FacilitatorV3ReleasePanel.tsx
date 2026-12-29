@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Shield } from 'lucide-react';
+import { useFocusOnceDrawn } from './keyboard/use-focus-once-drawn';
 import { t } from './i18n/text.ts';
 
 type Claim = { id: string; generation: number; label: string; x: number; y: number; outside: boolean };
@@ -38,6 +39,7 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
   const action = useRef<AbortController | null>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const focusOnceDrawn = useFocusOnceDrawn();
   const page = result?.transport === transport && result.after === after && result.reload === reload ? result.page : undefined;
   const error = result?.transport === transport && result.after === after && result.reload === reload ? result.error : undefined;
 
@@ -97,7 +99,7 @@ export default function FacilitatorV3ReleasePanel({ transport }: { transport: V3
       if (!controller.signal.aborted && transport.current()) {
         setConfirmation(undefined);
         setReload(value => value + 1);
-        requestAnimationFrame(() => refreshButton.current?.focus({ preventScroll: true }));
+        focusOnceDrawn(() => refreshButton.current);
       }
     } catch (failure) {
       if (!controller.signal.aborted && transport.current()) setActionError(failure instanceof Error ? failure.message : t('Le retrait n’a pas été confirmé.'));

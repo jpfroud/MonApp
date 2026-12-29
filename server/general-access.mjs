@@ -96,6 +96,14 @@ export function createGeneralAccess(db, {
       const granted = grantedRole(boardId, userId);
       return granted !== null && level(granted) > level(role);
     },
+    /** Ce compte pourrait-il entrer par l’adresse du tableau ? Rien n’est écrit ; la même réponse que `join` à qui n’est pas couvert. */
+    covers(boardId, userId, principal) {
+      return transaction(() => {
+        if (!grantedRole(boardId, userId)) throw missingBoard();
+        requireOrganizationSso(boardScope(boardId)?.organization_id ?? null, userId, principal);
+        return true;
+      }, 'DEFERRED');
+    },
     /** Entre par l’adresse du tableau. Tableau absent, archivé, fermé ou non couvert : la même réponse. */
     join(boardId, userId, principal) {
       return transaction(() => {

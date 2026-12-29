@@ -81,6 +81,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { checkTableExtras, hasOwnWords, isTableExtra, keepTableExtras } from './table-extras.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { createBoardSettings } from './board-settings.mjs';
@@ -310,7 +311,7 @@ function requirePrototypeBranchVersion(operation, ...branches) {
 }
 
 function operationSignature(input) {
-  const operation = withoutBoardTags(input);
+  const { expectedTableExtras: _, joinedPoints: __, joinedBlock: ___, ...operation } = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -797,9 +798,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     throw error;
   }
 
-  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id,
+  const boardList = (predicate = '') => `SELECT b.*, d.description, d.status, a.background, c.tag AS cover_tag, m.role, l.organization_id, l.space_id, owned.name AS owner_name,
       k.label_id AS classification_label_id, automatic.base_label_id AS classification_floor_id, f.user_id IS NOT NULL AS favorite
-      FROM boards b JOIN board_members m ON b.id = m.board_id
+      FROM boards b JOIN board_members m ON b.id = m.board_id JOIN users owned ON owned.id = b.owner_id
       LEFT JOIN board_details d ON d.board_id = b.id
       LEFT JOIN board_appearance a ON a.board_id = b.id
       LEFT JOIN board_covers c ON c.board_id = b.id
@@ -1374,12 +1375,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
+  /** Le serveur joint les mots mis en forme à un texte de tableau, d’après le tableau du moment : renvoyé, le même envoi se reconnaît sans eux. */
+  function sameBesidesWords(stored, operation) {
+    if (operation.kind !== 'update' || operation.patch?.text === undefined && !operation.joinedBlock || operation.patch.points !== undefined && !operation.joinedPoints && !operation.joinedBlock) return false;
+    // Joint à un style de la page, seul le bloc vient du serveur : le reste se compare.
+    const bare = ({ patch: { points, ...patch }, ...rest }) => signature({ ...rest, patch: { ...patch, ...(operation.joinedBlock && { points: (points ?? []).filter(point => !isTableExtra(point)) }) } });
+    const saved = JSON.parse(stored);
+    return saved.kind === 'update' && bare(saved) === bare(JSON.parse(operationSignature(operation)));
+  }
+
   function operationEntry(boardId, userId, operation, scope, payload = operationSignature(operation),
     // Enregistrée par un pod de la 1.0.3, qui ignore la mise en forme jointe des cellules, puis renvoyée ici faute d’accusé : c’est la même.
     previousPayload = operation.cellFormats === undefined ? undefined : operationSignature({ ...operation, cellFormats: undefined })) {
     const previous = statement.operationById.get(boardId, userId, operation.id, scope, operation.id);
     if (previous?.code) throw previousRejection(previous.code);
-    if (previous && previous.payload !== payload && previous.payload !== previousPayload) {
+    if (previous && previous.payload !== payload && previous.payload !== previousPayload && !sameBesidesWords(previous.payload, operation)) {
       throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
     }
     return { payload, previous };
@@ -1598,7 +1608,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
-  function checkSelectionRichFontBatch(board, { observedRevision, items }, target = 'mindMap') {
+  function checkSelectionRichFontBatch(board, { observedRevision, items, marks }, target = 'mindMap') {
     if (observedRevision > board.revision) throw objectReplaced();
     const bounds = boardCanvasBounds.read(board.id).bounds;
     const objects = [];
@@ -1608,7 +1618,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || statement.objectTypeConvertedSince.get(board.id, item.objectId, observedRevision)) throw objectReplaced();
       const object = JSON.parse(current.payload);
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
-      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type)
+      const incompatible = target === 'objects' ? object.type !== item.labelType || object.type !== 'text' && !richTextShapeLabelTypes.includes(object.type) && !(marks && object.type === 'sticky')
         || object.mindMapParentId !== undefined || object.prototypeControl != null
         || (object.shape ?? null) !== item.shape || (object.rotation ?? null) !== item.rotation || (object.rotationActive ?? null) !== item.rotationActive
         : target === 'sticky' ? object.type !== 'sticky' : object.type !== 'rect' || object.mindMapParentId !== item.mindMapParentId;
@@ -1913,6 +1923,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         && boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)) throw syncedCopyReadOnly();
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
+      if (operation.kind === 'update') checkTableExtras(operation, object);
       if (operation.kind === 'delete') {
         // Son texte vient d’entrer ailleurs : celui que quelqu’un corrige au même moment ne disparaît pas avec lui.
         if (operation.expectedText !== undefined && (object.text ?? null) !== operation.expectedText) throw textChanged();
@@ -3230,7 +3241,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
       // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
       const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
-      return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
+      return { ...boardSummary(row, label), favorite: Boolean(row.favorite), ownerName: row.owner_name,
         ...(author && { lastEditor: { id: author.id, name: author.name } }) };
     });
   }
@@ -6201,6 +6212,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (observedRevision > board.revision || observedRevision < richCellPreviousRevision
           || !sameTableFieldState(state, expectedTableFields)) throw richCellChanged();
         if (!cell) throw richCellUnavailable();
+        // Ses mots sont rangés avec le tableau, et l’éditeur des propriétés ne les montre pas : il les effacerait sans le dire.
+        if (hasOwnWords(object, cell.row, cell.column)) throw richCellUnavailable();
         const rows = parseTableText(object.text);
         const stored = boardRichCells.read(boardId, objectId, row.created_revision);
         const entries = [];
@@ -7861,10 +7874,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     boardRetention,
-    searchLibrary(userId, query, principal) {
+    searchLibrary(userId, query, principal, filter) {
       const shown = results => uncovered(userId, results);
-      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown);
-      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown), 'DEFERRED');
+      if (!organizationSsoGate) return librarySearch.search(userId, query, null, shown, filter);
+      return transaction(() => librarySearch.search(userId, query, ssoVisibilityFor(userId, principal), shown, filter), 'DEFERRED');
     },
     setFavorite(boardId, userId, favorite, principal) {
       return transaction(() => {
@@ -8227,8 +8240,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);
-        requireOrganizationSso(board.organization_id, userId, principal);
-        return readSnapshot(boardId, userId, board, options);
+        const lease = requireOrganizationSso(board.organization_id, userId, principal);
+        const snapshot = readSnapshot(boardId, userId, board, options);
+        // `proof` : la page qui ouvre un tableau protégé doit savoir jusqu’à quand elle peut le montrer.
+        return options?.proof && lease ? { ...snapshot, organizationProofRemainingMs: Math.max(1, Math.floor(lease.validUntil - (organizationSsoNow ?? Date.now)())) } : snapshot;
       }, 'DEFERRED');
     },
     liveAdmission(boardId, principal) {
@@ -8310,9 +8325,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (table.text !== expectedText) throw textChanged();
           if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();
           validateSyncedTableEditText(expectedText, text);
+          // La copie n’envoie que le contenu : les mots mis en forme de l’original suivent leur texte.
+          const original = JSON.parse(statement.objectById.get(source.id, sourceObjectId).payload);
+          const { points } = keepTableExtras({ kind: 'update', objectId: sourceObjectId, patch: { text } }, () => original).patch;
           const op = operationInput({
             id, kind: 'update', objectId: sourceObjectId, expectedText, expectedTableFields,
-            patch: { text, tableFields: table.columnFields.fields,
+            patch: { text, ...(points && { points }), tableFields: table.columnFields.fields,
               ...(table.columnFields.rowLayout && { tableRowLayout: table.columnFields.rowLayout }) },
           });
           const { payload, previous } = operationEntry(source.id, userId, op, source.draft_scope);
@@ -8323,7 +8341,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           boardSyncedCopies.recordTableEdit(userId, id, boardId, objectId, digest, revision);
           return {
             table: { ...table, text, columnFields: changes.tableFields }, revision, sourceBoardId: source.id, ssoLease,
-            commit: { op: { id, kind: 'update', objectId: sourceObjectId, patch: { text } }, revision, userId, tableFields: changes.tableFields },
+            commit: { op: { id, kind: 'update', objectId: sourceObjectId, patch: { text, ...(points && { points }) } }, revision, userId, tableFields: changes.tableFields },
           };
         });
       },
@@ -8875,7 +8893,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         settle = [timelineMilestones, boardSettings, startViews, boardCanvasBounds, boardCovers].map(part => part.copying(boardId));
         const copyId = randomUUID();
         const relink = boardCopyLinks(boardId, copyId, origin);
-        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
+        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) || payload.includes('"type":"table"') ? JSON.stringify(relink(JSON.parse(payload))) : payload);
         const objects = payloads.map(payload => JSON.parse(payload));
         const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true, highlights: true })
           .map(({ objectId, format }) => [objectId, relink(format)]));

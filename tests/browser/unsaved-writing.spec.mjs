@@ -375,13 +375,16 @@ test('zone supprimée : les notes de présentation commencées reviennent', asyn
   await expect(returnedText(page)).toHaveValue('Penser aux questions');
 });
 
-test('plan fermé en tournant l’appareil : le titre commencé revient', async ({ page }) => {
+test('appareil tourné : le plan garde le titre commencé, et le rend si sa zone disparaît', async ({ page }) => {
   const { id } = await start(page, [{ id: 'zone', type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Bilan' }]);
   await planBoard(page, id, [{ id: 'zone', type: 'frame' }]);
   const plan = await openPlan(page, id);
   await chooseOutlineAction(plan, 'Bilan', 'Renommer');
   await plan.getByRole('textbox', { name: 'Titre de l’étape' }).fill('Bilan de l’année');
   await page.setViewportSize({ width: 700, height: 1000 });
+  await expect(plan.getByRole('textbox', { name: 'Titre de l’étape' })).toHaveValue('Bilan de l’année');
+  await expect(returnedText(page)).toHaveCount(0);
+  await writeAs(page, id, { kind: 'delete', objectId: 'zone' });
   await expect(returnedText(page)).toHaveValue('Bilan de l’année');
 });
 

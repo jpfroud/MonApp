@@ -13,6 +13,10 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-appearance.ts';
+import { writesRightToLeft } from './bidi.ts';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips } from './sticky-tag-badge.ts';
+import { normalizeObjectLink } from '../server/object-link.mjs';
+import type { TagColors } from './board-tags.ts';
 import { areaContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardPaper } from './board-background';
@@ -114,7 +118,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   const supportsStyledProjection = formats !== undefined;
   const text = object.text ?? '';
   if (text.length > limits.textUnits || forbiddenXmlText.test(text)) refuse(t('un texte est trop long ou contient un caractère incompatible.'));
-  if (kind === 'text' && blankText.test(text)) refuse(t('un objet texte est vide.'));
+
   if (!supportsStyledProjection && ((object.fontWeight ?? 'normal') !== 'normal' || (object.fontStyle ?? 'normal') !== 'normal')) {
     refuse(t('un style de texte n’est pas pris en charge.'));
   }
@@ -132,8 +136,9 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   }
   if (fill === null && stroke === null && blankText.test(text)) refuse(t('un objet rattaché est invisible.'));
 
+  const link = normalizeObjectLink(object.linkUrl);
   const shape: EditableBoardPresentationShape = {
-    kind, x, y, width, height,
+    kind, x, y, width, height, ...(link && { link }),
     ...(kind !== 'text' && { fill, stroke, strokeWidth: stroke === null ? 0 : strokeWidth }),
   };
   if (!text) return shape;
@@ -148,9 +153,10 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   }
   const centered = centersShapeLabel(object);
   const placed = centered && { textAnchor: 'center' as const, textInset: shapeLabelInset(shapeLabelArea(object), object.type === 'text' ? 2 : 15) };
+  const natural = !object.textAlign && writesRightToLeft(text) && { naturalAlign: true as const };
   const rawFormat = formats?.get(object.id);
   if (!supportsStyledProjection || (!rawFormat && !sticky && object.fontWeight !== 'bold' && object.fontStyle !== 'italic')) {
-    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign, ...placed };
+    return { ...shape, text, textColor, fontSize: style.fontSize, textAlign: style.textAlign, ...natural, ...placed };
   }
 
   let format = null;
@@ -160,12 +166,23 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
   }
   const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : shapeLabelFontSize(object, format ?? undefined);
   return {
-    ...shape, text, textColor, fontSize, textAlign: style.textAlign,
+    ...shape, text, textColor, fontSize, textAlign: style.textAlign, ...natural,
     ...(sticky && { textInset: stickyTextBox(object).padding, ...(object.fontSize === undefined && { automaticSize: true }) }),
     ...(sticky && { textAnchor: 'center' }), ...placed,
     paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor, paper),
       automatic: hasAutomaticInk(object) }, refuse),
   };
+}
+
+/** Étiquettes d’un post-it, à la place où le tableau les montre : elles suivent le post-it et ne comptent pas comme des objets de plus. */
+function projectTags(object: BoardObject, slide: Slide, colors: TagColors | undefined): EditableBoardPresentationShape[] {
+  const band = stickyTagBadge(object);
+  if (!band) return [];
+  const chips = stickyTagChips(object, colors)
+    ?? [{ ...band, label: band.count ? `${band.label} ${band.count}` : band.label, fill: stickyTagBadgeStyle.fill, ink: stickyTagBadgeStyle.ink }];
+  return chips.filter(({ label }) => !forbiddenXmlText.test(label)).map(({ x, y, w, h, label, fill, ink, scale }) => ({ kind: 'rect', caption: true,
+    x: x - slide.x, y: y - slide.y, width: w, height: h, fill, stroke: null, strokeWidth: 0, text: label, textColor: ink, fontSize: stickyTagBadgeStyle.size * scale, automaticSize: true,
+    textAlign: 'center', textInset: 0, textAnchor: 'center' }));
 }
 
 /** Une colonne de planificateur : son fond, puis son titre en texte modifiable. */
@@ -184,6 +201,7 @@ export function buildEditablePowerPointScene(
   textFormats?: readonly EditablePowerPointTextFormat[],
   plannerColumnIds?: ReadonlySet<string>,
   gridIds?: ReadonlySet<string>,
+  tagColors?: TagColors,
 ): EditableBoardPresentationSlide[] {
   const formats = textFormats && new Map(textFormats.map(({ objectId, format }) => [objectId, format]));
   if (formats && formats.size !== textFormats?.length) throw new Error(t('Un format de texte est présent plusieurs fois.'));
@@ -216,9 +234,10 @@ export function buildEditablePowerPointScene(
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse(t('la hiérarchie de la zone est invalide.'));
     const areas = paintedAreas(branch.filter(object => object.id === frame.id || drawnColumn(object)));
     const slide = { ...frameBox(frame), paperOf: (object: BoardObject) => paperUnder(object, areas, { surface: '#ffffff' }) };
-    const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
+    // Un texte refermé vide ne se voit pas sur le tableau : il ne manque à personne.
+    const shapes = orderObjects(branch.filter(object => object.id !== frame.id && !(object.type === 'text' && blankText.test(object.text ?? ''))))
       .flatMap(object => drawnColumn(object) ? projectColumn(object, slide, linkedCopyIds, formats, refuse)
-        : projectShape(object, slide, linkedCopyIds, formats, refuse));
+        : [projectShape(object, slide, linkedCopyIds, formats, refuse), ...projectTags(object, slide, tagColors)]);
     const heading = projectTitle(frame, slide, formats, refuse);
     return { title, width: slide.w, height: slide.h, ...(background !== '#ffffff' && { background }), ...(heading && { heading }), shapes };
   });
@@ -231,7 +250,8 @@ export async function prepareEditablePowerPointScene(
   textFormats?: readonly EditablePowerPointTextFormat[],
   plannerColumnIds?: ReadonlySet<string>,
   gridIds?: ReadonlySet<string>,
+  tagColors?: TagColors,
 ) {
   if (textFormats?.length) await preloadRichCanvasFonts(new Map(textFormats.map(({ objectId, format }) => [objectId, format])));
-  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds);
+  return buildEditablePowerPointScene(objects, sequence, linkedCopyIds, textFormats, plannerColumnIds, gridIds, tagColors);
 }

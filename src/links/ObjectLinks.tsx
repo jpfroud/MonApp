@@ -24,7 +24,7 @@ export function ObjectLinkButtons({ objects, selectedIds, hidden }: {
 
 /** Avertissement avant de quitter le tableau. Le site affiché vient du lien, jamais du texte de l’objet. */
 export function LinkWarningDialog({ warning: { href, site, canevif }, userId, restoreFocus, close }: {
-  warning: LinkWarning; userId: string; restoreFocus?: HTMLElement | null; close: () => void;
+  warning: LinkWarning; userId?: string; restoreFocus?: HTMLElement | null; close: () => void;
 }) {
   const open = useRef<HTMLAnchorElement>(null);
   return <Dialog title={canevif ? t('Ouvrir ce lien Canevif ?') : t('Ouvrir ce site ?')} icon="link" onClose={close} initialFocus={open} restoreFocus={restoreFocus}>
@@ -37,7 +37,7 @@ export function LinkWarningDialog({ warning: { href, site, canevif }, userId, re
       <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
       <a ref={open} className="button button-primary" href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
         onClick={() => {
-          if (!canevif) rememberSite(userId, href);
+          if (!canevif && userId) rememberSite(userId, href);
           // Le navigateur suit d’abord le lien : le retirer pendant le clic l’en empêcherait.
           window.setTimeout(close);
         }}>{rich('Ouvrir<span> {site} dans une nouvelle fenêtre</span>', { span: text => <span className="sr-only">{text}</span>, site })}</a>

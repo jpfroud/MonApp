@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { parseTableText, type TableRows } from '../table';
 import { followCell, type TableStyle } from '../table-style';
+import type { TableView } from './dynamic-table-style';
 import { tableLanes } from './table-lanes';
 import { t } from '../i18n/text.ts';
 
@@ -9,11 +10,12 @@ import { t } from '../i18n/text.ts';
 interface Held { row: number; seen: string | undefined; pointer: number; x: number; y: number; moved: boolean; dx: number; dy: number; over?: string }
 
 /** Lignes d’un tableau rangées en colonnes d’après une colonne de choix. Déplacer une carte écrit ce choix dans sa ligne, pour tout le monde. */
-export default function TableLanes({ text, rows, style, group, editable, scale, tab, move, add }: {
+export default function TableLanes({ text, rows, style, group, view, editable, scale, tab, move, add }: {
   text: string | undefined;
   rows: TableRows;
   style: TableStyle;
   group: number;
+  view?: TableView;
   editable: boolean;
   scale: () => number;
   tab: number;
@@ -25,7 +27,7 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
   const root = useRef<HTMLDivElement>(null);
   const following = useRef<{ row: number; value: string; at: number } | null>(null);
   const hold = (next: Held | null) => { live.current = next; show(next); };
-  const shown = tableLanes(rows, style, group);
+  const shown = tableLanes(rows, style, group, view);
   const placeOf = ({ row, seen }: Held) => seen === text ? row : followCell(parseTableText(seen), rows, { row, column: group })?.row;
   const heldRow = held?.moved ? placeOf(held) : undefined;
   // La carte change de colonne quand l’écriture part : le clavier la suit alors, sauf s’il est déjà ailleurs.

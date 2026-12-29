@@ -1,5 +1,6 @@
 import { isFormerLivePage } from './former-name.mjs';
 import { errorName, placeLost } from './error-name.mjs';
+import { keepTableExtras, tableExtrasMark } from './table-extras.mjs';
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -132,6 +133,10 @@ export function publicOperation(operation) {
     operation = applied;
   }
   operation = withoutBoardTags(operation);
+  if (operation.expectedTableExtras !== undefined || operation.joinedPoints || operation.joinedBlock) {
+    const { expectedTableExtras, joinedPoints, joinedBlock, ...applied } = operation;
+    operation = applied;
+  }
   if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
     const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
     operation = applied;
@@ -271,7 +276,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: extras.boardSettings }),
       ...(client.colorBatches && { colorBatches: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true, textBackgrounds: extras.textBackgrounds }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, privateWrites: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, gridAreaBlocks: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, tableColumns: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, seenWrites: true, operationLists: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -298,10 +303,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
       ...(client.mindMapRichFontBatches && { mindMapRichFontBatches: true }),
       ...(client.stickyRichFontBatches && { stickyRichFontBatches: true }),
-      ...(client.objectRichFontBatches && { objectRichFontBatches: true }),
+      ...(client.objectRichFontBatches && { objectRichFontBatches: true, richMarkBatches: true }),
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
-      ...(client.followControls && { followControls: true }),
+      ...(client.followControls && { followControls: true, reactionPolicy: true }),
       ...(client.typingPreviews && { typingPreviews: true }),
       ...(client.objectMotions && { objectMotions: true }),
       ...(client.reactionBursts && { reactionBursts: true }),
@@ -699,7 +704,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       // Personne n’est parti exprès, ou d’autres reviennent encore d’une coupure : l’atelier les attend en base.
       const awaited = room.sharedPresentation?.host.away || room.breakoutSession?.waiting || room.follow.returning
-        || room.follow.hideCursors && !client.animator;
+        || (room.follow.hideCursors || room.follow.muteReactions) && !client.animator;
       if (returns || awaited) abandonWorkshops(room);
       else {
         // La dernière personne s’en va d’elle-même : l’atelier est fini.
@@ -714,6 +719,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       cursorPaths.forget(client.boardId);
       livePace.forget(client.boardId);
       visitorPresence?.members(client.boardId, []);
+      // Plus de salle, plus de réglage : les visiteurs restés réagissent de nouveau.
+      if (room.follow.muteReactions || room.follow.reactionsMuted) visitorPresence?.muteReactions(client.boardId, false);
       visitorPresence?.typed(client.boardId, []);
       visitorPresence?.motions(client.boardId, []);
     }
@@ -998,6 +1005,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function receiveReaction(client, input, time) {
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
     const reaction = liveReactionInput(input);
+    if (followControl.reactionsClosed(client)) throw new RequestError(409, 'reactions_closed', 'L’animation a coupé les réactions.');
     const { room, session: { user } } = client;
     const pace = paceReaction(room.reactionTimes.get(user.id), reaction.kind, time);
     if (!pace) {
@@ -1381,6 +1389,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
     holding: boardId => forGuests(boardId, followControl.guide),
     cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.hideCursors || rooms.get(boardId)?.follow.cursorsHidden),
+    reactionsMuted: boardId => Boolean(rooms.get(boardId)?.follow.muteReactions),
     refresh: boardId => forGuests(boardId, presencePayload),
     changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
     pointed: (boardId, id, cursor, before, at) => {
@@ -1886,8 +1895,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const operations = colorBatch?.operations ?? richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
-      ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
-      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map(operation => knownView(client, operation)));
+      ?? (area ? areaBatchOperations(input.operations).map((operation, index) => knownView(client, operation, input.operations[index])) : undefined)
+      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map((operation, index) => knownView(client, operation, input.operations[index])));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
     const stickyTypographyBatch = operations[0].expectedFrameLayout?.stickyTypography !== undefined;
@@ -2298,7 +2307,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       try {
         const operation = operationInput(op);
         if (operation.kind !== 'update' || Object.keys(operation).some(key => key.startsWith('expected') && key !== 'expectedText')) throw invalid('Cette modification ne passe pas dans une liste.');
-        return [knownView(client, operation)];
+        return [knownView(client, operation, op)];
       } catch (error) { refuse(error, ids[index]); return []; }
     });
     if (!operations.length) return;
@@ -2424,6 +2433,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (input.type === 'follow-release') return endFollowing(client.room, client.session.user.id, 'released');
         if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
         if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
+        if (input.type === 'reaction-policy') return followControl.setReactionPolicy(client, input.animatorsOnly, time);
       }
       if (input.type === 'reaction') return receiveReaction(client, input, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
@@ -2566,7 +2576,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return writeApart(client, 'applyOperation', () => [client.session.user.id, operation, scope, client.pictogramColorPrincipal],
           result => publishSingleOperation(client, operation, result), { opId });
       }
-      const operation = input.op?.expectedMindMapLink === undefined ? knownView(client, operationInput(input.op)) : mindMapLinkOperationInput(input.op);
+      const operation = input.op?.expectedMindMapLink === undefined ? knownView(client, operationInput(input.op), input.op) : mindMapLinkOperationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
       if (operation.expectedFrameLayout?.mindMapBranchStyle && (!client.mindMapBranchStyles || client.room.breakoutSession || client.room.sharedPresentation)) {
         throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
@@ -2680,7 +2690,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
-  const knownView = (client, operation) => {
+  const joined = (sent, kept, read) => kept === sent ? sent : { ...kept, joinedPoints: true, expectedTableExtras: tableExtrasMark(read(sent.objectId).points, true) };
+  const knownView = (client, operation, sent) => {
     const read = id => {
       // Une écriture de cet objet attend peut-être encore : la page ancienne se juge sur ce qu’elle laisse.
       if (client.room.writing || client.room.alone || client.room.writes.some(({ request }) => request.operation.objectId === id)) settleRoom(client.room);
@@ -2688,7 +2699,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     };
     if (!client.largeTables) refuseLargeTable(operation, read);
     const viewed = client.tableViews ? operation : keepTableView(operation, read);
-    return client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
+    const typed = client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
+    if (!client.tableColumns) {
+      const kept = keepTableExtras(typed, read);
+      if (typed.kind !== 'update' || kept === typed) return kept;
+      return typed.patch.points === undefined ? joined(typed, kept, read) : { ...kept, joinedBlock: true };
+    }
+    const expected = sent?.expectedTableExtras;
+    // Une saisie, son annulation ou un envoi repris après une coupure ne porte que le texte : les mots mis en forme depuis par d’autres le suivent.
+    if (typed.kind === 'update' && typed.patch.text !== undefined && typed.patch.points === undefined) return joined(typed, keepTableExtras(typed, read), read);
+    return typeof expected === 'string' && expected.length < 40 && typed.kind === 'update' && typed.patch.points ? { ...typed, expectedTableExtras: expected } : typed;
   };
 
   function upgrade(request, socket, head, url) {
@@ -2722,6 +2742,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const { user } = session;
       const tableViews = url.searchParams.getAll('tableViews');
       const dynamicTables = url.searchParams.getAll('dynamicTables');
+      const tableColumns = url.searchParams.getAll('tableColumns');
       const largeTables = url.searchParams.getAll('largeTables');
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const canvasCenter = url.searchParams.getAll('canvasCenter');
@@ -2859,6 +2880,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         tableViews: tableViews.length === 1 && tableViews[0] === '1',
         dynamicTables: dynamicTables.length === 1 && dynamicTables[0] === '1',
+        tableColumns: tableColumns.length === 1 && tableColumns[0] === '1',
         largeTables: largeTables.length === 1 && largeTables[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
@@ -3029,6 +3051,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         // Mieux vaut une page qui se reconnecte qu’un tableau montré sans son voile.
         console.error('Canevif live workshop:', errorName(error));
         abandonWorkshops(room);
+        if (room.follow.muteReactions) visitorPresence?.muteReactions(boardId, false);
         rooms.delete(boardId);
         workshops.forget(boardId);
         room.lease?.();
@@ -3324,12 +3347,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
     /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
     renameAccount(userId, name, boardIds) {
+      const renamed = new Set();
       for (const client of connectedUsers.get(userId) ?? []) {
+        if (client.session.user.name !== name) renamed.add(client.room);
         client.session = { ...client.session, user: { ...client.session.user, name } };
         client.presence = { ...client.presence, name, changedAt: Date.now() };
         client.room.presenceDirty = true;
         send(client, JSON.stringify({ type: 'account-renamed', userId, name }));
       }
+      // Qui présente ou anime peut être parti un instant : sa place, gardée, porte aussi le nouveau nom.
+      for (const boardId of boardIds) if (rooms.has(boardId)) renamed.add(rooms.get(boardId));
+      for (const room of renamed) { presentations.renamed(room, userId, name); breakouts.renamed(room, userId, name); }
       for (const boardId of boardIds) if (rooms.has(boardId)) this.refreshMembers(boardId, { sceneUnchanged: true });
     },
     publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },

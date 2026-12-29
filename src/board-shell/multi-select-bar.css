@@ -3,6 +3,6 @@
 .multi-select-bar button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #f0fafb; color: var(--graphite); font: inherit; font-weight: 680; cursor: pointer; }
 .multi-select-bar button:focus-visible { outline: 3px solid #8fb4ff; outline-offset: 2px; }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .is-choosing :is(.board-tools, .board-bottom) { visibility: hidden; }
 }

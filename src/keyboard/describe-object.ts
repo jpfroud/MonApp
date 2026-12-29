@@ -57,15 +57,24 @@ export const listKinds = (objects: readonly BoardObject[]) =>
 const contentsOf = (objects: readonly BoardObject[]) => objects.length
   ? plural(objects.length, 'Contient {count} objet : {kinds}', 'Contient {count} objets : {kinds}', { count: objects.length, kinds: listKinds(objects) }) : t('Vide');
 
+/** « Relie Accueil à Paiement » : un connecteur ne dit rien sans ce qu’il relie. */
+function linked({ from, to }: { from?: string; to?: string }) {
+  const short = (name: string) => { const line = name.replace(/\s+/gu, ' ').trim(); return line.length > 60 ? `${line.slice(0, 60).trimEnd()}…` : line; };
+  return from && to ? t('Relie « {from} » à « {to} »', { from: short(from), to: short(to) }) : from ? t('Part de « {from} », sans arrivée', { from: short(from) })
+    : to ? t('Arrive à « {to} », sans départ', { to: short(to) }) : t('Sans objet relié');
+}
+
 /**
  * Ce qu’un lecteur d’écran dit d’un objet : type, couleur, texte, position ; pour une zone, son titre et son contenu.
  * `label` est son texte affiché, absent quand il n’en a pas.
  */
-export function describeObject(object: BoardObject, { type, label, contents, rank, outside }: {
+export function describeObject(object: BoardObject, { type, label, contents, ends, rank, outside }: {
   type: string;
   label?: string;
   /** Objets de la zone, si c’en est une. */
   contents?: readonly BoardObject[];
+  /** Ce que relie un connecteur : le nom de chaque bout, absent s’il est libre. */
+  ends?: { from?: string; to?: string };
   /** Place dans le parcours en cours. */
   rank?: { at: number; of: number };
   /** Sorti du canevas borné. */
@@ -80,6 +89,7 @@ export function describeObject(object: BoardObject, { type, label, contents, ran
     object.mindMapBranchLabel ? t('Étiquette de sa liaison : {text}', { text: object.mindMapBranchLabel.text }) : '',
     rows ? [plural(rows.length, '{count} ligne', '{count} lignes', { count: rows.length }), plural(rows[0]?.length ?? 0, '{count} colonne', '{count} colonnes', { count: rows[0]?.length ?? 0 })].join(', ') : '',
     contents ? contentsOf(contents) : '',
+    ends ? linked(ends) : '',
     t('Position {x}, {y}', { x: Math.round(object.x), y: Math.round(object.y) }),
     outside ? t('Hors du canevas') : '',
     isAiObject(object.id) ? t('Créé avec l’IA') : '',

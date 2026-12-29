@@ -23,7 +23,7 @@ export const isVisitorPresence = message => messageTypes.has(message?.type);
 
 const rounded = value => Math.round(value * 10) / 10;
 /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
-const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
+const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false, reactionsMuted: () => false,
   presentation: () => undefined, refresh() {}, changed() {}, pointed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {}, typing() {}, typed() {} };
 
 /**
@@ -154,6 +154,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true, voting: true };
     presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 2, paths: 1 });
+    if (members.reactionsMuted(boardId)) presence.tell({ type: 'visitor-reaction-policy', muted: true });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -210,7 +211,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     const pace = paceReaction(guest.reacted, received.kind, time);
     if (!pace || board.reactions.size >= liveReactionLimits.waiting) return;
     // La liaison n’apprend l’ouverture d’une manche privée qu’à son passage suivant.
-    if (suspended(boardId)) return;
+    if (suspended(boardId) || members.reactionsMuted(boardId)) return;
     guest.reacted = pace;
     const reaction = { id: randomUUID(), name: visitorName(guest.identity, guest.look.theme), ...received };
     board.reactions.set(guest.id, { ...reaction, person: guest.id });
@@ -559,6 +560,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       const id = board?.byUser.get(userId);
       for (const { tell } of board?.followers.get(id) ?? []) tell({ type: 'visitor-follow-hold', id, active });
     },
+    /** L’animation coupe ou rend les réactions des visiteurs comme celles des membres. */
+    muteReactions(boardId, muted) { for (const { presence } of boards.get(boardId)?.clients ?? []) presence?.tell({ type: 'visitor-reaction-policy', muted }); },
     /** Invitation à suivre une personne membre, à tous les visiteurs ou à un seul. */
     invite(boardId, userId, mode, target) {
       const board = boards.get(boardId);

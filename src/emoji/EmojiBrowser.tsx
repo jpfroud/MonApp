@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
-import type { usePlacementDrag } from '../use-placement-drag';
+import type { useIconDrag } from '../icon-library/use-icon-drag';
 import type { ImagePanelChoice } from '../board-shell/ImagesPanel';
 import type { EmojiPreferences } from './emoji-preferences';
 import { prepareEmoji } from './emoji-image';
@@ -16,9 +16,9 @@ const emojiSize = 72;
 const popular = ['👍', '❤️', '😀', '🎉', '✅', '💡', '🚀', '👏', '🔥', '⭐', '❓', '🙏', '👀', '⚠️'];
 const shownResults = 240;
 
-type Handlers = ReturnType<typeof usePlacementDrag<ImagePanelChoice>>['handlers'];
+type Handlers = ReturnType<typeof useIconDrag<ImagePanelChoice>>['handlers'];
 
-function EmojiGrid({ emojis, tone, handlers, label }: { emojis: readonly Emoji[]; tone: number; handlers: Handlers; label: string }) {
+function EmojiGrid({ emojis, tone, held, handlers, label }: { emojis: readonly Emoji[]; tone: number; held?: string; handlers: Handlers; label: string }) {
   const [stop, setStop] = useState('');
   const first = emojis.some(({ emoji }) => emoji === stop) ? stop : emojis[0]?.emoji;
   const signs = emojis.map(entry => entry.toned ? tonedEmoji(entry.emoji, tone) : entry.emoji);
@@ -28,18 +28,20 @@ function EmojiGrid({ emojis, tone, handlers, label }: { emojis: readonly Emoji[]
     {emojis.map((entry, index) => {
       const emoji = signs[index];
       return <button key={entry.emoji} type="button" aria-label={entry.label} title={entry.label} tabIndex={entry.emoji === first ? 0 : -1}
-        onFocus={() => { setStop(entry.emoji); void prepareEmoji(emoji); }} onPointerEnter={() => void prepareEmoji(emoji)} {...handlers({ kind: 'emoji', emoji, plain: entry.emoji, label: entry.label, w: emojiSize, h: emojiSize })}>
+        data-held={emoji === held || undefined} onFocus={() => { setStop(entry.emoji); void prepareEmoji(emoji); }} onPointerEnter={() => void prepareEmoji(emoji)} {...handlers({ kind: 'emoji', emoji, plain: entry.emoji, label: entry.label, w: emojiSize, h: emojiSize })}>
         <EmojiSign emoji={emoji}/></button>;
     })}
   </div>;
 }
 
 /** Tous les émojis, ou seulement quelques-uns avec `extract`, suivis d’un lien vers la liste entière. */
-export default function EmojiBrowser({ query, extract, preferences, changeTone, handlers }: {
+export default function EmojiBrowser({ query, extract, preferences, changeTone, held, handlers }: {
   query: string;
   extract?: () => void;
   preferences: EmojiPreferences;
   changeTone: (tone: EmojiPreferences['tone']) => void;
+  /** Émoji tenu au doigt. */
+  held?: string;
   handlers: Handlers;
 }) {
   const families = emojiFamilies();
@@ -56,18 +58,18 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
     if (!shown.length) return null;
     return <section className="tool-panel__group" aria-label={t('Émojis')}>
       <button type="button" className="images-panel__more" onClick={extract} aria-label={t('Voir tous les émojis')}><h3>{t('Émojis')}</h3><ArrowRight size={16} aria-hidden="true"/></button>
-      <EmojiGrid emojis={shown} tone={tone} handlers={handlers} label={t('Émojis')}/>
+      <EmojiGrid emojis={shown} tone={tone} held={held} handlers={handlers} label={t('Émojis')}/>
     </section>;
   }
   return <>
     <div className="tool-panel__body">
       {found ? found.length ? <>
         <p className="sr-only" role="status">{plural(found.length, 'Un émoji trouvé.', '{count} émojis trouvés.', { count: found.length })}</p>
-        <EmojiGrid emojis={found.slice(0, shownResults)} tone={tone} handlers={handlers} label={t('Résultats')}/>
+        <EmojiGrid emojis={found.slice(0, shownResults)} tone={tone} held={held} handlers={handlers} label={t('Résultats')}/>
         {found.length > shownResults && <p className="tool-panel__empty">{t('Précisez la recherche pour voir les autres.')}</p>}
       </> : <p className="tool-panel__empty" role="status">{t('Aucun émoji trouvé.')}</p> : <>
         {recent.length > 0 && <section className="tool-panel__group" aria-label={t('Récents')}><h3>{t('Récents')}</h3>
-          <EmojiGrid emojis={pick(recent)} tone={tone} handlers={handlers} label={t('Récents')}/></section>}
+          <EmojiGrid emojis={pick(recent)} tone={tone} held={held} handlers={handlers} label={t('Récents')}/></section>}
         {families.map(({ id, label, emojis }) => <details key={id} className="tool-panel__section" open={open.has(id)}
           onToggle={event => {
             const shown = event.currentTarget.open;
@@ -79,7 +81,7 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
             });
           }}>
           <summary>{label}<ChevronDown size={16} aria-hidden="true"/></summary>
-          {open.has(id) && <EmojiGrid emojis={emojis} tone={tone} handlers={handlers} label={label}/>}
+          {open.has(id) && <EmojiGrid emojis={emojis} tone={tone} held={held} handlers={handlers} label={label}/>}
         </details>)}
       </>}
     </div>

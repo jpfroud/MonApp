@@ -232,7 +232,7 @@
 /* Un post-it se reconnaît à sa couleur : son contour est aussi celui d’un rectangle. */
 .shape-switch__note .shape-icon > * { fill: #fce27d; stroke: #29363f; }
 
-@media (pointer: coarse), (max-width: 839px) {
+@media (pointer: coarse), (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .object-bar__button { min-width: 44px; height: 44px; }
   /* Deux cibles voisines sans recouvrement : le doigt ne doit pas hésiter entre le verrou et ses options. */
   .object-bar__button:not(.object-bar__button--split) + .object-bar__button--split { margin-inline-start: -2px; }

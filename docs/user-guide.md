@@ -33,7 +33,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Find**
 
-- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments.
+- The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments; you can narrow the results to one workspace or one owner.
 - “Recent” shows the boards opened in this browser. A board’s star keeps it in “Favorites”.
 
 **Arrange**
@@ -50,7 +50,7 @@ All your boards are on the home page, along with the ones shared with you.
 
 **Archive or leave**
 
-- An archived board disappears for everyone and waits 90 days in “Archived boards”. Once restored, it’s private again.
+- An archived board disappears for everyone and waits 90 days in “Archived boards”, or under “Archived” in its room. Outside a room, it’s private again once restored.
 - “Leave board”, in the … menu, removes you from a board shared with you. Your objects stay on it. To come back, you’ll need to be given access again.
 - Access that comes from a room or a group can’t be left this way: Canevif then tells you who to ask to remove it.
 
@@ -595,7 +595,8 @@ Give each person the access they need.
 - “Copy link” gives a single link that works for everyone. “Access by link” says who can come in with an account: “Restricted” at first, workspace members, or anyone with an account if your installation allows it. Choose the access level too.
 - People who are covered come in right away and join the list. Others can ask you for access: the request appears in “Share” and in “Activity”, where you accept or decline it. In “Share”, click the line that counts who has access to see requests and change each person’s access level.
 - Going back to “Restricted” closes the door without removing people who are already in. To remove someone and keep them from coming back, choose “Remove and go back to Restricted”.
-- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- If links without an account are turned on, “Anyone else with the link” opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. A visitor can open up to eight links in the same browser; “End visit” closes only the one in that tab. The link’s duration, passphrase and removal are in “Advanced settings”, “Visitor link” tab.
+- A read-only link shows “Request to edit” at the top of the board: the request goes from your Canevif account to the owner.
 
 **Access levels**
 
@@ -673,7 +674,7 @@ Say what you think with one gesture, without interrupting anyone.
 
 - “React”, at the bottom, sends up an emoji that everyone sees for a few seconds. Click several times to send more.
 - Facilitators launch confetti from their avatar, at the bottom.
-- “Turn off reactions”, in the same place for everyone, hides other people’s on your screen only.
+- “Turn off reactions on my screen”, in the same place for everyone, hides other people’s. “Turn off participants’ reactions”, for facilitators, stops them for the whole board.
 - “Sticky note reactions”, in a sticky note’s toolbar, leaves one on it, with a counter. Click the counter to add or remove yours.
 - With the mouse, hover over a sticky note: the button at its corner opens the same reactions without selecting it.
 
@@ -818,7 +819,7 @@ Show the board step by step, in full screen.
 
 **Prepare the outline**
 
-- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, you get an area around them.
+- “Outline”, at the top, then “Add a step”: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them, which you name in the outline.
 - You can do the same with a right-click: “Add to”, then “Outline”. In the panel, drag a step to change the order, and click it to bring the view there.
 - A step’s … menu renames it, removes it or gives it instructions, shown during the presentation. The buttons above the field format them.
 - The eye hides a step and its comments from everyone, until a facilitator reveals it. It’s a curtain, not protection: don’t leave anything confidential there.

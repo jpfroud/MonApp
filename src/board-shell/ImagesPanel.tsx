@@ -1,12 +1,13 @@
 import { heavyPicture } from '../images/heavy-picture.ts';
 import { ArrowRight, Camera, ImageUp } from 'lucide-react';
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { pictogramColor } from '../../server/icons/color.mjs';
 import type EmojiBrowserType from '../emoji/EmojiBrowser';
 import { readEmojiPreferences, saveEmojiPreferences, withRecentEmoji, type EmojiPreferences } from '../emoji/emoji-preferences';
 import { emojiCropOf, emojiIdOf } from '../../server/emojis/image.mjs';
 import type { BoardObject } from '../model';
-import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
+import { useIconDrag } from '../icon-library/use-icon-drag';
+import type { PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
@@ -60,7 +61,8 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
     return () => { active = false; };
   }, []);
   const keep = (next: EmojiPreferences) => { setPreferences(next); saveEmojiPreferences(accountId, next); };
-  const { preview, handlers } = usePlacementDrag<ImagePanelChoice>((choice, position, commit) => {
+  const list = useRef<HTMLDivElement>(null);
+  const { preview, held, handlers } = useIconDrag<ImagePanelChoice>(list, (choice, position, commit) => {
     if (commit && choice.kind === 'emoji') keep({ ...preferences, recent: withRecentEmoji(preferences.recent, choice.plain ?? choice.emoji) });
     return place(choice, position, commit);
   });
@@ -91,15 +93,15 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
     <button type="button" className="images-panel__camera" onClick={take}><Camera size={20} aria-hidden="true"/>{t('Prendre une photo')}</button>
   </>;
   const grid = (shown: readonly ImagePanelChoice[]) => <div className="images-panel__grid" onKeyDown={navigateChoiceGrid}>
-    {shown.map(image => image.kind === 'image' && <button key={image.url} type="button" aria-label={image.label} title={image.label} {...handlers(image)}>
+    {shown.map(image => image.kind === 'image' && <button key={image.url} type="button" aria-label={image.label} title={image.label} data-held={held?.kind === 'image' && held.url === image.url || undefined} {...handlers(image)}>
       <img alt="" src={image.url} draggable={false}/>
     </button>)}
   </div>;
   const emojis = (extract?: () => void) => EmojiBrowser
-    ? <EmojiBrowser query={query} extract={extract} preferences={preferences} changeTone={tone => keep({ ...preferences, tone })} handlers={handlers}/>
+    ? <EmojiBrowser query={query} extract={extract} preferences={preferences} changeTone={tone => keep({ ...preferences, tone })} held={held?.kind === 'emoji' ? held.emoji : undefined} handlers={handlers}/>
     : <p className="tool-panel__empty" role="status">{EmojiBrowser === null ? t('Émojis indisponibles. Rouvrez les images ou rechargez la page.') : t('Chargement…')}</p>;
 
-  return <ToolPanel id="images-panel" title={t('Images')} className="images-panel" close={close}>
+  return <ToolPanel id="images-panel" title={t('Images')} className="images-panel" ref={list} close={close}>
     <PanelSearch label={t('Rechercher une image ou un émoji')} placeholder={tab === 'emojis' ? t('Cœur, fusée, bravo…') : tab === 'images' ? t('Nom d’une image') : t('Images et émojis')}
       value={query} change={setQuery}/>
     <div className="tool-panel__tabs" role="group" aria-label={t('Type d’image')}>

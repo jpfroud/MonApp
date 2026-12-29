@@ -93,6 +93,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     organizationExists: 'SELECT 1 FROM organizations WHERE id = ?',
     organizationName: 'SELECT name FROM organizations WHERE id = ?',
     createOrganization: 'INSERT INTO organizations (id, name) VALUES (?, ?)',
+    renameOrganization: 'UPDATE organizations SET name = ? WHERE id = ?',
     organizationCount: "SELECT count(*) AS count FROM organization_members WHERE user_id = ? AND role = 'owner'",
     memberCount: 'SELECT count(*) AS count FROM organization_members WHERE organization_id = ?',
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -521,6 +522,18 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         const change = expelMember(organizationId, userId, actor);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: actor, subjectId: userId, previousRole: role });
         return { ...change, changed: true };
+      });
+    },
+    /** Le nom de l’espace, par qui l’administre ; `people` : qui le voit dans sa liste. */
+    rename(organizationId, userId, name, principal) {
+      return transaction(() => {
+        const organization = requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const changed = organization.name !== name;
+        if (changed) {
+          statement.renameOrganization.run(name, organizationId);
+          audit.record(organizationId, { type: 'organization.renamed', actorId: userId });
+        }
+        return { organization: organizationSummary({ ...organization, name }), people: changed ? statement.members.all(organizationId).map(member => member.user_id) : [] };
       });
     },
     createInvite(organizationId, userId, tokenHash, expiresAt, principal, role = 'member') {

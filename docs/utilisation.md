@@ -33,7 +33,7 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 
 **Retrouver**
 
-- La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.
+- La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.
 - « Récents » montre les tableaux ouverts depuis ce navigateur. L’étoile d’un tableau le garde dans « Favoris ».
 
 **Ranger**
@@ -50,7 +50,7 @@ Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on part
 
 **Archiver ou quitter**
 
-- Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.
+- Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.
 - « Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.
 - Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.
 
@@ -595,7 +595,8 @@ Donnez à chaque personne le droit dont elle a besoin.
 - « Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.
 - La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.
 - Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».
-- Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».
+- Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Un visiteur peut ouvrir jusqu’à huit liens dans le même navigateur ; « Fermer la visite » ne ferme que celui de l’onglet. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».
+- Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.
 
 **Les droits**
 
@@ -673,7 +674,7 @@ Donnez votre avis d’un geste, sans interrompre personne.
 
 - « Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.
 - Les personnes qui animent lancent des confettis depuis leur avatar, en bas.
-- « Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.
+- « Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.
 - « Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.
 - À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.
 
@@ -818,7 +819,7 @@ Montrez le tableau étape par étape, en plein écran.
 
 **Préparer le plan**
 
-- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.
+- « Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.
 - Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.
 - Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation. Les boutons au-dessus du champ la mettent en forme.
 - L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.

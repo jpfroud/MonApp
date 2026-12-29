@@ -1,8 +1,9 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { encodeIcon } from '../../server/icons/png.mjs';
 import type { PictogramChoice } from '../icon-library/IconBrowser';
-import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
+import { useIconDrag } from '../icon-library/use-icon-drag';
+import type { PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
@@ -41,7 +42,9 @@ function load() {
   }).catch(error => { request = undefined; throw error; });
 }
 
-export default function InfrastructureSection({ query, place, surface, found }: {
+export default function InfrastructureSection({ list, query, place, surface, found }: {
+  /** Volet qui défile. */
+  list: RefObject<HTMLElement | null>;
   query: string;
   place: PlaceChoice<PictogramChoice>;
   surface: HTMLElement | null;
@@ -59,7 +62,7 @@ export default function InfrastructureSection({ query, place, surface, found }: 
     load().then(() => { if (active) setState('ready'); }, () => { if (active) setState('failed'); });
     return () => { active = false; };
   }, [visible, state]);
-  const { preview, handlers } = usePlacementDrag<Symbol>(([id, label], position, commit) => {
+  const { preview, held, handlers } = useIconDrag<Symbol>(list, ([id, label], position, commit) => {
     const path = tracings.get(id);
     return path ? place({ label, url: commit ? encodeIcon(id, path, color) : '' }, position, commit) : undefined;
   });
@@ -71,7 +74,7 @@ export default function InfrastructureSection({ query, place, surface, found }: 
     {state === 'failed' ? <p className="tool-panel__empty" role="status">{t('Symboles indisponibles. Rouvrez les formes ou rechargez la page.')}</p>
       : visible && <div className="tool-panel__grid" role="group" aria-label={t('Infrastructure')} onKeyDown={navigateChoiceGrid}>
         {shown.map(symbol => <button key={symbol[0]} type="button" aria-label={symbol[1]} title={symbol[1]} aria-disabled={!tracings.has(symbol[0]) || undefined}
-          {...handlers(symbol)}>{drawing(symbol[0])}</button>)}
+          data-held={held === symbol || undefined} {...handlers(symbol)}>{drawing(symbol[0])}</button>)}
       </div>}
     <PlacementPreview surface={surface} box={preview} className="placement-preview--icon" style={{ color }}>{preview && drawing(preview.choice[0])}</PlacementPreview>
   </details>;

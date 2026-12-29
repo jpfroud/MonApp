@@ -277,6 +277,7 @@
   "Colonnes de la matrice": "Matrix columns",
   "Commandes de présentation": "Presentation controls",
   "Commencer à voter": "Start voting",
+  "Commentaire envoyé, sans nouvel avis pour une personne déjà mentionnée dix fois en dix minutes.": "Comment sent, without another notification for someone already mentioned ten times in ten minutes.",
   "Commentaire publié.": "Comment posted.",
   "Commentaire supprimé": "Comment deleted",
   "Commentaires affichés.": "Comments shown.",
@@ -502,7 +503,7 @@
   },
   "La source d’écran a été fermée avant le début de l’enregistrement.": "The screen source was closed before the recording started.",
   "La synchronisation est interrompue.": "Syncing was interrupted.",
-  "La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés. | La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.": {
+  "La synthèse conserve 100 libellés. {omittedEntryCount} autre libellé a été écarté. | La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.": {
     "one": "The summary keeps 100 labels. {omittedEntryCount} other label was left out.",
     "other": "The summary keeps 100 labels. {omittedEntryCount} other labels were left out."
   },
@@ -950,9 +951,9 @@
   "Retirer une minute": "Remove one minute",
   "Retirer {name}": "Remove {name}",
   "Retour à la liste": "Back to the list",
-  "Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau. | Retrait non confirmé : {count} objets. Supprimez-le s’il est sur le tableau.": {
-    "one": "Removal not confirmed: {count} object. Delete it if it’s on the board.",
-    "other": "Removal not confirmed: {count} objects. Delete them if they’re on the board."
+  "Retrait non confirmé : {count} objet. Supprimez-le s’il est sur le tableau. | Retrait non confirmé : {count} objets. Supprimez-les s’ils sont sur le tableau.": {
+    "one": "Removal not confirmed: {count} object. Delete it if it is on the board.",
+    "other": "Removal not confirmed: {count} objects. Delete them if they are on the board."
   },
   "Revenir au lien direct": "Go back to the direct link",
   "Revenir au tableau": "Back to the board",
@@ -1091,6 +1092,8 @@
   "Titre pour la couleur importée {number}": "Title for imported color {number}",
   "Titre pour la couleur {color}": "Title for the color {color}",
   "Total des sélections · {value}. Les pourcentages portent sur les répondants.": "Total selections · {value}. Percentages are based on respondents.",
+  "Touchez le tableau": "Tap the board",
+  "Touchez un modèle : il se pose au centre de la vue. Annuler le retire en une fois.": "Tap a template: it lands in the center of the view. Undo removes it in one step.",
   "Touchez un objet pour lui donner une voix": "Tap an object to give it a vote",
   "Tourner de, en degrés": "Rotate by, in degrees",
   "Tous les membres": "All members",
@@ -1221,6 +1224,7 @@
   "Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.": "You can’t edit the outline right now. Your text stays here: copy it if you need it.",
   "Vous ne pouvez plus écrire": "You can no longer write",
   "Vous n’animez plus ce tableau. Votre réglage reste ici tant que cette fenêtre est ouverte.": "You no longer facilitate this board. Your settings stay here as long as this window is open.",
+  "Vous n’avez aucun objet à montrer. Le mode privé s’arrêtera.": "You have no objects to show. Private mode will end.",
   "Vous n’avez encore rien posé en privé.": "You haven’t added anything in private yet.",
   "Vous n’avez pas de rang pour ce quiz.": "You have no rank for this quiz.",
   "Vous participez au classement sous un pseudonyme.": "You’re in the ranking under a nickname.",
@@ -1261,11 +1265,11 @@
     "other": "{count} other people still have votes to place."
   },
   "{count} caractères : la consigne en accepte {limit}.": "{count} characters: instructions can have up to {limit}.",
-  "{count} objet : tout le monde pourra les voir et le mode privé s’arrêtera. | {count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.": {
+  "{count} objet : tout le monde pourra le voir et le mode privé s’arrêtera. | {count} objets : tout le monde pourra les voir et le mode privé s’arrêtera.": {
     "one": "{count} object: everyone will be able to see it and private mode will end.",
     "other": "{count} objects: everyone will be able to see them and private mode will end."
   },
-  "{count} objet : tout le monde pourra les voir. Le mode privé continue. | {count} objets : tout le monde pourra les voir. Le mode privé continue.": {
+  "{count} objet : tout le monde pourra le voir. Le mode privé continue. | {count} objets : tout le monde pourra les voir. Le mode privé continue.": {
     "one": "{count} object: everyone will be able to see it. Private mode continues.",
     "other": "{count} objects: everyone will be able to see them. Private mode continues."
   },
@@ -1347,6 +1351,18 @@
     "one": "{count} item",
     "other": "{count} items"
   },
+  "{done} objet récupéré sur le tableau. | {done} objets récupérés sur le tableau.": {
+    "one": "{done} object recovered on the board.",
+    "other": "{done} objects recovered on the board."
+  },
+  "{done} objet récupéré sur {count}. Les autres ne sont plus récupérables. | {done} objets récupérés sur {count}. Les autres ne sont plus récupérables.": {
+    "one": "{done} of {count} objects recovered. The others can no longer be recovered.",
+    "other": "{done} of {count} objects recovered. The others can no longer be recovered."
+  },
+  "{done} objet récupéré sur {count}. {reason} | {done} objets récupérés sur {count}. {reason}": {
+    "one": "{done} of {count} objects recovered. {reason}",
+    "other": "{done} of {count} objects recovered. {reason}"
+  },
   "{h} unités": "{h} units",
   "{kind} : {words}": "{kind}: {words}",
   "{kind} sans texte": "{kind} without text",
@@ -1359,8 +1375,7 @@
   "{name}, sur « {text} »": "{name}, on “{text}”",
   "{name}, vide": "{name}, empty",
   "{number} choix au plus sont affichés. Précisez votre recherche.": "Up to {number} choices are shown. Narrow your search.",
-  "{pseudonym}, rang {rank}, {points} points.": "{pseudonym}, rank {rank}, {points} points.",
-  "{pseudonym}, rang {rank}, {points} points. | {pseudonym}, rang {rank}, {points} points.": {
+  "{pseudonym}, rang {rank}, {points} point. | {pseudonym}, rang {rank}, {points} points.": {
     "one": "{pseudonym}, rank {rank}, {points} point.",
     "other": "{pseudonym}, rank {rank}, {points} points."
   },
@@ -1407,6 +1422,5 @@
   "Étape {number} sur {count} · {name}": "Step {number} of {count} · {name}",
   "Étapes du plan de présentation": "Outline steps",
   "État des fils": "Thread status",
-  "Étiquettes": "Tags",
-  "Commentaire envoyé, sans nouvel avis pour une personne déjà mentionnée dix fois en dix minutes.": "Comment sent, without another notification for someone already mentioned ten times in ten minutes."
+  "Étiquettes": "Tags"
 }

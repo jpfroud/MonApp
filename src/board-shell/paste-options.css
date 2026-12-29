@@ -31,7 +31,7 @@
 .paste-card__art .paste-art__note { fill: #f7dc83; }
 .paste-card__art .paste-art__ink { stroke: #a8892f; stroke-width: 2.4; }
 
-@media (max-width: 839px) {
+@media (max-width: 743px), (max-width: 839px) and (max-height: 599px) {
   .paste-options { grid-auto-flow: row; gap: 9px; }
   .paste-card { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 7px 11px; padding: 9px; }
   .paste-card__art { grid-row: 1 / span 2; align-self: center; }

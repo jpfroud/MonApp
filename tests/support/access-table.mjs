@@ -270,6 +270,7 @@ GET /api/organizations/{org}/file-policy administrator
 PUT /api/organizations/{org}/file-policy administrator
 GET /api/organizations/{org}/color-palette administrator
 PUT /api/organizations/{org}/color-palette administrator
+PUT /api/organizations/{org}/name administrator
 GET /api/organizations/{org}/membership member
 PUT /api/organizations/{org}/administrators/{member} administrator
 GET /api/organizations/{org}/ownership member
@@ -505,6 +506,7 @@ export const bodies = {
   'PUT /api/organizations/{org}/ai-policy': { enabled: false, blockedLabels: [], expectedRevision: 0 },
   'PUT /api/organizations/{org}/file-policy': { mode: 'all', kinds: [], expectedRevision: 0 },
   'PUT /api/organizations/{org}/color-palette': { colors: ['#112233'], revision: 0 },
+  'PUT /api/organizations/{org}/name': { name: 'Espace renommé' },
   'POST /api/organizations/{org}/suspensions': ({ ids }) => ({ userIds: [ids.member] }),
   'POST /api/organizations/{org}/openings/{missing}': { action: 'decline' },
 };
@@ -564,6 +566,7 @@ export const liveMessages = {
   'op-batch-held-edit': { least: 'facilitator', body: ({ scope, ids }) => ({ draftScope: scope, id: fresh(), operations: [{ id: fresh(), kind: 'delete', objectId: ids.missing }] }) },
   'follow-hold': { least: 'facilitator', body: { active: true } },
   'cursor-policy': { least: 'facilitator', body: { animatorsOnly: true } },
+  'reaction-policy': { least: 'facilitator', body: { animatorsOnly: true } },
   laser: { least: 'facilitator', body: { points: [{ x: 1, y: 1 }] } },
   'breakout-start': { least: 'facilitator', body: step('rooms', 'assignments') },
   'breakout-join': { least: 'editor', body: step('id', 'frameId') },

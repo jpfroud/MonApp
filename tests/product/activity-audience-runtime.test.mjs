@@ -503,7 +503,7 @@ test('guest activity HTTP sessions, ballots and closed aggregate remain isolated
 
   const { data: visitorLink } = await expectStatus(post(`${first}/visitor-link`, { durationHours: 1 }, ownerAccess), 201);
   const visitor = await expectStatus(post('/api/visitors/redeem', { token: visitorLink.token }), 200);
-  assert.equal(visitor.cookies.length, 1);
+  assert.equal(visitor.cookies.length, 2);
   const visitorCookie = visitor.cookies[0].split(';', 1)[0];
   for (const requestOrigin of [null, foreignOrigin, [origin, origin]]) {
     await expectStatus(post(joinPath, { code: invitationA.code }, { requestOrigin }), 403, 'invalid_origin');

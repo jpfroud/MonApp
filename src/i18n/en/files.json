@@ -1030,7 +1030,6 @@
     "one": "1 object stays out of the file.",
     "other": "{count} objects stay out of the file."
   },
-  "un objet texte est vide.": "a text object is empty.",
   "un post-it dessiné exige un export de présentation en image.": "a sticky note with a drawing has to be exported as a picture presentation.",
   "un style de texte n’est pas pris en charge.": "a text style isn’t supported.",
   "un texte est trop long ou contient un caractère incompatible.": "a text is too long or has an unsupported character.",

@@ -120,7 +120,7 @@ function assertDeniedLogin(response) {
 
 function assertSuccessfulLogin(response) {
   assert.equal(response.status, 303);
-  assert.equal(response.headers.location, '/');
+  assert.equal(response.headers.location, '/?oidc=signed');
   const cookie = memberCookie(response);
   assert.ok(cookie);
   return cookie;

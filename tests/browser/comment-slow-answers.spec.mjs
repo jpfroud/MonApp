@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, field, message, panel, pin, pins, screenPoint, unloadHeld, viewport, workshop } from './comment-support.mjs';
+import { given, returned } from './writing-support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
 import { chooseContextCommand, commentOption, openVersionDetails } from './support.mjs';
 
@@ -264,7 +265,7 @@ test('fermer la carte pendant l’enregistrement d’une modification ne l’int
   await expect.poll(async () => (await comments())[0].text).toBe('Réserver tout l’étage');
   await expect.poll(() => unloadHeld(page)).toBe(false);
 
-  // Supprimer le message emporte la modification commencée.
+  // Supprimer le message rend la modification commencée ; la page prévient tant que ce texte reste à copier.
   await network.mend();
   await revise();
   await revision.fill('Réserver le jardin');
@@ -272,6 +273,10 @@ test('fermer la carte pendant l’enregistrement d’une modification ne l’int
   await (await commentOption(card(page), 'Supprimer')).click();
   await button(card(page), 'Supprimer le commentaire').click();
   await expect(pins(page)).toHaveCount(0);
+  await expect(given(page)).toHaveValue('Réserver le jardin');
+  expect(await unloadHeld(page)).toBe(true);
+  await returned(page).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+  await expect(returned(page)).toHaveCount(0);
   expect(await unloadHeld(page)).toBe(false);
 });
 

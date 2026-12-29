@@ -1,3 +1,5 @@
+import { readTableExtras } from '../server/table-extras.mjs';
+import { readStyledWords } from './table-cells/table-words.ts';
 import { isAutomaticInk } from './canvas-object-style.ts';
 import { tableColumnLimit, tableRowLimit } from '../server/table-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -25,7 +27,8 @@ export type CellFormatPatch = { [Key in keyof CellFormat]?: CellFormat[Key] | nu
 export type CellFormats = ReadonlyMap<string, CellFormat>;
 
 /** Aspect complet du texte d’une cellule, hérité du tableau puis de sa première ligne. */
-export interface CellLook { weight: number; bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean; family?: 'serif' | 'mono'; size: number; color?: string; align: 'left' | 'center' | 'right' }
+/** `natural` : personne n’a choisi l’alignement ; une ligne lue de droite à gauche commence alors à droite. */
+export interface CellLook { natural?: true; weight: number; bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean; family?: 'serif' | 'mono'; size: number; color?: string; align: 'left' | 'center' | 'right' }
 
 const colorAddress = 10_000, textAddress = 20_000, endAddress = 30_000;
 const families = ['serif', 'mono'] as const, aligns = ['left', 'center', 'right'] as const;
@@ -76,7 +79,7 @@ export function cellLook(table: TableText, row: number, format: CellFormat = {})
   const color = isAutomaticInk(chosen) ? undefined : chosen;
   return { bold, weight: !bold ? 500 : heading && format.bold === undefined ? 675 : 700, italic: format.italic ?? table.fontStyle === 'italic',
     underline: Boolean(format.underline), strikethrough: Boolean(format.strikethrough), ...(format.family && { family: format.family }),
-    size: format.size ?? table.fontSize ?? tableFontSize, ...(color && { color }), align: format.align ?? table.textAlign ?? 'left' };
+    size: format.size ?? table.fontSize ?? tableFontSize, ...(color && { color }), align: format.align ?? table.textAlign ?? 'left', ...(!format.align && !table.textAlign && { natural: true as const }) };
 }
 
 const boardFont = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
@@ -116,6 +119,9 @@ export function tableFontFormats(objects: Iterable<BoardObject>): Map<string, Bo
     if (type !== 'table' || !points) continue;
     for (const { x, y } of points) {
       const family = x >= textAddress * 256 && x < endAddress * 256 && Number.isInteger(y) && y > 0 ? families[(y >> 4 & 3) - 1] : undefined;
+      if (family) found.set(`table:${family}`, { version: 1, label: { basis: '', defaults: { family } } });
+    }
+    for (const { runs } of readStyledWords(readTableExtras(points).extras?.w)?.values() ?? []) for (const { family } of runs) {
       if (family) found.set(`table:${family}`, { version: 1, label: { basis: '', defaults: { family } } });
     }
     if (found.size === families.length) break;

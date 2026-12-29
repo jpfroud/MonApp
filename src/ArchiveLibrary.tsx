@@ -7,7 +7,8 @@ export type ArchivedBoard = { id: string; name: string; archivedAt: string; /** 
 type ArchivePage = { boards: ArchivedBoard[]; nextCursor: string | null };
 const shortDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
-export default function ArchiveLibrary({ request, openBoard }: { request: ApiRequest; /** `outcome` : ce que la confirmation n’avait pas annoncé. */ openBoard: (id: string, outcome?: string) => void }) {
+export default function ArchiveLibrary({ request, room, openBoard }: { request: ApiRequest; /** Seulement les tableaux archivés depuis ce salon. */ room?: { id: string; name: string }; /** `outcome` : ce que la confirmation n’avait pas annoncé. */ openBoard: (id: string, outcome?: string) => void }) {
+  const roomId = room?.id;
   const [page, setPage] = useState<ArchivePage | null>(null);
   const [trail, setTrail] = useState<string[]>([]);
   const [picked, setPicked] = useState<ArchivedBoard | null>(null);
@@ -29,15 +30,16 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
     const params = new URLSearchParams({ limit: '20' });
     const cursor = target.at(-1);
     if (cursor) params.set('cursor', cursor);
+    if (roomId) params.set('room', roomId);
     try {
       const result = await request<ArchivePage>(`/boards/archived?${params}`, 'GET', undefined, controller.signal);
-      if (!controller.signal.aborted) { setPage(result); setTrail(target); }
+      if (!controller.signal.aborted) { setPage(roomId ? { ...result, boards: result.boards.filter(board => board.space?.id === roomId) } : result); setTrail(target); }
     } catch (failure) {
       if (!controller.signal.aborted) { setPage(null); setError(failure instanceof Error ? failure.message : t('Les archives sont indisponibles.')); }
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [request]);
+  }, [request, roomId]);
 
   useEffect(() => {
     void load([]);
@@ -70,12 +72,12 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
 
   const busy = loading || restoring;
   return <div className="archive-library">
-    <p className="dialog-subtitle">{t('Vous pouvez récupérer les tableaux que vous avez archivés depuis moins de 90 jours.')}</p>
+    <p className="dialog-subtitle">{room ? t('Vos tableaux archivés depuis ce salon restent récupérables 90 jours. Chacun ne voit que les siens.') : t('Vous pouvez récupérer les tableaux que vous avez archivés depuis moins de 90 jours.')}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {loading && <p className="dialog-subtitle" role="status">{t('Chargement des tableaux archivés…')}</p>}
     {page?.boards.length === 0 && <p className="dialog-subtitle">{t('Aucun tableau récupérable.')}</p>}
     {!!page?.boards.length && <ul className="archive-library-list" aria-label={t('Tableaux récupérables')}>{page.boards.map(board => <li key={board.id}>
-      <span><strong>{board.name}</strong><small>{rich('Archivé le {date}', { date: <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time> })}{board.space && ` · ${board.space.name}`}</small></span>
+      <span><strong>{board.name}</strong><small>{rich('Archivé le {date}', { date: <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time> })}{!room && board.space && ` · ${board.space.name}`}</small></span>
       <div><button type="button" className="text-button" aria-label={t('Ouvrir {name} en lecture seule', { name: board.name })} disabled={busy} onClick={() => openBoard(board.id)}>{t('Ouvrir')}</button>
       <button type="button" className="text-button" aria-label={t('Restaurer {name}', { name: board.name })} disabled={busy || picked !== null}
         onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>{t('Restaurer')}</button></div>

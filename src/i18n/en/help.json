@@ -1,6 +1,8 @@
 {
   " ; ": "; ",
   "<strong>Canevif</strong> Aide": "<strong>Canevif</strong> Help",
+  "Action annulée.": "Action undone.",
+  "Action rétablie.": "Action redone.",
   "Activités : sondage, quiz, nuage de mots": "Activities: polls, quizzes, word clouds",
   "Agir": "Act",
   "Agir sur les résultats": "Work on the results",
@@ -47,12 +49,16 @@
   "Ajoutez une forme ou une image": "Add a shape or an image",
   "Ajoutez une image": "Add an image",
   "Aller au texte": "Skip to the text",
+  "Alt + C": "Alt + C",
+  "Alt + D": "Alt + D",
+  "Alt + ↓ / ↑, puis Échap pour tous": "Alt + ↓ / ↑, then Esc for all",
   "Animer un atelier": "Facilitate a workshop",
   "Annuler et retrouver une version": "Undo and go back to a version",
   "Annuler ⟦geste⟧": "Undo",
   "Appliquer le style à une forme ou à un texte": "Apply the style to a shape or text",
   "Apportez ce qui existe déjà au lieu de le recopier.": "Bring in what you already have instead of copying it out.",
   "Archiver ou quitter": "Archive or leave",
+  "Arrive à « {to} », sans départ": "Ends at “{to}”, no start object",
   "Arrêter le minuteur": "Stop the timer",
   "Ateliers": "Workshops",
   "Au clavier et avec un lecteur d’écran": "With a keyboard and a screen reader",
@@ -70,6 +76,7 @@
   "Aucune rubrique ne correspond": "No matching topic",
   "Aucune rubrique ne correspond.": "No matching topic.",
   "Autour du tableau": "Around the board",
+  "Avancer ou reculer la sélection sans crochets": "Bring the selection forward or back without brackets",
   "Avant de commencer": "Before you start",
   "Avec le crayon, « Réglages du dessin » propose « Convertir les tracés réguliers en formes » : un rond ou un carré dessiné à la main devient net.": "With the pencil, «Réglages du dessin» offers «Convertir les tracés réguliers en formes»: a circle or square drawn by hand comes out clean.",
   "Avec un seul post-it, texte, forme ou carte sélectionné, ce que vous tapez s’écrit dedans, `0` et `?` compris. `Échap` rend ces touches au tableau.": "With a single sticky note, text, shape or card selected, what you type goes into it, `0` and `?` included. `Esc` gives these keys back to the board.",
@@ -118,6 +125,7 @@
   "Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.": "Comments, votes, reactions, participant names, hidden or private content, videos and linked copies stay on the board.",
   "Commenter": "Comment",
   "Connecteur, sans rien de sélectionné": "Connector, with nothing selected",
+  "Connexion rétablie.": "Connection restored.",
   "Contient {count} objet : {kinds} | Contient {count} objets : {kinds}": {
     "one": "Contains {count} object: {kinds}",
     "other": "Contains {count} objects: {kinds}"
@@ -134,6 +142,8 @@
   "Créer l’objet suivant, relié": "Create the next object, connected",
   "Créer une activité demande de pouvoir modifier le tableau. Tout le monde peut répondre, lecteurs compris.": "Creating an activity requires being able to edit the board. Everyone can answer, viewers included.",
   "Créé avec l’IA": "Created with AI",
+  "Ctrl / ⌘ + Alt + 0, au pavé numérique en AZERTY": "Ctrl / ⌘ + Alt + 0, on the number pad with AZERTY",
+  "Ctrl / ⌘ + Maj + ↑ / ↓": "Ctrl / ⌘ + Shift + ↑ / ↓",
   "Dans la barre de l’objet, « Format du texte » donne la police, le style et les listes. L’alignement, le lien et la taille sont à côté.": "In the object’s toolbar, «Format du texte» has the font, style and lists. Alignment, link and size are next to it.",
   "Dans le menu du tableau, choisissez « Publier comme modèle », puis un nom, une catégorie, et qui le verra : vous, ou les membres de votre espace.": "In the board menu, choose «Publier comme modèle», then a name, a category, and who will see it: you, or the members of your workspace.",
   "Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.": "In «Réglages du tableau», under «Affichage»: «Afficher les curseurs» for other people’s, «Partager mon curseur» for yours. Your avatar, at the bottom, has them too.",
@@ -253,7 +263,7 @@
   "La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.": "People who are covered come in right away and join the list. Others can ask you for access: the request appears in «Partager» and in «Activité», where you accept or decline it. In «Partager», click the line that counts who has access to see requests and change each person’s access level.",
   "La première cellule attend déjà votre texte. `Tab` et les flèches passent à une autre.": "The first cell is already waiting for your text. `Tab` and the arrow keys go to another one.",
   "La première lettre, ou `Entrée`": "The first letter, or `Enter`",
-  "La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires.": "The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments.",
+  "La recherche du haut propose les tableaux et les salons pendant que vous écrivez. `Entrée` cherche aussi dans les textes et les commentaires ; les résultats se resserrent sur un espace de travail ou sur un propriétaire.": "The search bar at the top suggests boards and rooms as you type. `Enter` also searches text and comments; you can narrow the results to one workspace or one owner.",
   "La recherche du tableau retrouve les post-it d’une étiquette.": "The board’s search finds the sticky notes that have a tag.",
   "La remplir": "Fill it",
   "La réorganiser": "Rearrange it",
@@ -335,6 +345,7 @@
   "Les vidéos, les copies liées, les commentaires et les votes restent sur leur tableau.": "Videos, linked copies, comments and votes stay on their board.",
   "Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.": "Tags, comments, the board’s title, presentation instructions and milestones stay visible to everyone.",
   "Lire le résultat": "Read the result",
+  "Lire tout son texte": "Read all of its text",
   "Lâchez un post-it, une image ou une forme sur une cellule : elle grandit autour, et l’objet suit ensuite le tableau, sa ligne et sa colonne. `Alt` + double-clic y ajoute un post-it. Pour l’en sortir, faites-le glisser dehors.": "Drop a sticky note, an image or a shape on a cell: the cell grows around it, and the object then follows the table, its row and its column. `Alt` + double-click adds a sticky note there. To take it out, drag it outside.",
   "Lâché dans le vide, le trait propose de créer l’objet qui manque.": "Dropped on an empty spot, the line offers to create the missing object.",
   "L’aide n’a pas pu être chargée.": "Help couldn’t be loaded.",
@@ -368,6 +379,7 @@
   "Montrez le tableau étape par étape, en plein écran.": "Show the board step by step, in full screen.",
   "Ne parcourir qu’un type d’objet": "Go through one type of object only",
   "Nommez le tableau": "Name the board",
+  "Objet déplacé. Position {x}, {y}.": "Object moved. Position {x}, {y}.",
   "Objet suivant ou précédent": "Next or previous object",
   "Organiser": "Arrange",
   "Ou appuyez sur `F` et entourez les objets à réunir.": "Or press `F` and drag around the objects you want to bring together.",
@@ -388,6 +400,7 @@
   "Parcourir": "Browse",
   "Parcourir à plat ou par niveau": "Go through objects flat or by level",
   "Parler à tout le monde": "Talk to everyone",
+  "Part de « {from} », sans arrivée": "Starts at “{from}”, no end object",
   "Partager un tableau": "Share a board",
   "Partez d’un tableau déjà prêt, et publiez les vôtres.": "Start from a board that’s ready to go, and publish your own.",
   "Passer": "Skip",
@@ -438,6 +451,7 @@
   "Rechercher dans un tableau": "Search a board",
   "Rechercher un raccourci": "Search shortcuts",
   "Regarder un objet de près": "Look at an object up close",
+  "Relie « {from} » à « {to} »": "Connects “{from}” to “{to}”",
   "Relier deux objets": "Connect two objects",
   "Relier plusieurs objets à la suite": "Connect several objects in a row",
   "Remplacer demande de pouvoir modifier le tableau.": "Replacing requires being able to edit the board.",
@@ -463,6 +477,7 @@
   "Sans animer, ouvrez « Vote », en haut du tableau : « Afficher la page de résultats » et « Afficher les votes ». Un visiteur y lit les mêmes totaux, sans l’export.": "If you do not facilitate, open «Vote» at the top of the board: «Afficher la page de résultats» and «Afficher les votes». A visitor sees the same totals there, without the export.",
   "Sans connaître l’adresse, passez par « Réglages avancés », onglet « Invitations » : « Créer un lien d’invitation ».": "If you don’t know the address, use «Réglages avancés», «Invitations» tab: «Créer un lien d’invitation».",
   "Sans description": "No description",
+  "Sans objet relié": "Not attached to any object",
   "Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.": "With nothing selected, `,` opens a bubble next to your cursor: write, and everyone reads it.",
   "Sans rien de sélectionné, les flèches du clavier déplacent aussi la vue.": "With nothing selected, the arrow keys move the view too.",
   "Sans rien écrire, choisissez un type, une couleur ou une étiquette. Le nombre d’objets est affiché à côté.": "Without typing anything, choose a type, a color or a tag. The number of objects is shown next to it.",
@@ -474,7 +489,7 @@
   "Se repérer sur un tableau": "Find your way around a board",
   "Seul le propriétaire donne ou retire un accès.": "Only the owner gives or removes access.",
   "Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration de l’espace », « Membres », « Rejoindre l’espace ».": "If some workspaces are open to other accounts, «Espaces à rejoindre» shows them in the same place: join, or ask to join. To open yours, go to «Administration de l’espace», «Membres», «Rejoindre l’espace».",
-  "Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».": "If links without an account are turned on, «Toute autre personne avec le lien» opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. The link’s duration, passphrase and removal are in «Réglages avancés», «Lien visiteur» tab.",
+  "Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Un visiteur peut ouvrir jusqu’à huit liens dans le même navigateur ; « Fermer la visite » ne ferme que celui de l’onglet. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».": "If links without an account are turned on, «Toute autre personne avec le lien» opens the board to whoever gets this link, until the date you choose. Someone who already has access comes in with their account. A visitor can open up to eight links in the same browser; «Fermer la visite» closes only the one in that tab. The link’s duration, passphrase and removal are in «Réglages avancés», «Lien visiteur» tab.",
   "Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.": "If you delete a column and keep its content, its sticky notes land under the planner.",
   "Suivant": "Next",
   "Suivre les échanges": "Follow the conversation",
@@ -548,6 +563,7 @@
   "Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.": "An SVG drawing becomes a sharp image, even up close. A GIF moves; the button at the top left of the image stops it, for you only. If it’s too large, it becomes still.",
   "Un document avec macros est refusé, comme les anciens formats DOC, XLS et PPT. Canevif ne recherche pas les virus.": "Documents with macros are refused, and so are the old DOC, XLS and PPT formats. Canevif doesn’t scan for viruses.",
   "Un double-clic dans un tableau écrit la case ; Tab passe à la suivante.": "Double-click in a table to write in the cell; Tab goes to the next one.",
+  "Un lien en lecture montre « Demander à modifier », en haut du tableau : la demande part de votre compte Canevif vers le propriétaire.": "A read-only link shows «Demander à modifier» at the top of the board: the request goes from your Canevif account to the owner.",
   "Un minuteur dure deux heures au plus.": "A timer lasts two hours at most.",
   "Un minuteur est déjà en cours : arrêtez-le d’abord.": "A timer is already running: stop it first.",
   "Un mot-clé en couleur, à coller sur les post-it pour les classer.": "A colored keyword to stick on sticky notes and sort them.",
@@ -562,7 +578,7 @@
   },
   "Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation.": "A room brings together a team’s boards and who can open them. «Accès et réglages», at the top of the room, is where you add people from the organization.",
   "Un second clic sur « Faire suivre » rend leur vue aux autres et vous laisse présenter. « Terminer » arrête la présentation pour tout le monde. Il faut au moins une étape dans le plan, ou une zone.": "Clicking «Faire suivre» again gives the others their view back and lets you go on presenting. «Terminer» stops the presentation for everyone. You need at least one step in the outline, or one area.",
-  "Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.": "An archived board disappears for everyone and waits 90 days in «Tableaux archivés». Once restored, it’s private again.",
+  "Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés », ou sous « Archivés » dans son salon. Hors d’un salon, il redevient privé une fois restauré.": "An archived board disappears for everyone and waits 90 days in «Tableaux archivés», or under «Archivés» in its room. Outside a room, it’s private again once restored.",
   "Un tableau dépasse souvent l’écran. Voici comment en faire le tour sans se perdre.": "A board is often bigger than the screen. Here’s how to get around without getting lost.",
   "Un tableau entier": "A whole board",
   "Un tableau se parcourt et se modifie sans souris. Chaque objet atteint est annoncé.": "You can browse and edit a board without a mouse. Each object you reach is announced.",
@@ -649,6 +665,7 @@
   "`Mod` + `/` : trouver un outil, un import ou un export par son nom.": "`Mod` + `/`: find a tool, an import or an export by its name.",
   "`Mod` + `/` ou `Mod` + `K`": "`Mod` + `/` or `Mod` + `K`",
   "`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.": "`Mod` + `/` opens «Actions»: type what you want to do, such as add 10 sticky notes, arrange in a row or timer 5 minutes, then `Enter`. From 1 to 100 objects at a time.",
+  "`Mod` + `Alt` + `0`, du pavé numérique en AZERTY": "`Mod` + `Alt` + `0`, on the number pad with AZERTY",
   "`Mod` + `Alt` + `C` copie le style d’un objet, `Mod` + `Alt` + `V` l’applique à la sélection.": "`Mod` + `Alt` + `C` copies an object’s style, `Mod` + `Alt` + `V` applies it to the selection.",
   "`Mod` + `Alt` + `Maj` + `+` ou `−`": "`Mod` + `Alt` + `Shift` + `+` or `−`",
   "`Mod` + `B`, `I` ou `U`": "`Mod` + `B`, `I` or `U`",
@@ -821,6 +838,7 @@
   "tâche kanban échéance responsable calendrier chronologie histogramme courbe secteur maquette copie liée": "task kanban due date owner calendar timeline histogram bar curve pie wireframe mockup linked copy",
   "télécharger enregistrer imprimer pdf png svg powerpoint csv json visio image": "download save print pdf png svg powerpoint csv json visio image",
   "télécharger pdf image": "download pdf image",
+  "un objet non accessible": "an object out of reach",
   "url adresse": "url address",
   "valider finir": "confirm done",
   "vide": "empty",
@@ -853,6 +871,34 @@
   "{count} minute | {count} minutes": {
     "one": "{count} minute",
     "other": "{count} minutes"
+  },
+  "{count} objet ajouté : {kinds}. | {count} objets ajoutés : {kinds}.": {
+    "one": "{count} object added: {kinds}.",
+    "other": "{count} objects added: {kinds}."
+  },
+  "{count} objet ajouté. | {count} objets ajoutés.": {
+    "one": "{count} object added.",
+    "other": "{count} objects added."
+  },
+  "{count} objet dissocié. | {count} objets dissociés.": {
+    "one": "{count} object ungrouped.",
+    "other": "{count} objects ungrouped."
+  },
+  "{count} objet déplacé. | {count} objets déplacés.": {
+    "one": "{count} object moved.",
+    "other": "{count} objects moved."
+  },
+  "{count} objet groupé. | {count} objets groupés.": {
+    "one": "{count} object grouped.",
+    "other": "{count} objects grouped."
+  },
+  "{count} objet supprimé : {kinds}. | {count} objets supprimés : {kinds}.": {
+    "one": "{count} object deleted: {kinds}.",
+    "other": "{count} objects deleted: {kinds}."
+  },
+  "{count} objet supprimé. | {count} objets supprimés.": {
+    "one": "{count} object deleted.",
+    "other": "{count} objects deleted."
   },
   "{count} objets sélectionnés : {kinds}.": "{count} objects selected: {kinds}.",
   "{count} post-it ajouté. | {count} post-it ajoutés.": {
@@ -894,7 +940,7 @@
   "« Copie liée » : un objet d’un autre tableau, tenu à jour. Seules les personnes qui ont accès à l’original la voient.": "«Copie liée»: an object from another board, kept up to date. Only people who have access to the original can see it.",
   "« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.": "«Copier le lien» gives a single link that works for everyone. «Accès par le lien» says who can come in with an account: «Restreint» at first, workspace members, or anyone with an account if your installation allows it. Choose the access level too.",
   "« Couleur du pictogramme », en haut du volet, vaut pour les prochaines. Celle d’une icône déjà posée se change dans sa barre.": "«Couleur du pictogramme», at the top of the panel, applies to the next ones. To change an icon that’s already on the board, use its toolbar.",
-  "« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.": "«Couper les réactions», in the same place for everyone, hides other people’s on your screen only.",
+  "« Couper les réactions sur mon écran », au même endroit pour tout le monde, cache celles des autres. « Couper les réactions des participants », pour les personnes qui animent, les arrête pour tout le tableau.": "«Couper les réactions sur mon écran», in the same place for everyone, hides other people’s. «Couper les réactions des participants», for facilitators, stops them for the whole board.",
   "« Créer une activité » propose un sondage, un quiz, un nuage de mots, une échelle, un classement, une matrice ou un texte libre.": "«Créer une activité» offers a poll, a quiz, a word cloud, a scale, a ranking, a matrix or free text.",
   "« Dessiner », ou `D`, ouvre la barre du dessin. « Terminer le dessin » ou `Échap` la referme.": "«Dessiner», or `D`, opens the drawing toolbar. «Terminer le dessin» or `Esc` closes it.",
   "« Diagramme Mermaid », « Page Draw.io » et « Organigramme CSV » reprennent un schéma fait ailleurs : il devient des formes et des liens que vous pouvez modifier.": "«Diagramme Mermaid», «Page Draw.io» and «Organigramme CSV» bring in a diagram made elsewhere: it becomes shapes and links you can edit.",
@@ -933,7 +979,7 @@
   "« Peut modifier » : l’éditeur ajoute et modifie des objets.": "«Peut modifier»: an editor adds and changes objects.",
   "« Peut voir » : le lecteur lit, et peut voter ou répondre à une activité.": "«Peut voir»: a viewer reads, and can vote or respond to an activity.",
   "« Photo » prend une photo ou en choisit plusieurs, et les pose sur le tableau.": "«Photo» takes a photo or lets you pick several, and adds them to the board.",
-  "« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.": "«Plan de présentation», at the top, then «Ajouter une étape»: choose one area, or all of them. If an object is selected, the button adds it. With several objects, you get an area around them.",
+  "« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Pour plusieurs objets, il propose une étape chacun, dans l’ordre de lecture, ou une seule zone autour d’eux, à nommer dans le plan.": "«Plan de présentation», at the top, then «Ajouter une étape»: choose one area, or all of them. If an object is selected, the button adds it. With several objects, it offers one step each, in reading order, or a single area around them, which you name in the outline.",
   "« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.": "«Plus de commandes», at the top right, brings together the presentation, comments, people and help, plus facilitation if you’re a facilitator.",
   "« Plus tard » garde le tableau modifiable ; « Participer », dans la barre du vote, y revient. La barre dit combien de personnes votent encore, sans les nommer.": "«Plus tard» keeps the board editable; «Participer», in the voting bar, takes you back to it. The bar says how many people are still voting, without naming them.",
   "« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Il existe aussi dans la barre de présentation, ou sous « … » sur un téléphone.": "«Pointeur laser», in «Animer», keeps it on: the trail follows the mouse without holding anything, and `Esc` puts it away. With a finger or a pen, press and draw. It’s also in the presentation bar, or under «…» on a phone.",

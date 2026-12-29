@@ -133,7 +133,7 @@ import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
 import { createProcessKeys, processSecret } from './process-keys.mjs';
 import { createSharedLimits } from './shared-limits.mjs';
-import { searchTerms } from './library-search.mjs';
+import { searchFilter, searchTerms } from './library-search.mjs';
 import { departureDelay, ignoredSwitches, listeningPort, startupFailure } from './startup.mjs';
 import { previewShare } from './board-preview.mjs';
 import { previousAsset, previousStaticRoot } from './previous-assets.mjs';
@@ -145,7 +145,7 @@ import { networksOf } from './networks.mjs';
 import { createBodyBudget, createEmbedAnswers, placeWith } from './embed-answers.mjs';
 import { createPassphraseTries } from './passphrase-tries.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEntryCookies, visitorLinkCheck, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability, visitHolds, expiredLinkBatch } from './visitor-links.mjs';
 import { createReadTurns } from './read-turns.mjs';
@@ -400,7 +400,9 @@ export function createCanevifServer({
   const ingress = createPublicIngress(env);
   const answers = createResponseProgress({ ...answerLimits, owner(request) {
     // La session seule, jamais l’en-tête entier : un témoin de plus ne donne pas une part de plus.
-    const name = `${addressOf(request).startsWith('/api/visitors/') ? '__Host-canevif_visitor' : sessionCookieName(secureCookies || encryptedOf(request))}=`;
+    // Un visiteur garde un témoin par lien : c’est sa visite, et non un témoin qu’il pourrait omettre ou inventer, qui compte.
+    if (addressOf(request).startsWith('/api/visitors/')) return visitorSessionHash(request);
+    const name = `${sessionCookieName(secureCookies || encryptedOf(request))}=`;
     return request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(name));
   } });
   const hasPublicOrigin = Boolean(env.CANEVIF_PUBLIC_ORIGIN);
@@ -545,6 +547,15 @@ export function createCanevifServer({
   if (assistant.enabled && !assistant.offer.personalBoards && !assistant.offer.spaces?.length) console.error('Canevif AI: CANEVIF_AI_PERSONAL_BOARDS=0 sans CANEVIF_AI_SPACES, l’IA est fermée partout. Nommer les espaces autorisés dans CANEVIF_AI_SPACES.');
   const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration,
     deviceKey: createProcessKeys(storeRules.processSecret)('known-device'), formerCookie: Boolean(pods) });
+  /** Vrai si une ligne vient de s’écrire. Un téléchargement que le journal de l’espace ne peut pas noter ne part pas, et la page dit quoi faire. */
+  function recordExport(boardIds, userId) {
+    try { return store.recordExport(boardIds, userId); } catch (error) {
+      if (error instanceof RequestError || placeLost(error)) throw error;
+      if (isLeaseLost(error)) pods?.doubt();
+      console.error('Canevif export record:', errorName(error));
+      throw Object.assign(new RequestError(503, 'export_unrecorded', 'Ce téléchargement n’a pas pu être noté dans le journal de l’espace : rien n’est parti. Réessayez dans un instant.'), { retryAfter: 1 });
+    }
+  }
   const nativeArchivePlaces = createTransferPlaces({ account: 1, total: 6,
     busy: () => new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.') });
   // Ce que le public a déjà envoyé passe avant ce qu’une personne qui anime décide ensuite.
@@ -1107,14 +1118,16 @@ export function createCanevifServer({
       if (method === 'POST' && path === '/api/visitors/redeem') {
         requireCanonicalOrigin(request, visitorOrigin);
         const address = ingress.clientAddress(request);
-        await limitVisitors('redeem', address);
+        const check = visitorLinkCheck(request);
+        await limitVisitors(check ? 'check' : 'redeem', address);
         const { token, passphrase } = visitorLinkRedemption(await readJson(request, false, 1_024));
-        const previous = visitorSessionHash(request);
+        const opened = store.visitorLinks.linkOf(token);
+        const previous = visitorSessionHash(request, opened);
         const counted = store.visitorLinks.recognized(token, previous);
         if (counted) await limitVisitors('redeem-link', counted);
         const challenge = store.visitorLinks.passwordChallenge(token, previous);
         if (challenge) {
-          if (passphrase === null) throw visitorPassphraseRequired();
+          if (check || passphrase === null) throw visitorPassphraseRequired();
           let wrong;
           // Avant d’attendre son tour, puis juste avant le calcul : des essais envoyés ensemble ne passent pas devant le compte des premiers.
           const admit = async () => { wrong = await passphraseTries.admit(address, challenge.linkId); };
@@ -1124,12 +1137,17 @@ export function createCanevifServer({
           }
           if (response.destroyed) return;
         }
+        if (check) return json(response, 200, { linkId: opened });
         // Une visite précédente se ferme : ce qu’elle a déjà envoyé passe avant.
         const left = previous && visitedHere(store.visitorLinks.seatOf(previous));
         const result = await boardRequests.pass(left, 'enter', previous, [token, previous, challenge]);
-        if (result.token) response.appendHeader('Set-Cookie', visitorCookie(result.token, result.maxAgeSeconds));
-        if (result.token && previous) visitorLive?.invalidate();
         const { linkId, expiresAt, role } = result;
+        if (result.token) {
+          const { answers, left: forgotten } = visitorEntryCookies(request, linkId, result.token, result.maxAgeSeconds, store.visitorLinks.visitedLink);
+          for (const answer of answers) response.appendHeader('Set-Cookie', answer);
+          for (const session of forgotten) await boardRequests.pass(visitedHere(store.visitorLinks.seatOf(session)), 'leave', session, [session, null]);
+          if (previous || forgotten.length) visitorLive?.invalidate();
+        }
         return json(response, 200, { linkId, expiresAt, ...(role && { role }) });
       }
       if (method === 'GET' && path === '/api/visitors/board') {
@@ -1281,7 +1299,7 @@ export function createCanevifServer({
         const visited = sessionHash && store.visitorLinks.seatOf(sessionHash);
         if (visited) await boardRequests.pass(visitedHere(visited), 'leave', sessionHash, [sessionHash, linkPin], ended => { if (ended) visitorLive?.invalidate(); });
         else if (linkPin !== null) store.visitorLinks.boardOf(sessionHash, linkPin); // Refuse, comme le départ d’une visite que ce lien n’a pas ouverte.
-        if (linkPin === null) response.appendHeader('Set-Cookie', visitorCookie('', 0));
+        response.appendHeader('Set-Cookie', visitorCookie('', 0, linkPin ?? undefined));
         return json(response, 200, { ok: true });
       }
       return failNotFound();
@@ -1430,10 +1448,11 @@ export function createCanevifServer({
     }
     if (path === '/api/search' && method === 'POST') {
       const principal = libraryPrincipal(request, user, hash);
-      const { query } = await readJson(request, false, 2048);
+      const { query, ...narrowed } = await readJson(request, false, 2048);
+      const filter = searchFilter(narrowed);
       requirePrincipalSession(request, principal);
       if (searchTerms(query).length) await signedIn(searches.take(user.id));
-      const found = await readBoard('search', reader, { query, principal });
+      const found = await readBoard('search', reader, { query, principal, filter });
       if (!found) return;
       // Un tableau quitté pendant la recherche n’y paraît plus.
       const readable = desks.parallel && found.results.length ? store.stillReadable([...new Set(found.results.map(({ boardId }) => boardId))], user.id, principal) : undefined;
@@ -1515,7 +1534,7 @@ export function createCanevifServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization, ...change.inviteKept && { inviteKept: true } });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|ai-policy|file-policy|color-palette|name|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1527,6 +1546,16 @@ export function createCanevifServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'name') {
+        if (target || url.search || method !== 'PUT') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        roomRate(user.id);
+        const { name } = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        const { organization, people } = store.organizations.rename(organizationId, user.id, nameText(name, 'Le nom de l’organisation', 120), principal);
+        for (const id of people) live.publishOrganizationChange(id);
+        return json(response, 200, { organization });
       }
       if (section === 'mural-import') {
         if (url.search || method !== 'POST') return failNotFound();
@@ -2092,7 +2121,7 @@ export function createCanevifServer({
         zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
         if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
         // L’inscription au journal a pu attendre : les droits se relisent avant l’envoi.
-        if (zip && !response.destroyed && store.recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
+        if (zip && !response.destroyed && recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
       } catch (error) { place(); throw error; }
       if (!zip || response.destroyed) return place();
       response.writeHead(200, {
@@ -2251,7 +2280,7 @@ export function createCanevifServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
         const archive = await readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
           highlights: readsHighlights(request) } });
-        if (archive && store.recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
+        if (archive && recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
         return sendWritten(response, archive);
       }
       case 'object-lock': {
@@ -2599,9 +2628,15 @@ export function createCanevifServer({
         return json(response, 200, { colors: store.organizationColorPalette.forBoard(boardId, user.id, principal) });
       }
       case 'general-access': {
-        if (itemId || url.search) break;
+        const asks = method === 'GET' && url.search === '?covered=1';
+        if (itemId || url.search && !asks) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         requireBoardAccount(principal, user.id);
+        if (asks) {
+          // Même limite que l’entrée : cette question ne permet pas d’essayer des adresses plus vite.
+          await signedIn(auth.limitBoardJoin(request, user.id));
+          return json(response, 200, { covered: store.generalAccess.covers(boardId, user.id, principal) });
+        }
         if (method === 'GET') return json(response, 200, store.generalAccess.read(boardId, user.id, principal));
         if (method === 'PUT') {
           const next = generalAccessInput(await readJson(request, false, 256));
@@ -3373,7 +3408,7 @@ export function createCanevifServer({
             includeHighlights: readsHighlights(request) } });
           let editable = await readSlides();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
-          if (editable && store.recordExport([boardId], user.id)) editable = await readSlides();
+          if (editable && recordExport([boardId], user.id)) editable = await readSlides();
           return sendWritten(response, editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));

@@ -62,10 +62,10 @@ test('la vue Colonnes ajoute un état quand aucun choix n’existe', () => {
   const table = fill(start('skip'), [['Un'], ['Deux']]);
   const lanes = apply(table, addLanes(table, rowsOf(table)));
   assert.deepEqual(rowsOf(lanes), [['Nom', 'État'], ['Un', ''], ['Deux', '']]);
-  assert.deepEqual(columnChoices(rowsOf(lanes), 1, 1), ['À faire', 'En cours', 'Fait']);
+  assert.deepEqual(columnChoices(rowsOf(lanes), 1, { kind: 'choice', list: 1 }), ['À faire', 'En cours', 'Fait']);
   // Un titre « Status » écrit en français garde les choix français ; un tableau déjà rempli en anglais garde les siens.
-  assert.deepEqual(columnChoices([['Tâche', 'Status'], ['Affiche', '']], 1, 1), ['À faire', 'En cours', 'Fait']);
-  assert.deepEqual(columnChoices([['Task', 'Status'], ['Poster', 'Done']], 1, 1), ['To do', 'In progress', 'Done']);
+  assert.deepEqual(columnChoices([['Tâche', 'Status'], ['Affiche', '']], 1, { kind: 'choice', list: 1 }), ['À faire', 'En cours', 'Fait']);
+  assert.deepEqual(columnChoices([['Task', 'Status'], ['Poster', 'Done']], 1, { kind: 'choice', list: 1 }), ['To do', 'In progress', 'Done']);
 });
 
 test('des textes déposés prennent les lignes vides puis en ajoutent, ou rien', () => {
@@ -142,7 +142,7 @@ test('un export garde le nom lisible sur une zone sombre et réduit une vue Colo
   const lines = Array.from({ length: 6 }, (_, index) => [`Tâche ${index}`, `Étape ${index}`, 'Un détail assez long pour passer à la ligne dans sa carte', '']);
   const base = fill(start('tasks'), lines);
   const table = { ...base, id: '6f1c1f0e-0000-4000-8000-000000000002', points: apply(base, addLanes(base, rowsOf(base))).points };
-  const lanes = exportedTable(table, new Set([table.id]));
+  const lanes = exportedTable(table, new Map([[table.id, 'lanes']]));
   assert.equal(lanes.lanes, true);
   // Neuf colonnes de 200 ne tiennent pas dans la largeur : aucune ne déborde.
   for (const mark of lanes.marks) if (mark.kind === 'rect') assert.ok(mark.x >= table.x && mark.x + mark.w <= table.x + table.w + 0.001);
@@ -182,7 +182,7 @@ test('les nombres se rangent par grandeur, avec leur signe, leur unité et leurs
 
 test('un choix en accent décomposé rejoint sa colonne', () => {
   const table = fill(start('tasks'), [['a', 'À faire'.normalize('NFD'), '', ''], ['b', 'À faire', '', ''], ['c', 'Bloqué'.normalize('NFD'), '', '']]);
-  assert.deepEqual(columnChoices(rowsOf(table), 1, 1).filter(value => /faire|Bloqu/u.test(value)), ['À faire', 'Bloqué']);
+  assert.deepEqual(columnChoices(rowsOf(table), 1, { kind: 'choice', list: 1 }).filter(value => /faire|Bloqu/u.test(value)), ['À faire', 'Bloqué']);
   const lanes = tableLanes(rowsOf(table), readTableStyle(table.points), 1);
   assert.deepEqual(lanes.filter(({ cards }) => cards.length).map(({ value, cards }) => [value, cards.map(({ title }) => title)]), [['À faire', ['a', 'b']], ['Bloqué', ['c']]]);
 });

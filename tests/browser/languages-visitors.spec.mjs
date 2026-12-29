@@ -25,7 +25,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       const guest = await board.open();
       const { address } = await board.link();
       // Pendant la vérification du compte, changer de langue garde aussi le lien.
-      const early = await board.open();
+      // Installé assez tôt sous WebKit chargé, le service worker répondrait sans passer par la retenue ci-dessous.
+      const early = await board.open({ serviceWorkers: 'block' });
       let release;
       const held = new Promise(resolve => { release = resolve; });
       await early.route('**/api/auth/me', async route => { await held; await route.continue().catch(() => {}); });

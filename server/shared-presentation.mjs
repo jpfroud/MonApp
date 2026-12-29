@@ -678,6 +678,14 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (state.host === client) return returns ? hostLeaves(state) : stop(client.room);
       forgetRecipient(state, client, false, returns);
     },
+    /** La personne qui présente a changé de nom : les bandeaux et la proposition en cours le portent aussitôt. */
+    renamed(room, userId, name) {
+      const state = room.sharedPresentation;
+      if (state?.host.session.user.id !== userId) return;
+      if (state.host.away) state.host.session.user = { ...state.host.session.user, name };
+      if (state.offer) for (const client of [...state.offer.recipients.keys()]) if (state.offer) sendOffer(client, state, state.offer);
+      if (room.sharedPresentation === state) publish(room);
+    },
     /** La salle se vide ou change de pod : ses délais s’arrêtent, ce qui est en base y reste. */
     abandon(room) {
       const state = room.sharedPresentation;

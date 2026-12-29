@@ -47,6 +47,7 @@ export const auditLabels: Record<string, string> = {
   'board.template_published': t('Modèle publié pour l’espace'),
   'board.template_updated': t('Modèle d’une autre personne modifié'),
   'board.template_removed': t('Modèle retiré de l’espace'),
+  'organization.renamed': t('Espace renommé'),
   'space.created': t('Salon privé créé'),
   'space.renamed': t('Salon renommé'),
   'space.described': t('Description du salon modifiée'),
