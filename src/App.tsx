@@ -367,7 +367,7 @@ import { createCardDependency, isCardDependency, type DependencyChange } from '.
 import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
 import { errorText, reach, unreachable } from './error-text';
-import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
+import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, withoutReplacedGroup, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
@@ -4083,7 +4083,7 @@ function restoreDrafts(state: SyncState, entries: DraftEntry[]) {
       continue;
     }
     if (entry.atomic) {
-      state.pendingBatches.set(entry.id, { operations: entry.operations, remaining: entry.operations.length });
+      state.pendingBatches.set(entry.id, { operations: entry.operations, remaining: entry.operations.length, ...(entry.grouping && { grouping: true as const }) });
     }
     for (const operation of entry.operations) {
       const previous = getProjectedObject(state, operationObjectId(operation));
@@ -4112,7 +4112,7 @@ function interruptedDrafts(state: SyncState, recovered: DraftEntry[]) {
     const id = batchId ?? operation.id;
     if (available.has(id)) continue;
     const batch = batchId ? state.pendingBatches.get(batchId) : undefined;
-    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation], privateRound: state.privateWrites.has(operation.id), ...heldSeen(state, batch?.operations ?? [operation]) });
+    drafts.push({ id, atomic: Boolean(batch), operations: batch?.operations ?? [operation], ...(batch?.grouping && { grouping: true as const }), privateRound: state.privateWrites.has(operation.id), ...heldSeen(state, batch?.operations ?? [operation]) });
     available.add(id);
   }
   return drafts;
@@ -6528,6 +6528,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(message);
         refresh();
         continue;
+      }
+      if (atomic?.grouping && !state.groupBatches && atomic.operations.length <= 200) {
+        // Ce serveur ne connaît que l’ancien lot : le même geste part par lui.
+        atomic.grouping = undefined;
+        atomic.operations = atomic.operations.map(withoutReplacedGroup);
       }
       if (batchId && atomic?.grouping && !state.groupBatches) {
         const message = t('Ce serveur ne peut pas grouper plus de 200 objets d’un seul geste.');
@@ -9594,7 +9599,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ? gridPlaces(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []), readProjected) : undefined;
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = operations.some(operation => operation.kind === 'create' && (operation.gridPlace || operation.object.gridArea)) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
-      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || grouping || pasteChange || strokeCut || held || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
+      || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || grouping && operations.length > 200 || pasteChange || strokeCut || held || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       || operations.some(crowdsNote) || operations.some(isMindMapLink) ? null : sync.outbox;
     let confirmed = Boolean(single);
     const reattached = operations.length > 1 ? operations.find(operation => isMindMapLink(operation) && operation.patch.mindMapParentId !== undefined) : undefined;
@@ -9684,7 +9689,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (outbox) {
       const entries = batchId
-        ? [{ id: batchId, atomic: true, operations, privateRound: sync.privateRound, ...heldSeen(sync, operations) }]
+        ? [{ id: batchId, atomic: true, operations, grouping, privateRound: sync.privateRound, ...heldSeen(sync, operations) }]
         : operations.map(operation => ({ id: operation.id, atomic: false, operations: [operation], privateRound: sync.privateRound, ...heldSeen(sync, [operation]) }));
       const finishWriting = (saved: boolean) => {
         window.clearTimeout(late);
@@ -14282,8 +14287,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const selection = action === 'front' || action === 'back' ? withTables(chosen).filter(object => picked.has(object.id) || !object.locked) : chosen;
     const places = action !== 'group' && action !== 'ungroup' && action !== 'front' && action !== 'back';
     const branches = places ? withMindMapBranches(selection) : selection;
-    // Au-delà de 200 objets, un groupe part par sa propre commande, tout ou rien ; un serveur qui l’ignore garde la limite.
-    const grouping = (action === 'group' || action === 'ungroup') && branches.length > 200 && sync.groupBatches || undefined;
+    // Un groupe part par sa propre commande, tout ou rien : elle ne prend pas un groupe fait entre-temps. Un serveur qui l’ignore garde l’ancien lot et sa limite.
+    const grouping = (action === 'group' || action === 'ungroup') && sync.groupBatches || undefined;
     if (grouping && branches.length > groupMemberLimit) { setNotice(t('Sélectionnez au maximum {max} objets pour les grouper.', { max: groupMemberLimit })); return; }
     if (!grouping && branches.length > 200) { setNotice(t('Sélectionnez au maximum 200 objets pour les organiser.')); return; }
     if (branches.some(object => object.locked)) { setNotice(t('Déverrouillez tous les objets de la sélection pour les organiser.')); return; }

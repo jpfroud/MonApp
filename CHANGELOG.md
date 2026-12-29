@@ -47,6 +47,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Planificateur** : son volet règle le titre, les noms, l’ordre et l’ajout des colonnes. Il s’ouvre à la pose, sauf sur un petit écran.
 - **Plus de 200 objets choisis** : copier, couper et doubler vont jusqu’à 2 000 objets simples, en une seule annulation. Avec une grille, un tableau, un croquis ou un texte mis en forme, la limite reste de 200.
+- **Grouper et dissocier** : jusqu’à 600 objets d’un seul geste, au lieu de 200. Un groupe fait au même moment par une autre personne n’est plus remplacé : Canevif vous le dit.
 - **Cartes mentales** : un nœud suit la taille de son texte et écarte ses voisins ; verrouiller une carte verrouille sa branche repliée ; deux ajouts au même instant ne se recouvrent plus.
 - **Zones** : « Zone seule » accepte un objet verrouillé ; plusieurs post-it entrent ensemble dans une grille ; une zone rangée dans une autre s’ajoute au plan, sous celle qui la tient.
 - **Flèche dont l’objet part avec sa zone** : elle reste où on la voyait, et l’annulation la rend.

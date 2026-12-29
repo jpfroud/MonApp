@@ -5780,11 +5780,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return lost && JSON.parse(lost.payload);
   };
   const writeGroupBatch = createGroupBatch(db, {
-    requireSeen, hasPreparedFrame: (...frame) => frameStages.hasPreparedFrame(...frame), frameProtected: frameStageProtected, linkedCopies: boardSyncedCopies.links, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
+    requireSeen, hasPreparedFrame: (...frame) => frameStages.hasPreparedFrame(...frame), frameProtected: frameStageProtected, isPlannerPart: object => isPlanner(object) || isPlannerColumn(object),
     coverGuard: presentationOutline.coverGuard, curtain: presentationOutline.curtain, revisionTime, updateRevision: statement.updateRevision,
     writeOperation, settlePlanners, watchPlanner: (...change) => plannerWrites.watch(...change), displaceThreads: (...change) => objectThreads.displace(...change),
     threads: { mark: () => objectThreads.mark(), rewind: mark => objectThreads.rewind(mark) }, isTerminalFailure, previousRejection,
-    objectNotFound: missingObject, linkedCopy: syncedCopyReadOnly, gridManaged: gridAreaManaged,
+    objectNotFound: missingObject, gridManaged: gridAreaManaged,
   });
   const visitorEdits = createVisitorEdits({
     db, objectById: statement.objectById, updateRevision: statement.updateRevision, writeSceneOperation, revisionTime, boardRichText,

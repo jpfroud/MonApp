@@ -41,8 +41,8 @@ export function groupBatchOperations(input) {
   });
 }
 
-export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProtected, linkedCopies, isPlannerPart, coverGuard, curtain, revisionTime, updateRevision, writeOperation, watchPlanner, displaceThreads,
-  settlePlanners, threads, isTerminalFailure, previousRejection, objectNotFound, linkedCopy, gridManaged }) {
+export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProtected, isPlannerPart, coverGuard, curtain, revisionTime, updateRevision, writeOperation, watchPlanner, displaceThreads,
+  settlePlanners, threads, isTerminalFailure, previousRejection, objectNotFound, gridManaged }) {
   const receipts = db.prepare(`SELECT /* board ?0 */ operation_id AS id, revision, payload FROM board_operations
     WHERE board_id = ? AND user_id = ? AND operation_id IN (SELECT value FROM json_each(?))`);
   // Refus et mémoire d’un refus : l’étendue d’écriture est propre à une personne sur un tableau, et vient d’être vérifiée. Aucun paramètre ne nomme le tableau.
@@ -71,7 +71,6 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
     const ids = JSON.stringify(operations.map(({ objectId }) => objectId));
     if (held.get(boardId, ids)) throw locked();
     const rows = new Map(read.all(boardId, ids).map(row => [row.id, row]));
-    const linked = linkedCopies(boardId);
     const items = operations.map(operation => {
       const row = rows.get(operation.objectId);
       if (!row) throw objectNotFound();
@@ -80,7 +79,6 @@ export function createGroupBatch(db, { requireSeen, hasPreparedFrame, frameProte
       if ((object.groupId ?? null) !== operation.expectedGroupId) throw groupChanged();
       if (object.gridArea) throw gridManaged();
       if (object.type === 'frame' && hasPreparedFrame(boardId, object.id)) throw frameProtected();
-      if (linked.get(object.id) === row.generation) throw linkedCopy();
       return { operation, object };
     });
     const parents = new Set(items.flatMap(({ object }) => object.frameParentId ? [object.frameParentId] : []));
