@@ -36,6 +36,7 @@ Seconde relecture, un agent neuf, sur ces corrections : **aucun bloquant**. Un i
 | Rouge | Cause |
 |---|---|
 | `home-share-finish:405`, Chromium, une fois, `659e5b7d` | L’essai. Il copiait le lien avant que la page donne le clavier à « Copier le lien », une image plus tard. Même rouge en retardant l’image de 25 ms ; l’essai attend maintenant ce passage, vert avec 25 et 60 ms de retard |
+| Le même, Firefox, une fois, `589fd3a2` | Un petit défaut, déjà en 1.0.6, que la première correction de l’essai a rendu visible. Un lien préparé, la page donne le clavier à « Copier le lien » à l’image suivante ; si le bouton n’est pas encore là, le clavier n’y va pas. Lu dans le code. L’essai n’en dépend plus : vert avec une image immédiate ou retardée. Le défaut reste, sans perte, pour la version suivante |
 
 `dd635753`, sans les corrections de cette fiche : passe entière verte.
 
