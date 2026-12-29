@@ -125,10 +125,10 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 
 | Contrôle | Résultat |
 |---|---|
-| Suite produit entière, avant la fusion du lot 119 | 4 275 essais : 4 211 verts, 58 sautés, 5 écarts attendus, 1 rouge (`pods`), vert rejoué hors de la suite |
-| Essais serveur touchés, `desks` et `pods`, après cette fusion | 208 : 199 verts, 8 sautés, 1 écart attendu |
-| Huit parcours du lot, trois moteurs, après cette fusion | 74 sur 74 sous chacun |
-| Banc « annuler sans cesse », graines neuves, Chromium | 13601 à 13608 : aucun défaut. 13611 à 13618 : un défaut, graine 13612, voir dessous |
+| Suite produit entière, sur la version finale fusionnée avec la 1.0.5 | 4 280 essais : 4 216 verts, 58 sautés, 5 écarts attendus, 1 rouge (`pods`), vert rejoué seul (22 sur 22) |
+| Neuf parcours du lot, trois moteurs, même version | 91 sur 91 sous chacun |
+| Sept parcours de frappe voisins, trois moteurs, avant la dernière fusion | 76 sur 76 sous chacun |
+| Banc « annuler sans cesse », graines neuves, Chromium | 13601 à 13608 : aucun défaut. 13611 à 13618 : un défaut, graine 13612, voir dessous. Après sa correction : 13621 à 13624, et 13612 six fois, aucun défaut ; le moment exact ne s’y est pas reproduit, ce sont les essais dédiés qui le couvrent |
 | Écrans à 1440 et 390 px | Texte rendu à un membre et à un visiteur, avis d’une conversion annulée en partie : rien ne déborde ni ne se chevauche |
 
 **Lettres perdues, trouvées par le banc (graine 13612), antérieures au lot, corrigées à la demande du pilotage.** Quelqu’un supprime ou verrouille un objet pendant qu’une autre personne l’ouvre ou y écrit : le champ se ferme, et les lettres suivantes tombaient dans le vide ou servaient de raccourcis. Elles rejoignent maintenant le texte rendu, jusqu’à une pause d’une seconde et demie : « Texte non ajouté » pour un membre, « Texte non enregistré » pour un visiteur. Si la personne retire elle-même l’objet (Ctrl+Z), la lettre suivante reste un raccourci.
@@ -137,7 +137,7 @@ Laissé, mineur : un nouveau geste ne vide pas l’autre pile de « Rétablir »
 - Deux relectures neuves : aucun bloquant, cinq importants, tous corrigés. Les toutes dernières corrections (champ ouvert par Tab ou par un menu, bouton de mise en forme) n’ont pas été relues.
 - **Limites** : au clavier d’écran, en dictée ou avec un accent composé, la suite tapée après la fermeture peut encore manquer. Page fermée dans la seconde et demie : cette suite n’est pas gardée. Pas essayé sur un vrai téléphone.
 
-**Effet du lot 117, vu ici** : juste après avoir validé un recadrage au clavier, `Suppr` ne fait rien, tant qu’on n’a pas cliqué ou pressé une autre touche. C’est sa règle (`keep-focus.ts`) ; signalé au pilotage.
+**Effet du lot 117, vu ici** : `Suppr` ne faisait rien après un recadrage validé au clavier. Corrigé par le lot 132.
 
 ## Décisions prises en autonomie
 
