@@ -3,8 +3,10 @@ import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { BoardObject, Point } from './model';
 import { plainCanvasLines } from './plain-text-lines.ts';
 import type { TableContentChange } from './table-structure';
+import { t } from './i18n/text.ts';
+import { followStyledWords, setCellWords, wordsLabel } from './table-cells/table-words.ts';
 import { cellFont, cellLook, formatMetrics } from './table-cell-format.ts';
-import { cellKey, followSizes, layoutTable, tableCellPadding, writeTableStyle, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
+import { fullOfWords, roomForWords, cellKey, followSizes, layoutTable, tableCellPadding, writeTableStyle, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
 import { hiddenRanks } from './table-view.ts';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 
@@ -41,7 +43,9 @@ const sameRanks = (first: ReadonlySet<number>, second: ReadonlySet<number>) => f
 function needs(table: BoardObject, rows: TableRows, style: TableStyle, measure: TableMeasure) {
   const hidden = hiddenAxes(rows, style);
   const textOf = (row: number, column: number) => {
-    const look = cellLook(table, row, style.formats?.get(cellKey(row, column)));
+    const plain = cellLook(table, row, style.formats?.get(cellKey(row, column))), runs = style.words?.get(cellKey(row, column))?.runs;
+    // Un mot en gras ou en code prend plus de place : toute la cellule se mesure comme lui, et aucune ligne ne se cache.
+    const look = { ...plain, ...(runs?.some(({ bold }) => bold) && { weight: 700 }), ...(runs?.some(({ family }) => family === 'mono') && { family: 'mono' as const }) };
     return { font: cellFont(look), leading: look.size * 1.35 };
   };
   const mergeOf = (row: number, column: number) => style.merges.find(merge => merge.row <= row && row < merge.row + merge.rows
@@ -89,8 +93,36 @@ export function heldBox(table: BoardObject, w: number, h: number, hold: { right?
  * Donne à un changement de contenu ses tailles et son cadre : une ligne ajoutée agrandit le tableau, un texte plus long
  * agrandit sa cellule. Seuls les rangs touchés changent : un tableau ancien garde son aspect partout ailleurs.
  */
-export function settleTable(table: BoardObject, change: TableContentChange, measure: TableMeasure = measureOnCanvas): SettledTable {
+export function settleTable(table: BoardObject, asked: TableContentChange, measure: TableMeasure = measureOnCanvas): SettledTable {
   const before = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  return settle(table, withWords(asked, before), before, measure);
+}
+
+/** Met en forme des mots d’une cellule ; rend la raison d’un refus. */
+export function tableWithWords(table: BoardObject, { row, column, change }: NonNullable<TableContentChange['words']>): TableContentChange | string {
+  const { rows, style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), place = cellKey(row, column), text = rows[row][column];
+  const format = change(wordsLabel(text, style.words?.get(place)) ?? null, text);
+  if (typeof format === 'string') return format;
+  if (style.later) return t('Rechargez la page : ce tableau a été réglé avec une version plus récente.');
+  const { words: _, ...plain } = style, words = setCellWords(style.words, place, text, format);
+  if (!roomForWords(style, words)) return fullOfWords();
+  return { style: { ...plain, ...(words && { words }) } };
+}
+
+/** Les mots mis en forme suivent le texte qu’on corrige autour d’eux. */
+function withWords(change: TableContentChange, before: ReturnType<typeof layoutTable>): TableContentChange {
+  const style = change.style ?? before.style, { order, rows, steps, copied } = change;
+  if (!style.words || !rows || copied) return change;
+  const words = followStyledWords(style.words, rows, (row, column) => {
+    const from = order ? order.rows[row] : row, source = order ? order.columns[column] : column;
+    return from === null || source === null ? undefined : before.rows[from]?.[source];
+  }, (row, column) => steps?.find(cell => cell.row === row && cell.column === column)?.steps);
+  if (words === style.words) return change;
+  const { words: _, ...rest } = style;
+  return { ...change, style: { ...rest, ...(words && { words }) } };
+}
+
+function settle(table: BoardObject, change: TableContentChange, before: ReturnType<typeof layoutTable>, measure: TableMeasure): SettledTable {
   const rows = change.rows ?? before.rows;
   const style = change.style ?? before.style;
   const { order, sizes: asked } = change;
@@ -106,17 +138,18 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
     const rewritten = rows.map((cells, row) => cells.map((text, column) => {
       const from = origin('rows', row), source = origin('columns', column);
       return from === null || source === null ? Boolean(text) : before.rows[from][source] !== text
+        || before.style.words?.get(cellKey(from, source)) !== style.words?.get(cellKey(row, column))
         || formatMetrics(before.style.formats?.get(cellKey(from, source))) !== formatMetrics(style.formats?.get(cellKey(row, column)));
     }));
     const now = needs({ ...table, ...look }, rows, style, measure), then = needs(table, before.rows, before.style, measure);
     // Un rang ajusté à son contenu se resserre avec lui ; un rang choisi à la main garde sa taille.
-    const settle = (size: number, need: number, tight: boolean, usual: number, others: readonly number[]) =>
+    const fitted = (size: number, need: number, tight: boolean, usual: number, others: readonly number[]) =>
       size < need ? need : tight ? Math.max(need, Math.min(size, usual, ...others)) : size;
     for (const [index, size] of columns.entries()) {
       const resized = !same(size, start.columns[index]);
       if (!change.fit && !reshaped && !resized && !rewritten.some(cells => cells[index])) continue;
       const from = origin('columns', index);
-      columns[index] = settle(size, now.column(index, { columns, rows: heights }), !resized && from !== null && same(old.columns[from], then.column(from, old), 1.5),
+      columns[index] = fitted(size, now.column(index, { columns, rows: heights }), !resized && from !== null && same(old.columns[from], then.column(from, old), 1.5),
         usualColumn, columns.filter((_, other) => other !== index));
     }
     const reflowed = movedColumns || columns.some((size, index) => !same(size, start.columns[index]));
@@ -124,7 +157,7 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
       const resized = !same(size, start.rows[index]);
       if (!change.fit && !reshaped && !reflowed && !resized && !rewritten[index].some(Boolean)) continue;
       const from = origin('rows', index);
-      heights[index] = settle(size, now.row(index, { columns, rows: heights }), !resized && from !== null && same(old.rows[from], then.row(from, old), 1.5),
+      heights[index] = fitted(size, now.row(index, { columns, rows: heights }), !resized && from !== null && same(old.rows[from], then.row(from, old), 1.5),
         usualRow, heights.filter((_, other) => other !== index));
     }
   }
@@ -160,7 +193,10 @@ export function fittedTable(table: BoardObject, room?: { w: number; h: number })
 
 /** Le tableau tel qu’il sera après un changement, pour le montrer avant de l’écrire. */
 export function previewTable(table: BoardObject, settled: SettledTable, points: (style: TableStyle) => Point[]): BoardObject {
-  return { ...table, ...settled.look, ...settled.box, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) };
+  const shown = { ...table, ...settled.look, ...settled.box };
+  // Un aperçu ne fait jamais tomber la page : ce qui ne tiendrait pas se refuse à l’écriture, avec la raison.
+  try { return { ...shown, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) }; }
+  catch { return shown; }
 }
 
 /** Un tableau mis à cette taille : chaque rang en garde sa part. */
@@ -179,3 +215,6 @@ export function squeezedTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w
   const box = settleTable(table, change, measure).box ?? {};
   return (box.w ?? table.w) > w + 1 || (box.h ?? table.h) > h + 1 ? change : undefined;
 }
+
+/** Une version plus récente a réglé ce tableau par colonne : les changer de rang ici perdrait ses réglages. */
+export const losesLater = (table: BoardObject, { style, order }: TableContentChange) => Boolean(order && layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style.later && !style?.later);

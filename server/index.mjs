@@ -545,6 +545,15 @@ export function createCanevifServer({
   if (assistant.enabled && !assistant.offer.personalBoards && !assistant.offer.spaces?.length) console.error('Canevif AI: CANEVIF_AI_PERSONAL_BOARDS=0 sans CANEVIF_AI_SPACES, l’IA est fermée partout. Nommer les espaces autorisés dans CANEVIF_AI_SPACES.');
   const auth = createAuth(store, { secureCookies, authRateLimit, limits: sharedLimits, clientAddress: ingress.clientAddress, passwordRegistration,
     deviceKey: createProcessKeys(storeRules.processSecret)('known-device'), formerCookie: Boolean(pods) });
+  /** Vrai si une ligne vient de s’écrire. Un téléchargement que le journal de l’espace ne peut pas noter ne part pas, et la page dit quoi faire. */
+  function recordExport(boardIds, userId) {
+    try { return store.recordExport(boardIds, userId); } catch (error) {
+      if (error instanceof RequestError || placeLost(error)) throw error;
+      if (isLeaseLost(error)) pods?.doubt();
+      console.error('Canevif export record:', errorName(error));
+      throw Object.assign(new RequestError(503, 'export_unrecorded', 'Ce téléchargement n’a pas pu être noté dans le journal de l’espace : rien n’est parti. Réessayez dans un instant.'), { retryAfter: 1 });
+    }
+  }
   const nativeArchivePlaces = createTransferPlaces({ account: 1, total: 6,
     busy: () => new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.') });
   // Ce que le public a déjà envoyé passe avant ce qu’une personne qui anime décide ensuite.
@@ -2089,7 +2098,7 @@ export function createCanevifServer({
         zip = (await readBoard('archives', reader, () => ({ boardIds, principal, busy: boardIds.filter(busy) })))?.body;
         if (zip && (pods || desks.parallel)) store.requireNativeArchiveBatch(boardIds, principal, busy);
         // L’inscription au journal a pu attendre : les droits se relisent avant l’envoi.
-        if (zip && !response.destroyed && store.recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
+        if (zip && !response.destroyed && recordExport(boardIds, user.id)) store.requireNativeArchiveBatch(boardIds, principal, busy);
       } catch (error) { place(); throw error; }
       if (!zip || response.destroyed) return place();
       response.writeHead(200, {
@@ -2248,7 +2257,7 @@ export function createCanevifServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
         const archive = await readBoard('archive', reader, { boardId, principal, version, options: { links: Boolean(links), shapeLabels, cellFormats,
           highlights: readsHighlights(request) } });
-        if (archive && store.recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
+        if (archive && recordExport([boardId], user.id)) store.confirmRead({ userId: user.id, sessionHash: hash, boardId, principal, right: 'replicate' });
         return sendWritten(response, archive);
       }
       case 'object-lock': {
@@ -3370,7 +3379,7 @@ export function createCanevifServer({
             includeHighlights: readsHighlights(request) });
           const editable = scene();
           // L’inscription au journal a pu attendre : les droits et les étapes masquées se relisent avant l’envoi.
-          return json(response, 200, store.recordExport([boardId], user.id) ? scene() : editable);
+          return json(response, 200, recordExport([boardId], user.id) ? scene() : editable);
         }
         if (!itemId && method === 'GET') return sendWritten(response, await readBoard('presentationSequence', reader, { boardId, principal }));
         if (!itemId && method === 'PATCH') {

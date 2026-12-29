@@ -286,7 +286,9 @@ test.describe('Inversion des réponses du plan', () => {
   // Playwright must hold the response before the offline worker can receive it.
   test.use({ serviceWorkers: 'block' });
 
-  test('une réponse tardive ne rattache pas le repère à une zone intérieure supprimée puis restaurée', async ({ page, board }) => {
+  // Depuis la 1.0.6, l’étape suit l’objet que le journal remet ; un autre objet du même identifiant n’en hérite pas.
+  for (const same of [true, false]) test(same ? 'une zone intérieure supprimée puis restaurée retrouve son étape, malgré une réponse tardive'
+    : 'une réponse tardive ne rattache pas le repère à une autre zone du même identifiant', async ({ page, board }) => {
     const release = Promise.withResolvers();
     let fetched, revision;
     page.on('websocket', socket => {
@@ -309,15 +311,20 @@ test.describe('Inversion des réponses du plan', () => {
         { id: board.sibling.id, parentId: board.root.id }, { id: board.note.id }, { id: board.end.id },
       ] });
       const deletion = await board.apply({ kind: 'delete', objectId: board.leaf.id });
-      const restore = await page.request.post(board.path + '/history/' + deletion, {
-        headers: board.headers, data: { operationId: randomUUID(), draftScope: board.draftScope },
-      });
-      expect(restore.status()).toBe(200);
+      if (same) {
+        const restore = await page.request.post(board.path + '/history/' + deletion, {
+          headers: board.headers, data: { operationId: randomUUID(), draftScope: board.draftScope },
+        });
+        expect(restore.status()).toBe(200);
+      } else await board.apply({ kind: 'create', object: { ...board.leaf, text: 'Autre zone', frameParentId: board.branch.id } });
       await expect.poll(() => revision).toBe(deletion + 1);
       release.resolve();
       await expand(plan, 'Atelier');
       await order(plan, 'Atelier', 'Idées', 'Bilan', 'Note intégrée', 'Suite');
-      await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
+      if (same) {
+        await expand(plan, 'Idées');
+        await expect(button(plan, 'Cadrer Vote')).toBeEnabled();
+      } else await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
     } finally { release.resolve(); }
   });
 

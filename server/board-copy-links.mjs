@@ -1,3 +1,5 @@
+import { redirectWordLinks } from './table-extras.mjs';
+
 /**
  * Liens internes d’une copie : l’adresse d’un endroit du tableau d’origine devient celle du même endroit de la copie.
  * Un lien vers un commentaire garde sa destination, car les commentaires ne sont pas copiés.
@@ -15,6 +17,6 @@ export function boardCopyLinks(sourceId, copyId, origin) {
     if (Array.isArray(value)) return value.map(rewrite);
     if (value === null || typeof value !== 'object') return value;
     return Object.fromEntries(Object.entries(value).map(([key, field]) =>
-      [key, (key === 'link' || key === 'linkUrl') && typeof field === 'string' ? redirect(field) : rewrite(field)]));
+      [key, key === 'points' && Array.isArray(field) && value.type === 'table' ? redirectWordLinks(field, redirect) : (key === 'link' || key === 'linkUrl') && typeof field === 'string' ? redirect(field) : rewrite(field)]));
   };
 }

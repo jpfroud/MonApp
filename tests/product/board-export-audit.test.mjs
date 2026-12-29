@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -44,6 +45,17 @@ test('un fichier téléchargé laisse une ligne par personne, tableau et jour, s
   assert.equal((await call(owner, `/api/boards/${second.id}/share`, 'POST', { email: member.email, role: 'viewer' })).status, 200);
   assert.equal((await slides(member)).status, 200);
   assert.deepEqual((await exported())[0], [member.id, second.id]);
+  // Un journal impossible à écrire retient le fichier, et la page dit quoi faire.
+  const third = await board('Troisième');
+  const locked = new DatabaseSync(database.path);
+  try {
+    locked.exec("CREATE TRIGGER refus BEFORE INSERT ON organization_audit WHEN NEW.type = 'board.exported' BEGIN SELECT RAISE(ABORT, 'refus d’essai'); END");
+    const { status, data } = await one(owner, third);
+    assert.deepEqual([status, data.code], [503, 'export_unrecorded']);
+    assert.match(data.message, /Réessayez/u);
+    locked.exec('DROP TRIGGER refus');
+  } finally { locked.close(); }
+  assert.equal((await one(owner, third)).status, 200);
   // Un tableau sans espace n’a pas de journal : son téléchargement reste possible.
   assert.equal((await one(owner, personal)).status, 200);
   // Le journal reste à ceux qui administrent l’espace.

@@ -850,6 +850,7 @@ Pris par délégation : le propriétaire a demandé le 28 décembre 2026 de rete
 |---|---|---|
 | A-135.1 | Une étape masquée ne sort d’un export en image, PDF, PowerPoint ou CSV que pour qui peut la révéler ; les autres obtiennent un rideau « Étape masquée ». La fenêtre d’export le dit avant. Règle déjà retenue pour la copie | La laisser à tous ceux qui exportent, ou à personne |
 | A-135.2 | La déconnexion efface aussi les identifiants des derniers tableaux et salons : remplace A-12.9 | — |
+| A-135.3 | 300 inscriptions par mot de passe, par réseau et par cinq minutes, réglable : une salle de 120 personnes s’inscrit derrière une seule adresse (lot 138) | 100, qui en refusait vingt ; 500, comme en 1.0.5 |
 
 Le navigateur de qui peut modifier reçoit toujours ce contenu : question 4 de [En attente](en-attente.md), encore ouverte.
 
