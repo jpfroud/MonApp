@@ -59,3 +59,13 @@ Chaque essai est rouge sur `173ab63d` et vert après, sauf mention.
 - **Mac, Safari et Firefox** : `Ctrl+Option+N`, `M` et `X`, `Option+M`, `Option+=`. Les touches n’ont été qu’imitées.
 - **Safari en japonais ou en chinois** : valider un mot par Entrée dans la fenêtre Actions.
 - **VoiceOver ou NVDA** : ajouter, grouper, supprimer, annuler, puis `Alt+D` sur un post-it et sur un connecteur. Dire aussi si le canevas garde les flèches et les lettres (H107).
+
+## Contrôles
+
+- **Preuve rouge** : sur 173ab63d, les 32 essais des cinq fichiers navigateur neufs échouent, comme `voting` à 768 px et `mural-import` à 320 px. Ils passent avec le lot.
+- **Suite Chromium entière** (631 fichiers, avant la fusion de la 1.0.5) : 3 509 passés, 15 échecs. Huit venaient d’essais que la 1.0.5 a accordés ou n’ont pas été revus après la fusion, deux du glissement au doigt, déjà corrigé, cinq du lot. La suite entière n’a pas été relancée ensuite.
+- **Ces cinq échecs** : à 320, 390 et 430 px, des boutons du dessin étaient plus étroits qu’un doigt ; corrigé, ils font 44 px. Deux essais suivent le comportement voulu : la touche du pavé numérique dans l’aide, et le plan qui reste ouvert quand l’appareil tourne ; ce dernier vérifie toujours que le titre revient si sa zone disparaît.
+- **Seize fichiers touchés par le lot**, après la fusion de 1fe58579 : 213 passés sous Chromium, 212 sous Firefox et 212 sous WebKit, un sauté sous chacun de ces deux derniers, aucun échec.
+- **Suite produit entière**, après la fusion : 4 258 essais, 4 194 passés, 58 sautés, 6 échecs. Cinq sont les écarts attendus du pont. Le sixième, `tests/postgres/service/pods.test.mjs` (vingt pods), mesure une cadence du serveur, que le lot ne touche pas ; le fichier passe trois fois sur trois ensuite, cause non établie.
+- `former-name` avait échoué deux fois avant la fusion, puis passé ; il passe dans cette dernière suite.
+- `pnpm check`, `pnpm build` et `texts.mjs check` : bons.
