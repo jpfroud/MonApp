@@ -4905,9 +4905,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const setScene = useCallback((next: BoardScene) => { latestScene.current = next; renderScene(next); }, []);
   const tagColors = tagColorsOf(scene.boardTags);
   // Toutes les images du tableau, exportées ou présentées, gardent la couleur de ses étiquettes.
+  const shownTableWords = useRef<ReturnType<typeof placeTableWords>>(undefined);
   const renderBoardPage = useCallback((page: BoardObject[], area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>, reference?: readonly BoardObject[],
     formats?: ReadonlyMap<string, BoardLabelTextFormat>, backgrounds?: ReadonlyMap<string, string>, side?: number, look?: BoardImageLook) =>
-    canvasModule.renderBoardPage(page, area, reference, formats, backgrounds, tagColors, side, { ...look, tableWords, lanes: canvasPlacement.current?.shownLanes() }), [canvasModule, tagColors]);
+    canvasModule.renderBoardPage(page, area, reference, formats, backgrounds, tagColors, side, { ...look, tableWords: shownTableWords.current, lanes: canvasPlacement.current?.shownLanes() }), [canvasModule, tagColors]);
   const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
   const [connectionLabelEditRequest, setConnectionLabelEditRequest] = useState<{ object: BoardObject; epoch: number }>();
   const [richTextWriting, setRichTextWriting] = useState(false);
@@ -16473,6 +16474,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const tableWords = useMemo(() => {
     return placeTableWords(scene.tableTextFormats, tableLayouts);
   }, [scene.tableTextFormats, tableLayouts]);
+  shownTableWords.current = tableWords;
 
   const authorizeTextLink = useCallback<NonNullable<CanvasProps['authorizeTextLink']>>((objectId, range) => {
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;

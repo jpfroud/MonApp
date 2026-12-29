@@ -590,6 +590,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
     hasShadow: false,
     paper: { surface: '#ffffff' },
     tagColors,
+    tableWords,
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));

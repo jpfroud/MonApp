@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { writeTableExtras } from '../../server/table-extras.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { textHash, writeStyledWords } from '../../src/table-cells/table-words.ts';
 import { openBoardMenu, openExport, registerByApi, withoutGuides } from './support.mjs';
+import { areaBoard, item } from './area-board-support.mjs';
 import { canvasStage, enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
@@ -101,4 +103,16 @@ test.describe('visiteur', () => {
       await expect.poll(async () => reds(guest, await guest.getByTestId('board-canvas').screenshot())).toBeGreaterThan(15);
     } finally { await board.close(); }
   });
+});
+
+test('aux colonnes typées, SVG, PNG et PDF montrent aussi les mots mis en forme', async ({ page }) => {
+  const fields = ['text', 'date'].map(kind => ({ id: randomUUID(), kind })), rowLayout = { ids: [randomUUID(), randomUUID()], edges: [] };
+  const object = item('table', serializeTableText([['Tâche', 'Échéance'], [sentence, '2027-01-04'], ['Affiche', '']]), -320, -112, 640, 224);
+  await areaBoard(page, { objects: [object], tables: [{ object, fields, rowLayout, format: { version: 1, cells: [
+    { rowId: rowLayout.ids[0], columnId: fields[0].id, format: { basis: sentence, runs: [red] } }] } }] }, { x: 0, y: 0, zoom: 1 });
+  expect((await download(page, 'Exporter en SVG')).toString()).toMatch(/#b3261e[^>]*>[^<]*guide/u);
+  expect(await reds(page, await download(page, 'Exporter en PNG'))).toBeGreaterThan(60);
+  const pdf = await download(page, 'Exporter en PDF'), image = /<<\s*\/Type\s*\/XObject\s*\/Subtype\s*\/Image\b([^>]*?)>>\s*stream\r?\n/u.exec(pdf.toString('latin1'));
+  const start = image.index + image[0].length;
+  expect(await reds(page, pdf.subarray(start, start + Number(/\/Length\s+(\d+)/u.exec(image[1])[1])), 'image/jpeg')).toBeGreaterThan(60);
 });
