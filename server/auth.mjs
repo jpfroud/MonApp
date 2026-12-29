@@ -81,7 +81,8 @@ export function createAuth(store, { secureCookies, authRateLimit, limits, client
   }
 
   const refuse = () => new RequestError(429, 'rate_limited', 'Trop de tentatives. Réessayez dans quelques minutes.');
-  const registrations = sharedLimit('CANEVIF_REGISTRATIONS_PER_NETWORK', 100, 10_000);
+  // Une ou deux salles de 120 personnes s’inscrivent ensemble derrière une même adresse.
+  const registrations = sharedLimit('CANEVIF_REGISTRATIONS_PER_NETWORK', 300, 10_000);
   const refuseRegistration = () => new RequestError(429, 'registration_rate_limited',
     'Trop d’inscriptions depuis votre réseau. Si vous avez déjà un compte, connectez-vous ; sinon, réessayez dans quelques minutes.');
   const attempts = !authRateLimit ? null : Object.fromEntries(Object.entries({

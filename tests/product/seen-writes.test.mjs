@@ -2,13 +2,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { checkTableExtras, tableExtrasMark, textHash, writeTableExtras } from '../../server/table-extras.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = (id, fields = {}) => ({ id, type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: id, color: '#fff1a5', ...fields });
 const remove = objectId => ({ id: randomUUID(), kind: 'delete', objectId });
 const update = (objectId, patch, more) => ({ id: randomUUID(), kind: 'update', objectId, patch, ...more });
 
-async function board(t, objects) {
+async function board(t, objects, params) {
   const database = await temporaryDatabase();
   const app = await startServer(database.path);
   t.after(async () => { await app.close(); await database.close(); });
@@ -19,7 +21,7 @@ async function board(t, objects) {
   const path = `/api/boards/${imported.data.board.id}`;
   assert.equal((await call(camille, `${path}/share`, 'POST', { email: bob.email, role: 'editor' })).status, 200);
   async function open(user) {
-    const live = connectBoard(app.url, imported.data.board.id, user.cookie);
+    const live = connectBoard(app.url, imported.data.board.id, user.cookie, params);
     await live.open;
     const snapshot = await live.next(message => message.type === 'snapshot');
     assert.equal(snapshot.seenWrites && snapshot.operationLists, true);
@@ -201,4 +203,59 @@ test('une zone et 300 objets se suppriment ensemble en disant ce que la page voy
   const done = await batch('op-batch-area', again, at((await scene()).revision, ...again));
   assert.notEqual(done.type, 'batch-error', done.message);
   assert.equal((await scene()).objects.size, 0);
+});
+
+const pageOf106 = ['tableViews', 'dynamicTables', 'largeTables', 'tableColumns'].map(name => [name, '1']);
+const grid = (points = []) => ({ id: randomUUID(), type: 'table', x: 0, y: 0, w: 400, h: 200, text: serializeTableText([['Tâche', 'Le'], ['Voir le guide', '']]), points: [{ x: 9500 * 256 + 1, y: 1 }, ...points] });
+
+test('un style de tableau qui a attendu n’efface pas le fond ni le type posés depuis', { timeout: 30_000 }, async t => {
+  const table = grid(), { scene, send, bob } = await board(t, [table], pageOf106), { revision } = await scene();
+  const colored = [...table.points, { x: 9511 * 256 + 1, y: 3 }, { x: 100 * 256 + 255, y: 0xaabbcc }];
+  assert.equal((await bob(update(table.id, { points: colored }))).type, 'op');
+  const late = update(table.id, { points: [...table.points, { x: 9000 * 256 + 1, y: 300 }] }, { expectedTableExtras: tableExtrasMark(table.points) });
+  assert.equal((await send(late, at(revision, late))).code, 'object_changed');
+  assert.deepEqual((await scene()).objects.get(table.id).points, colored);
+});
+
+test('un texte de tableau renvoyé faute d’accusé est reconnu, même quand le serveur y a joint les mots', { timeout: 30_000 }, async t => {
+  const words = writeTableExtras({ w: [[1, 0, textHash('Voir le guide'), [[8, 13, 3]]]] }), table = grid(words);
+  const { writer, send, scene } = await board(t, [table], pageOf106.slice(0, 3));
+  const write = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]) }, { expectedText: table.text });
+  assert.equal((await send(write)).code, undefined);
+  // `send` relirait la première réponse : celle-ci doit être neuve.
+  const again = op => writer.answer({ type: 'op', op, draftScope: writer.draftScope }, message => message.opId === op.id);
+  assert.equal((await again(write)).type, 'ack');
+  assert.equal((await again({ ...write, patch: { text: serializeTableText([['Tâche', 'Le'], ['Autre', '']]) } })).code, 'operation_id_conflict');
+  assert.equal((await scene()).objects.get(table.id).text, write.patch.text);
+});
+
+test('un texte qui a attendu garde le gras posé entre-temps, et se reconnaît encore après d’autres écritures', { timeout: 30_000 }, async t => {
+  const block = (value, start, end) => writeTableExtras({ w: [[1, 0, textHash(value), [[start, end, 3]]]] }), table = grid();
+  const { writer, scene, send, bob } = await board(t, [table], pageOf106), { revision } = await scene(), marker = table.points[0];
+  assert.equal((await bob(update(table.id, { points: [marker, ...block('Voir le guide', 8, 13)] }))).type, 'op');
+  const late = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]) }, { expectedText: table.text });
+  assert.equal((await send(late, at(revision, late))).type, 'op');
+  assert.deepEqual((await scene()).objects.get(table.id).points, [marker, ...block('Voir vite le guide', 13, 18)]);
+  assert.equal((await bob(update(table.id, { points: [marker, ...block('Voir vite le guide', 0, 4)] }))).type, 'op');
+  assert.equal((await writer.answer({ type: 'op', op: late, draftScope: writer.draftScope }, message => message.opId === late.id)).type, 'ack');
+});
+
+test('un texte et ses tailles renvoyés par une page 1.0.5 se reconnaissent après un gras posé entre les deux', { timeout: 30_000 }, async t => {
+  const block = (value, start, end) => writeTableExtras({ w: [[1, 0, textHash(value), [[start, end, 3]]]] }), table = grid(block('Voir le guide', 8, 13));
+  const { writer, scene, send, bob } = await board(t, [table], pageOf106.slice(0, 3)), marker = table.points[0], size = { x: 9000 * 256 + 1, y: 300 };
+  const write = update(table.id, { text: serializeTableText([['Tâche', 'Le'], ['Voir vite le guide', '']]), points: [marker, size] }, { expectedText: table.text });
+  assert.equal((await send(write)).code, undefined);
+  assert.equal((await bob(update(table.id, { points: [marker, size, ...block('Voir vite le guide', 0, 4)] }))).code, undefined);
+  const again = op => writer.answer({ type: 'op', op, draftScope: writer.draftScope }, message => message.opId === op.id);
+  assert.equal((await again(write)).type, 'ack');
+  assert.equal((await again({ ...write, patch: { ...write.patch, points: [marker] } })).code, 'operation_id_conflict');
+  assert.equal((await scene()).objects.get(table.id).text, write.patch.text);
+});
+
+test('un style joint par le serveur ne remplace pas un fond changé juste avant l’écriture', () => {
+  const table = grid(), changed = { ...table, points: [...table.points, { x: 100 * 256 + 255, y: 0xaabbcc }] };
+  const sent = { patch: { text: 'neuf', points: table.points }, expectedText: table.text, joinedPoints: true, expectedTableExtras: tableExtrasMark(table.points, true) };
+  assert.throws(() => checkTableExtras(sent, changed), { code: 'text_changed' });
+  assert.doesNotThrow(() => checkTableExtras(sent, table));
+  assert.doesNotThrow(() => checkTableExtras(sent, { ...changed, text: 'autre' }), 'le texte dépassé se juge ensuite, avec son message');
 });

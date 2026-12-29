@@ -1093,10 +1093,10 @@ export function signature(value) {
 
 /**
  * Ce qui fait un objet. Un champ vidé (`null`, liste vide) et un champ absent disent la même chose, sauf `mindMapParentId` : `null` y désigne
- * une racine. Le rang ne compte pas : le retour d’un autre objet le renumérote, sans que personne ait changé celui-ci.
+ * une racine. Déverrouillé (`locked: false`) vaut jamais verrouillé. Le rang ne compte pas : le retour d’un autre objet le renumérote, sans que personne ait changé celui-ci.
  */
 const contentOf = object => Object.fromEntries(Object.entries(object)
-  .filter(([key, value]) => key === 'mindMapParentId' || key !== 'layer' && value !== null && !(Array.isArray(value) && !value.length)));
+  .filter(([key, value]) => key === 'mindMapParentId' || key !== 'layer' && value !== null && !(key === 'locked' && value === false) && !(Array.isArray(value) && !value.length)));
 /** Pour comparer deux états d’un même objet. */
 export const objectSignature = object => signature(contentOf(object));
 /** États qu’une empreinte enregistrée a pu prendre pour ce contenu : elle compte aussi le rang et les champs vidés. */

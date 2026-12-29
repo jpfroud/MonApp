@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi, undoReady, writeAs } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi, redoReady, undoReady, writeAs } from './support.mjs';
 
 const canvasOf = page => page.getByTestId('board-canvas');
 const openButton = (page, id) => page.locator(`.object-link-button[data-object-id="${id}"]`);
@@ -359,4 +359,44 @@ test('a text link to an invitation hides its address and warns before opening', 
   await reader.locator('.canevif-text-links a').click();
   await expect(warningOf(reader)).toBeVisible();
   expect(context.pages()).toHaveLength(pages);
+});
+
+// L’estimation d’avant la 1.0.6 donnait trop de hauteur au premier texte, trop peu au second.
+for (const [size, text] of [['court', 'Voir https://exemple.fr/a, puis conclure avant la fin de la journée'], ['aux mots larges', 'VOIR https://exemple.fr/MMMMMMMMWWWWWWWWMMMMMMMMWWWWWWWW?x=1&y=2 WWWWWWWWWWWW']]) {
+  test(`un texte ${size}, collé avec une adresse puis repris, s’annule et se rétablit en entier`, async ({ page }) => {
+    await registerByApi(page, 'Lia Collage');
+    const id = await openBoard(page, 'Collage repris');
+    const texts = async () => (await objectsOf(page, id)).map(object => object.text);
+    await paste(page, text);
+    await expect.poll(texts).toEqual([text]);
+    await undoReady(page);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' demain, avec toute l’équipe réunie');
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual([`${text} demain, avec toute l’équipe réunie`]);
+    for (const [key, ready, state] of [['Control+z', undoReady, [text]], ['Control+z', undoReady, []], ['Control+Shift+z', redoReady, [text]], ['Control+Shift+z', redoReady, [`${text} demain, avec toute l’équipe réunie`]]]) {
+      await ready(page);
+      await page.keyboard.press(key);
+      await expect.poll(texts).toEqual(state);
+    }
+  });
+}
+
+test('un texte collé avec une adresse, que quelqu’un verrouille puis déverrouille, s’annule et se rétablit encore', async ({ page }) => {
+  await registerByApi(page, 'Lia Verrou');
+  const id = await openBoard(page, 'Collage verrouillé');
+  const texts = async () => (await objectsOf(page, id)).map(object => object.text);
+  const text = 'Voir https://exemple.fr/a, puis conclure';
+  await paste(page, text);
+  await expect.poll(texts).toEqual([text]);
+  await undoReady(page);
+  const [{ id: objectId }] = await objectsOf(page, id);
+  for (const locked of [true, false]) await writeAs(page, id, { kind: 'update', objectId, patch: { locked } });
+  await expect.poll(async () => (await objectsOf(page, id))[0].locked).toBe(false);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+  await redoReady(page);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(texts).toEqual([text]);
 });

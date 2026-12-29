@@ -16,13 +16,17 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 **À faire avant de mettre à jour, si l’IA est réglée avec `CANEVIF_AI_PERSONAL_BOARDS=0`** : nommer les espaces autorisés dans `CANEVIF_AI_SPACES`. Sans cette liste, l’IA se ferme dans tous les espaces, et Canevif le dit à son démarrage. Avant, chacun la rouvrait en créant son propre espace. [Réglages de l’IA](docs/operations/ia-installation.md#limites).
 
-### Ajouté
+### Nouveau
 
 - **Inviter en tant qu’éditeur**, au plus avec son propre droit. Ses liens se ferment dès qu’il perd ce droit ; le propriétaire voit qui a créé chacun, et peut l’interdire dans les réglages du tableau.
 - **Créer un salon sans administrer l’espace**, jusqu’à cinq par jour. Qui crée un salon en devient éditeur, administration comprise.
 - **Déplacer un tableau vers un salon d’un autre de ses espaces.** Les droits venus de l’ancien espace, les invitations, le lien visiteur et les intégrations s’arrêtent.
 - **Montrer les animateurs aux visiteurs en lecture** : réglage du tableau, éteint au départ. Ils voient leur nom, eux seuls, et peuvent suivre leur vue.
 - **Suivi des fils** : qui ouvre un fil de commentaires le suit d’office et peut arrêter.
+- **Tableau dynamique, colonnes** : nouveaux types Nombre, Paragraphe, Choix multiple et Adresse web. Changer de type ne modifie aucune valeur.
+- **Tableau dynamique, choix** : les choix d’une colonne s’ajoutent, se renomment, se colorent, se rangent et se suppriment. Un choix encore utilisé dit à quelles lignes.
+- **Tableau dynamique, vues** : plusieurs vues « Tableau » et « Colonnes », chacune avec son regroupement, son tri, ses filtres et ses colonnes masquées.
+- **Mots d’une cellule** : gras, italique, code, couleur et lien sur les mots choisis ; « * » puis une espace commence une liste.
 
 ### Changé
 
@@ -34,7 +38,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 - **Post-it écrit hors ligne avant une manche anonyme manquée** : il revient à son auteur au lieu de paraître sous son nom.
 - **Tableau dynamique** : les dates suivent la langue de la personne.
-
+- **Mots mis en forme dans un tableau** : ils se voient aussi sur le tableau blanc et dans les images, PDF, SVG et PowerPoint en image, et non plus dans les seules propriétés.
 - **Atelier avec une centaine de visiteurs** : quand tous écrivent, un geste s’enregistre le plus souvent en moins d’une seconde, au lieu de cinq.
 - **Commentaires suivis par beaucoup de personnes** : une rafale de commentaires ne bloque plus le service.
 - **Dupliquer un tableau de plus de 10 000 objets, ou avec une vidéo**, et **rouvrir un grand tableau archivé** : les autres continuent de travailler pendant ce temps.
@@ -67,7 +71,7 @@ Ce qui change pour qui utilise ou exploite Canevif. Les versions suivent la [num
 
 ### Exploiter
 
-- **Inscriptions par mot de passe** : cent par adresse réseau en cinq minutes. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
+- **Inscriptions par mot de passe** : 300 par adresse réseau en cinq minutes, de quoi inscrire une salle entière. `CANEVIF_REGISTRATIONS_PER_NETWORK` change ce nombre.
 
 ## 1.0.5 · 29 décembre 2026
 

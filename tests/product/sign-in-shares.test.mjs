@@ -234,8 +234,9 @@ test('un réseau s’inscrit bien moins souvent qu’il ne se connecte, et deman
   await enter(auth, browser('192.0.2.1'), known);
   await signUp('192.0.2.2');
 
-  // Une salle de cent personnes s’inscrit ; au-delà, le réseau attend.
-  for (let index = 0; index < 100; index++) await signUp('203.0.113.1');
+  // Une salle de 120 personnes s’inscrit derrière une seule adresse, puis une autre ; au-delà de 300, le réseau attend.
+  for (let index = 0; index < 120; index++) await signUp('203.0.113.1');
+  for (let index = 120; index < 300; index++) await signUp('203.0.113.1');
   await assert.rejects(signUp('203.0.113.1'), closed);
   await enter(auth, browser('203.0.113.1'), known);
 

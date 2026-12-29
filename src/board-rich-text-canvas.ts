@@ -2,7 +2,7 @@ import { createTextMeasure } from './text-measure.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import type { BoardPaper } from './board-background.ts';
-import { automaticPassageInk, hasAutomaticInk, objectBodyFill, textStyle } from './canvas-object-style.ts';
+import { type CellTextObject, automaticPassageInk, hasAutomaticInk, objectBodyFill, textStyle } from './canvas-object-style.ts';
 import { fadeLongText } from './note-overflow.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -166,7 +166,8 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
-  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper),
+  const { cellWeight } = object as CellTextObject;
+  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: cellWeight === undefined ? 550 : 400, ...(cellWeight !== undefined && { fontWeight: cellWeight }), textColor: ink, automaticColor: automaticPassageInk(object, ink, paper),
     automatic: hasAutomaticInk(object) };
   const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor, base.automatic]);
   const last = layouts.get(object.id);
