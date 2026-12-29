@@ -1,6 +1,5 @@
 {
   " : {count} au plus à la fois": ": {count} at most at a time",
-  "« {wrong} » n’est pas une adresse e-mail complète.": "“{wrong}” is not a complete email address.",
   "1 demande | {count} demandes": {
     "one": "1 request",
     "other": "{count} requests"
@@ -337,7 +336,6 @@
   "Désactivée": "Off",
   "Désactivés": "Deactivated",
   "Détection des informations": "Information detection",
-  "Écrire à {email}": "Write to {email}",
   "Elle ne pourra plus créer, dupliquer ni recevoir de tableau dans l’espace, ni inviter quelqu’un.": "They’ll no longer be able to create, duplicate or receive boards in the workspace, or invite anyone.",
   "Elle n’ouvre pas pour autant les tableaux des autres, et ne peut pas se donner un accès elle-même.": "This doesn’t open other people’s boards to them, and they can’t give themselves access.",
   "Elle perd l’administration de l’espace, qui ne lui sera pas rendue.": "They’ll lose their administrator role, and it won’t be given back.",
@@ -438,8 +436,8 @@
   "Invitation au tableau annulée": "Board invitation canceled",
   "Invitation au tableau créée": "Board invitation created",
   "Invitation au tableau utilisée": "Board invitation used",
-  "Invitation d’invité {name}": "Guest invitation {name}",
   "Invitation dans l’espace « {name} »": "Invitation to the workspace “{name}”",
+  "Invitation d’invité {name}": "Guest invitation {name}",
   "Invitation passée à l’activité suivante": "Invitation moved on to the next activity",
   "Invitation révoquée.": "Invitation revoked.",
   "Invitation {name}": "Invitation {name}",
@@ -576,12 +574,12 @@
   "Les modifications du tableau apparaîtront ici.": "Changes to the board will appear here.",
   "Les niveaux publiés ont changé. Vos modifications restent disponibles jusqu’à l’actualisation.": "The published levels have changed. Your changes are kept until you refresh.",
   "Les niveaux publiés reçus sont illisibles.": "The published levels received can’t be read.",
+  "Les personnes de l’espace, leurs rôles et leurs salons.": "The people in the workspace, their roles and their rooms.",
+  "Les personnes qui administrent Canevif": "People who administer Canevif",
   "Les post-it préparés en privé dans un tableau seront effacés. | Les post-it préparés en privé dans {count} tableaux seront effacés.": {
     "one": "Sticky notes prepared in private on one board will be deleted.",
     "other": "Sticky notes prepared in private on {count} boards will be deleted."
   },
-  "Les personnes de l’espace, leurs rôles et leurs salons.": "The people in the workspace, their roles and their rooms.",
-  "Les personnes qui administrent Canevif": "People who administer Canevif",
   "Les règles ont changé. Vos modifications restent disponibles jusqu’à l’actualisation.": "The rules have changed. Your changes are kept until you refresh.",
   "Les règles reçues sont illisibles.": "The rules received can’t be read.",
   "Les règles sont momentanément indisponibles.": "Rules are temporarily unavailable.",
@@ -744,12 +742,8 @@
   "Politique publiée désactivée.": "Published policy is off.",
   "Politique publiée.": "Policy published.",
   "Politique à préparer": "Policy to prepare",
+  "Post-it ⟦plusieurs⟧": "Sticky notes",
   "Pour revenir, il lui faudra un lien d’invitation. Ceux que cette personne avait créés s’arrêtent ; celui d’une autre personne suffit encore, l’onglet « Invitations » permet de le révoquer.": "To come back, they’ll need an invitation link. The ones they created stop working; a link created by someone else still works, and you can revoke it in the “Invitations” tab.",
-  "Préparation…": "Preparing…",
-  "Préparer 1 lien | Préparer {count} liens": {
-    "one": "Prepare 1 link",
-    "other": "Prepare {count} links"
-  },
   "Procédure à préparer": "Procedure to be prepared",
   "Procédure à vérifier": "Procedure to be verified",
   "Proposer de céder l’espace": "Offer workspace ownership",
@@ -766,6 +760,11 @@
   "Précédents": "Previous",
   "Préparation du fichier d’audit…": "Preparing the audit file…",
   "Préparation uniquement": "Preparation only",
+  "Préparation…": "Preparing…",
+  "Préparer 1 lien | Préparer {count} liens": {
+    "one": "Prepare 1 link",
+    "other": "Prepare {count} links"
+  },
   "Préparer la connexion SSO": "Prepare SSO sign-in",
   "Préparez avec l’opérateur une procédure de récupération de l’accès.": "Work with your operator to prepare an access recovery procedure.",
   "Présentations": "Presentations",
@@ -873,7 +872,6 @@
   "Sauf dans les tableaux classés": "Except on boards classified as",
   "Selon l’espace": "Depends on the workspace",
   "Sensibilité": "Sensitivity",
-  "Séparées par des virgules ou des retours à la ligne": "Separated by commas or line breaks",
   "Service SCIM": "SCIM service",
   "Ses invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ». | Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ».": {
     "one": "Its pending invitations, visitor links and read tokens stop working. General access goes back to “Restricted”.",
@@ -911,6 +909,7 @@
   "Suspendre…": "Suspend…",
   "Suspendu": "Suspended",
   "Sélectionnez au moins une classification publiée.": "Select at least one published classification.",
+  "Séparées par des virgules ou des retours à la ligne": "Separated by commas or line breaks",
   "S’il lui reste des post-it privés non révélés, ils seront effacés.": "Any unrevealed private sticky notes they still have will be deleted.",
   "Tableau archivé": "Board archived",
   "Tableau créé": "Board created",
@@ -983,7 +982,7 @@
   "Valable jusqu’au {date}": "Valid until {date}",
   "Valable jusqu’au {date}. Ce lien ne sera plus affiché après la fermeture.": "Valid until {date}. This link won’t be shown again after you close this window.",
   "Valable jusqu’au {until}.": "Valid until {until}.",
-  "Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture.": "Valid until {date}. These links will not be shown again after you close.",
+  "Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture ; « Invitations » permet de les révoquer.": "Valid until {date}. These links will not be shown again after you close; “Invitations” lets you revoke them.",
   "Version": "Version",
   "Version d’un tableau renommée": "Board version renamed",
   "Version restaurée dans un tableau": "Version restored to a board",
@@ -1174,12 +1173,14 @@
   "« {name} »": "“{name}”",
   "« {right} » pour :": "“{right}” for:",
   "« {space} » est confié à {name}.": "“{space}” is now assigned to {name}.",
+  "« {wrong} » n’est pas une adresse e-mail complète.": "“{wrong}” is not a complete email address.",
   "À analyser ou à actualiser": "To scan or refresh",
   "À jour": "Up to date",
   "À vérifier": "Needs checking",
   "Écarter ce brouillon ramène l’éditeur au catalogue en vigueur.": "Discarding this draft takes the editor back to the current catalog.",
   "Écarter le brouillon": "Discard draft",
   "Échéance de restauration": "Restore by",
+  "Écrire à {email}": "Write to {email}",
   "Éditeur dans un salon": "Editor in a room",
   "Étape": "Step",
   "Étape du plan masquée": "Outline step hidden",
@@ -1187,6 +1188,5 @@
   "Étapes à préparer": "Steps to prepare",
   "État": "Status",
   "État de la connexion et de l’annuaire": "Sign-in and directory status",
-  "État de l’analyse": "Scan status",
-  "Post-it ⟦plusieurs⟧": "Sticky notes"
+  "État de l’analyse": "Scan status"
 }

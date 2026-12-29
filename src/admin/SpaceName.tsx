@@ -10,8 +10,8 @@ export default function SpaceName({ organization, accountId, renamed }: { organi
   const [notice, setNotice] = useState('');
   const action = useAction();
   const name = draft ?? organization.name;
-  // La liste relue porte le nouveau nom : la saisie n’a plus rien à retenir.
-  useEffect(() => { setDraft(undefined); }, [organization.name]);
+  // La liste relue porte le nom enregistré : la saisie n’a plus rien à retenir. Un nom changé par quelqu’un d’autre la laisse en place.
+  useEffect(() => { setDraft(current => current?.trim() === organization.name ? undefined : current); }, [organization.name]);
   return <SettingsBlock title={t('Nom de l’espace')}>
     <form className="admin-space-name" onSubmit={event => {
       event.preventDefault();

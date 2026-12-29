@@ -10,10 +10,18 @@ const text = (place: object) => JSON.stringify(Object.entries(place).filter(([, 
 
 export const samePlace = (a: object | null, b: object) => a !== null && text(a) === text(b);
 
+/** Les textes cherchés restent en mémoire, jamais dans l’historique que le navigateur garde : rechargée, une recherche rend l’accueil. */
+const searches = new Map<string, string>();
+export const forgetHomeSearches = () => searches.clear();
+
 /** La page de cette étape de l’historique, si elle appartient à ce compte. */
 export function keptPlace<P extends object>(accountId: string): P | null {
   const kept = entry();
-  return kept?.accountId === accountId && kept.place && typeof kept.place === 'object' ? kept.place as P : null;
+  if (kept?.accountId !== accountId || !kept.place || typeof kept.place !== 'object') return null;
+  const place = kept.place as P & { view?: string };
+  if (place.view !== 'search') return place;
+  const query = searches.get(kept.id);
+  return query === undefined ? { ...place, view: 'home' } : { ...place, query };
 }
 
 /** Une page qui n’existe plus est remplacée dans l’historique, pas gardée derrière la suivante. */
@@ -27,7 +35,10 @@ export function keepPlace(accountId: string, place: object, url: string, first: 
   const kept = keptPlace<object>(accountId);
   const sameAddress = url === window.location.href;
   if (sameAddress && samePlace(kept, place)) return;
-  const next = { [field]: { id: nextId(), accountId, place } satisfies Entry };
+  const id = nextId();
+  const { query, ...shown } = place as { query?: string };
+  if (query !== undefined) searches.set(id, query);
+  const next = { [field]: { id, accountId, place: shown } satisfies Entry };
   if (first || (!kept && sameAddress)) {
     const { [topField]: _top, ...others } = state();
     window.history.replaceState({ ...others, ...next }, '', url);

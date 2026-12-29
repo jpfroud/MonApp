@@ -320,7 +320,8 @@ import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status'
 import { accountSections, type AccountSection } from './account/account-place';
 import AccountPage from './account/AccountPage';
 import AccountSidebar from './account/AccountSidebar';
-import { forgetKeptPlace, keptPlace, useKeptScroll } from './home/home-history';
+import { forgetKeptLinks } from './i18n/reload-link.ts';
+import { forgetHomeSearches, forgetKeptPlace, keptPlace, useKeptScroll } from './home/home-history';
 import { addressHeld, adminSections, pageFromUrl, pageHref, peopleHref, personHref, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
@@ -1410,6 +1411,8 @@ export default function App() {
       lostWriting.close();
       openBoard(null);
       forgetAdminAddress();
+      forgetHomeSearches();
+      forgetKeptLinks();
       keepLocalLogin();
     } finally {
       logoutPending.current = false;
@@ -1526,10 +1529,12 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={t('Niveau de classification {name}', { name: label.name })} title={label.description || undefined}>{label.name}</span>;
 }
 
-type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; boardId?: string; personId?: string };
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; /** Espace auquel se limite la recherche : absent, tous ; '', ce qui n’en a pas. */ searchSpace?: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; boardId?: string; personId?: string };
 type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
 /** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
 let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
+/** Espace de l’invitation déjà montré à l’accueil. */
+let shownInvitation: string | null = null;
 /** Ce que l’accueil annonce en s’ouvrant, quand la page précédente n’est plus là pour le dire. */
 let homeNotice = '';
 
@@ -1589,11 +1594,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const compact = useCompactBoard();
   const [place, setPlace] = useState<HomePlace>(() => {
-    if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     const page = pageFromUrl();
     // « Précédent » depuis un tableau, ou une page rechargée : l’historique sait quelle page il montrait.
     const kept = keptPlace<HomePlace>(user.id);
     if (kept && pageHref(kept) === (page ? pageHref(page) : '')) return kept;
+    // Une invitation acceptée ouvre l’espace une fois ; revenir d’un tableau rend ensuite la page quittée.
+    if (initialOrganizationId && shownInvitation !== initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
     return page ? { organizationId: '', ...page }
       : lastHomePlace?.accountId === user.id ? lastHomePlace.place : readHomePlace(user.id);
   });
@@ -1659,9 +1665,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const [again, setAgain] = useState<{ run: () => void } | null>(null);
   const [search, setSearch] = useState(() => place.view === 'search' ? place.query ?? '' : '');
   const [statusFilter, setStatusFilter] = useState<BoardStatus | 'all' | 'unset'>('all');
-  const [ownership, setOwnership] = useState<BoardLibraryOwnership>('all');
-  /** Espace auquel se limite la recherche : 'all', '' pour ce qui n’en a pas, ou un espace. */
-  const [searchSpace, setSearchSpace] = useState('all');
+  const [chosenOwner, setOwnership] = useState<BoardLibraryOwnership>('all');
   const [roomArchives, setRoomArchives] = useState(false);
   const [librarySort, setLibrarySort] = useState<BoardLibrarySort>(preferences.sort);
   const [roomMenu, setRoomMenu] = useState<{ room: Room; trigger: HTMLButtonElement; tile: boolean } | null>(null);
@@ -1730,7 +1734,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     setRoomSettingsOpen(false);
     setStatusFilter('all');
     setOwnership('all');
-    setSearchSpace('all');
     setRoomArchives(false);
     setRoomMenu(null);
     setSelectedBoardIds(null);
@@ -1760,6 +1763,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
     rememberHome(user.id, place, { sort: librarySort, roomFilter });
   }, [place, user.id, librarySort, roomFilter]);
   useEffect(() => { if (place.view === 'room' && place.roomId) rememberOpening(user.id, place.roomId, 'rooms'); }, [place.view, place.roomId, user.id]);
+  useEffect(() => { shownInvitation = initialOrganizationId; }, [initialOrganizationId]);
   const origin = useRef(initialOrganizationId);
   const refreshOrganizations = organizations.refresh;
   useEffect(() => {
@@ -2001,6 +2005,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
 
   const query = place.view === 'search' ? place.query ?? '' : '';
   const inOrganization = boards?.filter(board => !organization || board.organizationId === organization.id) ?? [];
+  // Un espace quitté entre-temps ne laisse pas la recherche vide.
+  const searchSpace = !place.searchSpace || organizations.items?.some(({ id }) => id === place.searchSpace) ? place.searchSpace ?? 'all' : 'all';
   const inSearchSpace = ({ organizationId = '' }: { organizationId?: string }) => searchSpace === 'all' || organizationId === searchSpace;
   const inSpace = place.view === 'room' ? inOrganization.filter(board => board.spaceId === place.roomId)
     : place.view === 'favorites' ? inOrganization.filter(board => board.favorite)
@@ -2011,6 +2017,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   /** Qui administre l’espace voit tous ses salons, pas leurs tableaux. */
   const closedRoom = place.view === 'room' && selectedSpace?.role === null && !inSpace.length;
   const filtered = place.view === 'boards' || place.view === 'favorites' || place.view === 'room' || place.view === 'search';
+  const owners = boardOwners(place.view === 'search' ? (boards ?? []).filter(inSearchSpace) : inSpace, user.id);
+  const ownership = chosenOwner.startsWith('person:') && !owners.some(({ id }) => chosenOwner === `person:${id}`) ? 'all' : chosenOwner;
   const results = filtered ? organizeLibraryBoards((sort === 'opened' ? openedFirst(inSpace, openings) : inSpace).filter(board => statusFilter === 'all' || (board.status ?? 'unset') === statusFilter),
     { accountId: user.id, ownership, sort: sort === 'opened' ? 'modified' : sort })
     : place.view === 'home' ? [...sections.opened, ...sections.changed] : place.view === 'recent' ? inSpace : [];
@@ -2019,7 +2027,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
   const placeOf = (board: BoardSummary) => (board.spaceId && roomNames.get(board.spaceId))
     || (board.ownerId === user.id ? board.spaceId ? t('Salon') : board.organizationId ? t('Sans salon') : t('Personnel') : t('Partagé avec vous'));
   const matchingRooms = place.view === 'search' ? filterRooms(allRooms ?? [], 'all', query).filter(inSearchSpace) : [];
-  const owners = boardOwners(place.view === 'search' ? (boards ?? []).filter(inSearchSpace) : inSpace, user.id);
   const contentFilter = { ...(searchSpace !== 'all' && { space: searchSpace }), ...(ownership === 'owned' && { owner: user.id }), ...(ownership === 'others' && { except: user.id }),
     ...(ownership.startsWith('person:') && { owner: ownership.slice(7) }) };
   const selectedBoards = selectedBoardIds ? results.filter(board => selectedBoardIds.has(board.id)) : [];
@@ -2289,8 +2296,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       chooseOrganization={id => {
         if (place.view !== 'search') { chooseSpace(id); return; }
         // La recherche en cours reste : elle se resserre sur l’espace choisi.
-        go('search', { query, organizationId: id });
-        setSearchSpace(id || 'all');
+        go('search', { query, organizationId: id, ...(id && { searchSpace: id }) });
       }}
       createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
       invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
@@ -2333,7 +2339,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
         ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')} renamed={() => { refreshOrganizations(); refreshRooms(); }}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {place.view === 'application' && applicationRole !== false && (applicationRole && ApplicationPage ? <ApplicationPage accountId={user.id} section={applicationPage.id} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
-      {place.view === 'room' && selectedSpace?.role && <div className="home-chips" role="group" aria-label={t('Filtrer les tableaux du salon')}>
+      {place.view === 'room' && (selectedSpace?.role || roomArchives) && <div className="home-chips" role="group" aria-label={t('Filtrer les tableaux du salon')}>
         <button type="button" aria-pressed={!roomArchives} onClick={() => setRoomArchives(false)}>{t('Actifs')}</button>
         <button type="button" aria-pressed={roomArchives} onClick={() => { resetBoardSelection(false); setRoomArchives(true); }}>{t('Archivés')}</button>
       </div>}
@@ -2345,7 +2351,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, onSessionEnde
       }}/>}
       {filtered && !roomArchives && (inSpace.length > 0 || place.view === 'search' && !!boards?.length) && <div className="library-filters">
         {place.view === 'search' && !!organizations.items?.length && <label className="library-select"><span>{t('Espace de travail')}</span><select value={searchSpace}
-          onChange={event => { setSearchSpace(event.currentTarget.value); setOwnership('all'); }}>
+          onChange={event => { const { value } = event.currentTarget; go('search', { query, ...(value !== 'all' && { searchSpace: value }) }); }}>
           <option value="all">{t('Tous les espaces')}</option>{organizations.items.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}<option value="">{t('Hors de tout espace')}</option>
         </select></label>}
         <label className="library-select"><span>{t('Filtrer par statut')}</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -15717,13 +15723,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       tellKept();
     }
   }, [refuseLocked, heldRemoval, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removalReach, removeAreasAlone, replaceSelection, settleLines, sync, withMindMapBranches, withTables]);
-  /** Un bloc de texte vidé disparaît. Annuler le rend avec son texte ; jamais écrit, il ne laisse rien à annuler. */
-  const removeEmptiedText = useCallback((id: string) => {
+  /**
+   * Un bloc de texte vidé disparaît. Annuler le rend avec son texte ; jamais écrit, il ne laisse rien à annuler. `base` : le texte que la
+   * personne a vidé ; un autre reste. Changé sans que la page le sache encore, le serveur le garde (seen-writes.mjs). `probe` : dire seulement si le retrait peut partir.
+   */
+  const removeEmptiedText = useCallback((id: string, base: string | null, probe = false) => {
     const object = getProjectedObject(sync, id);
-    if (!canEdit || object?.type !== 'text' || object.locked || linkedCopyIds.has(id)) return false;
+    if (!canEdit || object?.type !== 'text' || object.locked || linkedCopyIds.has(id) || (object.text ?? '') !== (base ?? '')) return false;
     const formatted = sync.richTextFormats.has(id);
+    // Mis en forme, il part avec de quoi le rendre : seulement en direct, hors du mode privé.
+    if (formatted && (!sync.richDeleteBatches || !sync.ready || !sync.draftScope || sync.pending.size || cursorChatPrivate.current || breakoutNavigation.current
+      || socket.current?.readyState !== WebSocket.OPEN)) return false;
+    if (probe) return true;
     const written = Boolean(object.text?.trim());
-    if (formatted && !sync.richDeleteBatches) return false;
     settleLines([id]);
     const sent = formatted ? enqueueOperations(richSelectionDeleteOperations([object]), true, { richSelection: { kind: 'delete', scene: selectionWithTextFormats([object], sync),
       observedRevision: sync.revision, requireRecovery: true, localRecovery: true } }) : enqueueOperations([newOperation({ kind: 'delete', objectId: id })], written);
@@ -18084,9 +18096,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
     [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
   // En mode privé, ses propres notes ne sont pas des objets du tableau : elles se cherchent à part.
-  const ownNotes = panel === 'outline' && isSearching(activeSearch) ? privateLayer?.notes : undefined;
+  const ownNotes = panel === 'outline' && isSearching(activeSearch) && !activeSearch.editor ? privateLayer?.notes : undefined;
   const ownFound = useMemo(() => ownNotes?.length ? findObjects(searchScene({ objects: ownNotes.map(asObject), linkedCopyIds, syncedCopies, background }),
-    activeSearch, searchedText, undefined, objectLabel).slice(0, outlinePageSize) : [], [activeSearch, background, linkedCopyIds, ownNotes, searchedText, syncedCopies]);
+    activeSearch, searchedText, undefined, objectLabel) : [], [activeSearch, background, linkedCopyIds, ownNotes, searchedText, syncedCopies]);
   function showOwnNote(id: string) {
     const note = ownNotes?.find(note => asObject(note).id === id);
     if (!note) return;
@@ -18517,26 +18529,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(t('La mise en forme du texte a changé. Vérifiez les résultats avant de remplacer.')); return;
     }
     const operations: BoardOperation[] = [];
-    let emptied = 0;
+    const emptied: string[] = [];
     for (const object of targets) {
       const previous = object.text ?? '';
       const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
       if (text.length > (object.type === 'table' ? tableTextLimit : 8192)) { setNotice(t('Le remplacement dépasse la longueur autorisée pour un objet.')); return; }
       // Un bloc de texte vidé serait invisible : il part, et « Annuler » le rend avec les autres.
-      if (object.type === 'text' && !text.trim()) emptied++;
-      operations.push(newOperation(object.type === 'text' && !text.trim() ? { kind: 'delete', objectId: object.id } : { kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
+      const removed = object.type === 'text' && !text.trim();
+      if (removed) emptied.push(object.id);
+      operations.push(newOperation(removed ? { kind: 'delete', objectId: object.id } : { kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice(t('Le texte est identique après remplacement.')); return; }
-    const replaced = operations.length - emptied;
+    const replaced = operations.length - emptied.length;
+    if (emptied.length) settleLines(emptied);
     // Un lot de textes n’accepte pas de retrait : ces gestes partent un à un, et s’annulent ensemble.
-    const sent = emptied ? enqueueOperations(operations) : enqueueOperations(operations, true, {
+    const sent = emptied.length ? enqueueOperations(operations) : enqueueOperations(operations, true, {
       // Le motif d’une commande abandonnée entre-temps reste lisible.
       accept: () => setNotice(current => Object.values(dropNotices).includes(current) ? current
         : plural(operations.length, 'Texte remplacé.', 'Texte remplacé dans {count} objets.', { count: operations.length })),
     });
-    if (sent && emptied) setNotice([replaced && plural(replaced, 'Texte remplacé.', 'Texte remplacé dans {count} objets.', { count: replaced }),
-      plural(emptied, 'Un texte vidé a été retiré.', '{count} textes vidés ont été retirés.', { count: emptied })].filter(Boolean).join(' '));
+    if (sent && emptied.length) setNotice([replaced && plural(replaced, 'Texte remplacé.', 'Texte remplacé dans {count} objets.', { count: replaced }),
+      plural(emptied.length, 'Un texte vidé a été retiré.', '{count} textes vidés ont été retirés.', { count: emptied.length })].filter(Boolean).join(' '));
     if (!sent || all || !next || next === current) return;
     // Un objet réécrit quitte les résultats quand il ne contient plus le texte cherché : la page se compte sans lui.
     showOutlineResult(next.id, outlineObjects.filter(object => object !== current || pattern.test(replaceObjectText(object.text ?? '', pattern, replacement))));
@@ -23558,7 +23572,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {panel === 'outline' && searchedScene && reachableScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
           scene={reachableScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
             step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
-          own={ownNotes && { total: ownFound.length, list: ownFound.map(object => <ObjectRow key={object.id} object={object} selected={object.id === `private:${privateLayer?.selectedId}`} select={showOwnNote} reveal={showOwnNote}/>) }}
+          own={ownNotes && { total: ownFound.length, list: ownFound.slice(0, outlinePageSize).map(object => <ObjectRow key={object.id} object={object} selected={object.id === `private:${privateLayer?.selectedId}`} select={showOwnNote} reveal={showOwnNote}/>) }}
           replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
             replace: replaceable.length ? replaceSettled : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>

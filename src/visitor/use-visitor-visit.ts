@@ -5,6 +5,7 @@ import { useVisitorLive, type VisitorLiveConnection } from '../use-visitor-live'
 import { passphraseRequiredCode, visitorRequest as request, VisitorRequestError, type UnchangedVisitorSnapshot, type VisitorSnapshot,
   type VisitorSnapshotRead } from '../visitor-board-api';
 import { applyVisitorProjection, type VisitorProjectionDelta } from '../visitor-projection';
+import { withoutKept } from '../i18n/reload-link.ts';
 import { t } from '../i18n/text.ts';
 
 type CanvasModule = typeof import('../Canvas');
@@ -15,8 +16,7 @@ function pinVisit(current: { current: string | undefined }, linkId: string) {
   if (current.current === linkId) return;
   current.current = linkId;
   // La visite est ouverte : le lien gardé pour un retour ne la remplacera plus par la page d’entrée.
-  const { canevifReload: _kept, ...state } = window.history.state ?? {};
-  window.history.replaceState({ ...state, canevifVisitorLink: linkId }, '');
+  window.history.replaceState({ ...withoutKept(), canevifVisitorLink: linkId }, '');
 }
 
 /** Capacités négociées : seule une lecture faite par la liaison en cours peut en retirer une. */

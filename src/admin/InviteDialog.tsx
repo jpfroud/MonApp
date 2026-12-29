@@ -12,7 +12,7 @@ import { locale, plural, t } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
 type Invitation = { token: string; expiresAt: string };
-type Prepared = Invitation & { email: string };
+type Prepared = Invitation & { email: string; role: 'member' | 'guest' };
 const mostAddresses = 20;
 /** Un refus qui ne dépend pas de l’adresse vaut aussi pour les suivantes : la boucle s’arrête, et ce qui n’est pas fait reste dans le champ. */
 const failureText = (failure: unknown) => failure instanceof ApiError ? failure.message : t('La réponse du serveur est indisponible.');
@@ -62,7 +62,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
         try {
           const made = await issue(signal);
           const email = left.shift()!;
-          setPrepared(current => [...current.filter(item => item.email.toLowerCase() !== email.toLowerCase()), { ...made, email }]);
+          setPrepared(current => [...current, { ...made, email, role }]);
         } catch (failure) {
           if (signal.aborted) throw failure;
           reason = failureText(failure);
@@ -101,7 +101,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
       {organization.administrators && <fieldset className="admin-invite-kind" disabled={action.busy}><legend>{t('Cette personne sera')}</legend>
         {([['member', t('Membre'), t('Crée des tableaux dans ses salons et les partage.')], ['guest', t('Invité'), t('Travaille dans les tableaux de ses salons, sans en créer ni inviter.')]] as const)
           .map(([value, label, hint]) => <label key={value}><input type="radio" name={kind} value={value} checked={role === value}
-            onChange={() => { setRole(value); setInvitation(null); setPrepared([]); setCopyStatus(''); }}/><span><strong>{label}</strong><small>{hint}</small></span></label>)}
+            onChange={() => { setRole(value); setInvitation(null); setCopyStatus(''); }}/><span><strong>{label}</strong><small>{hint}</small></span></label>)}
       </fieldset>}
       <label>{t('Adresses e-mail (facultatif)')}<textarea rows={2} value={addresses} readOnly={action.busy} spellCheck={false} autoCapitalize="none" placeholder={t('Séparées par des virgules ou des retours à la ligne')}
         onChange={event => { setAddresses(event.currentTarget.value); setRefusal(''); }}/></label>
@@ -109,10 +109,10 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
       {emails.length > 0 && <p className="field-hint">{t('Canevif prépare un lien par adresse, à envoyer vous-même : aucun courriel ne part d’ici et les adresses ne sont pas gardées.')}</p>}
       {prepared.length > 0 && <>
         <ul className="admin-prepared" aria-label={t('Liens préparés')}>{prepared.map(item => <li key={item.token}>
-          <span><strong dir="auto">{item.email}</strong><input aria-label={t('Lien pour {email}', { email: item.email })} value={invitationLink(item.token)} readOnly onFocus={event => event.currentTarget.select()}/></span>
+          <span><strong><bdi>{item.email}</bdi>{organization.administrators && ` · ${item.role === 'guest' ? t('Invité') : t('Membre')}`}</strong><input aria-label={t('Lien pour {email}', { email: item.email })} value={invitationLink(item.token)} readOnly onFocus={event => event.currentTarget.select()}/></span>
           <a className="button button-secondary" aria-label={t('Écrire à {email}', { email: item.email })} href={mailTo(item.email, t('Invitation dans l’espace « {name} »', { name: organization.name }), textFor(item))}><Mail size={16} aria-hidden="true"/>{' '}{t('Écrire')}</a>
         </li>)}</ul>
-        <p className="field-hint">{rich('Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture.', {
+        <p className="field-hint">{rich('Valables jusqu’au {date}. Ces liens ne seront plus affichés après la fermeture ; « Invitations » permet de les révoquer.', {
           date: <time dateTime={prepared[0].expiresAt}>{new Date(prepared[0].expiresAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</time> })}</p>
       </>}
       {invitation && !prepared.length && <>

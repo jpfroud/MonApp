@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { chooseAccountCommand } from './home-support.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
 import { createBoardByApi, registerByApi, sharingView, visitorAddress } from './support.mjs';
 
@@ -413,12 +414,24 @@ test('one link for everyone: someone who has access enters with their account, a
     // Revenir en arrière retrouve le lien, qui marche encore (K73).
     await ask.click();
     await expect(outsider.getByRole('heading', { name: 'Demander un accès', exact: true })).toBeVisible();
+    // Sur un poste partagé, le lien gardé pour ce retour ne survit pas à une déconnexion.
+    const shared = await outsider.context().newPage();
+    await shared.goto(link);
+    await shared.getByRole('link', { name: 'demandez un accès', exact: true }).click();
+    await button(shared, 'Mes tableaux').click();
     await outsider.goBack();
     await button(outsider, 'Entrer en visiteur').click();
     await expect(outsider.getByText('En direct', { exact: true })).toBeAttached();
     // Rechargée, la visite reste ouverte : le lien gardé pour le retour n’y revient pas.
     await outsider.reload();
     await expect(outsider.getByText('En direct', { exact: true })).toBeAttached();
+    await chooseAccountCommand(shared, 'Se déconnecter');
+    await expect(button(shared, 'Se connecter')).toBeVisible();
+    await outsider.request.delete('/api/visitors/session', { headers: { Origin: origin } });
+    for (let step = 0; step < 4 && new URL(shared.url()).pathname !== '/visiteur'; step++) await shared.goBack();
+    await expect(shared).toHaveURL(`${origin}/visiteur`);
+    await expect(shared.getByRole('heading', { level: 1 })).toHaveText(/Visite indisponible|Atelier pour tous/u);
+    await expect(button(shared, 'Entrer en visiteur')).toHaveCount(0);
 
     // L’accès général couvre ce compte : il rejoint le tableau s’il le demande, et on le lui dit.
     await dialog.getByRole('combobox', { name: 'Accès général', exact: true }).selectOption({ label: 'Toute personne ayant un compte' });

@@ -9,7 +9,8 @@ const reader = (signal: AbortSignal) => (path: string, init?: RequestInit) => fe
 /** Le compte ouvert dans ce navigateur. */
 export async function openAccount(signal: AbortSignal): Promise<VisitorAccount | null> {
   const session = await reader(signal)('/auth/me');
-  return session.ok ? (await session.json()).user : null;
+  if (!session.ok) throw new Error('session');
+  return (await session.json()).user;
 }
 
 /** Ce compte, et s’il a déjà accès au tableau. Le serveur seul décide. */

@@ -4,7 +4,7 @@ import { createStore } from '../../server/store.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { installAdministration } from '../support/contracts.mjs';
 import { viewport, workshop } from './comment-support.mjs';
-import { chooseOrganization, openRoom, searchContents, showHome } from './home-support.mjs';
+import { chooseAccountCommand, chooseOrganization, openRoom, searchContents, showHome } from './home-support.mjs';
 import { enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 import { createBoardByApi, grantByApi, presentTogether, registerByApi } from './support.mjs';
 
@@ -257,9 +257,17 @@ test('K51 · plusieurs adresses donnent chacune leur lien, à copier d’un coup
   try {
     const guest = await context.newPage();
     await registerByApi(guest, 'Ana Invitée');
-    const token = new URLSearchParams(new URL(lines[0][1]).hash.slice(1)).get('organization-invite');
-    const { user } = await (await guest.request.get('/api/auth/me')).json();
-    expect((await guest.request.post('/api/organization-invites/redeem', { data: { token }, headers: { 'X-Canevif-Account': user.id } })).status()).toBe(200);
+    await createBoardByApi(guest, 'À Ana');
+    await guest.goto(lines[0][1]);
+    await heading(guest, 'Salons');
+    await expect(guest.getByRole('button', { name: 'Espace de travail : Studio Horizon', exact: true })).toBeVisible();
+    // L’espace rejoint s’ouvre une fois : revenir d’un tableau rend la page quittée (H97).
+    await chooseOrganization(guest, '');
+    await showHome(guest, 'Tableaux');
+    await guest.locator('.board-card').first().click();
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await guest.goBack();
+    await heading(guest, 'Tableaux');
   } finally { await context.close(); }
 });
 
@@ -327,4 +335,19 @@ test('K56 · une personne désactivée lit pourquoi un tableau lui manque, et de
     await app?.close();
     await database.close();
   }
+});
+
+test('H97 · après une déconnexion, l’historique ne garde aucun texte cherché', async ({ page }) => {
+  await registerByApi(page, 'Noé Discret');
+  await page.goto('/');
+  await searchContents(page, 'sujet confidentiel');
+  await heading(page, 'Résultats pour « sujet confidentiel »');
+  expect(await page.evaluate(() => JSON.stringify(window.history.state))).not.toContain('confidentiel');
+  await chooseAccountCommand(page, 'Se déconnecter');
+  await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toBeVisible();
+  await registerByApi(page, 'Ève Suivante');
+  await page.goBack();
+  await page.reload();
+  await heading(page, 'Accueil');
+  await expect(page.locator('body')).not.toContainText('confidentiel');
 });

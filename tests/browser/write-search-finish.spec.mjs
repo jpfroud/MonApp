@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { acknowledgePrivateMode, armTool, openAtStartView, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, armTool, grantByApi, openAtStartView, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.locator('.canevif-canvas__editor:not([data-testid="canvas-next-field"])');
@@ -14,7 +14,7 @@ async function board(page, objects) {
   await openAtStartView(page, id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = await page.getByTestId('board-canvas').boundingBox();
-  return { at: (x, y) => [canvas.x + canvas.width / 2 + x, canvas.y + canvas.height / 2 + y],
+  return { id, at: (x, y) => [canvas.x + canvas.width / 2 + x, canvas.y + canvas.height / 2 + y],
     texts: async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ text }) => text).sort() };
 }
 const text = (value, x, y, w = 200) => ({ id: randomUUID(), type: 'text', text: value, x, y, w, h: 40 });
@@ -83,4 +83,38 @@ test('C57 · en mode privé, la recherche trouve ses propres notes', async ({ pa
   await expect(own.getByRole('button').first()).toHaveClass(/is-selected/u);
   await field(page).fill('absente');
   await expect(panel.getByText('Aucun objet correspondant.', { exact: true })).toBeVisible();
+});
+
+test('C59 · vider un texte n’emporte jamais ce qu’une autre personne vient d’y écrire', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    // Camille ne reçoit pas encore ce qu’écrit Alex : seul le serveur peut refuser le retrait.
+    let holding = false;
+    const held = [];
+    await page.routeWebSocket(/\/live/u, client => {
+      const server = client.connectToServer();
+      server.onMessage(data => { if (holding) held.push({ said: String(data), send: () => client.send(data) }); else client.send(data); });
+    });
+    const { id, at, texts } = await board(page, [text('Bonjour', -300, -100)]);
+    const other = await context.newPage();
+    await grantByApi(page, id, await registerByApi(other, 'Alex Nguyen'), 'editor');
+    await openAtStartView(other, id, undefined, page);
+    await expect(other.locator('#connection-status')).toContainText('En direct');
+    holding = true;
+    await other.mouse.dblclick(...at(-280, -85));
+    await other.keyboard.press('End');
+    await other.keyboard.type(' à tous');
+    await other.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Bonjour à tous']);
+    await page.mouse.dblclick(...at(-280, -85));
+    await expect(editor(page)).toHaveValue('Bonjour');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => held.some(({ said }) => said.includes('object_changed'))).toBe(true);
+    holding = false;
+    for (const { send } of held.splice(0)) send();
+    await expect(page.getByText('Cet objet a changé depuis votre geste : il reste tel quel.', { exact: false })).toBeVisible();
+    await expect.poll(texts).toEqual(['Bonjour à tous']);
+  } finally { await context.close(); }
 });

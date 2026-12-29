@@ -1081,7 +1081,7 @@ export interface CanvasProps {
   mindMapTools?: MindMapToolsControl;
   onDeleteSelection?: () => void;
   /** Un bloc de texte quitté vide : la page le retire. `false` : elle ne le peut pas, il reste. */
-  onTextEmptied?: (id: string) => boolean;
+  onTextEmptied?: (id: string, base: string | null, probe?: boolean) => boolean;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
   /** Double-clic sur une image sans lien : elle s’ouvre en grand, en lecture aussi. */

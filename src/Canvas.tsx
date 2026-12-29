@@ -8335,8 +8335,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const permissions = current.current.notePermissions;
     if (save && object.type === 'text' && permissions && !permissions.freeTextWritable) return;
     // Un bloc de texte vidé ne laisserait qu’un objet invisible : il part, sauf si quelqu’un d’autre vient d’y écrire.
-    const emptied = save && object.type === 'text' && !value.trim() && current.current.canEdit && Boolean(current.current.onTextEmptied)
-      && (objectsById.current.get(object.id)?.text ?? '') === (object.text ?? '');
+    const emptied = save && object.type === 'text' && !value.trim() && current.current.canEdit && !current.current.typing?.overlay.byObject.has(object.id)
+      && current.current.onTextEmptied?.(object.id, object.text ?? null, true) === true;
     if (save && rich && sameScope) {
       if (rich.needsExplicitSave && !explicit) return;
       if (richComposition.current) {
@@ -8413,7 +8413,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           return;
         }
       }
-      if (emptied && current.current.onTextEmptied?.(object.id)) { afterSave?.(); return; }
+      if (emptied && !current.current.typing?.overlay.byObject.has(object.id) && current.current.onTextEmptied?.(object.id, object.text ?? null)) { afterSave?.(); return; }
       if (fieldText(object) === value) { afterSave?.(); return; }
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
       if (accepted === false) {

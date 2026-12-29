@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { keepForReload } from './i18n/reload-link.ts';
 import type { BoardObject } from './model';
@@ -21,6 +21,14 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
   const { asking, account } = useMemberEntry(sharedBoard);
   const visit = useVisitorVisit({ initialToken, invalidLink });
   const { snapshot, canvasModule } = visit;
+  // Rendue telle quelle par le navigateur, l’entrée montrerait encore le lien : rechargée, elle repasse par ce qui a été gardé.
+  const waiting = visit.token !== null;
+  useEffect(() => {
+    if (!waiting) return;
+    const shown = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, [waiting]);
   const fit = useCallback((edits: readonly VisitorEdit[], { objects, formats }: VisitorScene) => canvasModule
     ? fittedEdits(edits, objects, formats, (object: BoardObject, format?: BoardLabelTextFormat | null) => canvasModule.fittedTextHeight(object, format ?? undefined),
       canvasModule.fittedMindMapNode) : [...edits], [canvasModule]);
